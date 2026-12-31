@@ -23,7 +23,6 @@ from review.features.export.service import export_cell_data_from
 from review.features.nanowell import _phone as nw_phone
 from review.features.nanowell import _window_controller as wnc
 from review.features.nanowell import controller as nwc
-from review.features.nanowell import statistics_compute as stats_compute
 from review.features.nanowell.cell_scope_compute import cell_scope
 from review.features.nanowell.anchor_queue_view import (
     build_queue_controls, refresh_queue_controls,
@@ -519,10 +518,6 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
 
 from review.features.nanowell._section_controls import CONTROL_CAPTION, VS_CAPTION  # noqa: E402,F401
 from review.features.nanowell._layers_controls import colour_spec, layer_spec, preset_spec
-
-
-def sc_test_is_rare(st) -> bool:
-    return stats_compute.test_spec(st.stats_test)["kind"] == "rare"
 
 
 def _extremes_timepoints_button(ctx, parent) -> SimpleNamespace:

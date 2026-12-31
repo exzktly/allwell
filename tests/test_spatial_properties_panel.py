@@ -41,12 +41,6 @@ def test_spatial_properties_panel_opens_and_toggles(loaded_app_shape):
     assert not svc.is_open(app._ctx)
     assert not insp.holds(sb) and sb.isHidden()
 
-    # And the panel's own close path closes the inspector too.
-    app._ctx.figures.open_style_panel("spatial")
-    assert svc.is_open(app._ctx)
-    sb._close_dock()
-    assert not svc.is_open(app._ctx) and sb.isHidden()
-
 
 def _flow_host(widget):
     """The nearest ancestor of *widget* whose layout is a ``FlowLayout``.

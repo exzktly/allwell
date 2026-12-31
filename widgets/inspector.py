@@ -538,10 +538,6 @@ class Inspector(QWidget):
             self._drop(tab, page)
         self._show_top()
 
-    def pushedWidgets(self, tab: str) -> list[QWidget]:  # noqa: N802 — Qt naming
-        """The widgets pushed on *tab*, bottom first."""
-        return [p.widget for p in self._pages.get(tab, [])]
-
     def depth(self) -> int:
         """How many pages are pushed on the tab on show: 0 on its first page."""
         return len(self._pages.get(self._current or "", []))

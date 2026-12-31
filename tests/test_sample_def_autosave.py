@@ -12,6 +12,7 @@ pytest.importorskip("PySide6")
 
 from review.persistence import sample_definitions as sd
 from review.persistence.registry import build_persistence_registry
+from review.core.selection_controller import sel_add
 
 
 def test_sample_definitions_registered_for_autosave():
@@ -44,7 +45,7 @@ def test_edit_autosaves_without_clicking_save(loaded_app, mini_dataset):
     app = loaded_app
     # A structural edit (add a selection) routes through rebuild_all, which now
     # schedules a debounced sample-definitions write.
-    sid = app._sel_add(name="AutoSaveProbe", wells=[], source="user")
+    sid = sel_add(app._ctx, name="AutoSaveProbe", wells=[], source="user")
     assert sid is not None
     assert "sample_definitions" in app._persistence._pending  # queued, not yet written
 

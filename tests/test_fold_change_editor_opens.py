@@ -32,6 +32,14 @@ _SETS = [
 ]
 
 
+def install_fold_change_controls(ctx, parent, layout, *, scope):
+    """The Fold change controls of *scope*, built into *layout* on a binder of their own."""
+    from review.core import fold_change_controls_view as fccv
+
+    fccv.build_fold_change_page(ctx, parent, layout, scope=scope,
+                                binder=fccv._fold_change_binder(ctx, scope, None))
+
+
 class _StubBus:
     class _Sig:
         @staticmethod
@@ -92,7 +100,7 @@ def installed(qapp, shown):
     ctx.window = None
     parent = QWidget()
     layout = QVBoxLayout(parent)
-    view.install_fold_change_controls(ctx, parent, layout, scope="bar")
+    install_fold_change_controls(ctx, parent, layout, scope="bar")
     return ctx, parent
 
 

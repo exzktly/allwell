@@ -1217,7 +1217,7 @@ def _clamped(value: Any, default: int, bounds: tuple[int, int]) -> int:
 # config's ``c.X.Y = …`` assignments still land even when those packages aren't
 # importable in whatever python3 happens to be on PATH. It prints one JSON
 # object describing the discovered profiles (name + raw kwargs); the kwargs →
-# ``srun`` mapping is done locally in :func:`profile_kwargs_to_launcher` so it
+# ``srun`` mapping is done locally in :func:`profile_launcher` so it
 # stays unit-testable.
 
 _JHUB_PROFILES_SNIPPET = r'''
@@ -1582,11 +1582,6 @@ def profile_launcher(
     if len(parts) == 1:
         return ScriptLauncher("", dropped)  # only the program token
     return ScriptLauncher(shlex.join(parts), dropped)
-
-
-def profile_kwargs_to_launcher(kwargs: dict, *, program: str = "srun") -> str:
-    """:func:`profile_launcher`'s launcher for a profile with no job template."""
-    return profile_launcher(kwargs, program=program).launcher
 
 
 def parse_jupyterhub_profiles_json(

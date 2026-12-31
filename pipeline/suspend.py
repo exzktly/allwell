@@ -58,7 +58,7 @@ REQUEST_FILE_ENV = "ALLWELL_SUSPEND_FILE"
 
 # The log the request file is announced on, once, by whichever process sees it
 # first. Set by `watch_request_file` in the orchestrator; a worker has none and
-# stays quiet, for the reason `worker_initializer` gives.
+# stays quiet: one line per worker for a single user action is noise.
 _request_log = None
 
 
@@ -150,18 +150,6 @@ def _make_handler(sig, previous, log):
             )
 
     return _handle
-
-
-def worker_initializer() -> None:
-    """``multiprocessing.Pool(initializer=...)`` entry point.
-
-    A pool worker is a fresh process: it inherits the parent's *flag value* at
-    fork time on POSIX but not the parent's future signals, so it installs its
-    own handler. Takes no arguments and returns nothing, which is what Pool
-    requires. Logging is deliberately omitted here — one line per worker for a
-    single user action is noise, and the orchestrator already said it.
-    """
-    install_handlers()
 
 
 # ── a pool worker outliving its pool ─────────────────────────────────────────

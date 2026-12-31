@@ -163,14 +163,6 @@ def classify_filename_kind(name: str, *, fluor_token: str = "") -> tuple[str, st
     return _ROLE_TO_KIND[role], stem
 
 
-def normalize_row_filename(filename: str) -> str:
-    """Normalize metadata-provided filename to basename only."""
-    raw = str(filename or "").strip()
-    if not raw:
-        return ""
-    return Path(raw).name
-
-
 def normalize_numeric_token(value: object) -> str:
     """Normalize a numeric identity token (FOV, timepoint index) to a stable
     string, so ``"1"``, ``"01"`` and ``1.0`` all compare equal.
@@ -378,89 +370,3 @@ def schema_fields(pipeline_info: dict | None) -> list[str]:
     if not schema:
         return []
     return [f.strip() for f in schema.split(":") if f.strip()]
-
-
-def parse_stem_with_schema(stem: str, pipeline_info: dict | None) -> dict[str, str]:
-    fields = schema_fields(pipeline_info)
-    if not fields:
-        return {}
-    sep = str((pipeline_info or {}).get("separator", "_"))
-    parts = stem.split(sep)
-    return {field: (parts[i] if i < len(parts) else "") for i, field in enumerate(fields)}
-
-
-def compose_stem_from_schema(values: dict[str, str], pipeline_info: dict | None) -> str:
-    fields = schema_fields(pipeline_info)
-    if not fields:
-        return ""
-    sep = str((pipeline_info or {}).get("separator", "_"))
-    parts: list[str] = []
-    for field in fields:
-        val = str(values.get(field, "")).strip()
-        if val:
-            parts.append(val)
-    return sep.join(parts)
-
-
-def resolve_filename_candidates(
-    filename: str,
-    *,
-    pipeline_info: dict | None,
-    target_channel: str = "",
-    output_kind: str = "",
-    filename_variants_fn: Callable[[str], list[str]] | None = None,
-) -> list[str]:
-    """Canonical filename resolver used across image-consuming tabs.
-
-    - Normalizes input filename to basename.
-    - Uses schema metadata from pipeline_info.json when available.
-    - Never drops tokens from output name generation.
-    """
-    base_name = normalize_row_filename(filename)
-    if not base_name:
-        return []
-    p = Path(base_name)
-    stem = p.stem
-
-    # 1) Schema-driven candidate (authoritative when available).
-    out: list[str] = []
-    fields = parse_stem_with_schema(stem, pipeline_info)
-    if fields:
-        if target_channel:
-            fields["channel"] = target_channel
-        schema_stem = compose_stem_from_schema(fields, pipeline_info)
-        if schema_stem:
-            out.append(f"{schema_stem}{p.suffix}" if p.suffix else schema_stem)
-
-    # 2) Original filename fallback (still rooted to active dataset dirs).
-    out.append(base_name)
-
-    # 3) Expand output suffixes where needed.
-    if output_kind:
-        resolved_channel = target_channel or str(fields.get("channel", "") if fields else "")
-        suffixes = output_suffixes_for_kind(output_kind, target_channel=resolved_channel)
-        expanded: list[str] = []
-
-        for stem_name in [Path(name).stem for name in out]:
-            if output_kind == "fluor_raw":
-                expanded.append(f"{stem_name}{p.suffix}" if p.suffix else stem_name)
-            else:
-                for suffix in suffixes:
-                    expanded.append(f"{stem_name}{suffix}")
-        out = expanded
-
-    # 4) Expand with variant function (well padding etc).
-    if filename_variants_fn is not None:
-        variants: list[str] = []
-        for name in out:
-            variants.extend(filename_variants_fn(name))
-        out = variants or out
-
-    # Deduplicate while preserving order.
-    ordered: list[str] = []
-    seen: set[str] = set()
-    for name in out:
-        if name and name not in seen:
-            seen.add(name)
-            ordered.append(name)
-    return ordered

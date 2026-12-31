@@ -16,6 +16,7 @@ and watches the popup and the event loop while it does:
 
 from __future__ import annotations
 
+from core.worker_bridge import stop_runtime_callable
 import threading
 import time
 import types
@@ -37,7 +38,7 @@ def ctx(qtbot):
     from review.core.app_runtime import AppRuntime
     ctx = types.SimpleNamespace(window=window, runtime=AppRuntime(store={}))
     yield ctx
-    progress_jobs.stop_jobs(ctx)
+    stop_runtime_callable(ctx.runtime, "jobs", "stop")
 
 
 def _gone(popup) -> bool:

@@ -16,17 +16,7 @@ from review.persistence import group_rename
 # groups exist (rep-set mode otherwise makes the plate passive): Home /
 # Review CSV need user-chosen wells for Cell Gating / Add Prefix /
 # row-loading, and the Cell Browser draws its gallery from the active selection.
-_PER_WELL_TAB_NAMES = ("Home", "Review CSV", "Cell Browser")
 _SINGLE_WELL_TAB_NAMES = ("smFISH",)
-
-
-def _is_per_well_tab(ctx, tab_name: str) -> bool:
-    app = ctx.window  # transitional bridge (A3)
-    feats = getattr(app, "_features", None)
-    if feats is not None:
-        d = feats.get(tab_name)
-        return bool(d and d.per_well_selection)
-    return tab_name in _PER_WELL_TAB_NAMES
 
 
 def _is_single_well_tab(ctx, tab_name: str) -> bool:
@@ -1955,20 +1945,3 @@ def flush_plate_clicks(ctx) -> None:
         on_plate_sel_change(ctx)
     if rebuild is not None:
         rebuild_all(ctx, invalidate=rebuild)
-
-
-def plate_commit_deferred(ctx) -> None:
-    """Run a deferred plate commit now (:func:`flush_plate_clicks`)."""
-    flush_plate_clicks(ctx)
-
-
-
-def labels_clear_all(ctx) -> None:
-    if ctx.state.dataset.well_labels:
-        ctx.state.dataset.well_labels.clear()
-        ctx.features.call("labels.grid_refresh", ctx)
-        invalidate_stats_cache(ctx)
-        _schedule_sample_def_autosave(ctx)
-
-
-

@@ -134,12 +134,6 @@ def stardist_labels_for_frame(arr, *, prob_thresh=None, nms_thresh=None,
                          tile_px=tile_px, on_stage=on_stage)
 
 
-def _missing_stardist_deps() -> list[str]:
-    """Which of StarDist's imports are absent, without importing any of them."""
-    from services.frame_preview import missing_stardist_deps
-    return missing_stardist_deps()
-
-
 def request_stardist_labels(arr, *, prob_thresh=None, nms_thresh=None,
                             tile_px: int = 0, on_done, on_failed=None,
                             on_stage=None):

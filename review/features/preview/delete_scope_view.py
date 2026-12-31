@@ -30,7 +30,7 @@ from __future__ import annotations
 from PySide6.QtWidgets import QWidget
 
 from review.core.frame_scope import (
-    ScopeSpec, describe_scope, refresh_scope_button,
+    ScopeSpec, refresh_scope_button,
 )
 from review.features.preview.frame_scope_view import (
     build_frame_scope_control,
@@ -64,11 +64,6 @@ DELETE_SCOPE = ScopeSpec(
     plate_status_ok="Delete scope: armed {n} well(s) from the plate selection.",
     plate_status_empty="Delete scope: no wells are selected on the plate.",
 )
-
-
-def describe_delete_scope(ctx) -> str:
-    """One-line readout of the armed delete scope, used as the button's label."""
-    return describe_scope(ctx, DELETE_SCOPE)
 
 
 def refresh_delete_scope_button(ctx) -> None:

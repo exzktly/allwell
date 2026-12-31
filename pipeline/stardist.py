@@ -30,7 +30,7 @@ import math
 import os
 import threading
 import time
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 import numpy as np
 
@@ -190,16 +190,6 @@ def set_params(params: StarDistParams | None) -> None:
 def get_params() -> StarDistParams:
     """The parameters this worker will segment with."""
     return _STARDIST_PARAMS
-
-
-def set_tile_px(tile_px: int | None) -> None:
-    """Install just the tiling threshold (px per side; 0 = off), leaving the
-    detection thresholds as they are."""
-    try:
-        px = max(0, int(tile_px or 0))
-    except (TypeError, ValueError):
-        px = 0
-    set_params(replace(_STARDIST_PARAMS, tile_px=px))
 
 
 def _stardist_n_tiles(img: np.ndarray, tile_px: int | None = None) -> tuple[int, int] | None:

@@ -79,7 +79,6 @@ from review.domain.numeric import is_number
 from review.domain.stats_compute import compute_rep_per_fov_stats
 from review.domain.stats_compute import compute_rep_n_above_stats
 from review.domain.stats_compute import aggregate_well
-from review.domain.stats_compute import aggregate_group
 from review.domain.fold_change_state import (  # noqa: F401 - re-exported
     FC_STATE_OFF,
     FoldChangeState,
@@ -594,17 +593,6 @@ def _normalize_pts_t0_first(pts, fields, *, baseline_tp, op_ctrl: str, op_t0: st
     return pts
 
 
-def pts_to_mean_by_t(pts) -> dict[float, float]:
-    """Build a ``{t: mean}`` dict from an AggPoint list, skipping NaN means."""
-    out: dict[float, float] = {}
-    for pt in pts or ():
-        t = float(pt[0])
-        m = pt[1]
-        if is_number(m):
-            out[t] = float(m)
-    return out
-
-
 def _match_control_mean(t: float, control_means: dict[float, float]) -> float | None:
     """Resolve the control mean at timepoint *t*: an exact key, else one within ``domain.tp_match.tp_tolerance``.
 
@@ -921,21 +909,6 @@ def baseline_frac_from_points_resolved(
     return _resolve_baseline(pts, baseline_tp, op, _pt_frac)
 
 
-def baseline_frac_from_points(
-    pts, baseline_tp: float | None = None, *, op: str = "ratio",
-) -> tuple[float | None, float]:
-    """Pull the ``(frac, frac_spread)`` baseline out of an AggPoint sequence.
-
-    Fraction-on counterpart of :func:`baseline_from_points`. Same fall-through
-    semantics: matched ``baseline_tp`` wins; otherwise the earliest finite tp
-    is used. Returns ``(None, 0.0)`` when nothing qualifies — that signals
-    "no baseline available" so the fraction bar passes through raw rather than
-    div-by-zeroing.
-    """
-    _tp, value, spread = _resolve_baseline(pts, baseline_tp, op, _pt_frac)
-    return value, spread
-
-
 def _pt_n_above(pt, per_fov_spread: bool = False) -> tuple[float, float]:
     """Extract ``(n_above, n_above_spread)`` from an AggPoint.
 
@@ -968,24 +941,23 @@ def baseline_n_from_points_resolved(
 
 
 # ── the member-series skeleton ───────────────────────────────────────────────
-# Six public ``member_*_series`` functions ask the same question of a member —
-# "what is this quantity, per timepoint?" — and shared 25 lines of identical
-# prologue, replicate-set-vs-solo-well dispatch and timepoint-union loop to do
-# it. What actually differs between them is one line on each branch: which field
+# The public ``member_*_series`` functions ask the same question of a member —
+# "what is this quantity, per timepoint?" — and share one prologue,
+# replicate-set-vs-solo-well dispatch and timepoint-union loop. What actually differs between them is one line on each branch: which field
 # of ``compute_rep_stats`` / ``compute_rep_per_fov_stats`` a rep-set reads, and
 # which field of an ``AggPoint`` a bare well reads.
 #
 # So the shape lives here once and each public function supplies those two
 # extractors. They stay *callables written next to their own docstring* rather
 # than flags on a merged function, for two reasons. The index choices carry
-# load-bearing explanations — ``member_frac_stats_series`` documents why
-# front-indexing ``res[2]``/``res[3]`` is correct for both the 4-tuple and the
-# 6-tuple, where a tail-unpack would silently read the per-FOV count fields —
+# load-bearing explanations — the fraction is at ``res[2]`` and its spread at
+# ``res[3]`` of both the 4-tuple and the 6-tuple, so both are read from the
+# front, where a tail-unpack would silently read the per-FOV count fields —
 # and a flag-parameterised merge would concentrate every branch in one function
 # body, which ``tests/test_complexity_ratchet.py`` bounds at 40.
 #
 # An extractor returns ``None`` for "no value at this timepoint"; the skeleton
-# drops those, which is what every one of the six did with its own ``if``.
+# drops those, which is what each of them does.
 
 
 def _rset_timepoints(
@@ -994,7 +966,7 @@ def _rset_timepoints(
     """The union of timepoints across a replicate set's wells.
 
     Deliberately ``use_sem=False``: this call only enumerates the time axis, and
-    the spread it would compute is thrown away. Every one of the six did it this
+    the spread it would compute is thrown away. Every series does it this
     way, whatever ``use_sem`` their own caller passed.
     """
     tps: set[float] = set()
@@ -1094,23 +1066,6 @@ def member_n_series(
         rset_stat=rset_stat,
         well_stat=lambda pt: _pt_n_above(pt, per_fov_spread),
     )
-
-
-def control_n_at_for_bar(
-    ctx, control_label: str, target_t: float, *,
-    threshold: float, val_col: str, use_sem: bool,
-    per_fov_spread: bool,
-    fluor_gates,
-) -> tuple[float, float] | None:
-    """``(n_above, n_above_spread)`` of the control at *target_t* for the
-    bar's N-events panel. Returns ``None`` when the control can't be
-    resolved or has no sample at *target_t*."""
-    return _series_at(member_n_series(
-        ctx, control_label,
-        threshold=threshold, val_col=val_col, use_sem=use_sem,
-        per_fov_spread=per_fov_spread,
-        fluor_gates=fluor_gates,
-    ), target_t)
 
 
 def member_first_tp_n_resolved(
@@ -1327,25 +1282,6 @@ def resolve_control_wells(ctx, control_label: str) -> list[str]:
     if kind == "well":
         return [name]
     return []
-
-
-def control_pts_for_line(ctx, control_label: str, *, threshold: float,
-                         val_col: str,
-                         fluor_gates) -> list:
-    """Aggregate the control selection as a single pooled series.
-
-    Used by the line-plot path where we want a control mean at every
-    timepoint the data exposes. Returns an AggPoint list (or [] if the
-    control is unresolved).
-    """
-    wells = resolve_control_wells(ctx, control_label)
-    if not wells:
-        return []
-    return aggregate_group(ctx,
-        wells, threshold=threshold, use_sem=False,
-        val_col=val_col,
-        fluor_gates=fluor_gates,
-    )
 
 
 def blank_point(pt, *, mean: bool = True, frac: bool = True,
@@ -1778,32 +1714,6 @@ def member_baseline_value(
     return float(pt[1])
 
 
-def member_first_tp_value(
-    ctx, label: str, *,
-    threshold: float, val_col: str, use_sem: bool,
-    per_fov_spread: bool,
-    fluor_gates,
-) -> float | None:
-    """Earliest finite mean for a member (using the member's own stat).
-
-    The t0 baseline counterpart to :func:`control_mean_at_for_bar`. Used
-    for the ``vs t0`` axis so the baseline divisor matches the numerator's
-    statistic — for a rep-set member this is mean-of-per-well-means at
-    the earliest tp where the rep-set has data, not the pool-of-cells
-    mean of the prior implementation.
-    """
-    series = member_mean_series(
-        ctx, label,
-        threshold=threshold, val_col=val_col, use_sem=use_sem,
-        per_fov_spread=per_fov_spread,
-        fluor_gates=fluor_gates,
-    )
-    if not series:
-        return None
-    earliest = min(series)
-    return series[earliest]
-
-
 def member_stats_series(
     ctx, label: str, *,
     threshold: float, val_col: str, use_sem: bool,
@@ -1832,42 +1742,6 @@ def member_stats_series(
         if not is_number(m):
             return None
         return (float(m), _finite_spread(pt[2] if len(pt) > 2 else 0.0))
-
-    return _member_series(ctx, label,
-        threshold=threshold, val_col=val_col, use_sem=use_sem,
-        per_fov_spread=per_fov_spread, fluor_gates=fluor_gates,
-        rset_stat=rset_stat, well_stat=well_stat,
-    )
-
-
-def member_frac_stats_series(
-    ctx, label: str, *,
-    threshold: float, val_col: str, use_sem: bool,
-    per_fov_spread: bool,
-    fluor_gates,
-) -> dict[float, tuple[float, float]]:
-    """``{t: (frac, frac_spread)}`` for a member — fraction-above-threshold + spread.
-
-    Mirrors :func:`member_stats_series` but extracts the fraction field. The
-    fraction lives at index [2] and its spread at index [3] of BOTH
-    ``compute_rep_stats`` (4-tuple) and ``compute_rep_per_fov_stats`` (6-tuple),
-    so front-indexing ``res[2]``/``res[3]`` is correct for either — a ``*_, gf,
-    ferr`` tail-unpack would wrongly grab the per-FOV count fields from the
-    6-tuple. Used by line-plot FC to scale the OnFraction panel.
-    """
-    def rset_stat(rset, t) -> tuple | None:
-        compute = compute_rep_per_fov_stats if per_fov_spread else compute_rep_stats
-        res = compute(ctx, rset, t, threshold, use_sem, val_col=val_col)
-        gf, ferr = res[2], res[3]
-        if not is_number(gf):
-            return None
-        return (float(gf), _finite_spread(ferr))
-
-    def well_stat(pt) -> tuple | None:
-        f = pt[3] if len(pt) > 3 else None
-        if not is_number(f):
-            return None
-        return (float(f), _finite_spread(pt[6] if len(pt) > 6 else 0.0))
 
     return _member_series(ctx, label,
         threshold=threshold, val_col=val_col, use_sem=use_sem,
@@ -2002,23 +1876,6 @@ def member_frac_series(
     )
 
 
-def control_frac_at_for_bar(
-    ctx, control_label: str, target_t: float, *,
-    threshold: float, val_col: str, use_sem: bool,
-    per_fov_spread: bool,
-    fluor_gates,
-) -> tuple[float, float] | None:
-    """``(frac, frac_spread)`` of the control at *target_t* for the bar's frac
-    panel. Returns ``None`` when the control can't be resolved or has no
-    sample at *target_t*."""
-    return _series_at(member_frac_series(
-        ctx, control_label,
-        threshold=threshold, val_col=val_col, use_sem=use_sem,
-        per_fov_spread=per_fov_spread,
-        fluor_gates=fluor_gates,
-    ), target_t)
-
-
 def member_first_tp_frac_resolved(
     ctx, label: str, *,
     threshold: float, val_col: str, use_sem: bool,
@@ -2124,14 +1981,3 @@ def scale_bar_value(
     if not math.isfinite(val):
         return float("nan"), 0.0
     return val, (float("nan") if spread_undefined else sp)
-
-
-def first_tp_value(pts) -> float | None:
-    """Return the mean of the earliest finite-mean AggPoint, or None."""
-    if not pts:
-        return None
-    for pt in sorted(pts, key=lambda p: p[0]):
-        m = pt[1]
-        if is_number(m):
-            return float(m)
-    return None

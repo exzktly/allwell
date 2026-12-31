@@ -16,6 +16,7 @@ plate's highlight is the same regardless of which pane is focused. With no
 individual selection, the gallery falls back to the Scatter's visible groups.
 """
 from __future__ import annotations
+from review.core.selection_controller import sel_add
 
 
 
@@ -40,7 +41,7 @@ def test_gallery_mirrors_groups_over_stale_selection(loaded_app):
     app = loaded_app
     wells = list(app._app_state.dataset.well_paths.keys())
     _enter_split(app)
-    app._sel_add(name="g1", wells=wells[:1])                  # group covers wells[0]
+    sel_add(app._ctx, name="g1", wells=wells[:1])                  # group covers wells[0]
     app._app_state.selection.selected_wells = set(wells[1:2])  # stale individual sel
     # With groups defined the gallery MIRRORS the scatter's group wells, not a
     # leftover individual selection — so the two panes always agree.
@@ -52,7 +53,7 @@ def test_gallery_follows_groups_when_no_explicit_selection(loaded_app):
     app = loaded_app
     wells = list(app._app_state.dataset.well_paths.keys())
     _enter_split(app)
-    app._sel_add(name="g1", wells=wells[:1])
+    sel_add(app._ctx, name="g1", wells=wells[:1])
     app._app_state.selection.selected_wells = set()   # nothing explicitly selected
     # Falls back to the Scatter's visible group wells (preserve #576/#578 intent).
     assert cell_browser_source_wells(app._ctx) == wells[:1]
@@ -62,7 +63,7 @@ def test_plate_highlight_consistent_across_focus_in_split(loaded_app):
     app = loaded_app
     wells = list(app._app_state.dataset.well_paths.keys())
     _enter_split(app)
-    app._sel_add(name="g1", wells=wells[:2])
+    sel_add(app._ctx, name="g1", wells=wells[:2])
 
     _focus(app, "Plotting")
     scatter_view = sorted(app._sidebar_plate.selectedWellIds())
@@ -83,7 +84,7 @@ def test_plate_click_toggles_group_in_split(loaded_app):
     app = loaded_app
     wells = list(app._app_state.dataset.well_paths.keys())
     _enter_split(app)
-    app._sel_add(name="g1", wells=wells[:1])           # group covers wells[0]
+    sel_add(app._ctx, name="g1", wells=wells[:1])           # group covers wells[0]
     _focus(app, "Plotting")
     assert wells[0] in cell_browser_source_wells(app._ctx)  # group visible → in gallery
 

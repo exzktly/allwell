@@ -19,6 +19,7 @@ handler still ran, passes with the strong reference in place.
 
 from __future__ import annotations
 
+from core.worker_bridge import stop_runtime_callable
 import gc
 import weakref
 
@@ -71,7 +72,6 @@ def test_the_cell_gating_workers_and_the_job_threads_do_not_keep_the_window(qtbo
     the gating pass a load starts, each finished, and the window then deleted."""
     from PySide6.QtWidgets import QWidget
 
-    from review.core import progress_jobs
     from review.data import auto_threshold
     from review.features.home.cell_gating import controller
     from review.features.home.cell_gating.controller import cell_gating_load_cell_areas
@@ -99,7 +99,7 @@ def test_the_cell_gating_workers_and_the_job_threads_do_not_keep_the_window(qtbo
     controller.cell_gating_start_gating_worker(ctx)
     qtbot.waitUntil(lambda: not ctx.runtime.cell_gating.worker.isRunning(), timeout=10_000)
     pump(qapp, 10, 50)
-    progress_jobs.stop_jobs(ctx)
+    stop_runtime_callable(ctx.runtime, "jobs", "stop")
 
     shiboken6.delete(parent)       # the tab's own top-level frame: its controls' connections go with it
     ref = _dispose(ctx, qapp)

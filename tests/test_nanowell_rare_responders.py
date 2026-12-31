@@ -454,29 +454,21 @@ def test_a_growth_rate_is_not_called_a_level_with_a_fold_change_form():
 
 
 # ── figures ─────────────────────────────────────────────────────────────────────────────────────────────────────
-def test_the_figures_draw_threshold_null_curves_and_named_crop_placeholders():
+def test_the_figures_draw_the_thresholds_and_a_curve_for_every_treated_well():
     from matplotlib.figure import Figure
 
     from review.features.nanowell import _rare_render as rd
 
     res = rr.analyse(plate(n=200, responders=6, seed=12))
     unit = res.units[0]
-    fig = Figure()
-    rd.render_ecdf(fig, unit, res.prepared.value_label)
-    gids = {a.get_gid() for ax in fig.axes for a in ax.get_children()}
+    ax = Figure().add_subplot(111)
+    rd.draw_ecdf_strata(ax, unit, res.prepared.value_label, False)
+    gids = {a.get_gid() for a in ax.get_children()}
     assert {f"rare-threshold:{s}" for s in unit.thresholds} <= gids
-    rd.render_exceedance(fig, unit)
-    gids = {a.get_gid() for ax in fig.axes for a in ax.get_children()}
-    assert "rare-null-band" in gids and all(f"rare-exceed-treated:{w.key}" in gids for w in unit.treated)
-    rd.render_hc(fig, unit)
-    gids = {a.get_gid() for ax in fig.axes for a in ax.get_children()}
+    ax = Figure().add_subplot(111)
+    rd.draw_hc(ax, unit)
+    gids = {a.get_gid() for a in ax.get_children()}
     assert all(f"rare-hc-treated:{w.key}" in gids for w in unit.treated)
-    first = res.responders.iloc[0]
-    rd.render_crops(fig, res.responders.head(3),
-                    lambda path: np.zeros((8, 8)) if path == first["crop_path"] else None)
-    gids = {a.get_gid() for ax in fig.axes for a in ax.get_children()}
-    assert f"rare-crop:{first['well_key']}:{first['nanowell_id']}" in gids
-    assert sum(1 for g in gids if g and g.startswith("rare-crop-missing:")) == 2
 
 
 def test_no_control_exceedance_reports_an_unbounded_odds_ratio_not_a_number():

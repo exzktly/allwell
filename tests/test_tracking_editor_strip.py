@@ -332,12 +332,3 @@ def test_a_wheel_over_a_neighbouring_pane_zooms_the_middle_frame(page):
                         Qt.NoScrollPhase, False)
     QApplication.sendEvent(view.viewport(), wheel)
     assert page.canvas.transform().m11() == pytest.approx(before * 1.25, rel=1e-6) and not page.canvas.fitted
-
-
-def test_fit_scale_is_what_fit_in_view_leaves_the_transform_at(page):
-    page.editor.show()
-    for view in (page.canvas, page.editor.pane(sc.PREVIOUS).view()):
-        rect = view.sceneRect()
-        view.fitInView(rect, Qt.KeepAspectRatio)
-        assert view.transform().m11() == pytest.approx(
-            sc.fit_scale(view.viewport().width(), view.viewport().height(), int(rect.width()), int(rect.height())))

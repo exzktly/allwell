@@ -18,6 +18,7 @@ import json
 import threading
 
 import pytest
+from review.core.selection_controller import sel_add
 
 pytestmark = pytest.mark.slow
 
@@ -252,7 +253,7 @@ def test_the_report_does_not_call_a_figure_drawn_while_the_plots_are_held(
     app = viewer_app
     ctx = app._ctx
     app._load_path(mini_dataset)
-    assert app._sel_add(name="P", wells=["A01", "A02"], source="user")
+    assert sel_add(app._ctx, name="P", wells=["A01", "A02"], source="user")
     app._notebook.setCurrentByName("Bar Plots")
     card = ctx.runtime.saved_plots.cards_by_tab["Bar Plots"]
     card.saveFigureToGallery()

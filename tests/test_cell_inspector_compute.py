@@ -69,7 +69,7 @@ def test_a_stored_plane_numbers_are_the_acquisitions_not_the_pages():
 def test_the_mesh_is_drawn_at_the_voxel_spacing_not_one_unit_a_voxel():
     d = fx.cell(planes=(1, 2, 3, 4))                                # 4 planes of 2.0 µm
     mesh = ic.mesh_of(d.mask, d.um_per_px, d.um_per_plane)
-    z, y, x = ic.mesh_extent(mesh)
+    z, y, x = (float(v) for v in mesh.verts.max(axis=0) - mesh.verts.min(axis=0))
     assert mesh.known
     assert z == pytest.approx(4 * 2.0, abs=2.0)                     # within one voxel of planes x µm per plane
     assert z > 2.0 * y / 3.0                                        # rules out spacing (1, 1, 1): z would be about 4, a third of that

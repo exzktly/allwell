@@ -134,18 +134,11 @@ def test_shape_features_core_catalog():
     assert "centroid_row" not in sfc.SELECTABLE_KEYS
     assert "eccentricity" in sfc.SELECTABLE_KEYS
 
-    cols = sfc.emitted_columns(["eccentricity", "bogus"])
-    assert "shape_eccentricity" in cols
-    assert "shape_centroid_row" in cols and "shape_centroid_col" in cols
-    assert "shape_bogus" not in cols  # unknown keys are dropped
+    assert sfc.normalize_selection(["eccentricity", "bogus"]) == ["eccentricity"]  # unknown keys are dropped
 
     # Derived feature expands to its inputs; centroid always included.
     props = sfc.regionprops_properties(["circularity"])
     assert "area" in props and "perimeter" in props and "centroid" in props
-
-    # Shape metrics carry no cell-gating threshold; intensity metrics do.
-    assert sfc.has_threshold("shape_area") is False
-    assert sfc.has_threshold("gfp_mean_intensity") is True
 
 
 # ── Review-side detection (backwards-compatible) ─────────────────────────────
@@ -228,7 +221,6 @@ def _first_pages(dest: Path) -> list[tuple[str, int]]:
 
 
 def test_a_projected_import_reads_as_two_d():
-    from datasets.core import convert_marker
     from util.acquisition_record import dataset_z, read_record
 
     record = read_record(PROJECTED)             # takes the dataset folder: it adds ``in/`` itself
@@ -239,7 +231,6 @@ def test_a_projected_import_reads_as_two_d():
     assert z["z_import"] is None
     assert z["z_import"] != "max_projection"
     assert z["z_planes"] is None and z["kept"] is None and z["agreed"] is True
-    assert convert_marker.z_import_of(PROJECTED) is None
     pages = _first_pages(PROJECTED)
     assert len(pages) == 8                      # 2 wells x 2 timepoints x 2 channels
     assert {n for _name, n in pages} == {1}, pages

@@ -11,6 +11,7 @@ focus-out sends, and the file ``pipeline_info.json`` the edit has to reach.
 
 from __future__ import annotations
 
+from core.worker_bridge import stop_runtime_callable
 import json
 import types
 
@@ -76,7 +77,7 @@ def _gating_over(qtbot, tmp_path, monkeypatch, *, volume: bool):
         progress_jobs, "run_in_background",
         lambda _ctx, *, work, on_done, **_kw: on_done(work(lambda *_a, **_k: None)))
     yield ctx, data_dir
-    progress_jobs.stop_jobs(ctx)
+    stop_runtime_callable(ctx.runtime, "jobs", "stop")
 
 
 def _saved_block(data_dir) -> dict:

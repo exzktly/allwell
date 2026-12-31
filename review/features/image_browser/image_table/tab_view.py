@@ -157,15 +157,6 @@ def show_the_table(scroll: QScrollArea, heading: QWidget) -> None:
     scroll.verticalScrollBar().setValue(max(0, top - theme.Spacing.xs))
 
 
-def toggle_style_panel(ctx) -> None:
-    """What the page's **Style** button does: open the inspector on the table's
-    Appearance tab (spacing, label fonts, scale bar, cell labels), or close it."""
-    from review.core import inspector_panels
-    button = ctx.widgets.get_or_none("_image_table_style_btn")
-    if button is not None:
-        inspector_panels.press(button)
-
-
 class _GridRows:
     """The style page's rows: a caption in the first column (the control's own tip on it), the control in the second;
     a control that labels itself (a switch) spans both. Captions of the page's sections are ``cap`` rows. A host with

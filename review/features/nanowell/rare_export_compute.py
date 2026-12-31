@@ -505,17 +505,6 @@ def unit_text(result, unit) -> dict:
             "caveats": caveats(unit, params, result.prepared.value_label)}
 
 
-def verdict_lines(result, units=None) -> list[str]:
-    """The figure's text for each treatment as flat lines: its headline, the tests, then each caveat marked ⚠. The
-    full report is :func:`report_lines`, which the page shows under the figure (Details)."""
-    chosen = result.units if units is None else result.units[:units]
-    lines = []
-    for unit in chosen:
-        text = unit_text(result, unit)
-        lines += [text["headline"], *text["lines"], *[f"⚠ {c}" for c in text["caveats"]]]
-    return lines
-
-
 #: The Rare responders figure's test rows, in order: ``(key, name, role, what it asks)``. Each row of the figure holds
 #: the plots of one test only, headed by these words, so a reader always knows which test a plot belongs to and
 #: whether it decides the verdict. The pooled shape test is the one that treats every nanowell as independent: its p

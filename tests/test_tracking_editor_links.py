@@ -470,9 +470,13 @@ def test_two_lost_cells_are_counted_and_named_and_a_jump_across_frames_says_only
 
 
 def test_auto_advance_calls_the_next_child_a_daughter_when_the_linked_cell_has_divided(page):
-    assert page.tools.nav.auto_advance_button().toolTip() == (
-        "After a Link is saved, step to the next frame and pick the cell linked to the linked cell there as the next child, "
-        "if there is exactly one. Off when the window opens.")
+    switch = page.tools.nav.auto_advance_button()
+    tip = ("After a Link is saved, step to the next frame and pick the cell it continues as there, if there is exactly one. "
+           "Off when the window opens.")
+    assert switch.toolTip() == tip
+    for on in (True, False):                                       # a toggle rewrites the tooltip from the control's spec
+        page.qtbot.mouseClick(switch, Qt.LeftButton)
+        assert switch.isChecked() is on and switch.toolTip() == tip
     pick_child(page, 6, 30, 12)                                    # cell 4 at index 6 ...
     at_strip(page, 4)
     page.cell(20, 12)                                              # ... is given cell 3 at index 4 as its parent,

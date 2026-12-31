@@ -110,7 +110,7 @@ OPEN_KEY = "tracking/editor_inspector_open"
 FOOTER_NAME = "TrackEditorInspectorFooter"
 INSPECTOR_NAME, CHIP_NAME = "TrackEditorInspector", "TrackEditorInspectorLink"
 NEXT_NAME, SUMMARY_NAME = "InspectorNext", "InspectorSummary"
-COPY_NAME, MORE_NAME = "TrackEditorInspectorCopy", "TrackEditorInspectorMore"
+COPY_NAME = "TrackEditorInspectorCopy"
 COUNT_PREFIX, UNDO_PREFIX, CHIP_PREFIX, LOST_PREFIX = "InspectorCount_", "InspectorUndo_", "InspectorChip_", "InspectorLost_"
 #: The name over each picked cell's block of rows in the two-cell view: ``InspectorPairHead_<label>`` (row U82).
 PAIR_HEAD_PREFIX = "InspectorPairHead_"
@@ -341,8 +341,7 @@ class CellInspector(QWidget):
         return list(self._sections.values())
 
     def more_section(self) -> CollapsibleSection | None:
-        found = self.findChildren(CollapsibleSection, MORE_NAME)
-        return found[0] if found else None
+        return self._sections.get(MORE_TITLE)
 
     def link_chip(self) -> LinkStateChip | None:
         found = self.findChildren(LinkStateChip, CHIP_NAME)
@@ -407,15 +406,13 @@ class CellInspector(QWidget):
         label.setWordWrap(wrap)
         return label
 
-    def _section(self, lay: QVBoxLayout, title: str, *, name: str = "") -> QGridLayout:
+    def _section(self, lay: QVBoxLayout, title: str) -> QGridLayout:
         """A section of the Properties panel's kind (a fold on a card, ranked below the header), and its label / value grid,
         the Properties panel's own (``dock_grid``). It keeps the fold a person gave it across a redraw; the per-channel
         statistics start folded. Folded, its header shows what it holds in the help role, at the right, as a Properties
         section's preview does (:func:`.inspector_compute.section_summaries`)."""
         expanded = self._more_open if title == MORE_TITLE else title not in self._folded
         section = CollapsibleSection(title, expanded=expanded, animated=False, level=GROUP)
-        if name:
-            section.setObjectName(name)
         words = self._summaries.get(title, "")
         if words:
             preview = ElidedLabel(words)                        # a long line is cut, never widening the column
@@ -550,7 +547,7 @@ class CellInspector(QWidget):
         for note in cell.notes:
             self._full(grid, self._label(note, "help", wrap=True))
         if cell.more:
-            grid = self._section(lay, MORE_TITLE, name=MORE_NAME)
+            grid = self._section(lay, MORE_TITLE)
             for m in cell.more:
                 self._row(grid, m.name, self._value(m.name, m.value, m.reason))
 

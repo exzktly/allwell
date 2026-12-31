@@ -212,11 +212,13 @@ class PaneMarks:
 
 
 def pending_marks(parent: tuple, child: tuple, former: tuple | None,
-                  timepoints: dict[str, str | None]) -> dict[str, PaneMarks]:
+                  timepoints: dict[str, str | None], divides: bool = False) -> dict[str, PaneMarks]:
     """The :class:`PaneMarks` of each pane (*timepoints* maps a side to the timepoint its pane shows, ``None`` for a blank)
     for a Link of *child* to *parent* that would cut the child's link to *former*; cells are ``(fov, timepoint, label)``.
     A pane holding the parent shows it as the target and the cut parent dashed; a pane holding the child shows it as the
-    target."""
+    target. The words are *parent* and *daughter* only when the link would leave *parent* divided (*divides*,
+    ``editor_tools_compute.LinkPlan.divides``), else *cell*."""
+    before, after = ("parent", "daughter") if divides else ("cell", "cell")
     out: dict[str, PaneMarks] = {}
     for side, tp in timepoints.items():
         if tp is None:
@@ -224,15 +226,17 @@ def pending_marks(parent: tuple, child: tuple, former: tuple | None,
         cut = (former[2],) if former is not None and former[1] == tp else ()
         if parent[1] == tp:
             if cut:
-                words = f"parent {former[2]} → {parent[2]} (pending)"
+                words = f"{before} {former[2]} → {parent[2]} (pending)"
             elif former is not None:
-                words = f"parent {parent[2]} (pending, replacing cell {former[2]} at {former[1]})"
+                words = f"{before} {parent[2]} (pending, replacing cell {former[2]} at {former[1]})"
             else:
-                words = f"parent {parent[2]} (pending)"
+                words = f"{before} {parent[2]} (pending)"
             out[side] = PaneMarks((parent[2],), cut, words)
         elif child[1] == tp:
-            was = f"parent {former[2]} → {parent[2]}" if former is not None else f"parent {parent[2]}"
-            out[side] = PaneMarks((child[2],), cut, f"daughter {child[2]} (pending: {was})")
+            named = f"{former[2]} → {parent[2]}" if former is not None else f"{before} {parent[2]}"
+            if former is not None and divides:
+                named = f"parent {named}"
+            out[side] = PaneMarks((child[2],), cut, f"{after} {child[2]} (pending: {named})")
     return out
 
 

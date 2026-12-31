@@ -86,19 +86,35 @@ TIMES = {sc.PREVIOUS: "t3", sc.NEXT: "t5"}
 def test_a_link_from_a_cell_of_the_previous_frame_marks_the_new_parent_as_target_and_the_old_one_as_cut():
     # cell 3 at t4 (parent 2) is to be linked to cell 1 at t3
     marks = sc.pending_marks(("001", "t3", 1), ("001", "t4", 3), ("001", "t3", 2), TIMES)
-    assert marks[sc.PREVIOUS] == sc.PaneMarks((1,), (2,), "parent 2 → 1 (pending)")
+    assert marks[sc.PREVIOUS] == sc.PaneMarks((1,), (2,), "cell 2 → 1 (pending)")
     assert sc.NEXT not in marks
+    divided = sc.pending_marks(("001", "t3", 1), ("001", "t4", 3), ("001", "t3", 2), TIMES, divides=True)
+    assert divided[sc.PREVIOUS].words == "parent 2 → 1 (pending)"
 
 
 def test_a_click_in_the_next_pane_marks_the_daughter_and_says_which_parent_it_would_leave():
     # cell 3 at t4 is the parent; the clicked cell 9 at t5 (parent 8 at t4) becomes its daughter
     marks = sc.pending_marks(("001", "t4", 3), ("001", "t5", 9), ("001", "t4", 8), TIMES)
-    assert marks == {sc.NEXT: sc.PaneMarks((9,), (), "daughter 9 (pending: parent 8 → 3)")}
+    assert marks == {sc.NEXT: sc.PaneMarks((9,), (), "cell 9 (pending: 8 → 3)")}
+    divided = sc.pending_marks(("001", "t4", 3), ("001", "t5", 9), ("001", "t4", 8), TIMES, divides=True)
+    assert divided[sc.NEXT].words == "daughter 9 (pending: parent 8 → 3)"
 
 
 def test_a_former_parent_two_frames_back_is_named_in_words_because_no_pane_shows_it():
     marks = sc.pending_marks(("001", "t3", 1), ("001", "t4", 3), ("001", "t2", 7), TIMES)
-    assert marks[sc.PREVIOUS] == sc.PaneMarks((1,), (), "parent 1 (pending, replacing cell 7 at t2)")
+    assert marks[sc.PREVIOUS] == sc.PaneMarks((1,), (), "cell 1 (pending, replacing cell 7 at t2)")
+    assert sc.pending_marks(("001", "t3", 1), ("001", "t4", 3), ("001", "t2", 7), TIMES, divides=True)[sc.PREVIOUS].words == (
+        "parent 1 (pending, replacing cell 7 at t2)")
+
+
+@pytest.mark.parametrize("divides, previous, following", [
+    (False, "cell 1 (pending)", "cell 9 (pending: cell 3)"),
+    (True, "parent 1 (pending)", "daughter 9 (pending: parent 3)"),
+])
+def test_a_waiting_link_that_cuts_nothing_names_parents_only_at_a_division(divides, previous, following):
+    before = sc.pending_marks(("001", "t3", 1), ("001", "t4", 3), None, TIMES, divides=divides)
+    after = sc.pending_marks(("001", "t4", 3), ("001", "t5", 9), None, TIMES, divides=divides)
+    assert (before[sc.PREVIOUS].words, after[sc.NEXT].words) == (previous, following)
 
 
 def test_a_blank_pane_marks_nothing_and_the_caption_carries_the_words():

@@ -199,6 +199,9 @@ def test_a_cells_page_fits_the_column_with_its_sections_open_folded_and_with_a_l
     try:
         inspector = rig.inspector
         state = rig.pick(3, 7)
+        # the style sheet draws a section by its object name, so none may have one of its own
+        assert {s.objectName() for s in inspector.sections()} == {"CollapsibleSection"}
+        assert inspector.more_section().titleText() == view.MORE_TITLE
         inspector._scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOn)    # the narrowest the viewport gets
         assert inspector.width() == theme.Metrics.cell_inspector_w
 

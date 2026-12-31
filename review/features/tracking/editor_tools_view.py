@@ -93,6 +93,7 @@ class _Pending:
     target: tuple[str, str, int]
     frame: str | None
     former: tuple[str, str, int] | None = None
+    divides: bool = False                         # the parent would have divided once the link is made
 
 
 def _rgba(mask: np.ndarray, ink: str, alpha: int) -> np.ndarray:
@@ -738,7 +739,7 @@ class EditorTools:
             self._report(tc.third_daughter_refusal(parent, child, plan.third) if plan.third else refused, hc.REFUSED)
             return False
         if plan.cuts and not confirmed:
-            self._set_pending(_Pending(parent, child, clicked, self._editor.shown_timepoint(), plan.former))
+            self._set_pending(_Pending(parent, child, clicked, self._editor.shown_timepoint(), plan.former, plan.divides))
             self._say(tc.override_prompt(parent, child, plan.former))
             return False
         if not self._commit(tc.TRACK, ops, tc.link_words(parent, child, plan.former, plan.divides)):

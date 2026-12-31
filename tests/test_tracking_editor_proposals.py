@@ -159,8 +159,8 @@ def test_a_waiting_override_named_by_a_ghost_marks_the_ghost_s_cell_in_the_previ
     click_cell(page, 3, 9)                                             # its dashed outline, at its place in the previous frame
     before = page.editor.pane(sc.PREVIOUS)
     assert page.tools.pending_link() is not None
-    assert before.marks() == sc.PaneMarks((9,), (2,), "parent 2 → 9 (pending)")
-    assert said(before) == f"Previous · {TP[3]} · parent 2 → 9 (pending)"
+    assert before.marks() == sc.PaneMarks((9,), (2,), "cell 2 → 9 (pending)")
+    assert said(before) == f"Previous · {TP[3]} · cell 2 → 9 (pending)"
     assert proposal_colours(before, 9) == {(SUCCESS, 255)} and proposal_colours(before, 2) == {(WARN, 255)}
     page.key(Qt.Key_Escape)
     assert before.marks() == sc.PaneMarks()

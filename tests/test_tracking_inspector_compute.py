@@ -233,6 +233,7 @@ def test_one_frame_on_is_the_next_in_acquisition_order_whatever_the_times_are_ap
     links["track_edited"] = False
     cell = ic.build_cell(1, "5h", times, FOV, links, states.NEITHER, {}, None, ())
     assert (cell.parent_name, cell.daughters_name) == ("Previous frame", "Next frame")
+    assert ic.track_ends(links, FOV, 1, times) == (ic.Chip("Starts 1h", "1h", 1), ic.Chip("Ends 24h", "24h", 1))
 
 
 def test_a_cell_whose_rows_are_still_being_read_says_so_and_shows_what_it_already_knows():

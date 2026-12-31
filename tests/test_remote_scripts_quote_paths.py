@@ -22,7 +22,7 @@ from services import (remote_batch_resume, remote_cache_gc, remote_conda, remote
                       remote_upload)
 from services.remote_commands import _remote_scratch_export
 from services.remote_config import _parse_entry
-from services.remote_transport import _remote_quote, guard_script
+from services.remote_transport import _remote_join, _remote_quote, guard_script
 
 #: A folder name with a space, a command separator and a command substitution.
 BAD = "/srv/lab data;touch pwned$(id)"
@@ -290,3 +290,7 @@ def test_the_listing_scripts_run_in_bash_and_find_the_files(monkeypatch, tmp_pat
     assert files == [f"{out}/measurements_A01.csv.gz"] and total == 1
     assert remote_fetch_tracks.wells_with_tracks_not_here(_HOST, remote_dir, tmp_path / "here") == ["A01"]
     assert sorted(tmp_path.rglob("*")) == before, "the folder's name was run by the shell"
+
+
+def test_a_joined_command_quotes_each_word():
+    assert _remote_join(["python", "~/a b/run.py", "$(x)"]) == """python "$HOME"'/a b/run.py' '$(x)'"""

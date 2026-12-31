@@ -19,7 +19,7 @@ check cannot follow alike, unless it is a row of ``UNQUOTED_ON_PURPOSE`` with th
 
 The second half asks whether that check notices: every quoting call in ``services/`` is taken away in turn, its argument
 put in its place, and the check must then fail. A call it does not notice is a row of ``HARMLESS_TO_LOSE`` with the
-reason nothing is lost to a remote shell. The test prints the counts (``ALLWELL_TEST_WORKERS=0`` shows them).
+reason nothing is lost to a remote shell. The test prints the counts (``ALLWELL_TEST_WORKERS=0`` and ``-s`` show them).
 
 **What it cannot see.**
 

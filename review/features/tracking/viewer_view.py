@@ -1351,7 +1351,6 @@ class TrackViewer(QWidget):
         figure = chosen(self.ctx).channel.lower()
         figure = next((c for c in offered if c.lower() == figure), "")
         match = self._matching()
-        self._show_match(match, figure)
         listed = [self._channel.itemData(i) for i in range(self._channel.count())] == offered
         if listed and keep and not (match and figure):
             return
@@ -1372,6 +1371,8 @@ class TrackViewer(QWidget):
         channel is read again, once; one that stays is left alone."""
         before = self._channel_name()
         self._refresh_channels()
+        f = chosen(self.ctx).channel.lower()
+        self._show_match(self._matching(), next((c for c in popup_channels(self.ctx) if c.lower() == f), ""))
         if self._channel_name() != before:
             self._on_choice()
 

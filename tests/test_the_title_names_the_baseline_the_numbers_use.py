@@ -19,6 +19,7 @@ from review.domain import fold_change as fc
 from review.data.metric_labels import EVENTS_LABEL, FRACTION_LABEL
 from review.domain import sample_variables as sv
 from review.domain.batch_models import BarGroup, ReplicateSet
+from review.domain.control_ref import ControlRef
 from review.features.agent._draw_values import READERS
 from review.features.barplot.renderer import redraw_bars
 from review.features.response.controller import redraw_response
@@ -157,6 +158,23 @@ def test_response_counts_the_property_it_draws(qtbot, tmp_path, monkeypatch):
         _values, title, words = _drawn(ctx, "Response Curves")
         assert _says(title, "vs 24 h (subtraction)"), title
         assert words.rstrip(")") == "fold change vs 24 h (subtraction"
+
+
+@pytest.mark.parametrize("tab", TABS)
+def test_baseline_first_against_a_control_counts_the_same_members(page, tab):
+    ctx = page(tab)
+    plot = ctx.state.plot
+    plain, _title, _words = _drawn(ctx, tab)
+    plot.fc_vs_control_on, plot.fc_control = True, ControlRef.for_replicate_set("ctl")
+    plot.fc_order = "t0_first"
+    plot.fc_op_t0 = "subtract"
+    _against(ctx, "24")
+    values, title, words = _drawn(ctx, tab)
+    # low less its own first point, over ctl less its value at that same timepoint
+    assert values["low", 48.0] == pytest.approx(
+        (plain["low", 48.0] - plain["low", 0.0]) / (plain["ctl", 48.0] - plain["ctl", 0.0]))
+    assert "first timepoint for 2 of 3" in " ".join(title.split()), title
+    assert "first timepoint for 2 of 3" in words, words
 
 
 @pytest.mark.parametrize("tab", TABS)

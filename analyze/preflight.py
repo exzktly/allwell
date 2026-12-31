@@ -63,6 +63,7 @@ from PySide6.QtWidgets import (
 
 from widgets.overflow_row import OverflowRow
 from ui import text_roles, theme
+from analyze.domain.run_options import uncorrected_sentence
 from services import run_journal
 from services.run_detect import DetectionError, add_detected_channels, resolve_detection
 from pipeline import completeness
@@ -164,7 +165,7 @@ class AnalyzePreflightMixin:
         col.addWidget(self._preflight_label)
 
         # One shared row, at the right (``widgets.overflow_row``): one line at any width.
-        row = OverflowRow(banner, right=True)
+        row = self._preflight_actions = OverflowRow(banner, right=True)
         row.setContentsMargins(0, theme.Spacing.xs, 0, 0)
         dismiss = buttons.default("Dismiss", row)
         dismiss.setToolTip(
@@ -217,6 +218,9 @@ class AnalyzePreflightMixin:
         self._preflight_prior_z: dict = {}
         #: Whether Review holds a focus cut the user set for this folder (read when it settles).
         self._preflight_focus_cut: bool = False
+        #: The sentence about ticked *Disable* boxes the strip last painted, repainted when the form changes it.
+        self._preflight_uncorrected_painted: str = ""
+        self._after_form_refresh(AnalyzePreflightMixin._sync_uncorrected_sentence)
         return banner
 
     # ── tier one: the journal, immediately ───────────────────────────────
@@ -254,9 +258,9 @@ class AnalyzePreflightMixin:
             self._preflight_headline_text = ""
             self._preflight_prior_z = {}
             self._preflight_focus_cut = False
-            banner.setVisible(False)
             self._hide_resume_banner()
-        self._preflight_dir = target
+            self._preflight_dir = target
+            self._render_preflight("")          # what the form itself says stays up while the folder is read
         self._preflight_timer.stop()
         if immediate:
             # Construction and end-of-run are single events, not a keystroke
@@ -294,15 +298,14 @@ class AnalyzePreflightMixin:
                 if self._form_state.input_dir.strip():
                     scope = self.UNRESOLVED
         self.refresh_resume_banner(current_output_dir=scope)
-        if not target or getattr(self, "_running", False):
-            banner.setVisible(False)
-            return
-        if self._preflight_dismissed and _same(self._preflight_dismissed, target):
-            banner.setVisible(False)
+        if not target or getattr(self, "_running", False) or self._preflight_folder_dismissed():
+            self._render_preflight("")
             return
         headline = self._preflight_headline(Path(target))
         if not headline:
-            banner.setVisible(False)
+            self._preflight_coverage = self._preflight_field_quality = ""
+            self._preflight_prior_z, self._preflight_focus_cut = {}, False
+            self._render_preflight("")
             return
         self._preflight_field_quality = _field_quality_line(Path(target))
         self._preflight_prior_z = read_prior_z_block(Path(target) / "pipeline_info.json")
@@ -372,20 +375,18 @@ class AnalyzePreflightMixin:
             head = f"The last run here started {when} and {ended}."
         return head + journal.tally()
 
-    def _preflight_is_wanted(self) -> bool:
-        """Whether the report may be on screen at all, right now.
-
-        Two states forbid it, and both are answers the user has already given:
-        a run is going, so the report describes a folder this run is in the
-        middle of making untrue (:meth:`suspend_preflight`); or they closed the
-        strip for this folder, and it must stay closed until they point
-        somewhere else.
-        """
-        if getattr(self, "_running", False):
-            return False
+    def _preflight_folder_dismissed(self) -> bool:
+        """Whether the user closed the folder's report, which must then stay closed until they point somewhere else. It
+        covers what the folder holds, not what the form's *Disable* boxes will do to the next run."""
         target = self._preflight_dir
         dismissed = getattr(self, "_preflight_dismissed", "")
-        return not (target and dismissed and _same(dismissed, target))
+        return bool(target and dismissed and _same(dismissed, target))
+
+    def _sync_uncorrected_sentence(self) -> None:
+        """Repaint the strip when the form changed which channels the run will leave uncorrected."""
+        if (getattr(self, "_preflight_banner", None) is not None
+                and uncorrected_sentence(self._form_state) != self._preflight_uncorrected_painted):
+            self._render_preflight(getattr(self, "_preflight_headline_text", ""))
 
     def _resume_card_covers(self, target: str) -> bool:
         """Whether the resume card is up, describing this same folder.
@@ -423,7 +424,8 @@ class AnalyzePreflightMixin:
         self._render_preflight(self._preflight_headline_text)
 
     def _render_preflight(self, headline: str) -> None:
-        """Paint the banner, coverage line included when one has arrived.
+        """Paint the banner: the channels the *Disable* boxes leave uncorrected, then what the folder holds (coverage
+        line included when one has arrived). The buttons belong to the folder's report and go with it.
 
         The visibility gates are asked here rather than by each caller because
         this is the only place the strip is shown, and the callers are not all
@@ -450,15 +452,20 @@ class AnalyzePreflightMixin:
         self._preflight_headline_text = headline
         self._preflight_suppressed = self._resume_card_covers(self._preflight_dir)
         head = "" if self._preflight_suppressed else headline
-        text = " ".join(p for p in (head, self._preflight_coverage, self._preflight_field_quality,
-                                    self._z_rescale_sentence()) if p)
+        folder = " ".join(p for p in (head, self._preflight_coverage, self._preflight_field_quality,
+                                      self._z_rescale_sentence()) if p)
+        if self._preflight_folder_dismissed():
+            folder = ""
         self._preflight_z_painted = self._z_rescale_sentence()
+        self._preflight_uncorrected_painted = uncorrected_sentence(self._form_state)
+        text = " ".join(p for p in (self._preflight_uncorrected_painted, folder) if p)
         self._preflight_label.setText(text)
+        self._preflight_actions.setVisible(bool(folder))
         # An empty report is not a report. With its account of the run
         # suppressed and no coverage line arrived yet, there is nothing in the
         # card but its buttons, and a bordered strip holding two buttons and no
         # sentence reads as a rendering fault. It comes up when the scan lands.
-        banner.setVisible(bool(text) and self._preflight_is_wanted())
+        banner.setVisible(bool(text) and not getattr(self, "_running", False))
 
     def _z_rescale_sentence(self) -> str:
         """The sentence that says the folder's saved settings were set on another intensity scale, or ``""``.
@@ -695,9 +702,7 @@ class AnalyzePreflightMixin:
     def _dismiss_preflight(self) -> None:
         """Stop reporting on this folder until the user points somewhere else."""
         self._preflight_dismissed = self._preflight_dir
-        banner = getattr(self, "_preflight_banner", None)
-        if banner is not None:
-            banner.setVisible(False)
+        self._render_preflight(getattr(self, "_preflight_headline_text", ""))
 
 
 # ── module-level helpers, kept out of the widget so they can be run ─────────

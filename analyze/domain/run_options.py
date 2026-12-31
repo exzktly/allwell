@@ -13,6 +13,7 @@ import json
 from pathlib import Path
 
 from analyze.domain.well_list import parse_well_list
+from util.channel_roles import LABELFREE_METHODS, quantified_channel_tokens
 from pipeline.output_policy import (
     PHASE_OUTPUT_COPY, PHASE_OUTPUT_REFERENCE, TOPHAT_DTYPE_FLOAT32, TOPHAT_DTYPE_SOURCE)
 
@@ -37,6 +38,40 @@ def correction_options(state, background_map: str) -> dict:
         return {"flatfield": "none", "background": "none", "background_well": "", "background_well_map": ""}
     return {"flatfield": state.flatfield, "background": state.background,
             "background_well": state.background_well.strip(), "background_well_map": background_map}
+
+
+def uncorrected_sentence(state) -> str:
+    """What the two *Disable* boxes will leave uncorrected in a run started from *state*, or ``""``.
+
+    The segmentation channel's box covers the copy cells are outlined from; the other channels' box covers the saved and
+    measured copy of every quantified channel, the segmentation channel's among them
+    (``process_microscopy._correct_image_group``). A phase channel is corrected by neither, so it is never named. With
+    both corrections from blank wells they are one step, so skipping it leaves out the flat-field too.
+    """
+    if state.nanowell_on or state.background == "none" or not (state.no_tophat_nir or state.no_tophat_fluor):
+        return ""
+    steps = "no background subtraction"
+    if state.flatfield == state.background == "empty_well":
+        steps += " and no flat-field"
+    method = state.seg_method or "stardist_nuclei"
+    phase = state.phase_token().lower()
+    nuclear = state.phase_token() if method in LABELFREE_METHODS else state.nuclear_token.strip() or "NIR"
+    cytoplasm = state.cytoplasm_token.strip() if method == "stardist_seeded_watershed_cell" else ""
+    saved = [t for t in quantified_channel_tokens(state.fluor_tokens(), nuclear_token=nuclear,
+                                                  segmentation_method=method, cytoplasm_token=cytoplasm)
+             if t.lower() != phase]
+    outline = f"the {nuclear} image" if nuclear.lower() != phase else ""
+    names = ", ".join(saved)
+    if state.auto_detect:       # the run reads its channels from the files, replacing the ones listed here
+        names, outline = "Every channel found in the input", "the segmentation channel's image"
+    elif state.add_detected_channels:
+        names += " and any channel added from the input"
+    sentences = []
+    if state.no_tophat_fluor and names:
+        sentences.append(f"{names} will be saved and measured with {steps}.")
+    if state.no_tophat_nir and outline:
+        sentences.append(f"Cells will be outlined from {outline} with {steps}.")
+    return " ".join(["Disable is ticked.", *sentences]) if sentences else ""
 
 
 def focus_cut_setting_json(state, z: dict) -> str | None:

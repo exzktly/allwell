@@ -1836,8 +1836,18 @@ follows the pixel size)"; a radius you typed is named by its flag,
 radius it scaled blank (so it scales again) and fills one it was given, and Home's
 Run parameters card shows a scaled radius as `297 px (60 µm, from the pixel size)`. The mesh tile is the radius divided by **Mesh tile ratio**
 (3): at 0.202 µm per pixel the 60 µm default is 297 px, a tile of about 99 px; with no pixel size recorded, 100 px gives about 33 px.
-Each channel has a **Disable** checkbox to skip background subtraction for that
-channel.
+Under every background method but **None** there are two **Disable** checkboxes to skip the background step: one
+beside the segmentation channel and one beside the other channels. They sit on the two radius rows; where the method
+takes no radius (**From blank well(s)** and **Field median**) the rows hold only the checkbox and are labelled
+**Segmentation channel** and **Other channels**. A box that is ticked applies to the run, and so does one that came with
+the settings of a loaded dataset or queued job, which the form shows ticked. To clear it, untick it.
+
+While a box is ticked, the strip above the form says which channels the run will leave uncorrected, before you press
+**Run**. It names the channels that will be saved and measured without background subtraction, and the image cells will
+be outlined from. It also says when the flat-field goes with them (see below). A **Phase** channel is never corrected
+and is not named. When the channels are read from the files at run time, the strip says so instead of naming them. The
+strip is up for this sentence even when the folder holds no earlier output, and **Dismiss**, which closes the folder's
+report, does not close it; unticking the box does.
 
 #### Combined empty-well correction (the special case)
 
@@ -1878,10 +1888,9 @@ the same in `pipeline_info.json`, under `field_quality` → `uncorrected` → `f
 
 With both corrections from blank wells they are one step, so an image whose background step is disabled gets neither.
 The segmentation channel is corrected twice: once for the image cells are segmented from, and once for the image that is
-saved and whose intensities are measured. The segmentation channel's **Disable** setting covers the first, the other
-channels' setting covers the second. The form does not show either setting when the background comes from blank wells, but
-one that was ticked under another background method, or that came with the settings of a loaded dataset, still applies. To
-clear it, choose a method that shows it (**Top-hat**, for example), untick it, and choose **From blank well(s)** again.
+saved and whose intensities are measured. The **Disable** box beside the segmentation channel covers the first, the one
+beside the other channels covers the second, the segmentation channel's saved image included. While the background comes
+from blank wells, a note under the two boxes says so.
 
 When only the segmentation channel's setting is on, the saved image is still corrected, and the channel is named as
 `NOT CORRECTED` only if the blank had no usable frame of it. The line says `SEGMENTATION INPUT:`, with the channel and

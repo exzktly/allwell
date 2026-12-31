@@ -1270,7 +1270,7 @@ def draw_grouped_bar_mode(
     _metric_key = ctx.state.channel.active_metric
     _thr_q = _threshold_words(ctx)
     # One set of words per panel: each panel's baseline is resolved on its own.
-    _fc_suffix, _frac_suffix, _n_suffix = (
+    _fc_suffix, _fc_suffix_frac, _fc_suffix_n = (
         _fc.fold_change_suffix_for(ctx, "bar", fallback=_fc.baseline_fallbacks(ctx, _fc.bar_baselines_used(items, panel)))
         + _rel_suffix(ctx) for panel in (_fc.PANEL_MEAN, _fc.PANEL_FRAC, _fc.PANEL_EVENTS))
     _tp_suffix = timepoint_title(target_ts, tp_str)
@@ -1286,17 +1286,17 @@ def draw_grouped_bar_mode(
     )
     ax_mean.set_ylabel(f"{_ch} {_metric_label}{_fc_suffix}", fontsize=theme.PlotType.small, labelpad=5)
     ax_frac.set_title(
-        f"{fraction_title(_metric_key)}{_frac_suffix}  —  {_tp_suffix}",
+        f"{fraction_title(_metric_key)}{_fc_suffix_frac}  —  {_tp_suffix}",
         color=tokens_for(ax_frac)[1], fontsize=theme.PlotType.body, fontweight="bold",
         pad=cluster_header_pad(items),
     )
     if ax_n is not None:
         fov_active = ctx.state.plot.use_fov_replicates
         if fov_active:
-            n_title = f"{events_per_fov_title(_metric_key, band_lbl)}{_n_suffix}  —  {_tp_suffix}"
+            n_title = f"{events_per_fov_title(_metric_key, band_lbl)}{_fc_suffix_n}  —  {_tp_suffix}"
             n_ylabel = "N(above)/FOV"
         else:
-            n_title = f"{events_total_title(_metric_key)}{_n_suffix}  —  {_tp_suffix}"
+            n_title = f"{events_total_title(_metric_key)}{_fc_suffix_n}  —  {_tp_suffix}"
             n_ylabel = "N(above)"
         ax_n.set_title(
             n_title, color=tokens_for(ax_n)[1], fontsize=theme.PlotType.body, fontweight="bold",

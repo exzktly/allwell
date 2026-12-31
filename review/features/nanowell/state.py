@@ -172,6 +172,9 @@ class NanowellState:
     well: str = ""                          # the well the Array view shows
     timepoint: str = ""                     # the Array view's timepoint; "" = the earliest
     selected_sites: list = field(default_factory=list)  # [[well, q, r]] or [] — one nanowell; not a plate selection
+    #: The nanowell Scatter's link asked for, while its well's table is read (``controller.settle_ask``): the inspector opens
+    #: on that one. Not saved: a selection a dataset was left with opens nothing when the page is shown.
+    site_asked: tuple | None = None
     control: str = ""                       # the group compared against on *Along x: Wells* ("" = none)
     #: The control the page chose by its name (``_rare_controller.guess_control``), "" once the user chooses one. Not
     #: saved: a guess is said on the figure each time it is made, never carried into a later session as a choice.

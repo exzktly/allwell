@@ -662,7 +662,7 @@ def test_the_state_round_trips_through_json_and_stores_exactly_the_settings():
     config = json.loads(json.dumps(st.to_config()))
     assert sorted(config) == sorted(f for f in TrackingState().__dataclass_fields__
                                     if f not in ("data", "hits", "drawn", "request", "bridge", "summary", "restored",
-                                                 "refocus", "narrow_drawn", "mask_request", "mask_latest",
+                                                 "refocus", "reveal_owed", "narrow_drawn", "mask_request", "mask_latest",
                                                  "mask_bridges",
                                                  # the film's Side views box and mode: the film opens without them
                                                  "film_side_views", "film_side_mode",
@@ -671,6 +671,14 @@ def test_the_state_round_trips_through_json_and_stores_exactly_the_settings():
     back = TrackingState.from_config(config)
     assert back.to_config() == st.to_config() and back.focus == ("B01", 9) and back.lineage == ("A01", 2)
     assert (back.data, back.hits, back.request, back.bridge) == (None, [], 0, None)
+
+
+def test_a_state_taken_from_a_saved_plot_owes_no_reveal():
+    from review.features.tracking.state import TrackingState
+
+    st = TrackingState(focus=("A01", 6), reveal_owed=True)
+    st.adopt(TrackingState(focus=("B01", 9)))
+    assert st.focus == ("B01", 9) and st.reveal_owed is False
 
 
 def test_a_config_with_unknown_missing_or_mistyped_values_falls_back_to_the_defaults():

@@ -127,7 +127,7 @@ def _update_preview_impl(ctx, well_label: str | None) -> None:
         well_lbl.setText(tok)
     ri_well_lbl = widgets.get_or_none("_review_image_well_lbl")
     if ri_well_lbl is not None:
-        ri_well_lbl.setText(tok)
+        ri_well_lbl.setText(f"Well {tok}")
 
     active_image_channel = ""
     try:

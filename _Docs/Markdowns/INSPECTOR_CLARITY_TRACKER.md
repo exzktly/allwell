@@ -44,10 +44,10 @@ States: `open`, `building`, `review`, `done` (with evidence), `held` (waits for 
 | Id | Item | Files | Depends | State | Evidence |
 |---|---|---|---|---|---|
 | T0 | The Lineage list said "Of the focused track" with nothing focused, and went out of sight with the Data tab | `review/features/tracking/` | — | done | Commit `e364168`: `tests/test_tracking_lineage.py::test_the_row_stays_on_screen_while_the_track_viewer_has_the_inspector` and `::test_the_lineage_control_lists_the_lineages_and_shows_the_one_drawn` |
-| T1 | Detail is emptied by visiting another page while its thing is still picked | `inspector_service.py`, tracking `controller.py`, nanowell `tab_view.py`, `cell_viewer_view.py` | — | building | |
-| T2 | An empty Detail tab gives a wrong reason and no help | `inspector_service.py`, `band_fixed_actions.py`, `cell_inspector/controller.py`, `viewer_view.py`, and the tab builders of Tracking, Scatter Plot and Nanowells | T1 | open | |
+| T1 | Detail is emptied by visiting another page while its thing is still picked | `inspector_service.py`, tracking `controller.py`, nanowell `tab_view.py`, `cell_viewer_view.py` | — | done | Branch `inspector-t1` up to its last commit, `A nanowell of a well not read never opens another one's detail`: `tests/test_inspector_hosts.py` (a pick stays with its page), `tests/test_nanowell_page_on_a_phone.py` (every case of `settle_ask`'s table) and `tests/test_tracking_pick_split_view_app.py` |
+| T2 | An empty Detail tab gives a wrong reason and no help | `inspector_service.py`, `band_fixed_actions.py`, `cell_inspector/controller.py`, `viewer_view.py`, and the tab builders of Tracking, Scatter Plot and Nanowells | T1 | building | |
 | T3 | Nothing says that Data is about the whole figure and Detail about one thing | `widgets/inspector.py`, `inspector_service.py` | T2 | open | |
-| T4 | Scatter Plot's Detail is wider than the inspector and is cut off | `cell_viewer_view.py` | T1 | open | |
+| T4 | Scatter Plot's Detail is wider than the inspector and is cut off | `cell_viewer_view.py` | T1 | done | Commits `ab358eb`, `937b11e` and `b303e3f`: `tests/test_scatter_cell_popup.py` (the least width, the picture's shape at every width from 280 to 400 px and back, each control driven, Tab's order) |
 | T5 | "Channel" means the measured channel in Data and the picture's in Detail | `cell_viewer_view.py`, `viewer_view.py` | T2, T4 | open | |
 | T6 | One cell carries two "#" numbers, a track's and a nucleus's | `focus_state.py`, `cell_viewer_view.py`, `viewer_view.py` | T5 | open | |
 | T7 | The Data tab opens with ACTIONS above every setting | `control_band_form.py` | — | done | Commit `3928f94`, merged in `488ab9d`: `tests/test_control_band_form.py::test_the_form_is_the_data_tab_panel_rows_are_rows_and_a_tab_s_root_is_not_in_it` and `::test_a_page_of_actions_alone_starts_at_the_top_and_one_of_none_has_no_heading`; the first fails with the old order, the second with an empty section left showing |
@@ -55,23 +55,23 @@ States: `open`, `building`, `review`, `done` (with evidence), `held` (waits for 
 | T9 | The track viewer's brightness is far from the picture it changes | `_viewer_phone.py` | — | done | Commits `d62b02a` and `af44062`: `tests/test_tracking_viewer.py::test_the_brightness_is_under_the_legend_at_a_desk_and_under_the_filmstrip_on_a_phone`, `::test_tab_order_follows_what_is_seen_at_a_desk_and_on_a_phone` and `tests/test_zstack_tracking_film_side_views.py::test_the_z_bar_and_side_views_fall_under_the_scrubber_for_the_eye_and_for_tab` |
 | T10 | "Color & split" and "Fold change" show no value when off | `group_by_controller.py`, `fold_change_controls_view.py` | — | done | Commits up to `aa7bbfc`: `tests/test_a_row_that_is_off_says_so.py`, among them `::test_the_row_names_the_baseline_the_numbers_use` and `::test_what_the_row_of_the_narrowest_inspector_shows_whole`; `tests/test_control_band_form.py::test_a_panel_row_s_long_value_asks_for_no_width` |
 | T11 | "Timepoints" is a boxed button among list rows | `control_band_form.py` | T7 | done | Commit `efe0340`: `tests/test_timepoints_is_a_list_row.py`, 16 cases on the four pages; all fail with the property removed |
-| T12 | Labels that say nothing: "Viz", Nanowells' "Settings", a bare "A01" | spatial `controls.py`, nanowell `tab_view.py`, review_image `renderer.py` | T2 | open | |
-| T13 | Tracking's settings are not grouped by what they affect | `control_band_form.py`, `ui/controls/build.py`, tracking `controls.py`, `list_row.py` | T11 | building | |
-| T14 | On Cells, two panels describe one cell and call the next frame a daughter | `inspector_compute.py`, `editor_inspector_view.py` | — | building | |
+| T12 | Labels that say nothing: "Viz", Nanowells' "Settings", a bare "A01" | spatial `controls.py`, nanowell `tab_view.py`, review_image `renderer.py` | T2 | done | Commits `0fb04e9`, `4ec7d8e` and `69c8a35`; the Nanowells page is named *Subset & baseline*, because the brief's longer name took three lines on a phone: `tests/test_spatial_controls_are_specs.py::test_the_visualisation_picker_is_captioned_plot_type`, `tests/test_segmentation_controls_are_specs.py::test_the_band_says_the_well_on_show_is_a_well`, `tests/test_nanowell_display_page.py::test_the_data_tab_is_the_band_and_its_data_page_row_opens_the_data_page` |
+| T13 | Tracking's settings are not grouped by what they affect | `control_band_form.py`, `ui/controls/build.py`, tracking `controls.py`, `list_row.py` | T11 | done | Commits `aeb676c`, `d4d31a4`, `b7bf860`, `f5236eb`, `83b5ff3`, `cf30194` and `39d04a4`: `tests/test_tracking_settings_headings.py`, `tests/test_a_focused_list_row_shows_a_ring.py`, and in `tests/test_inspector_hosts.py` the tests of where the focus goes when a page is shown over another |
+| T14 | On Cells, two panels describe one cell and call the next frame a daughter | `inspector_compute.py`, `editor_inspector_view.py` | — | done | Commits `f7572a7`, `a89d36f` and `0411d8a`: `tests/test_tracking_inspector_compute.py::test_a_link_is_named_for_what_it_is_a_frame_of_the_same_track_or_a_division`, `tests/test_tracking_strip_proposal_compute.py::test_a_relative_is_a_parent_or_a_daughter_only_across_a_division`, `::test_a_waiting_link_that_cuts_nothing_names_parents_only_at_a_division` and `tests/test_tracking_editor_inspector_look.py::test_a_cells_page_fits_the_column_with_its_sections_open_folded_and_with_a_long_status` |
 | T15 | Segmentation rings the clicked cell but Detail stays empty on an ordinary run | `cell_viewer_view.py` (moved), image_browser `_navigate.py` and `controller.py` | T2, T6 | open | |
 | T16 | The track viewer is one long ungrouped stack | `viewer_view.py`, `_viewer_phone.py` | T5, T6, T8, T9 | open | |
 | T17 | The cell viewer and the track viewer each build their own brightness row | the moved cell viewer, `viewer_view.py` | T15, T16 | open | |
 | T18 | No way to make the picture follow the figure's channel | `viewer_view.py`, tracking `state.py` | T17 | open | |
 | T19 | Rename the tabs to Figure / Style / Track, Cell or Nanowell | — | — | declined | It excludes T3, which keeps the names and says what each affects. The expert preferred that: names that differ by page undo the documented rule that the tabs are the same on every page (README, *The inspector*) |
 | T20 | Statistics has no inspector, so its controls stand in the top row | `review/features/stats/` | — | declined | The user ruled on 2026-12-30 that Statistics keeps its controls in the top row; the reason is in its brief |
-| T22 | Fold change can name a baseline timepoint its numbers did not use | `domain/fold_change.py`, `fold_change_specs.py`, `fold_change_controls_view.py` | T10 | building | |
+| T22 | Fold change can name a baseline timepoint its numbers did not use | `domain/fold_change.py`, `fold_change_specs.py`, `fold_change_controls_view.py` | T10 | review | |
 | T21 | Reconcile: every finding against the tree, the page tour, the documents | documents | T3, T7, T10, T12, T13, T14, T18, T22 | open | |
 
 ## Running the rows in parallel
 
 For the coordinator. These are CLAUDE.md §6.1 to §6.4 applied to this tracker.
 
-**How many.** Three workers at once, on Sonnet, as the user asked. When one reports, the next row whose `Depends` are met starts in the same turn. A verification
+**How many.** At most five agents at once, workers and reviewers together: the user lowered it on 2026-12-31 to save quota. Workers are on Sonnet, reviewers on Opus. When one reports, the next row whose `Depends` are met starts in the same turn. A verification
 run of merged rows does not hold up the next row.
 
 **Order.** The rows of a wave share no code file, so they can be built side by side. A row need not wait for its whole wave, only for its own `Depends`. A row
@@ -123,6 +123,9 @@ names a row's branch once it is there. Until then the row's work is only in the 
 | T11 | `.claude/worktrees/t11`, `inspector-t11` | `wip/inspector-t11-handoff` |
 | T13 | `.claude/worktrees/t13`, `inspector-t13` | `wip/inspector-t13-handoff` |
 | T22 | `.claude/worktrees/t22`, `inspector-t22` | `wip/inspector-t22-handoff` |
+| T2 | `.claude/worktrees/t2`, `inspector-t2` (from T1's unmerged head) | `wip/inspector-t2-handoff` |
+| T4 | `.claude/worktrees/t4`, `inspector-t4` (from T1's unmerged head) | `wip/inspector-t4-handoff` |
+| T12 | `.claude/worktrees/t12`, `inspector-t12` (from the integration branch: it shares one file with T2, in another place) | `wip/inspector-t12-handoff` |
 | T14 | `.claude/worktrees/t14`, `inspector-t14` | `wip/inspector-t14-handoff` |
 
 ## Handing out a row
@@ -217,9 +220,10 @@ untrue on Tracking, Scatter Plot and Nanowells, where a click fills it, and Deta
 1. `inspector_service.set_detail_hint(leaf, text)`: a page declares what fills its Detail tab. Each feature calls it from the
    module that builds its page, so a build without the feature declares nothing. Use the page's name as `current_leaf`
    returns it. The texts:
-   - Tracking: `No track selected. Click a line, branch, cell or table row to see its images.`
-   - Scatter Plot: `No cell selected. Click a point to see its cell.`
-   - Nanowells: `No nanowell selected. Click one on the array to see its cells.`
+   - Tracking: `No track selected. Click a line, branch, point, cell or table row to see its images.`
+   - Scatter Plot: `Click a point to see its cell.` (a cell focused on another page can be ringed here, so it does not say none is selected)
+   - Nanowells: `No nanowell selected. Click one on Distribution, Array or Extremes to see its cells.`
+   A hint is offered only while the page draws something that can be clicked.
 2. On a page with a hint and nothing picked, Detail is enabled and shows the hint: a word-wrapped `QLabel` with
    `textRole` = `help`, made by the service. `clear_detail` puts it back.
 3. The hint is not a pick. Add `picked_detail(ctx)`, which returns the Detail widget or `None` when that is the hint, and use it
@@ -425,6 +429,10 @@ the displacement panel. Nothing separates "what is measured" from "which tracks 
 **Done when.** A focused list row's pixels differ from an unfocused one's, in a test. For each of the six views, the headings and controls top to bottom are asserted by reading the built form. The figure's own axis labels
 and captions that say "lag" are left as they are, and the README explains the term once.
 
+**Decided after its first review (2026-12-31).** The two displacement settings read `Shortest for displacement` and `Displacement up to`, not the words above: the row above the plot has no headings, so
+`Shortest track used` stood unexplained beside `Shortest track`, and "gap" already means missing time on this page. The headings follow the row's order. The track film's *Show* gets a
+heading of its own, `Track film`.
+
 ### T14 — One cell, two panels, no contradiction
 
 **Problem.** On Tracking's Cells view the pane beside the picture ("Cell 3") and the inspector's Detail ("Track #6") both describe the clicked cell. Under
@@ -458,7 +466,8 @@ whole-volume runs have a cell inspector (`can_inspect` in `review/features/cell_
    empty background, changing field, timepoint or well clears it. On a whole-volume run nothing changes.
 3. *Show in Segmentation* is not offered there, since the user is already on it.
 4. Declare the hint (T2) for Segmentation: `No cell selected. Click a cell to see it here.` On a whole-volume run use the text that matches how its inspector is opened
-   (a right-click: `inspect_on_right_click` in `_navigate.py`).
+   (a right-click: `inspect_on_right_click` in `_navigate.py`). Do the same for Cell Browser, whose *Inspect cell* fills Detail on a whole-volume run
+   while its greyed tooltip says nothing opens there.
 5. Reading the cell's images stays off the UI thread, as the class already does it.
 
 **Done when.** A real mouse click on the picture fills Detail with that nucleus, a second click on another replaces it, a slow load that finishes after the second click is
@@ -488,6 +497,8 @@ the 280 px minimum; phone tests stay green with touch-sized headers.
 **Build.** One widget, `review/core/brightness_row.py`: a sentence, the range slider, "min", "max", **Auto**. Signals for a drag, a commit (typing or letting go) and Auto. It holds
 no rule about *which* window applies: the cell viewer's is shared per channel with the Image Table, the track viewer's is one range for the whole track. Both viewers use it and keep their own
 rule and sentence. Delete the two copies.
+
+On a phone held sideways the picture and its slider cannot be seen together (225 px are visible; the picture alone is up to 300): with the row shared, make both fit there, in a `*_phone.py` beside the view.
 
 **Done when.** The existing brightness tests of both viewers pass unchanged except for widget lookups; invalid typing (text, max below min) restores the range in force in both; searching
 `review/features/tracking/viewer_view.py` and the cell viewer finds no `RangeSlider`. If another viewer builds the same row, name it in the report and leave it.
@@ -548,4 +559,8 @@ For the coordinator, not a worker. Check each finding against the running app an
 2. `scripts/test.sh tests/test_every_page_renders.py -m ""`: every page on every screen, about 87 minutes.
 3. The whole fast lane once, `ALLWELL_FULL_LANE=1 scripts/test.sh`.
 4. Read README *The inspector* and ARCHITECTURE's inspector section from top to bottom as one text: nine rows edited them separately.
-5. Delete this file in the pull request that closes the last row, and say so in its description.
+5. Settle with the user what was found on the way and is older than these rows, none of it built: in Split View with both Scatter Plot and Nanowells open, Scatter's link to a
+   nanowell opens nothing and says the build has no Nanowells page (`show_nanowell` in `_plot_links.py`: a page in Split View is not in the notebook); there too, the first click on
+   Distribution in the pane not in use only changes pane; Batch Export's bar figure may ignore the chosen baseline (T22's review measures it).
+   `test_nanowell_page_app.py::test_group_by_and_colour_by_are_one_setting_on_the_page_and_the_plotting_band` fails now and then with and without T1 (a legend label wraps); make it steady.
+6. Delete this file in the pull request that closes the last row, and say so in its description.

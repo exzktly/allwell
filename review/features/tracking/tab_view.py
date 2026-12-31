@@ -108,7 +108,7 @@ def build_tracking_tab(ctx, parent: QWidget) -> None:
     binder = Binder(controls.TrackingStore(ctx))
     reg.register("_tr_binder", binder)
     render_band(band, [s for s in controls.SPECS if s.place.home == "band" and s.place.group != controls.LINEAGE_ROW],
-                binder, registry=reg)
+                binder, registry=reg, group_titles=controls.BAND_HEADINGS)
 
     # The Display page: the Appearance controls of the views are laid out in it, as the Nanowells page lays out its own.
     display_btn, _display_panel, display_lay = make_popover_button("Display", band, ctx=ctx, root=True)
@@ -201,6 +201,7 @@ def build_tracking_tab(ctx, parent: QWidget) -> None:
     # The page's own area, never its band: phone layout lends the band to its Controls sheet, which hides it while the
     # page is on screen, and judged by the band the page would skip every read a selection asked for.
     reg.register("_tr_page_visible", plot_area.isVisible)
+    reg.register("_tr_page", plot_area)         # what the inspector tells this page by, whichever view is open
     trc.follow_app_focus(ctx)                   # a cell focused on another page follows its track here (one focus)
     refresh_controls()
     round_trip = reg.get_or_none("_tr_roundtrip")

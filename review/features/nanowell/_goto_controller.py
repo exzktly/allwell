@@ -71,3 +71,5 @@ def go_to_nanowell(ctx, text: str) -> None:
     nwc._save_soon(ctx)
     nwc._call(ctx, "_nw_refresh_controls")
     nwc.redraw(ctx)
+    if measured:
+        nwc.open_detail(ctx)

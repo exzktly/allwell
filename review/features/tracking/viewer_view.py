@@ -67,6 +67,7 @@ from ui.controls.build import build_control
 from widgets.flow_layout import FlowLayout
 from widgets.overflow_row import OverflowRow
 from widgets.range_slider import RangeSlider
+from widgets.control_band_form import HEADING_PROPERTY
 
 log = logging.getLogger(__name__)
 
@@ -574,6 +575,8 @@ class TrackViewer(QWidget):
         self._z_bar: ZBar = build_bar(self.ctx, Z_BAR_KEY, scrub, page=self, layout=self._scrub_lay,
                                       band=self.ctx.widgets.get_or_none(BAND_KEY), phone_key=PHONE_SHOW_KEY,
                                       stack_when_narrow=True)     # the inspector's 350 px column holds Show and a one-row slider 337 px wide
+        if (show := self.ctx.widgets.get_or_none(PHONE_SHOW_KEY)) is not None:       # its heading in the band's form
+            show.setProperty(HEADING_PROPERTY, "Track film")
         self._syncing_z = False
         follow_z_view(self.ctx, self, TrackViewer._on_z_view)
 
@@ -1665,9 +1668,7 @@ class TrackViewer(QWidget):
             return
         from review.core import inspector_service
 
-        insp = inspector_service.inspector(self.ctx) if self.ctx.widgets.has(inspector_service.KEY) else None
-        if insp is not None and insp.tabWidget("detail") is self:
-            inspector_service.clear_detail(self.ctx)
+        inspector_service.forget_detail(self.ctx, self)      # no page takes it out of its window
         self._popout = TrackViewerWindow(self.ctx.window, self)
         self._popout.show()
 
@@ -1680,7 +1681,11 @@ class TrackViewer(QWidget):
             return
         from review.core import inspector_service
 
-        inspector_service.show_detail(self.ctx, self, "Track", anchor=self.ctx.widgets.get_or_none("_tr_card"))
+        page = self.ctx.widgets.get_or_none("_tr_page")
+        if inspector_service.serves(self.ctx, page):
+            inspector_service.show_detail(self.ctx, self, "Track", anchor=page)
+        else:                                             # the Detail tab on screen is another page's
+            inspector_service.file_detail(self.ctx, "Tracking", self)
 
 
 class TrackViewerWindow(QDialog):

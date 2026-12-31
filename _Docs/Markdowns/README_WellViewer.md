@@ -5325,7 +5325,15 @@ edge to make it wider or narrower; the width is remembered. Its tabs are the sam
   with no display options of its own (Line Graphs, Response Curves) shows its
   figure's style alone.
 - **Detail** — the one thing you last picked: the cell behind a point on the
-  Scatter plot, for instance. Picking another updates it in place.
+  Scatter plot, for instance. Picking another updates it in place. Each page keeps
+  its own: go to another page and back, or close the inspector and open it, and
+  **Detail** holds it again. It holds only what the page marks: it is empty while
+  the focused cell is another one than the Scatter Plot's, when the track followed
+  is in a well that is not selected, and after the focus is cleared, the nanowell
+  deselected or the Scatter Plot's mode changed. Opening another dataset empties it
+  on every page. There is one cell inspector: it stays with the page you last used
+  it on and shows the focused cell. A cell clicked on another page changes what
+  **Detail** holds but never opens the inspector or takes you off the tab you are on.
 - **Data** — what is plotted, and the choices that change its numbers: which
   wells and cells are counted (subsets, gates, exclusions), how replicates are
   pooled and summarised (**Statistics**: the error band's SEM / SD and whether
@@ -5337,7 +5345,7 @@ edge to make it wider or narrower; the width is remembered. Its tabs are the sam
   other settings that open a page: its name, the current choice and **›**, and
   pressing anywhere on the row opens the list. The settings come first;
   a page's commands are buttons below them, under an **Actions** heading. On
-  Nanowells its first row, **Settings ›**, opens the page's settings that change
+  Nanowells its first row, **Subset & baseline ›**, opens the page's settings that change
   the numbers.
 
 A band button that ends in **›** reads its current choice under the setting's
@@ -6876,13 +6884,19 @@ cells it kept.
   one channel at a time, with the cell's boundary drawn in red, its well,
   field, timepoint and nucleus number in the title, and **Source** to switch
   between the raw and the corrected image. Its brightness is the same as in the
-  [Cell Browser](#cell-browser) and the Image Table — typing a **Brightness
-  min / max**, or dragging the slider between them and letting go, sets that
+  [Cell Browser](#cell-browser) and the Image Table — typing its **min** or
+  **max**, or dragging the slider above those boxes and letting go, sets that
   channel's brightness in all three (while you drag, only this cell is redrawn),
-  and **Auto** goes back to stretching each cell to itself; the line under the image says which
-  one you are looking at. A cell that cannot be shown says why where the image
-  would be (no segmentation mask for the field, the nucleus is not in it, or
-  the plot is out of date and needs redrawing).
+  and **Auto** goes back to stretching each cell to itself; the line under the
+  image says which one you are looking at. A cell that cannot be shown says why
+  where the image would be (no segmentation mask for the field, the nucleus is
+  not in it, or the plot is out of date and needs redrawing); the line under it
+  then reads *Brightness: no image to read.*, and the brightness controls are
+  greyed out until there is a picture. The panel fits the inspector at any
+  width: the picture is drawn as wide as the panel, in a box of the cell's own
+  shape (120 to 300 pixels tall), and the controls wrap onto further lines
+  rather than being cut off. A button at the foot that has no room on its line
+  is in that line's **⋯** menu.
 - **Highlight saved cells** (under **Display**, or **Highlight on scatter** in
   Cell Gating → Saved cells). Draws one saved set's cells solid in cyan over the
   rest of the cloud, which fades but keeps its colors. A line under the plot
@@ -7469,7 +7483,7 @@ Spatial, and use the controls row:
   to 2-D to analyse it.* and the Summary marks it *(no Z)*. The Summary CSV gains
   `distances` and `position_unit` columns on a whole-volume dataset. As everywhere
   on this tab, cells of two fields are never neighbours.
-- **Viz** — the visualisation. The dropdown shows only the visualisations
+- **Plot type** — the visualisation. The dropdown shows only the visualisations
   that make sense at the current level; hover any option for its meaning.
 - **Metric** — the per-cell CSV column used as the signal in color maps,
   radial profiles, per-colony violins, and boundary/interior splits. Any
@@ -7506,7 +7520,7 @@ the row stays short at Cell level and grows at Colony / Intra-colony / Summary:
 
 **Which visualisation for which question**
 
-| If you want to answer… | Level | Viz | What you see |
+| If you want to answer… | Level | Plot type | What you see |
 |---|---|---|---|
 | Are my cells clustered, dispersed, or random? | Cell | Ripley L(r) − r | Sample curve vs a Monte-Carlo CSR envelope. Above the envelope = clustered at that radius; below = dispersed; inside = consistent with random. |
 | How closely packed are my cells? | Cell | NND histogram | Distribution of each cell's nearest-neighbour distance, with a median marker (the reference scale for the ε multiplier). |
@@ -7558,7 +7572,7 @@ beside the figure, in sections, each shown only on the views that use it:
   the open view's own section (**Array**, **QC**, **Identity**, **Extremes**), **Go to a nanowell** (see below) and
   **Pictures** (*Display range*).
 
-In phone layout the ⚙ Controls sheet's Data tab is the band itself; its first row, **Settings ›**, opens the Data
+In phone layout the ⚙ Controls sheet's Data tab is the band itself; its first row, **Subset & baseline ›**, opens the Data
 tab's sections.
 
 **Appearance** opens the Inspector's Appearance tab, whose
@@ -9014,7 +9028,11 @@ The band holds the view tabs, the controls of the open view and, at its end, **C
 view is open. Every group statistic takes the **well** as the unit: a group's value is taken across its wells, never
 across a pool of its cells, so a well of 20 cells counts as much as one of 2. Lengths are shown in micrometres when the
 acquisition record gives one pixel size that is the same at every timepoint, otherwise in pixels; durations are shown in
-hours when the frame interval is known, otherwise in frames, and a box that sets a length of time is in the same unit. The
+hours when the frame interval is known, otherwise in frames, and a box that sets a length of time is in the same unit. In
+the inspector's **Data** tab (on a phone, the Controls sheet) the open view's controls are under headings, in this order: **Measure**
+(Channel, Property, Color by), **Axis** (Time axis), **Which tracks** (Tracks, Shortest track, Shortest cycle counted,
+Start, Fate, Search), **Displacement** (Shortest for displacement, Displacement up to) and, on a phone with a
+whole-volume run while a track is followed, **Track film** (Show). A view shows only the headings it has controls for; the row above the plot has none. The
 interval is taken from the acquisition record's clock, else from the hours in the timepoint labels, and only as a last
 resort from the value typed in **Frame interval (min)** on the Analyze form (the record keeps that value, or none).
 
@@ -9057,8 +9075,10 @@ page says that instead of drawing.
   and, when fewer than half were seen whole, that the estimate is biased short because the end of the movie cut the rest
   off. **Shortest cycle counted** leaves out a cycle shorter than it, most often one division linked as two.
 - **Motility** — **Speed**, **Straightness** (net distance over path length) and **Displacement** against lag, with a panel of
-  **Paths**, each drawn from its own start. **Shortest track**, **Shortest track for displacement** (both counted in frames seen, as above) and **Longest lag** set
-  what is counted; displacement is never drawn beyond half the movie, and the caption says when that cut it short. The caption
+  **Paths**, each drawn from its own start. **Shortest track**, **Shortest for displacement** (the displacement panel's own
+  shortest track, both counted in frames seen, as above) and **Displacement up to** set what is counted. *Lag* is the time
+  difference between the two positions of one track that a displacement is measured over, and **Displacement up to** is the
+  longest one drawn. Displacement is never drawn beyond half the movie, and the caption says when that cut it short. The caption
   says whether positions are drift-corrected.
 
   On a whole-volume run the Tracking page measures in three dimensions where the run recorded the Z step and the pixel size:
@@ -9075,7 +9095,8 @@ inside the page, so each panel is drawn at its full height rather than squeezed.
 
 A click on a track in any figure view, a click on a cell on **Cells**, or a click on a row of the Table, **follows** that
 cell: the track is highlighted in every view and the track viewer opens (on Cells it follows in the inspector's Detail tab
-without taking the inspector from the page's controls). Changing view keeps it; **Clear focus** in the viewer, selecting
+without taking the inspector from the page's controls). Clicking the followed track again in a figure opens the
+viewer again, so a closed inspector or the **Data** tab is no obstacle. Changing view keeps it; **Clear focus** in the viewer, selecting
 wells that leave its well out, or loading another dataset clears it. The focus and the open view are kept by a Saved Plot.
 
 There is **one focused cell** across the app: the cell the Tracking page follows, at the frame on show, is the cell the
@@ -9154,8 +9175,8 @@ is always in the menu.
 
 **The three-frame strip.** The window shows the frame before the one you are editing on its left and the frame after it on its right, with the frame you
 edit, larger, in the middle (every picture has the image's own shape, so nothing is padded with empty bars, and the side frames take the room the middle one leaves). Zoom (the wheel, over any of the three), scrolling and **dragging the middle frame with the mouse** move all three together, and stepping moves the whole strip. The side frames draw cells at the same size as the middle frame, so beside a large middle frame they show the part of the field around the cell you have picked or are hovering, with its relatives (or around the middle of what the middle frame shows, when you are reading no cell), and their title ends with what they are centred on, for example *around cell 3*. A title too long for its frame drops whole words (the side's name first) rather than being cut in the middle of one; hover it to read all of it. A press that moves less than the system's drag distance (about 10 pixels) is still a click, so a tool's click lands where the button went down; a longer one pans. Hover a cell, or
-pick one, and its **parent is ringed in the previous frame** and its **daughter or daughters in the next**, with the same blue ring the picked cell has in the
-middle frame, and the frame's title names them (when two cells are picked, a small label on each relative says which picked cell it belongs to);
+pick one, and the cells linked to it are ringed: the one in the **previous frame** and the one or more in the **next**, with the same blue ring the picked cell has in the
+middle frame. The frame's title names them: **parent** and **daughter** across a division, and otherwise **cell**: the same track one frame back or on (*cell 3*), or, when two picked cells differ (only one of them has a division on that side), the relatives of both (*cells 3, 4*). With two picked cells, a small label on each relative says which picked cell it belongs to;
 every other cell in those frames is darkened in the picture itself, so the relatives are the brightest cells there. Every outline in the side frames keeps
 its full color, the same as in the middle frame and on the legend. What is ringed follows your saved corrections: cut a link and the ring goes, restore it and it comes back. At
 the first or last frame the missing side is titled *Previous* or *Next* and says *No earlier frame* or *No later frame*. **A frame the segmentation skipped**
@@ -9212,25 +9233,26 @@ so the colour is never the only signal.
 | Redraw | R | Click a cell, then click around its new edge. The cell keeps its label and its links |
 | Erase cell | E | Remove a cell's pixels from the label image. The raw image is untouched |
 | Merge | M | Click two or more cells, then press **Confirm** in the notice or Enter (Esc drops it). The first cell clicked keeps its label, and the merged cell starts with no parent and no daughter until you link it; each other one leaves the tracks, and the daughters of every cell merged start tracks of their own, because a track has one parent. While the merge waits, the middle frame outlines every picked cell, the side frames outline their parents and daughters each marked with its cell ("2 (of 3, 4)" for a parent they share), and the notice says which cell survives and how many links will be dropped (they are the ones outlined beside) |
-| Link | L | Click a cell, then click its parent in the previous frame beside it (or its daughter in the next), or the dashed ghost of a lost cell in the middle frame; or step to an earlier frame (the choice is kept) and click its parent there. If the cell already has a different parent, nothing is saved yet: the notice says exactly which link would be cut, and a second click on the same cell (**Confirm**, or Enter) saves the cut and the new link as **one** edit, which one Undo takes back together; While it waits, the side frame outlines the parent you chose in green and the parent that would be cut dashed in amber, and its title reads "parent 2 → 1 (pending)" (a daughter you clicked in the next frame is outlined in green, with the parent it would leave named in its title). Esc, any other key, any other click or a step to another frame cancels. A link that would give its parent a third daughter is refused, naming the two it has, and cannot be confirmed |
+| Link | L | Click a cell, then click its parent in the previous frame beside it (or its daughter in the next), or the dashed ghost of a lost cell in the middle frame; or step to an earlier frame (the choice is kept) and click its parent there. If the cell already has a different parent, nothing is saved yet: the notice says exactly which link would be cut, and a second click on the same cell (**Confirm**, or Enter) saves the cut and the new link as **one** edit, which one Undo takes back together. While it waits, the side frame outlines the parent you chose in green and the parent that would be cut dashed in amber, and its title reads "cell 2 → 1 (pending)", or "parent 2 → 1 (pending)" where the link would make a division. A cell you clicked in the next frame is outlined in green, with the link it would change named in its title: *cell 8 (pending: 8 → 9)*. Esc, any other key, any other click or a step to another frame cancels. A link that would give its parent a third daughter is refused, naming the two it has, and cannot be confirmed |
 | Cut | C | Cut a cell's link to its parent |
 | Remove from tracks | X | Take a cell out of the tracks. Its pixels stay and its daughters start tracks of their own |
 | Swap parents | S | Click two cells of this frame that have different parents, then press **Confirm** in the notice or Enter: each takes the other's parent. It saves what cutting both cells and linking each to the other's parent by hand saves, as one edit. A cell with no parent, or two cells with the same parent, is refused with the reason. The side frames outline the parents and daughters of **both** picked cells, each marked with the cell it belongs to ("3 (of 5)"), and once two are picked each parent says which cell it would take ("3 (of 5) → 4") |
 
 The bar under the frames holds the step arrows, the frame's time and number (*02h00m · 5 / 12*) and the slider, as wide as the pictures' column (so the lineages above have the same time
 axis). At the foot of the Cell details panel, on one line, are the **Auto-advance after link** switch and the jumps **Orphans · 1** (cells with no parent), **Ends · 3** (cells with no daughter) and **Splits · 2** (divisions): each names how
-many of its kind the whole field holds, whatever frame is on show, and its tooltip says where it goes, what the count counts (*The count is of the whole field: 2 divisions.*) and names its key (**1**, **2**, **3**). The Cell details panel's frame summary counts divisions two other ways, and says which: **In a division** under *Cells by link state* counts the cells on this frame in a division (a mother where she divides, each daughter where she appears), and **Divisions ahead** under *Problems ahead* counts the divisions from this frame to the end of the field. When the line is too narrow for all of them the switch is the first to move under the line's **⋯** button (a ticked entry there while it is on; choosing it turns the switch on or off), then the last jump; at the panel's usual width all three jumps stay on the line and only the switch is under the **⋯**. With the panel folded the line moves to the right end of the slider's row, and back when the panel opens. Each jumps from the frame on show forward to the next cell of that kind (the field's first frame is exempt from "no parent" and its last from "no daughter"), shows that cell's relatives in the strip, and says how many more lie further on. The search stops at the end of the field and says so rather than wrapping. **Auto-advance after link** (a switch, off when the window opens, not remembered) steps to the next frame after a saved link and picks the linked cell's daughter there as the next child when it has exactly one; otherwise it stays and says why. Stepping forward one frame past a frame that still has cells with no daughter says in a message how many and which. The step buttons' tooltips name their keys, ← and →.
+many of its kind the whole field holds, whatever frame is on show, and its tooltip says where it goes, what the count counts (*The count is of the whole field: 2 divisions.*) and names its key (**1**, **2**, **3**). The Cell details panel's frame summary counts divisions two other ways, and says which: **In a division** under *Cells by link state* counts the cells on this frame in a division (a mother where she divides, each daughter where she appears), and **Divisions ahead** under *Problems ahead* counts the divisions from this frame to the end of the field. When the line is too narrow for all of them the switch is the first to move under the line's **⋯** button (a ticked entry there while it is on; choosing it turns the switch on or off), then the last jump; at the panel's usual width all three jumps stay on the line and only the switch is under the **⋯**. With the panel folded the line moves to the right end of the slider's row, and back when the panel opens. Each jumps from the frame on show forward to the next cell of that kind (the field's first frame is exempt from "no parent" and its last from "no daughter"), shows that cell's relatives in the strip, and says how many more lie further on. The search stops at the end of the field and says so rather than wrapping. **Auto-advance after link** (a switch, off when the window opens, not remembered) steps to the next frame after a saved link and picks the cell linked to it there as the next child when there is exactly one; otherwise it stays and says why. Stepping forward one frame past a frame that still has cells with no daughter says in a message how many and which. The step buttons' tooltips name their keys, ← and →.
 
 The view keeps the frame being edited at about 300 pixels or more, so on a small window the page scrolls rather than shrinking it further; with room to spare across, the three frames sit in the middle of their space rather than at its left.
 
 The **Cell details** panel is a column beside the canvas, laid out like the inspector on the right of Review's pages: a title at the top, and the rows in folding sections, each a label and its value (the handle on its left edge folds the whole column away, and the choice is remembered; a section you fold stays folded as you move from cell to cell). With one cell picked or pinned, or
 the pointer resting on one while none is pinned (headed *Hovering*), it shows the cell's number, track, timepoint and link state in words and in the outline's own color;
-its parent and daughters and the start and end of its track as buttons that step to that frame and select the cell; its measurements as the
+under **Links**, the cells linked to it and the start and end of its track, as buttons that step to that frame and select the cell. A link is named for what it is: **Previous frame** and **Next frame** are the same track one frame back or on (**Earlier frame** and
+**Later frame** when the link skips frames), and at a division they read **Parent** (on a daughter's first cell) and **Daughters** (on the cell that divides). It also shows its measurements as the
 analysis wrote them for the cell as it is now (a cell you redrew shows the area of its new outline; a value that was not measured says *not
 measured*, with the reason when there is one, and is never shown as 0; per-channel maximum, minimum and standard deviation are under a fold);
 whether the cell is edited, created, reshaped or removed; and the edits you made to it in this window, each with an **Undo** link that withdraws that edit
 alone. **Copy values**, at the foot of the column, puts them on the clipboard. Values are right-aligned so their digits line up, and each is written to the same decimals on every cell (areas and totals whole, ratios such as circularity to three places, everything else, centroids included, to a tenth), and a section you
-fold says on its header what it holds (*track 6*, *12 values*). With nothing picked it shows the frame, headed *This frame*: how many cells are in each link state, each
+fold says on its header what it holds (*track 6*, *12 values*; a line too long for the column ends in …, and pointing at it shows it whole). With nothing picked it shows the frame, headed *This frame*: how many cells are in each link state, each
 row with its color's square (press the state's name to go to the first of them, **Next** for the others, **Frame summary** to come back); the cells
 lost since the previous frame, under *Lost after 01h30m* (the previous frame's time), each a button (*cell 7*, with the ghost's dashed square) that steps back to that cell; how many cells with no parent,
 cells with no daughter and divisions lie from here to the end of the field (the jumps at the foot of the Cell details panel go to them); and how many edits you have
@@ -9404,7 +9426,8 @@ holds `<well>_out.zip` files.
 #### Segmentation
 
 **What it shows.** A per-FOV overlay of the segmentation on the raw image, for
-reviewing and curating individual cells.
+reviewing and curating individual cells. The band over the picture
+begins by naming the well on show (**Well A01**).
 
 **The focused cell.** Clicking a nucleus here, a point on the per-cell Scatter
 plot, a cell in the Cell Browser or a row in Review CSV makes that cell the

@@ -59,7 +59,7 @@ from dataclasses import dataclass, field
 import shiboken6
 from PySide6.QtCore import QEvent, QSize, Qt, Signal
 from PySide6.QtWidgets import (
-    QBoxLayout, QHBoxLayout, QLabel, QLayout, QScrollArea, QSizePolicy,
+    QApplication, QBoxLayout, QHBoxLayout, QLabel, QLayout, QScrollArea, QSizePolicy,
     QToolButton, QVBoxLayout, QWidget,
 )
 
@@ -154,6 +154,20 @@ class _Slot(QScrollArea):
         m = self.contentsMargins()
         need = content.minimumSizeHint().height() + m.top() + m.bottom()
         return QSize(least.width(), min(least.height(), max(0, need)))
+
+    def focusNextPrevChild(self, forward: bool) -> bool:  # Qt naming
+        # A lent widget keeps its old place in the window's tab order, so Tab from the page itself (where
+        # ``Inspector._show_top`` leaves the focus) would go wherever follows the slot there, outside the page.
+        if forward and self.hasFocus():
+            w = self.nextInFocusChain()
+            while w is not self:
+                if (self.isAncestorOf(w) and w.focusPolicy() & Qt.TabFocus and w.focusProxy() is None
+                        and w.isVisible() and w.isEnabled()):
+                    w.setFocus(Qt.TabFocusReason)
+                    self.ensureWidgetVisible(w)
+                    return True
+                w = w.nextInFocusChain()
+        return super().focusNextPrevChild(forward)
 
 
 class _FillBox(QWidget):
@@ -838,12 +852,18 @@ class Inspector(QWidget):
     def _show_top(self) -> None:
         tab = self._current
         stack = self._pages.get(tab or "", [])
+        left, focus = self._stack.currentWidget(), QApplication.focusWidget()
+        held = left is not None and focus is not None and left.isAncestorOf(focus)
         if stack:
             self._stack.setCurrentWidget(stack[-1].slot)
         elif tab in self._tab_slots:
             self._stack.setCurrentWidget(self._tab_slots[tab])
         else:
             self._stack.setCurrentWidget(self._empty)
+        # Hiding the page that holds the focus makes Qt hand it to the next control along, which then shows its ring
+        # after a mouse click. The page now on show takes it instead, and the next Tab goes to its first control.
+        if held and self._stack.currentWidget() is not left:
+            self._stack.currentWidget().setFocus(Qt.OtherFocusReason)
         self._sync_tab_bar()
         self._sync_header()
         self._size = self._wanted()

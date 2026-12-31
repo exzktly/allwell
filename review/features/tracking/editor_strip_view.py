@@ -158,6 +158,7 @@ class NeighbourPane(QWidget):
         self._owners: dict[int, int | tuple[int, ...]] = {}
         self._goes_to: dict[int, int] = {}
         self._marks = strip_compute.PaneMarks()
+        self._divided = False                             # the cells shown are across a division (the caption's word)
         self._proposal_rgba: np.ndarray | None = None
         self._centres: dict[int, tuple[float, float]] = {}
         self._boxes: dict[int, tuple[int, int, int, int]] = {}
@@ -300,6 +301,7 @@ class NeighbourPane(QWidget):
         self._mask, self._rgba, self._base, self._veil, self._shown, self._state, self._target = None, None, None, None, (), {}, 0
         self._target_rgba = None
         self._owners, self._goes_to, self._marks, self._proposal_rgba = {}, {}, strip_compute.PaneMarks(), None
+        self._divided = False
         self._proposal.setPixmap(QPixmap())
         self._cut.set_region(None)
         self._ring.set_region(None, 1.0)
@@ -343,7 +345,7 @@ class NeighbourPane(QWidget):
             return
         self._state, self._ink_of = dict(cell_state), ink_of
         self._base = strip_compute.neighbour_outline(self._mask, self._state, ink_of)
-        self.set_shown(self._shown, self._owners, self._goes_to, self._marks)
+        self.set_shown(self._shown, self._owners, self._goes_to, self._marks, self._divided)
 
     def set_target(self, label: int) -> None:
         """Outline the cell *label* in the success ink, over everything else in the pane (``0``: none)."""
@@ -364,12 +366,13 @@ class NeighbourPane(QWidget):
         self._pointed.setPixmap(QPixmap.fromImage(QImage(rgba.data, width, height, 4 * width, QImage.Format_RGBA8888).copy()))
 
     def set_shown(self, shown, owners: dict[int, int | tuple[int, ...]] | None = None, goes_to: dict[int, int] | None = None,
-                  marks: strip_compute.PaneMarks | None = None) -> None:
+                  marks: strip_compute.PaneMarks | None = None, divided: bool = False) -> None:
         """Ring the cells *shown* in the accent ink and veil every other cell; the picture and every outline stay.
 
         *owners* names, for each relative, the cell it belongs to (given when several cells are read), *goes_to* the cell a
         waiting swap would give each parent to, and *marks* what a waiting Link outlines (the target solid in the success
-        ink, the cell it would cut dashed in the warning ink); a marked cell is drawn as marked, never as a relative."""
+        ink, the cell it would cut dashed in the warning ink); a marked cell is drawn as marked, never as a relative.
+        *divided* says the cells shown are across a division, which the caption then calls parents or daughters."""
         if self._base is None or self._mask is None:
             return
         for item in self._texts.values():
@@ -377,6 +380,7 @@ class NeighbourPane(QWidget):
         self._texts = {}
         self._owners, self._goes_to = dict(owners or {}), dict(goes_to or {})
         self._marks = marks or strip_compute.PaneMarks()
+        self._divided = bool(divided)
         marked = {*self._marks.target, *self._marks.cut}
         self._shown = tuple(int(v) for v in shown if int(v) not in marked)
         height, width = self._mask.shape
@@ -411,7 +415,7 @@ class NeighbourPane(QWidget):
 
     def _write_caption(self) -> None:
         self._caption.set_parts(strip_compute.caption_parts(self.side, self._timepoint, self._shown, self._owners, self._goes_to,
-                                                            self._marks.words, self._around))
+                                                            self._marks.words, self._around, self._divided))
 
     def _write_id(self, label: int, text: str, ink: str) -> None:
         """Write *text* on a pill edged in *ink*, above the veil and every outline, beside the cell *label*

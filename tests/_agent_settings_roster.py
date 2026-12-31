@@ -1,9 +1,11 @@
 """Every control of the app that holds a value and that no agent request offers, for
-``tests/test_agent_settings_cover_the_app.py``: the row of the agent tracker that owes it, or the reason there is none.
+``tests/test_agent_settings_cover_the_app.py``: owed to the agent, or the reason there is none. ``AC1`` is the key under
+which what an agent lacks is held: something a person can do in the window that no request does, and that is not plainly
+the person's alone. :data:`COMMANDS` and :data:`OWED_COMMANDS` say the same of the command buttons.
 
 An id is as ``tests/_agent_settings_scan`` reads it off the source, with ``*`` for a computed part. The controls of the six
 plots are not here: they are offered, or their reason is in ``review/features/agent/_settings_pages.py``. Nor are those of
-the Analyze form, whose reasons are in ``analyze/agent_form.py``. A row that offers
+the Analyze form, whose reasons are in ``analyze/agent_form.py``. Offering
 a page's controls takes that page out of :data:`OWED`.
 """
 
@@ -11,7 +13,7 @@ from __future__ import annotations
 
 from tests._spec_pages import _drop_the_entries_of_a_feature_that_is_not_in_the_build as _drop_absent
 
-#: ``{row: {module: ids}}``.
+#: ``{AC1: {module: ids}}``.
 OWED: dict[str, dict[str, str]] = {
     "AC1": {
         # exclude: no request picks the set every plot excludes. rename: no request renames a saved set.

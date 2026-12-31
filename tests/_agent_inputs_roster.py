@@ -4,7 +4,7 @@
 An entry is ``{module: {(function, class): Answer}}``, one for each function of a module that builds an input of that
 class. :func:`answer` composes the sentence from the parts that can be checked: ``adopted`` (the ids of the control specs
 that hold the value), ``offered`` (the request fields or setting ids that take it, by the requests ``by``), ``owed`` (what
-an agent lacks, row AC1 of the agent coverage tracker) and ``why`` (anything else, and the whole answer where the input is
+an agent lacks: ``AC1``, as in ``_agent_settings_roster``) and ``why`` (anything else, and the whole answer where the input is
 no setting an agent needs). :func:`unbacked` checks the parts against the protocol and the specs of the tree.
 """
 

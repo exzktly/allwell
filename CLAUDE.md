@@ -845,6 +845,7 @@ enforces it.
 | File line budgets + per-function cyclomatic complexity (threshold 40) | `test_monolith_budgets.py`, `test_complexity_ratchet.py` |
 | `runtime_app.py` line/attr budgets, no new loose `self._*` | `test_guardrails.py` |
 | Any feature is one-line removable (and deletable from disk) | `test_feature_removal.py`, `test_feature_profile.py` |
+| A new control, button, hand-built input or page says what an agent has of it, and a change to what an MCP client is sent is a diff (ARCHITECTURE.md, *Every setting, for an agent*) | `test_agent_settings_cover_the_app.py`, `test_agent_mcp_server.py` (agent job), `test_the_agent_job_runs_for_agent_code.py` |
 
 **All ratchets only move down.** If a budget test fails, extract a cohesive
 module — do not raise the number. If you decompose an allowlisted complex

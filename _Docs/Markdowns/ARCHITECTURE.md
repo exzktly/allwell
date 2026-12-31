@@ -5552,14 +5552,39 @@ pages' controls read it again. Nothing is saved: a cutoff given here is that fig
 | adds a control to one of the six plots' `SPECS`, or changes a label, a help text, a range or the choices | at once, with no edit in `agent/` or `features/agent/` | nothing |
 | adds a control to the Analyze form | at once: `plan_run` takes it in `settings.other` | `test_agent_run_every_setting.py`, until it has a value to be compared with the form under |
 | adds a control to a converter's page | when it is a field of `ConversionSettings` | `test_agent_dataset_tools.py` |
-| adds a control to any other page | when a row offers the page | `test_agent_settings_cover_the_app.py`, until the control is in `tests/_agent_settings_roster.py`: owed, or with the reason no request needs it and the requests that reason names |
+| adds a control to any other page | when a request offers the page | `test_agent_settings_cover_the_app.py`, until the control is in `tests/_agent_settings_roster.py`: owed, or with the reason no request needs it and the requests that reason names |
 | builds an input by hand, with no spec, anywhere in the app (not under `tests/`, `scripts/`, `widgets/` or `ui/controls/`) | when it is made a spec, or described in `_settings_extra.py` | the same file, until `tests/_agent_inputs_roster.py::WITHOUT_A_SPEC` says what an agent has of it |
-| adds a page to the feature registry | when a row offers it | the same file, until `PAGES` names the requests that give its settings, or says why none does |
+| adds a page to the feature registry | when a request offers it | the same file, until `PAGES` names the requests that give its settings, or says why none does |
 | adds a Plotting leaf | when `PlotKind`, `KINDS` and `READERS` have the plot, and `_settings_pages.page_for` its sources | the same file (its leaves are the registry's) |
+| adds a button (a spec that holds no value) | when a request does what it does | the same file, until `tests/_agent_settings_roster.py::COMMANDS` names the requests that do it or says why none should, or `OWED_COMMANDS` says what an agent lacks |
 | adds a statistical test to a page | when the request that runs that page's tests offers it; one that is a choice of a spec on an offered page is there at once | nothing by itself |
 
-`PAGES` and `NO_REQUEST` give the requests they rely on as data beside each sentence, and the same test holds each to `agent.protocol.METHODS` and each method a sentence names to its entry.
-An answer of `WITHOUT_A_SPEC` keeps what can be checked as data too: the specs that adopt the input, the request fields or setting ids that take it, and what is owed. Its sentence is composed from those parts, and each name is held to the specs of the tree and the dataclasses of the protocol.
+**What the rosters hold.** Each is data that `test_agent_settings_cover_the_app.py` checks against the tree, so that a
+sentence cannot part from what it claims.
+
+| Roster | An entry | Held to |
+|---|---|---|
+| `PAGES` (in the test) | each page of the feature registry: the requests that give its settings, and a sentence | `agent.protocol.METHODS`, and the registry |
+| `NO_REQUEST` | the controls of a module that no request offers: a sentence, their ids, the requests the sentence relies on | `METHODS`, and the specs of the tree |
+| `OWED` | the ids of controls an agent lacks | the specs of the tree |
+| `COMMANDS` | each command button (a spec of kind `ACTION` or `PAGE_ROW`): the requests that do what it does, or `()`, and a sentence | every such spec of the tree, and `METHODS` |
+| `OWED_COMMANDS` | the same, for a button an agent lacks | the same |
+| `_agent_inputs_roster.py::WITHOUT_A_SPEC` | each input built by hand, by `(function, class)`: the specs that adopt it, the request fields or setting ids that take it, what is owed, and any other reason | the inputs the source builds, the specs, the dataclasses of the protocol |
+
+A request a sentence names is in the entry's tuple, and every request in the tuple is named. Names are matched in any
+case, with `-` read as `_`; a word of an owed sentence that is spelled like a request and is none fails. `AC1` is the key
+under which `OWED`, `OWED_COMMANDS` and the answers of `WITHOUT_A_SPEC` hold what a person can do in the window that no
+request does.
+
+An offered setting id is held to the pages its request reads. `SETTINGS_READ` names, for each request that takes a
+dict of `settings`, the agent code that applies them; the spec modules that code imports or names are the ids the request
+takes. A reader's import of another page's helper module counts as reading that page. The derivation follows one module
+deep, so a page reached only through `_settings_pages` or `_page_figure` (a `style_source` page) is refused, and the test
+fails on it until `SETTINGS_READ` names the module besides.
+
+The MCP side of the same question, a tool, an argument or a default that changes, is held by the committed
+`tests/fixtures/agent_mcp_surface.json`, and the CI job that runs it by `tests/test_the_agent_job_runs_for_agent_code.py`
+(both in *The agent side*, §6c).
 
 **That an answer is the page's** is held by `tests/test_agent_is_the_page_app.py` (slow lane): every plot, every test of the Statistics
 page and every view and test of the Nanowells page that a request offers, each taken from the app's own rosters, is asked for with nothing
@@ -5576,7 +5601,7 @@ widget the app paints itself, and one that a menu's action writes. Give such a c
 they may follow the state), the store its binder has, and `why_hidden` in words where a spec has a `visible`. `FIELDS` maps a spec to the
 field of the request that sets it, and `WITHHELD` gives the reason for one that cannot be offered. Hold the state, `apply`, draw or
 start, read back, `not_default`. A store that can only be driven through its widgets is built with them, offscreen. Then take the page out
-of `OWED` in the roster.
+of `OWED` in the roster, and add the request to `SETTINGS_READ` if it takes `settings`.
 
 **Renaming a spec's id renames the setting.** A request under the old name is refused with the nearest names, and nothing is drawn. A saved
 plot is not affected: its record holds the state (`view_state` keys), not the names of settings.
@@ -29416,6 +29441,12 @@ scripts/test.sh tests/test_agent_mcp_real_worker.py -m ""         # slow lane
 - `test_agent_mcp_real_worker.py` is reading, refusals in the app's own words, a worker killed between requests and in the
   middle of one, and a person who says no or cannot be asked.
 - `test_agent_anchor_workflow.py` is a session with the first file's stand-ins over a plate with one lost and one mistaken central square.
+
+**What keeps this side in step with the app.** `tests/test_agent_settings_cover_the_app.py` holds every control, command
+button, hand-built input and feature page to a request, a written reason, or an entry saying that an agent lacks it
+(*Every setting, for an agent*). `test_agent_run_every_setting.py` does the same for the settings of the Analyze form,
+`test_agent_dataset_tools.py` for the Datasets tools, the snapshot above for what a client is sent, and the gate below for
+when these tests run.
 
 The CI job `agent` runs `test_agent_mcp_server.py` and `test_agent_mcpb.py` in the server's environment, where
 `jsonschema` can hold the manifest to the MCPB project's schema (`tests/fixtures/`), then

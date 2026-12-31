@@ -2,7 +2,7 @@
 
 What ``draw_plot`` takes in its ``settings`` is read off the pages' own control specs, so a control added to one of the six
 plots needs nothing here. What this file holds is the rest: every spec of the app that holds a value is offered, exempt
-with its reason, or owed to a row of the tracker; every command button is done by a named request, says why none should,
+with its reason, or owed to the agent; every command button is done by a named request, says why none should,
 or is owed; every page of the feature registry has an answer; and every input widget
 built anywhere in the app without a spec says what an agent has of it. A new one of any of them fails until somebody
 decides.
@@ -189,7 +189,7 @@ def test_every_control_that_holds_a_value_is_offered_exempt_or_owed():
     modules = scan.every_valued_spec()
     assert sum(map(len, modules.values())) > 400, "the scan is not reading what it should"
     assert _undecided(modules) == [], (
-        "new controls: add each to the page's SPECS, or to tests/_agent_settings_roster.py under the row that owes it or "
+        "new controls: add each to the page's SPECS, or to tests/_agent_settings_roster.py under OWED, or "
         "with the reason no request needs it")
     listed = [(m, i) for row in (*OWED.values(), {m: ids for m, (_why, ids, _requests) in NO_REQUEST.items()})
               for m, ids in row.items() for i in ids.split()]

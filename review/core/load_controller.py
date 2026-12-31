@@ -526,8 +526,8 @@ def _status_gap_text(gaps: list[_Gap]) -> str:
 
 
 #: What ``persistence.json`` holds, as the load's report names it.
-_IN_THE_DOC = ("field exclusions, triage decisions, QC thresholds, crop region, ratios, plot groups, Saved Plots, "
-               "layouts, page settings and the saved view")
+_IN_THE_DOC = ("field exclusions, triage decisions, QC thresholds, crop region, ratios, saved selections, "
+               "Saved Plots, layouts, page settings and the saved view")
 #: The same of ``pipeline_info.json``.
 _IN_THE_RUN_RECORD = ("the run's record, gates, ON cutoffs, the fields of view in use, sample definitions and sample "
                       "variables")

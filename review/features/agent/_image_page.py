@@ -29,7 +29,7 @@ from agent.settings import Settings, Source
 from domain.tp_match import tp_close
 from review.core.lazy import lazy, lazy_names
 from review.data import dataset_dims, frame_load
-from review.data.crop_tool import CropTool
+from review.core.crop_view import CropTool
 from review.data.data_loading import get_rows
 from review.data.nanowell_images import is_nanowell_frame
 from review.data.observations import fold_change_scale, nanowell_metric_for_token

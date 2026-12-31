@@ -1,4 +1,4 @@
-"""Reusable square-region crop tool.
+"""The Image Table's square-region crop tool.
 
 Originally lived in Movie Montage as a tangle of ``_montage_crop*``
 methods on the runtime app. Extracted here so any tab that lays out

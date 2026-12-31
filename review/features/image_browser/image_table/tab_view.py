@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtCore import Qt, QTimer
 
-from review.data.crop_tool import CropTool
+from review.core.crop_view import CropTool
 from review.core.ui_helpers import btn_primary
 from widgets import form_registry
 from widgets.separator import build_hline_separator

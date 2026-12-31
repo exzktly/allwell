@@ -39,7 +39,7 @@ def test_apply_image_table_crop_restore_does_not_generate():
     (image_table_generate) — otherwise dataset load composites the whole grid
     off disk. Pure: no QApplication needed (CropTool builds no widgets)."""
     from types import SimpleNamespace
-    from review.data.crop_tool import CropTool
+    from review.core.crop_view import CropTool
     from review.features.image_browser.image_table.state import ImageTableState
 
     calls = []
@@ -58,7 +58,7 @@ def test_cells_and_channel_opts_round_trip_minimal():
     """Per-cell values (plain dicts) and per-channel render options round-trip
     through snapshot → apply, without constructing the full app."""
     from types import SimpleNamespace
-    from review.data.crop_tool import CropTool
+    from review.core.crop_view import CropTool
     from review.features.image_browser.image_table.state import ImageTableState
 
     cells = [[{"well": "A01", "chan": "mCherry", "tp": "0", "fov": "1"}]]
@@ -220,7 +220,7 @@ def test_apply_image_table_refreshes_the_builder_shelf(monkeypatch):
     it doesn't show stale chips is far more Qt-plumbing than the behavior
     itself warrants."""
     from types import SimpleNamespace
-    from review.data.crop_tool import CropTool
+    from review.core.crop_view import CropTool
     from review.features.image_browser.image_table.state import ImageTableState
 
     calls = []

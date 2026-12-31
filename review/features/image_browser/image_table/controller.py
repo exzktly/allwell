@@ -431,7 +431,7 @@ from review.features.image_browser.image_table._hover_mfi import (  # noqa: E402
 
 # Rendered cells carry their source image's shape, not the image — the same
 # contract CropTool reads, so both resolve it through one helper.
-from review.data.crop_tool import label_source_shape as _label_source_shape  # noqa: E402
+from review.core.crop_view import label_source_shape as _label_source_shape  # noqa: E402
 
 
 # The one cell whose pixels the hover readout is currently holding:

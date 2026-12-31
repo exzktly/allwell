@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from review.features.tracking import caption_compute
+from review.features.tracking import _focus_outline, caption_compute
 from ui import theme
 
 #: What the first caption line begins with on the publication theme, where it is drawn in the foreground colour and not
@@ -109,11 +109,11 @@ def _theme_axes(ax) -> None:
 
 
 def _paired(artist, host, *, screen, publication, screen_text=None, publication_text=None):
-    """Mark a line, rails or text as a screen / publication pair and give it what its own theme says now, so a capture
+    """Mark a line, an outline or text as a screen / publication pair and give it what its own theme says now, so a capture
     that flips the theme with no redraw (``PlotCard._publication_capture``) repaints it as ``setPlotTheme`` would."""
     from widgets.plot_card import repaint_theme_pair, theme_paired_colours
 
-    if hasattr(artist, "get_paths"):                                     # rails: a LineCollection
+    if hasattr(artist, "get_paths"):                                     # the outline: a LineCollection
         theme_paired_colours(artist, screen=(("none",), (screen,)), publication=(("none",), (publication,)))
         colour = publication if _publication(host) else screen
         artist.set_edgecolors([colour])
@@ -131,7 +131,7 @@ def _focus_ink(host) -> str:
 
 
 def _paired_focus(artist, host):
-    """A focus line, rails, id label or legend swatch as a pair: the focus yellow on screen, the foreground on
+    """A focus line, outline, id label or legend swatch as a pair: the focus yellow on screen, the foreground on
     publication."""
     from widgets.plot_card import plot_tokens
 
@@ -284,7 +284,7 @@ def _draw_focus(ax, key, x, y, ink: str, fg: str) -> None:
     casing = theme.CPub.label_group
     ax.plot(x, y, color=casing, lw=FOCUS_PT + 1.6, solid_capstyle="round", zorder=6, gid="focus-casing")[0] \
         ._aw_no_style_override = True
-    # Over its casing, so neither follows Line width / Line style: a fixed 2.2 pt over 3.8 pt, as the Lineage rails are.
+    # Over its casing, so neither follows Line width / Line style: a fixed 2.2 pt over 3.8 pt, as the Lineage outline is.
     _paired_focus(ax.plot(x, y, color=_focus_ink(ax), lw=FOCUS_PT, solid_capstyle="round", zorder=7,
                           gid=f"focus:{key[0]}:{key[1]}")[0], ax)._aw_no_style_override = True
     xs, ys = x[have], y[have]
@@ -710,11 +710,11 @@ CHROME_IN = 2.6
 #: The map a colored branch uses: the Nanowells page's ``MAP_CMAP``, copied and not imported (a feature imports no
 #: other feature).
 MAP_CMAP = "viridis"
-#: A branch's width in points, a connector's, and how far above and below a focused branch its rails sit (rows).
-STRIP_PT, CONNECTOR_PT, RAIL_ROWS = 5.0, 1.2, 0.3
-#: The same in *All in field* (the branch's width and the rails' distance), the end mark's size there, and the room in
-#: inches left of the branches for the roots' ids.
-FIELD_STRIP_PT, FIELD_RAIL_ROWS, FIELD_MARK_PT, ROOT_ROOM_IN = 3.6, 0.4, 5.0, 0.6
+#: A branch's width in points, a connector's, an end mark's size and its edge.
+STRIP_PT, CONNECTOR_PT, MARK_PT, MARK_EDGE_PT = 5.0, 1.2, 7.0, 1.4
+#: In *All in field*: the branch's width, the end mark's size, and the room in inches left of the branches for the
+#: roots' ids.
+FIELD_STRIP_PT, FIELD_MARK_PT, ROOT_ROOM_IN = 3.6, 5.0, 0.6
 #: What the figure reserves in inches: above the branches (the title, and a row of legend), one more row of legend, the
 #: extra the color bar's title takes, and, to the right of the branches, the color bar with its tick labels.
 TOP_IN, LEGEND_ROW_IN, BAR_TITLE_IN, BAR_ROOM_IN = 0.95, 0.22, 0.3, 1.0
@@ -754,7 +754,7 @@ def _lineage_legend(fig, fates, *, focused: str, total: float) -> int:
     from review.core.plot_style import tokens_for
 
     ink = tokens_for(fig.axes[0])[1] if fig.axes else theme.CPub.text_muted
-    handles, labels = [], []
+    handles, labels, handlers = [], [], {}
     for fate in ("present_at_end", "left_field", "lost", "before_gap"):
         if fate == "before_gap" and fate not in fates:
             continue
@@ -762,12 +762,13 @@ def _lineage_legend(fig, fates, *, focused: str, total: float) -> int:
         handles.append(_ink(Line2D([], [], color=ink, ls="none", marker=marker, markersize=6)))
         labels.append(text)
     if focused:
-        handles.append(_paired_focus(Line2D([], [], color=_focus_ink(fig), lw=FOCUS_PT), fig))
+        handle, handlers = _focus_outline.swatch(_focus_ink(fig), FOCUS_PT)
+        handles.append(_paired_focus(handle, fig))
         labels.append(focused)
     renderer = fig.canvas.get_renderer() if hasattr(fig.canvas, "get_renderer") else None
     for columns in range(len(handles), 0, -1):
         legend = fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, 1 - 0.05 / total),
-                            ncol=columns, frameon=False, fontsize=theme.PlotType.small)
+                            ncol=columns, frameon=False, fontsize=theme.PlotType.small, handler_map=handlers)
         if renderer is None or columns == 1:
             break
         box = legend.get_window_extent(renderer)
@@ -796,17 +797,15 @@ def _strip(ax, well, track, x, value, y, *, half, cmap, norm, grey, width=STRIP_
     return strip
 
 
-def _focus_rails(ax, well, track, box, rows=RAIL_ROWS) -> None:
-    """The focused branch's rails: a line above and a line below it, over a dark casing."""
-    from matplotlib.collections import LineCollection
-
-    x0, x1, y = box
-    rails = [[(x0, y - rows), (x1, y - rows)], [(x0, y + rows), (x1, y + rows)]]
-    ax.add_collection(LineCollection(rails, colors=theme.CPub.label_group, linewidths=FOCUS_PT + 1.6, zorder=6,
-                                     capstyle="round", gid="focus-casing"), autolim=False)
-    top = LineCollection(rails, colors=_focus_ink(ax), linewidths=FOCUS_PT, zorder=7, capstyle="round",
-                         gid=f"focus:{well}:{track}")
-    ax.add_collection(_paired_focus(top, ax), autolim=False)
+def _outline_focus(ax, layout, well: str, track: int, *, field: bool) -> None:
+    """The outline round the focused branch (:mod:`_focus_outline`), with room for its end mark where it has one."""
+    marked = track in layout.leaf_order and layout.fates.get(track) in END_MARKS
+    mark = (FIELD_MARK_PT if field else MARK_PT) + MARK_EDGE_PT
+    line = _focus_outline.add_outline(
+        ax, layout.branches[track], half=layout.step / 2, width=FIELD_STRIP_PT if field else STRIP_PT,
+        mark_half=mark / 2 if marked else 0, line=FOCUS_PT, ink=_focus_ink(ax), casing=theme.CPub.label_group,
+        gid=f"focus:{well}:{track}")
+    _paired_focus(line, ax)
 
 
 def _colour_bar(fig, ax, mappable, title: str, fg: str, ink: str, *, ticks: int | None = None,
@@ -833,10 +832,12 @@ def _colour_bar(fig, ax, mappable, title: str, fg: str, ink: str, *, ticks: int 
 
 def _branch_name(ax, well, track, box, fg, *, focused: bool, half: float, beside: bool) -> None:
     """A branch's id: over its start, or *beside* it on the left (the root of a lineage of *All in field*). The focused
-    track's is in bold and the focus ink, and names its well where there is room."""
+    track's is in bold and the focus ink, names its well where there is room, and stands clear of the outline."""
     x0, _x1, y = box
-    at = {"xy": (x0 - half, y), "xytext": (-4, 0), "ha": "right", "va": "center"} if beside else {
-        "xy": (x0, y), "xytext": (0, 7)}
+    out = _focus_outline.reach(FIELD_STRIP_PT if beside else STRIP_PT, FOCUS_PT) + 1 if focused else 0
+    at = {"xy": (x0 - half, y), "xytext": (-max(4, out - FIELD_STRIP_PT / 2), 0), "ha": "right",
+          "va": "center"} if beside else {"xy": (x0, y), "xytext": (0, max(7, out)),
+                                          "va": "bottom" if focused else "baseline"}
     style = {"textcoords": "offset points", "fontsize": theme.PlotType.small, "gid": f"id:{well}:{track}"}
     if focused:
         _paired_focus(ax.annotate(f"#{track}" if beside else f"{well} · #{track}", **at, **style, color=_focus_ink(ax),
@@ -853,7 +854,7 @@ def draw_lineage(fig, layout, *, well: str, values: dict, timepoints: dict, labe
     *layout* is ``lineage_compute.layout_lineage``'s, *values* its ``branch_values`` and *timepoints* the timepoint
     token of each cell. A branch is one ``LineCollection`` whose ``gid`` is ``branch:<well>:<track>``, one segment per
     cell colored over *colour* (``(low, high)``; ``None`` draws every branch grey and no color bar). A leaf's end is
-    marked by its fate, the focused branch gets rails above and below and its name in bold, and the figure is laid out
+    marked by its fate, the focused branch gets an outline round it and its name in bold, and the figure is laid out
     in inches for *height_in* (:func:`figure_height` when not given), so the row pitch is the same whatever the
     lineage's size. The legend takes more rows when one would run off the figure, and the color bar has its own room in
     inches, so neither depends on how wide the figure is. With *roots* (*All in field*: *layout* is
@@ -915,16 +916,19 @@ def draw_lineage(fig, layout, *, well: str, values: dict, timepoints: dict, labe
             continue
         xs, ys = zip(*spots)
         mark = _ink(ax.plot(xs, ys, ls="none", marker=END_MARKS[fate][0], color=fg,
-                            markersize=7 if roots is None else FIELD_MARK_PT,
-                            markeredgewidth=1.4, zorder=5, gid=f"end:{fate}")[0])
+                            markersize=MARK_PT if roots is None else FIELD_MARK_PT,
+                            markeredgewidth=MARK_EDGE_PT, zorder=5, gid=f"end:{fate}")[0])
         mark._aw_no_style_override = True                 # a glyph of the key: its shape says how the track ends
     drawn_focus = focus is not None and focus in layout.branches and focus in values
     if drawn_focus:
-        _focus_rails(ax, well, focus, layout.branches[focus], RAIL_ROWS if roots is None else FIELD_RAIL_ROWS)
+        _outline_focus(ax, layout, well, focus, field=roots is not None)
     boxes = list(layout.branches.values())
     left, right_x = min(b[0] for b in boxes) - layout.step / 2, max(b[1] for b in boxes) + layout.step / 2
     pad = max((right_x - left) * 0.03, 0.5 * layout.step)
-    ax.set_xlim(left - pad, right_x + pad)
+    mark_half = ((MARK_PT if roots is None else FIELD_MARK_PT) + MARK_EDGE_PT) / 2
+    marked = [layout.branches[t][1] for t in layout.leaf_order if t in values and layout.fates.get(t) in END_MARKS]
+    _focus_outline.reserve_room(ax, (left - pad, right_x + pad), first=left, last=right_x,
+                                marked=max(marked, default=None), mark_half=mark_half, line=FOCUS_PT)
     ax.set_ylim(max(b[2] for b in boxes) + 0.7, -0.9)             # the first leaf on top, room for its id above it
     ax.set_yticks([])
     for side in ("left", "right", "top"):

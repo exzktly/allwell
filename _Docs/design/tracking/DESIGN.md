@@ -175,8 +175,8 @@ One lineage as a tree against time.
 - **Marks.** A branch is a 5 pt strip coloured by the chosen measurement, frame by frame (viridis, with a
   colour bar headed by the measurement). Each branch carries its id (`#467`) above its start. The end of a
   branch is a **shape**, not a colour: ▷ present at end, □ left the field, ✕ lost; a branch that divides ends in
-  its connector and needs no mark. The focused branch has a yellow rail above and below the strip, so the
-  measurement colour stays readable, and a bold yellow id.
+  its connector and needs no mark. The focused branch has a closed yellow outline close round
+  its strip, over a dark casing, so the measurement colour stays readable, and a bold yellow id above it.
 - **Legend.** `Present at end`, `Left the field`, `Lost`, `Focused track`.
 - **Caption**, verbatim:
   - `Lineage 44 in A01 · field 1: 11 tracks over 4 generations, 5 divisions. Ends: 4 present at end, 2 lost, 0

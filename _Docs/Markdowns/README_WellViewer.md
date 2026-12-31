@@ -9106,6 +9106,11 @@ page says that instead of drawing.
     field 001 · 5 tracks*) and holds every lineage of the selected wells, the largest first; **‹** and **›** step to the
     previous and next one, and *2 of 26* says where you are. Focusing a track anywhere goes to that track's lineage;
     choosing from the list or stepping goes to the one you chose. The last of the two decides.
+
+    In both, the focused track's branch has an outline round it, from its first frame to its last, shown in the legend as
+    **Focused track**: yellow on the screen theme and dark on the publication theme. A number the figure gives the branch is
+    in bold and clear of the outline: **One lineage** writes it above, with the well; **All in field** numbers only each
+    lineage's first track, to its left.
   - **All in field** stacks every lineage of one field on one time axis with one color scale, the largest at the top. The
     list and the arrows then go through the fields. **Only lineages that divide** is on to begin with and leaves out the
     lineages in which no cell divides; the caption says how many. Only each lineage's first track is numbered. A figure holds

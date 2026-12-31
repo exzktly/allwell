@@ -316,7 +316,7 @@ def _scale_group_bar(mean_pair, frac_pair, n_pair, *, pts, ctrl, outcome,
             usable[1], baseline_tp=baseline_tp, op=_RAW_BASELINE_OP)
         rtp_n, t0_n, t0_n_spread = _fc.baseline_n_from_points_resolved(
             usable[2], per_fov_spread=per_fov_spread, baseline_tp=baseline_tp,
-            op=_RAW_BASELINE_OP)
+            op=fc_op_t0)
         # Cross-axis stacking, one lookup of the control per resolved baseline
         # timepoint. Each panel resolves its own baseline tp, exactly as the
         # tab's three ``_member_baseline`` calls do.

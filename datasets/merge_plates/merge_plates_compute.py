@@ -333,6 +333,18 @@ def _merge_z_block(merged_info: dict, info1: dict, info2: dict, well_map: dict) 
         merged_info["z"] = block
 
 
+def _merge_quality_block(merged_info: dict, first: tuple[str, dict], second: tuple[str, dict],
+                         well_map: dict) -> str | None:
+    """Put both plates' field-quality records on *merged_info*, the second's under its wells' new labels; the warning
+    when the result says more than a clean plate's. Each of *first* and *second* is ``(name, sidecar)``."""
+    theirs = relabel_block(second[1].get(FIELD_QUALITY_BLOCK),
+                           well=lambda w: well_map.get(w) or well_map.get(canonical_well_label(w), w))
+    block = combine_blocks([(first[0], first[1].get(FIELD_QUALITY_BLOCK)), (second[0], theirs)])
+    if block is not None:
+        merged_info[FIELD_QUALITY_BLOCK] = block
+    return shortfall_warning(block)
+
+
 def source_z_line(root: Path | str) -> str:
     """One dataset's Z in a person's words for the page, before the run: ``11 Z-planes, 0.5 µm apart, measured on
     max projection`` (:func:`datasets.core.dataset_paths.z_summary`, which Concatenate's page uses too). Only a
@@ -568,11 +580,7 @@ def build_plate_merge_plan(
     if nanowells:
         blocks_warning = f"{blocks_warning} {nanowells}" if blocks_warning else nanowells
     _merge_z_block(merged_info, info1, info2, resolved_map)
-    quality = combine_blocks([(ds1.root.name, info1.get(FIELD_QUALITY_BLOCK)), (ds2.root.name, relabel_block(
-        info2.get(FIELD_QUALITY_BLOCK),
-        well=lambda w: resolved_map.get(w) or resolved_map.get(canonical_well_label(w), w)))])
-    if quality is not None:
-        merged_info[FIELD_QUALITY_BLOCK] = quality
+    quality_warning = _merge_quality_block(merged_info, (ds1.root.name, info1), (ds2.root.name, info2), resolved_map)
     # The acquisition records are merged at execute; anything that refuses them refuses the plan, so the preview
     # never shows as fine a merge that then fails (two plates' clocks for one timepoint, say; roll-up review X18).
     scale_warning, z_differences = _check_records_merge(ds1, ds2, resolved_map)
@@ -590,7 +598,7 @@ def build_plate_merge_plan(
         blocks_warning=blocks_warning,
         z_warning=" ".join(z_differences) or None,
         scale_warning=scale_warning,
-        field_quality_warning=shortfall_warning(quality),
+        field_quality_warning=quality_warning,
     )
 
 

@@ -90,6 +90,19 @@ These are decisions of the user. A worker follows them and does not reopen them.
    for every job, naming it. If the user goes on, the job is stopped, the process ends without an abort, and output
    that is not complete is marked as unfinished.
 
+## The inspector branch, worked on at the same time
+
+`claude/intelligent-albattani-prnka8` (237 commits from `52a4b1a97`, 196 files; no pull request on 2026-12-31) changes
+59 files that this work also changes. A trial merge at `b79e7b804` conflicts in ten: `ARCHITECTURE.md`,
+`fold_change_controls_view.py`, `fold_change_specs.py`, `group_by_controller.py`, `inspector_service.py`,
+`domain/fold_change.py`, `response/controller.py`, `scatter/cell_viewer_view.py`, `tests/test_guards_bite.py` and
+`tests/test_response_tab.py`; C4 adds `barplot/renderer.py`. One break is not a conflict: row D2 removed
+`CollapsibleSection.contentLayout`, which that branch now calls in `review/features/tracking/_viewer_sections.py` and
+`viewer_view.py`, so the merge must put it back.
+
+Whichever branch reaches `main` second merges `main` and resolves these. C16, H1 and H2 touch nearly every file, so
+they start after that branch has reached `main` and been merged here, or, if it is not ready by then, knowing the cost.
+
 ## Rules for every worker
 
 Read this section before starting any row. Follow every numbered rule in it. It replaces any need to read `CLAUDE.md` in full; where a row needs more,

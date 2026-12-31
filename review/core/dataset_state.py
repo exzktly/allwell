@@ -53,6 +53,9 @@ class DatasetState:
     summaries: dict[str, WellSummary] = field(default_factory=dict)
 
     all_timepoints_cache: list[float] = field(default_factory=list)
+    #: The timepoints some well has rows at: ``all_timepoints_cache`` without those only ``pipeline_info`` lists.
+    #: What the Fold change **Baseline** offers, since nothing can be taken against a timepoint with no rows.
+    measured_timepoints_cache: list[float] = field(default_factory=list)
     all_fovs_cache: list[str] = field(default_factory=list)
 
     pipeline_info: dict = field(default_factory=dict)
@@ -247,6 +250,7 @@ class DatasetState:
         all_tps: set[float] = set()
         for summary in self.well_summaries():
             all_tps.update(summary.timepoints)
+        self.measured_timepoints_cache = sorted(all_tps)
         for tp in (self.pipeline_info or {}).get("available_timepoints", []) or []:
             parsed = parse_timepoint_hours(str(tp))
             if parsed is not None:

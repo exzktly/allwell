@@ -257,10 +257,12 @@ def test_fold_change_suffix_for_uses_resolved_baseline():
             fc_vs_control_on=False, fc_vs_t0_on=True, fc_control=None,
             fc_op_ctrl="ratio", fc_op_t0="subtract", fc_baseline_tp=baseline_tp,
         )
-        return SimpleNamespace(state=SimpleNamespace(plot=plot))
+        dataset = SimpleNamespace(measured_timepoints_cache=[0.0, 24.0])
+        return SimpleNamespace(state=SimpleNamespace(plot=plot, dataset=dataset))
 
     assert "vs 24 h (subtraction)" in fold_change_suffix_for(_app("24"))
-    # Empty baseline → each member's earliest point.
+    # A timepoint nothing was measured at, and an empty baseline → each member's earliest point.
+    assert "vs first timepoint (subtraction)" in fold_change_suffix_for(_app("48"))
     assert "vs first timepoint (subtraction)" in fold_change_suffix_for(_app(""))
 
 

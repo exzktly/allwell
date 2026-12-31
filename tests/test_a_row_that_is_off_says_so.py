@@ -162,7 +162,7 @@ def test_a_baseline_that_is_no_whole_hour_reads_whole(qtbot, tmp_path):
     from review.core import fold_change_controls_view as view
 
     ctx, rows = _three_pages(qtbot, tmp_path)
-    ctx.state.dataset.all_timepoints_cache = [0.0, 24.0, 128.5]
+    ctx.state.dataset.measured_timepoints_cache = [0.0, 24.0, 128.5]
     view.set_fold_change_state(ctx, vs_t0_on=True, baseline_tp="128.5")
     assert _read(rows) == _all("vs 128.5 h")
 

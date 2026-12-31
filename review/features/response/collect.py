@@ -136,6 +136,8 @@ class ResponseData:
     #: while the Bar tab beside it is normalised would be the same number
     #: meaning two things on one screen.
     normalised: str = ""
+    #: ``(k, n)``: of the *n* drawn members taken against a baseline, the *k* not taken against the chosen timepoint.
+    baseline_fallback: tuple[int, int] = (0, 0)
     #: ``(member, timepoint)`` for a point whose control resolved fine but
     #: whose value there is **zero**, so a ratio is undefined. Kept apart from
     #: ``control_gaps`` because the fixes are opposites: that one means "point
@@ -502,6 +504,7 @@ def collect_response(ctx, variable_id: str, timepoints,
     # Keyed by (timepoint, series id) — the curve, not the timepoint.
     by_curve: dict[tuple[float, str], list] = {}
     series_labels: dict[str, str] = {}
+    drawn_names: list[str] = []
     for rset, x, label, series_key, series_label in placed:
         series_labels.setdefault(series_key, series_label)
         raw = []
@@ -571,12 +574,14 @@ def collect_response(ctx, variable_id: str, timepoints,
                     data.solo_spread += 1
                 else:
                     data.undefined_spread += 1
+            drawn_names.append(rset.name)
             by_curve.setdefault((float(target_t), series_key), []).append(
                 ResponsePoint(
                     member=rset.name, x=x, y=float(mean),
                     err=float(err) if _is_number(err) else float("nan"),
                     n=n, label=label))
 
+    _count_baseline_fallbacks(ctx, data, getattr(normalise, "baselines", {}), drawn_names)
     # Every (timepoint, series) the plate offers, in a stable order: timepoints
     # ascending, and within one timepoint the series in the variable's own
     # declared order. Not sorted alphabetically — the order a user put their
@@ -602,6 +607,18 @@ def collect_response(ctx, variable_id: str, timepoints,
                                      points=tuple(by_curve.get((t, ""), ())))
                        for t in targets]
     return data
+
+
+def _count_baseline_fallbacks(ctx, data: ResponseData, baselines: dict, drawn: list) -> None:
+    """Put into the figure's words how many drawn members were not taken against the chosen baseline timepoint."""
+    from review.domain import fold_change as fc_module
+
+    panel = {Y_FRACTION: fc_module.PANEL_FRAC, Y_EVENTS: fc_module.PANEL_EVENTS}.get(data.y_metric,
+                                                                                     fc_module.PANEL_MEAN)
+    used = ((name, baselines.get(name, {}).get(panel)) for name in drawn)
+    data.baseline_fallback = fc_module.baseline_fallbacks(ctx, used)
+    if data.baseline_fallback[0]:
+        data.normalised = fc_module.fold_change_suffix_for(ctx, "response", fallback=data.baseline_fallback)
 
 
 def _member_sample(ctx, stats_for, rset, target_t, threshold, use_sem, column,
@@ -823,7 +840,11 @@ def _member_normaliser(ctx, data: ResponseData, targets, threshold, use_sem,
         order=fc_module.parse_fc_order(ctx))
 
     def _normalise(points, name):
-        return normalize_member_pts(points, denominators, name, **keywords)
+        sink: dict[int, float] = {}
+        _normalise.baselines[name] = sink
+        return normalize_member_pts(points, denominators, name, baseline_sink=sink, **keywords)
+
+    _normalise.baselines = {}     # member -> {panel: the timepoint its baseline was taken at}
 
     # Carried on the closure rather than returned alongside it: every caller
     # wants the function, and only the shortfall reporting wants the

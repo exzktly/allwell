@@ -8189,9 +8189,10 @@ and ticking keeps the rest, exactly as the hand-built row did.
 The row's own value is `fold_change_controls_view.fold_change_summary`: *Off*; *vs* the control, the baseline or both;
 or *Per sample* with the baseline. It states what the numbers are taken against. The control is its `display_name`,
 marked *(missing)* when `resolve_control` finds nothing, and not by whether the list offers it, so a hidden group reads
-plainly. The baseline is `fold_change_specs.baseline_value`, as the page's own list shows it: a stored timepoint the
-dataset does not list reads *earliest*, the point the calculation falls back to. (The figure's suffix,
-`fold_change_suffix_for`, names the stored timepoint there.) A control's name is cut to six characters beside a baseline
+plainly. The baseline is `fold_change_specs.baseline_value`, as the page's own list shows it: the list holds
+`DatasetState.measured_timepoints_cache` (the timepoints some well has rows at; `all_timepoints_cache` also holds
+those only `pipeline_info.json` lists), and a stored timepoint outside it reads *earliest*, the point the calculation
+falls back to. The stored value is kept. A control's name is cut to six characters beside a baseline
 or *(missing)*, which is what an ordinary name can keep in the inspector at its least width (280 px) with the value
 whole; there the painter cuts the end of a longer value, such as a missing control beside a baseline, which is whole
 at the inspector's own width (360 px). The row is read again:
@@ -31463,8 +31464,8 @@ value is divided by factor before plotting. factor = control_mean ×
 t0_mean (per-well). NaN factor → that well's column rendered as a
 placeholder. Title gains the suffix when scaling is active.
 
-Both renderers append a "(fold change vs <ctrl>, vs t0)" suffix to all
-three panels' titles / ylabels via fold_change.fold_change_suffix. The
+Both renderers append a "(fold change vs <ctrl>, vs <baseline>)" suffix to all
+three panels' titles / ylabels via fold_change.fold_change_suffix_for. The
 one exception is the Events panel in the per-cell display modes:
 ``draw_per_well_n_bars`` is not fold-changed, and it writes that panel's
 plain title itself so the suffix its caller applied cannot survive over
@@ -31678,7 +31679,18 @@ matters, because `Set all to DMSO` is mathematically identical to
 single-control mode), names both when there are two, and collapses to
 `vs own control` at three. A mapping where nothing resolved reads
 `vs own control (none resolved)` rather than claiming a normalization that did
-not happen. `fold_change_suffix_for(ctx, scope)` needs the scope because the
+not happen.
+
+The baseline in the suffix is `fold_change.baseline_words`: the chosen timepoint when some well has rows at it
+(`offered_baseline_tp`), else *first timepoint*, and after the timepoint `; first timepoint for k of n` when k of the
+n members drawn on that panel were taken against their first measured one. The count reads the timepoint each
+baseline was resolved at while the panel's values were computed (`BarItem.baseline_ts`, `LineSeries.baseline_ts`,
+`CellScaleSpec.baseline_t`, the sink of the Response normaliser; `normalize_pts(baseline_sink=…)` fills them), so
+nothing is computed twice and each panel counts its own (`baseline_fallbacks`). The Line tab and the batch line
+figure title their panels before the series are collected and reword them afterwards
+(`lineplot.controller.retitle_fallbacks`). The batch bar path (`collect_bar_items_for_group` as
+`batch_export/bar_panel.py` calls it) is taken against each member's first timepoint whatever is chosen, and says
+*first timepoint*. `fold_change_suffix_for(ctx, scope)` needs the scope because the
 member list differs per tab; a caller that names none gets the single-control
 reading rather than a guess.
 

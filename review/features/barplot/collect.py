@@ -161,6 +161,8 @@ class BarItem:
     #: The second stage's baseline value for the tick label — ``Vehicle``; the
     #: figure note says it stands for the bar's own ratio at that value.
     rel_tick: str = ""
+    #: The timepoint the vs-t0 step of each panel (``fold_change.PANEL_*``) was taken at, ``None`` where there was none.
+    baseline_ts: tuple = _fc.NO_BASELINES
 
 
 #: The gap between the bars of one timepoint group, as a fraction of the bar
@@ -520,6 +522,10 @@ class _Denominators:
     t0_frac_tp: float | None = None
     t0_n_tp: float | None = None
 
+    @property
+    def baseline_ts(self) -> tuple:
+        return (self.t0_mean_tp, self.t0_frac_tp, self.t0_n_tp)
+
     @classmethod
     def from_control(cls, stats, frac, n) -> _Denominators:
         """From the ``(value, spread)``-or-``None`` triple a pairing returns."""
@@ -602,7 +608,7 @@ def _well_panels(pt, per_fov_spread: bool) -> _Panels:
 
 
 def _bar_item(key: str, display: str, color: str, p: _Panels, *, target_t: float,
-              group_key: str, fc_ref, fc_outcome,
+              group_key: str, fc_ref, fc_outcome, baseline_ts: tuple,
               n_above_total: int | None = None) -> BarItem:
     return BarItem(
         key=key, display=display, color=color,
@@ -620,7 +626,7 @@ def _bar_item(key: str, display: str, color: str, p: _Panels, *, target_t: float
         n_above=p.n, n_above_spread=p.n_spread,
         n_above_total=n_above_total,
         fc_control=fc_ref, fc_outcome=str(fc_outcome or ""),
-        tp=float(target_t), group_key=group_key,
+        tp=float(target_t), group_key=group_key, baseline_ts=baseline_ts,
     )
 
 
@@ -746,7 +752,7 @@ class _BarCollector:
         gk = rset_disp if req.group_mode == "well" else tp_str
         return _bar_item(rset.name, display, color, panels, target_t=target_t,
                          group_key=gk, fc_ref=fc_ref, fc_outcome=fc_outcome,
-                         n_above_total=n_above_total)
+                         baseline_ts=d.baseline_ts, n_above_total=n_above_total)
 
     def _rset_panels(self, rset, target_t: float, rset_per_fov: bool) -> _Panels:
         ctx, req = self.ctx, self.req
@@ -883,7 +889,8 @@ class _BarCollector:
         # ``events_total``. The count itself is still what this bar draws with
         # Aggregate-FOVs off.
         return _bar_item(label, display, color, panels, target_t=target_t,
-                         group_key=gk, fc_ref=fc_ref, fc_outcome=fc_outcome)
+                         group_key=gk, fc_ref=fc_ref, fc_outcome=fc_outcome,
+                         baseline_ts=d.baseline_ts)
 
     def _well_baselines(self, d: _Denominators, pts, fc_ref) -> None:
         """Fill a well's t0 denominators from its own points.

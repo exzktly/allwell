@@ -16,8 +16,8 @@ hand-written copy of the state in each widget.
   so. Choosing the per-sample entry does two things in one write: it turns per-sample mode on and opens the pairing
   editor. Re-choosing the entry already shown fires no change, so the *Per-sample control ›* row (and the summary's
   *Edit…* link, built by the page) presses the same intent.
-* **Baseline.** *No baseline*, *earliest* (each member's own first finite point) or a timepoint of the dataset, re-listed
-  on open too (the timepoint cache is usually filled after the panel is built).
+* **Baseline.** *No baseline*, *earliest* (each member's own first finite point) or a timepoint some well of the dataset
+  has rows at, re-listed on open too (the timepoint cache is usually filled after the panel is built).
 """
 
 from __future__ import annotations
@@ -105,7 +105,7 @@ def control_value(ctx):
 
 
 def baseline_options(ctx) -> list[Option]:
-    """*No baseline*, *earliest*, then one entry per dataset timepoint formatted as the Bar tab's picker is."""
+    """*No baseline*, *earliest*, then one entry per measured timepoint formatted as the Bar tab's picker is."""
     from review.core import fold_change_controls_view as view
 
     return [Option(BASELINE_OFF, view._NO_BASELINE_LABEL), Option(BASELINE_EARLIEST, view._EARLIEST_LABEL),

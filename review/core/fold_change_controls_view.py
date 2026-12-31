@@ -205,10 +205,10 @@ def _upgrade_saved_control(ctx):
 
 
 def _available_timepoint_strs(ctx) -> list[str]:
-    """Return the dataset's timepoints formatted as the bar tp-strings
-    (``f"{t:.4g}"``), so the baseline picker matches the rest of the UI."""
+    """Return the timepoints the loaded wells have rows at, formatted as the bar
+    tp-strings (``f"{t:.4g}"``), so the baseline picker matches the rest of the UI."""
     try:
-        tps = sorted(ctx.state.dataset.all_timepoints_cache or [])
+        tps = sorted(ctx.state.dataset.measured_timepoints_cache or [])
     except Exception:
         return []
     return [f"{float(t):.4g}" for t in tps]
@@ -459,8 +459,8 @@ def fold_change_summary(ctx, scope: str) -> str:
     per-sample mode *Per sample* with the baseline when one is on.
 
     It states what the numbers are taken against. The baseline is ``fold_change_specs.baseline_value``, which the page's
-    own list shows: a stored timepoint this dataset does not list reads ``earliest``, the point the calculation then
-    falls back to. A control that resolves to nothing reads ``(missing)``. The Bar tab's *Then relative to*, a second
+    own list shows: a stored timepoint no well of this dataset has rows at reads ``earliest``, the point the calculation
+    then falls back to. A control that resolves to nothing reads ``(missing)``. The Bar tab's *Then relative to*, a second
     stage on the same page, is left out: the row names the two choices every plot page shares."""
     from review.core import fold_change_specs as fcs
     from review.core.inspector_panels import short

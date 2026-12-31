@@ -29,7 +29,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 from matplotlib.ticker import MaxNLocator  # noqa: E402
 
 from review.features.barplot.collect import BarItem  # noqa: E402
-from review.features.barplot.controller import render_bar_items  # noqa: E402
+from review.features.barplot._bar_panels import render_bar_items  # noqa: E402
 
 
 def _items():
@@ -98,11 +98,12 @@ def test_the_other_path_asks_only_about_per_fov_mode():
     different quantities."""
     import inspect
 
-    from review.features.barplot import renderer
+    from review.features.barplot import _per_cell_draw, renderer
 
-    src = inspect.getsource(renderer.draw_per_well_n_bars)
-    assert "MaxNLocator(integer=not per_fov_spread)" in src
-    assert "fc_active" not in src, (
+    src = inspect.getsource(_per_cell_draw.draw_per_well_n_bars)
+    axis = inspect.getsource(renderer.finish_count_axis)
+    assert "per_fov_spread=per_fov_spread" in src and "MaxNLocator(integer=not per_fov_spread)" in axis
+    assert "fc_active" not in src + axis, (
         "draw_per_well_n_bars now sees fold-change state, so its tick rule has "
         "to grow the second question too"
     )

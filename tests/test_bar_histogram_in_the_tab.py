@@ -87,7 +87,7 @@ def test_show_histogram_draws_it_and_hands_bins_the_control(tab):
 
 
 def test_a_restored_view_puts_the_selector_on_its_mode(tab):
-    from review.features.barplot.renderer import redraw_bars
+    from review.features.barplot.controller import redraw_bars
     from review.features.barplot import view_state_io as bio
 
     bio.apply_bar(tab, {"histogram": True, "hist_bins": 9})
@@ -103,7 +103,7 @@ def test_a_log_value_axis_gets_log_spaced_bins(tab):
     predicate, so the bins are log-spaced exactly when the axis ends up logarithmic."""
     from review.core.plot_style import figure_prefs
     from review.features.barplot import _per_cell_mode as pcm
-    from review.features.barplot.renderer import redraw_bars
+    from review.features.barplot.controller import redraw_bars
 
     pcm.set_per_cell_mode(tab, pcm.HISTOGRAM, redraw_bars)
     assert "(log-spaced)" not in _histogram_note(tab)[0]

@@ -24,7 +24,7 @@ they answer it differently:
 Drawing nothing is where this went wrong before. With the switch on and the
 per-cell view showing, the overlay was indistinguishable from an overlay that
 did not work — which is what it was reported as. So the per-cell path says so
-on the figure, in muted type, the way ``barplot/renderer._no_significance``
+on the figure, in muted type, the way ``barplot/renderer.say_no_significance``
 does: attached to the artifact rather than to a status bar, and cleared by the
 same ``cla()`` that clears every other artist, so it cannot outlive the state
 that produced it.

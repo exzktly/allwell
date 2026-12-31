@@ -434,7 +434,7 @@ def test_violin_and_beeswarm_say_the_ratio_has_no_cells_and_all_points_keeps_the
     from matplotlib.figure import Figure
 
     from review.domain.size_classes import class_ratio_column
-    from review.features.barplot.renderer import _class_ratio_has_no_cells
+    from review.features.barplot._per_cell_draw import _class_ratio_has_no_cells
 
     ax = Figure().add_subplot(111)
     ctx = SimpleNamespace(state=SimpleNamespace(channel=SimpleNamespace(active_val_col=class_ratio_column(RATIO_RULE)),

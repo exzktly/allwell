@@ -41,7 +41,7 @@ from widgets.rc_lock import rc_overrides as locked_rc
 from review.core.lazy import lazy as _lazy
 # Lazy so the Export Style sidebar imports without barplot / scatter present
 # (keeps those features deletable); resolves on first call.
-redraw_bars = _lazy("review.features.barplot.renderer", "redraw_bars")
+redraw_bars = _lazy("review.features.barplot.controller", "redraw_bars")
 redraw_scatter_agg_orchestrate = _lazy("review.features.scatter.controller", "redraw_scatter_agg_orchestrate")
 redraw_scatter_orchestrate = _lazy("review.features.scatter.controller", "redraw_scatter_orchestrate")
 redraw_distribution = _lazy("review.features.distribution.controller", "redraw_distribution")

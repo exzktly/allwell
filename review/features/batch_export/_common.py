@@ -8,7 +8,7 @@ from ui.theme import get_color
 from review.domain.batch_models import BarGroup
 from review.core.lazy import lazy as _lazy
 # Lazy so batch export imports without barplot present (keeps it deletable).
-_bar_render_items = _lazy("review.features.barplot.controller", "render_bar_items")
+_bar_render_items = _lazy("review.features.barplot._bar_panels", "render_bar_items")
 from review.data.data_loading import (
     _all_fluor_values,
     extract_well_token as _extract_well_token,

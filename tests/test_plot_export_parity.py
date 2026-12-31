@@ -87,10 +87,11 @@ def test_the_tab_csv_export_applies_the_tab_s_gate_filter():
 
 def _fraction_title_sites():
     """(function name, whether the fraction title carries the FC suffix)."""
-    src = (REPO_ROOT / "review" / "features" / "barplot" / "renderer.py").read_text()
-    tree = ast.parse(src)
     out = {}
-    for fn in ast.walk(tree):
+    nodes = []
+    for module in ("_per_cell_draw.py", "_grouped_bars.py", "controller.py"):
+        nodes.extend(ast.walk(ast.parse((REPO_ROOT / "review" / "features" / "barplot" / module).read_text())))
+    for fn in nodes:
         if not isinstance(fn, ast.FunctionDef):
             continue
         for node in ast.walk(fn):
@@ -98,7 +99,7 @@ def _fraction_title_sites():
                 continue
             target = (getattr(node.func, "attr", "")
                       or getattr(node.func, "id", ""))
-            if target not in ("set_title", "apply_ax_style"):
+            if target not in ("set_panel_title", "apply_ax_style"):
                 continue
             text = ast.unparse(node)
             if "fraction_title" not in text:
@@ -335,7 +336,7 @@ def test_a_heatmap_cell_with_no_point_is_undefined_not_zero():
 
 
 def test_a_measured_zero_events_count_draws_a_bar():
-    src = (REPO_ROOT / "review" / "features" / "barplot" / "controller.py").read_text()
+    src = (REPO_ROOT / "review" / "features" / "barplot" / "renderer.py").read_text()
     assert "item.has_mean and item.n_above > 0" not in src, (
         "the Events panel still treats a measured zero as an uncomputed value")
     assert "_n_above_known" in src
@@ -383,7 +384,7 @@ def test_the_bracket_y_limit_still_sees_every_timepoint_s_bars():
     restricting the bar *heights* with them shrank the axis to that timepoint
     and clipped the other timepoints' bars off the figure."""
     body = _reachable_source(
-        REPO_ROOT / "review" / "features" / "barplot" / "renderer.py",
+        REPO_ROOT / "review" / "features" / "barplot" / "_significance.py",
         "draw_significance_brackets",
     )
     assert "x_by_key = {it.key: x for it, x in tested}" in body

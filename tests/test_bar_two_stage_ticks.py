@@ -65,6 +65,7 @@ def _ctx(*, relative: bool = True):
 
 
 def _drawn(ctx, width_in: float, height_in: float | None = None):
+    from review.features.barplot import _grouped_bars as G
     from review.features.barplot import renderer as R
     from review.features.barplot.tab_view import _FIG_H
 
@@ -79,10 +80,10 @@ def _drawn(ctx, width_in: float, height_in: float | None = None):
     for ax in fig.axes:
         ax.cla()
     mean, frac, n = fig.axes[:3]
-    R.draw_grouped_bar_mode(ctx, ax_mean=mean, ax_frac=frac, ax_n=n, active_rsets=[],
+    G.draw_grouped_bar_mode(ctx, ax_mean=mean, ax_frac=frac, ax_n=n, active_rsets=[],
                             target_ts=[0.0], tp_str="0", threshold=0.5, band_lbl="SEM",
                             use_sem=True)
-    R._style_bar_figure(ctx)
+    G.style_bar_figure(ctx)
     fig.canvas.draw()
     return fig
 

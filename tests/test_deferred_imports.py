@@ -143,7 +143,8 @@ FEATURE_PREFIX = "review.features"
 # segfaults on vispy's first draw); ``tests/test_vispy_is_imported_in_one_place.py`` requires the import to be function-local. It
 # is a load deferral, not a cycle, and the count above already includes it. The 3-D view's other imports are at module scope:
 # the window takes the controller's three callbacks (``check``, ``picked``, ``set_channel``) instead of importing it back.
-MAX_DEFERRED_FEATURE_IMPORTS = 65
+# 65 -> 57: the bar plot's controller, renderer and draw modules import one another at module scope.
+MAX_DEFERRED_FEATURE_IMPORTS = 57
 
 
 def _is_feature_import(node: ast.ImportFrom) -> bool:

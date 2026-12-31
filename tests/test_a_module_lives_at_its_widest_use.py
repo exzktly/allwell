@@ -152,10 +152,9 @@ ALLOWED: dict[str, str] = {
     "review/features/home/controller.py":
         "The title bar asks `current_help_subject` which help topic the open "
         "Home page maps to — a question only Home can answer about itself.",
-    "review/features/barplot/renderer.py":
-        "Batch Export re-renders a bar plot off-screen through `redraw_bars`. "
-        "The renderer is the one definition of what a bar plot looks like and "
-        "belongs with the feature that owns it.",
+    "review/features/barplot/controller.py":
+        "The title bar's theme switch redraws the Bar Plots page through `redraw_bars`, "
+        "the one definition of what that page draws, which belongs with its feature.",
     "review/runtime_app.py":
         "`teardown_review_pane` is the pane's own shutdown, called by the shell "
         "that built it.",

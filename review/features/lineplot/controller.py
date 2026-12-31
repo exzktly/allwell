@@ -1076,7 +1076,7 @@ def redraw_line_plots(
     for _ax_time in (ax_mean, ax_frac, ax_n):
         _ax_time.set_xlabel(_time_lbl, fontsize=theme.PlotType.small, labelpad=5)
         apply_time_rescale(_ax_time, _time_rescale)
-    # Same rule as the Bar tab's ``renderer._set_frac_ylim``, and for the same
+    # Same rule as the Bar tab's ``renderer.clamp_fraction_axis``, and for the same
     # reason: a raw fraction is bounded, so the clamp is a good default, but
     # under fold change the field is a ratio (which can exceed 1) or a
     # difference (which can go negative). Clamping then clips the very effect

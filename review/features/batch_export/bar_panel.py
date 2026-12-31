@@ -606,7 +606,7 @@ class BarBatchExportPanel(BatchExportPanel):
                 ax_n, f"{events_total_title(_metric_key)}{_fc_suffix}",
                 "N(above)" + _fc_suffix,
             )
-        # Same rule as the on-tab figures (``barplot.renderer._set_frac_ylim``,
+        # Same rule as the on-tab figures (``barplot.renderer.clamp_fraction_axis``,
         # ``lineplot.controller``): a raw fraction is bounded so the clamp is a
         # good default, but under fold change the field is a ratio or a
         # difference and the clamp silently clips the effect out of the panel.
@@ -764,7 +764,7 @@ class BarBatchExportPanel(BatchExportPanel):
         layout used by ``collect_bar_items_for_group``.
         """
         from review.features.barplot.collect import cluster_x_for_group_keys
-        from review.features.barplot.renderer import (
+        from review.features.barplot._per_cell_draw import (
             draw_beeswarm,
             draw_histogram,
             draw_per_well_n_bars,

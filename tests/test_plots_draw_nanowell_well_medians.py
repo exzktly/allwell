@@ -53,7 +53,7 @@ def _footer(fig) -> str:
 def test_bars_are_well_medians_and_a_lone_well_has_no_error_bar(qtbot, tmp_path):
     from review.features.barplot.collect import bar_well_display_label
     from review.features.barplot.controller import ordered_bar_keys, update_bar_tp_menu
-    from review.features.barplot.renderer import redraw_bars
+    from review.features.barplot.controller import redraw_bars
 
     ctx = _shell(qtbot, tmp_path, "review.features.barplot.tab_view.build_bar_plots_tab", "bar")
     ctx.runtime.barplot.current_keys = lambda: ordered_bar_keys(ctx)
@@ -143,7 +143,7 @@ def test_a_member_with_no_value_keeps_its_slot_and_is_named_and_the_footer_adds_
 
     from review.features.barplot.collect import bar_well_display_label
     from review.features.barplot.controller import ordered_bar_keys, update_bar_tp_menu
-    from review.features.barplot.renderer import redraw_bars
+    from review.features.barplot.controller import redraw_bars
     from tests.fixtures.nanowell_dataset import COUNTS
 
     counts = {"A01": COUNTS["A01"], "B01": {"0h": COUNTS["B01"]["0h"], "24h": [0, 0, 0, 0, 0]}}

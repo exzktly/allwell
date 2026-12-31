@@ -48,7 +48,8 @@ def _notes(ax) -> list[str]:
 
 
 def test_a_narrow_bar_figure_keeps_its_significance_stars_and_cluster_headers():
-    from review.features.barplot.renderer import _annotate_group_key_headers, draw_significance_brackets
+    from review.features.barplot.renderer import annotate_group_key_headers
+    from review.features.barplot._significance import draw_significance_brackets
     from tests.test_bar_significance import _app
 
     from types import SimpleNamespace
@@ -60,7 +61,7 @@ def test_a_narrow_bar_figure_keeps_its_significance_stars_and_cluster_headers():
     ax.bar(xs, [1, 2, 3, 2, 1, 2])
     ax.set_xlim(-0.5, 5.5)
     ax.set_ylim(0, 4)
-    _annotate_group_key_headers([ax], xs, keys)
+    annotate_group_key_headers([ax], xs, keys)
     app = _app([{"a": keys[0], "b": keys[1], "p": 0.003, "p_adj": 0.003, "stat": "mean"},
                 {"a": keys[2], "b": keys[3], "p": 0.04, "p_adj": 0.04, "stat": "mean"}])
     app._bar_xs_keys, app._bar_xs = keys, xs

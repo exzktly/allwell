@@ -244,7 +244,8 @@ SCATTER_CONTROLLER_BUDGET = 738
 # module importing the naming vocabulary for one predicate.
 # 560 -> 472: the group / pool / reset-order widget sync is the page's binder now (``barplot/controls.py``).
 # 472 -> 470: the timepoint picker's ticks go through the shared ``review/core/multi_pickers`` helpers.
-BARPLOT_CONTROLLER_BUDGET = 470
+# 470 -> 403: ``redraw_bars`` came in from ``renderer.py`` and the bar panels moved to ``barplot/_bar_panels.py``.
+BARPLOT_CONTROLLER_BUDGET = 403
 # 963 -> 980: A8 ctx-seam. review_csv/tab_view stopped naming ctx.app (4 -> 0) by
 # calling refresh_review_csv[_rows] / on_review_csv_row_double_click with ctx; those
 # three fns gained thin ctx-adapter wrappers here that delegate to their unchanged

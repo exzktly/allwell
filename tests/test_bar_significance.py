@@ -9,7 +9,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 from review.domain.significance import significance_stars
-from review.features.barplot.renderer import draw_significance_brackets
+from review.features.barplot._significance import draw_significance_brackets
 from review.core.channel_state import ChannelState  # noqa: E402
 from review.core.dataset_state import DatasetState  # noqa: E402
 from review.core.selection_state import SelectionState  # noqa: E402

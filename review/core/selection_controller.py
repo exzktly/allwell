@@ -1406,7 +1406,7 @@ def has_plottable_selection(ctx) -> bool:
     a tab plotting groups is not empty just because no individual well is lit.
 
     The four renderers that decide whether to draw a placeholder —
-    ``barplot/renderer``, ``lineplot/controller`` and ``scatter/controller``
+    ``barplot/controller``, ``lineplot/controller`` and ``scatter/controller``
     twice — call this rather than each spelling out ``if not selected and not
     active_rsets``, so the placeholder and the plot cannot come to different
     conclusions about whether the page has anything on it. The docstring used

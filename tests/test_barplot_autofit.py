@@ -10,7 +10,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 from review.features.barplot.collect import BarItem
-from review.features.barplot.controller import render_bar_items
+from review.features.barplot._bar_panels import render_bar_items
 
 
 def _item(key, mean, spread, frac, frac_spread, n_above, n_spread):

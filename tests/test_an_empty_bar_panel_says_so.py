@@ -17,7 +17,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
 from review.features.barplot.collect import BarItem  # noqa: E402
-from review.features.barplot.controller import render_bar_items  # noqa: E402
+from review.features.barplot._bar_panels import render_bar_items  # noqa: E402
 
 
 def _item(key, mean, frac, n_above):

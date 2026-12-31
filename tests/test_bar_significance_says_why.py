@@ -29,10 +29,8 @@ import matplotlib.pyplot as plt  # noqa: E402
 import pytest  # noqa: E402
 
 from tests.test_bar_significance import _app, _axes, _bars  # noqa: E402
-from review.features.barplot.renderer import (  # noqa: E402
-    SIGNIFICANCE_NOTE_TAG,
-    draw_significance_brackets,
-)
+from review.features.barplot.renderer import SIGNIFICANCE_NOTE_TAG
+from review.features.barplot._significance import draw_significance_brackets
 from review.features.barplot.state import BarPlotState  # noqa: E402
 from tests._real_state import real  # noqa: E402
 
@@ -205,7 +203,8 @@ def _per_cell_redraw(qtbot, monkeypatch, **bar_flags):
     """Run the real ``redraw_bars`` far enough to take the per-cell branch."""
     from types import SimpleNamespace as NS
 
-    from review.features.barplot import renderer as r
+    from review.features.barplot import _grouped_bars
+    from review.features.barplot import controller as r
 
     from review.core.plot_state import PlotState
 
@@ -227,7 +226,7 @@ def _per_cell_redraw(qtbot, monkeypatch, **bar_flags):
     # Everything ``redraw_bars`` needs before the branch, stubbed to the
     # shortest path that still reaches it. The branch itself is real.
     monkeypatch.setattr(r, "draw_per_cell_bar_mode", lambda *_a, **_k: True)
-    monkeypatch.setattr(r, "apply_export_style_to_current",
+    monkeypatch.setattr(_grouped_bars, "apply_export_style_to_current",
                         lambda *_a, **_k: None)
     monkeypatch.setattr(r, "resolve_bar_timepoints", lambda _c: [(24.0, "24")])
     monkeypatch.setattr(r, "refresh_bar_layout_btn_state", lambda _c: None)
@@ -286,7 +285,8 @@ def test_a_per_cell_mode_says_the_brackets_cannot_be_drawn(qtbot, monkeypatch,
 
 def test_a_per_cell_mode_says_nothing_when_the_toggle_is_off(qtbot, monkeypatch):
     from types import SimpleNamespace as NS
-    from review.features.barplot import renderer as r
+    from review.features.barplot import _grouped_bars
+    from review.features.barplot import controller as r
 
     from review.core.plot_state import PlotState
 
@@ -301,7 +301,7 @@ def test_a_per_cell_mode_says_nothing_when_the_toggle_is_off(qtbot, monkeypatch)
     status: list[str] = []
     app._ctx.notify = NS(set_status=lambda m, *a, **k: status.append(m))
     monkeypatch.setattr(r, "draw_per_cell_bar_mode", lambda *_a, **_k: True)
-    monkeypatch.setattr(r, "apply_export_style_to_current", lambda *_a, **_k: None)
+    monkeypatch.setattr(_grouped_bars, "apply_export_style_to_current", lambda *_a, **_k: None)
     monkeypatch.setattr(r, "resolve_bar_timepoints", lambda _c: [(24.0, "24")])
     monkeypatch.setattr(r, "refresh_bar_layout_btn_state", lambda _c: None)
     monkeypatch.setattr(r, "on_cutoff_for_column", lambda *_a, **_k: 0.0)

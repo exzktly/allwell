@@ -34,7 +34,7 @@ from review.domain.bar_colors import (
     mono_bar_color,
 )
 from review.features.barplot.collect import BarItem
-from review.features.barplot.controller import render_bar_items
+from review.features.barplot._bar_panels import render_bar_items
 
 _PLATE_A, _PLATE_B = "#6AB2FB", "#D406F9"
 _PLACEHOLDER = "#101010"

@@ -26,7 +26,7 @@ from review.domain.stats_compute import group_replicate_stats
 from ._draw_words import channel_and_metric, normalization, spread, times, unit, value_is
 
 _bar_items = lazy("review.features.barplot.collect", "collect_bar_items_for_app")
-_bar_timepoints = lazy("review.features.barplot.renderer", "resolve_bar_timepoints")
+_bar_timepoints = lazy("review.features.barplot.collect", "resolve_bar_timepoints")
 _line_series = lazy("review.features.lineplot.controller", "collect_line_series")
 _dist_cells, _dist_timepoint, _dist_label = lazy_names(
     "review.features.distribution.controller", "_collect_cells", "shown_timepoint", "_display_label_for")

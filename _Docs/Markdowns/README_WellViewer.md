@@ -9152,7 +9152,8 @@ every timepoint (so the cell does not seem to grow or shrink), and the display r
 track (so a cell that gets brighter looks brighter). **Image channel** and **Image source** (*Raw*, or *Corrected*, the pipeline's
 top-hat output) choose the picture; the figure's own channel is the **Data** tab's **Channel**, and changing one leaves the
 other as it is. The brightness controls are directly under the picture and its outline legend (on a
-phone, under the scrubber and its side views). The brightness slider spans the track's own pixels: drag either end and every frame
+phone, under the scrubber and its side views; on a phone held sideways, to the right of the picture, so both are in
+sight at once, as for a clicked cell's picture). The brightness slider spans the track's own pixels: drag either end and every frame
 is redrawn as you go; **min** and **max** type an exact range, and **Auto** returns to the track's own. A
 scrubber with step-back, play and step-forward buttons moves through the track.
 
@@ -9492,7 +9493,8 @@ layout, which has no Review CSV page). It opens on the page's channel and **Stag
 you can choose another in the viewer until the next click or change on the page. On the **Flat-field** Stage it shows
 the raw cell, and *Image source* reads **Raw (not Flat-field)**. The brightness is the channel's shared window, so a
 change on either side shows on both, and **Auto** there does what the page's **Auto** does for the page's channel (for
-another channel it forgets that channel's window). Another nucleus replaces it, a click on
+another channel it forgets that channel's window). On a phone held sideways the brightness stands to the right of
+the picture. Another nucleus replaces it, a click on
 background empties the tab, and changing the well, field or timepoint takes the cell off it (it is there again when the
 frame it was clicked on is back on show with the cell still focused). A cell picked on another page is outlined here but
 not put on **Detail** until you click it. On a dataset measured as a whole volume a left click picks the nucleus and

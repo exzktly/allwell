@@ -413,6 +413,14 @@ Kinds of defect that reviewers of this tracker's rows have rejected work for. Ea
     overwritten by the progress text of the pass the load itself starts. For every new on-screen message, find
     what writes to the same place next.
 
+13. **A value treated as the wrong kind** (A5, second review, at `dfefe34`). A path the pipeline had already
+    expanded and recorded was sent through the rule for a value the user typed, so `$x` in a real folder name
+    was expanded a second time and the probe read the wrong folder. When one helper is made to serve two
+    callers, say for each caller where its value came from, and test each with a value the other would mishandle.
+14. **The row's own "Done when" not met** (A5, same review). The brief asked for a guard over the script
+    builders; the guard delivered covered four listing calls, and two builders could lose their quoting with
+    every test green. Before reporting, read the row's "Done when" line again and name the test that meets it.
+
 ## Row briefs
 
 Each brief says where the code is, what is wrong with it, what to change, and how to know the row is finished. Line

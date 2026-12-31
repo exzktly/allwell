@@ -290,7 +290,7 @@ def test_a_data_batch_keeps_the_wells_it_held(tmp_path, monkeypatch):
 
 
 def _listing(stdout, rc=0):
-    return lambda argv, **k: types.SimpleNamespace(stdout=stdout, returncode=rc)
+    return lambda argv, **k: types.SimpleNamespace(stdout=stdout, returncode=rc, stderr="")
 
 
 def test_the_held_wells_are_listed_by_their_well_name():
@@ -345,9 +345,9 @@ def _final_pass_process(tmp_path, listing, *, mv_rc=0, upload_rc=0, pass_rc=0):
     def ssh_run(argv, *, check, **kw):
         asked.append(list(argv))
         if argv[0] == "find":
-            return types.SimpleNamespace(stdout=listing, returncode=0)
+            return types.SimpleNamespace(stdout=listing, returncode=0, stderr="")
         if argv[0] == "mv":
-            return types.SimpleNamespace(stdout="", returncode=mv_rc)
+            return types.SimpleNamespace(stdout="", returncode=mv_rc, stderr="")
         return types.SimpleNamespace(stdout="", returncode=0)
 
     uploaded: list = []
@@ -767,7 +767,7 @@ def test_a_pass_that_does_not_finish_puts_its_wells_back_in_keep(tmp_path):
         (run / sub).mkdir(parents=True)
         (run / sub / f"{well}.zip").write_bytes(b"held")
     logged: list[str] = []
-    proc = types.SimpleNamespace(_runner=types.SimpleNamespace(_cache=_bash_cache()), _log=logged.append)
+    proc = types.SimpleNamespace(_batches=None, _runner=types.SimpleNamespace(_cache=_bash_cache()), _log=logged.append)
     _back_to_keep(proc, str(run / "keep"), str(run / "b3"))
     assert sorted(p.name for p in (run / "keep").iterdir()) == ["B03.zip", "C05.zip"], logged
 
@@ -777,7 +777,8 @@ def _holding(tmp_path, cache):
     logged: list = []
     run = types.SimpleNamespace(remote_output_dir=str(tmp_path / "runs" / "run-old" / "out"),
                                 nanowell_adopted_holds=set())
-    proc = types.SimpleNamespace(_final_pass=True, _log=logged.append, _fetcher=types.SimpleNamespace(run=run),
+    proc = types.SimpleNamespace(_final_pass=True, _batches=None, _journal_keys=None, _ledger=None, _log=logged.append,
+                                 _fetcher=types.SimpleNamespace(run=run),
                                  _runner=types.SimpleNamespace(_cache=cache, _run=run))
     return proc, logged
 

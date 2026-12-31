@@ -198,7 +198,7 @@ class ReservedPopen:
         self._popen = popen
         self._pump = pump
         self.stdout = _LineQueue(lines)
-        self.args = getattr(popen, "args", None)
+        self.args = popen.args
 
     @property
     def pid(self) -> int:

@@ -246,11 +246,11 @@ def plan_parallelism(args, log: logging.Logger, *, n_gpu: int | None = None) -> 
                 args.workers, available, workers)
 
     workers, threads, note = _cellpose_plan(
-        str(getattr(args, "segmentation_method", "") or ""),
+        str(args.segmentation_method or ""),
         workers, available, workers_override, n_gpu)
     if threads is not None:
         tf_threads = threads
-    method = str(getattr(args, "segmentation_method", "") or "")
+    method = str(args.segmentation_method or "")
     n_gpu = (visible_gpu_count() if n_gpu is None else n_gpu) if method in CELLPOSE_METHODS else 0
     sharers = -(-workers // n_gpu) if n_gpu else 0
 

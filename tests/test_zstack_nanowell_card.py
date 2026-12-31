@@ -325,7 +325,7 @@ def _volume_prep(native: bool, scope: str = "nanowells"):
 
     scale = VolumeScale(2.25, 0.75, 0.75) if native else VolumeScale(None, 0.75, 0.75)
     plan = VolumePlan("3d" if native else "linked", None, scale)
-    return SimpleNamespace(cellpose=True, volume=object(), settings=SimpleNamespace(volume_plan=plan, segment_scope=scope),
+    return SimpleNamespace(cellpose=True, stack_planes=0, stack_itemsize=2, volume=object(), settings=SimpleNamespace(volume_plan=plan, segment_scope=scope),
                            located=SimpleNamespace(pixel_size_um=0.75), images={"F0": np.zeros((100, 100), np.float32)})
 
 

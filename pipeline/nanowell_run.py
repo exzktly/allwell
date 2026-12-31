@@ -2334,8 +2334,8 @@ def _tile_threads_why(prep: _Prepared) -> tuple[int, str]:
     if not pixels or share is None:
         return threads, f"the worker's {threads} threads"
     held = 2 * sum(np.asarray(img).nbytes for img in prep.images.values())
-    planes = int(getattr(prep, "stack_planes", 0) or 0)
-    itemsize = int(getattr(prep, "stack_itemsize", 0) or _STACK_PIXEL_BYTES)
+    planes = int(prep.stack_planes or 0)
+    itemsize = int(prep.stack_itemsize or _STACK_PIXEL_BYTES)
     seams = max((_seam_blend_bytes(planes, shape, itemsize, pixel_size_um=prep.located.pixel_size_um)
                  for shape in seam_shapes), default=0)          # the timepoint's tile pixel size, as the blend uses
     fits = (share - held) // (pixels * TILE_WORK_BYTES_PER_PX + _stack_bytes(planes, pixels, itemsize) + seams)

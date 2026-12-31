@@ -28,6 +28,7 @@ import zipfile
 from pathlib import Path
 from unittest.mock import MagicMock
 
+from services.remote_config import RemoteHost
 import pytest
 
 from tests._fake_remote import FakeRemote
@@ -282,6 +283,9 @@ def test_a_batched_run_is_told_before_the_host_is_asked(spawned, monkeypatch):
 # ── PipelineRunner: which way a suspend goes ────────────────────────────────
 
 class _Remote:
+    host = RemoteHost(name="h", ssh_alias="h")
+    run = None                          # no run was staged
+
     def __init__(self, *, launched=True, reachable=True):
         self.can_request_suspend = launched
         self._reachable = reachable
@@ -371,6 +375,7 @@ def _batched(n_batches: int):
     from services.remote_process import _BatchedRemoteProcess
 
     b = _BatchedRemoteProcess.__new__(_BatchedRemoteProcess)
+    b._upload_ahead = None
     b._stop = threading.Event()
     b._suspending = threading.Event()
     b._stream_ended = threading.Event()
@@ -421,6 +426,9 @@ def test_a_driver_that_stops_without_a_suspend_is_still_a_lost_node():
 
 class _Ask:
     """A remote whose answers a test releases one at a time."""
+
+    host = RemoteHost(name="h", ssh_alias="h")
+    run = None
 
     def __init__(self, answers):
         import threading
@@ -481,7 +489,7 @@ def _drive_remote_run(monkeypatch, tmp_path, *, lines, suspend_flag, stop_flag=F
     import services.pipeline_runner as pr
 
     zipped = types.SimpleNamespace(
-        up_to_date_wells=(), well_zips=(), incremental=False, mode=types.SimpleNamespace(value="zip"),
+        up_to_date_wells=(), outside_subset_wells=(), well_zips=(), incremental=False, mode=types.SimpleNamespace(value="zip"),
         cleanup=None)
     monkeypatch.setattr(pr, "stage_local_zips", lambda *a, **k: zipped)
     verified: list[str] = []
@@ -506,6 +514,8 @@ def _drive_remote_run(monkeypatch, tmp_path, *, lines, suspend_flag, stop_flag=F
             return 0
 
     remote = types.SimpleNamespace(
+        run=None,
+        host=RemoteHost(name="h", ssh_alias="h"),
         claim_granted_node=lambda **k: None,  # no granted node on this host
         estimate=lambda z: types.SimpleNamespace(format=lambda: "est"),
         spawn=lambda *a, **k: _Proc(),

@@ -286,7 +286,7 @@ def _prepared(cellpose: bool, tiles: int = 4, px: int = 2048):
 
     import numpy as np
 
-    return types.SimpleNamespace(cellpose=cellpose,
+    return types.SimpleNamespace(cellpose=cellpose, stack_planes=0, stack_itemsize=2,
                                  images={f"F{k}": np.zeros((px, px), np.float32) for k in range(tiles)})
 
 

@@ -23,6 +23,9 @@ def _bare_batched() -> remote_process._BatchedRemoteProcess:
     # Bypass the heavy __init__ (needs ssh config, staging, a Fetcher, …); we
     # only exercise wait()/_run_batches, so set just the attributes they touch.
     p = object.__new__(remote_process._BatchedRemoteProcess)
+    p._upload_ahead = None
+    p._heartbeat = p._reservation = p._current_proc_lock = p._runner = None      # as before a launch
+    p._owns_allocation = False
     p._returncode = None
     return p
 

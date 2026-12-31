@@ -9,6 +9,7 @@ reaches ssh. The old composition is the oracle for the script's bytes. Nothing h
 
 from __future__ import annotations
 
+import dataclasses
 import os
 import shutil
 import subprocess
@@ -36,7 +37,7 @@ def _launching(tmp_path, monkeypatch, *, write_fails=False):
     proc = _FakeProc()
     p = _batched(tmp_path, ["A01"])
     _stub_runner(p, proc, [])
-    p._runner.host.ssh_alias = "h"
+    p._runner.host = dataclasses.replace(p._runner.host, ssh_alias="h")
     events: list[tuple] = []
 
     def run_bounded(cmd, **kw):

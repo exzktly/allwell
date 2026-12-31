@@ -216,11 +216,13 @@ def test_tables_that_cannot_be_carried_are_refused_before_anything_is_written(tm
 
 
 def test_the_end_of_run_re_anchoring_fits_each_plate_of_a_merged_dataset_on_its_own(tmp_path, monkeypatch):
+    from pipeline import nanowell_run as nr
     from pipeline import nanowell_task as nt
 
     folder = tmp_path / "out" / "nanowells"
     folder.mkdir(parents=True)
-    settings = {"k": 1}
+    real = nr.NanowellSettings("100um")
+    settings = real.key()
     for well, plate in (("A01", "dataset 1: one"), ("A02", "dataset 1: one"), ("C03", "dataset 2: two"),
                         ("D04", None)):
         grid = {"scheme_version": 1, "well": well, "settings": settings, "timepoints": {}}
@@ -229,7 +231,7 @@ def test_the_end_of_run_re_anchoring_fits_each_plate_of_a_merged_dataset_on_its_
         (folder / f"{well}_grid.json").write_text(json.dumps(grid))
     seen = []
     monkeypatch.setattr(nt, "plan_reanchor", lambda grids: (seen.append(sorted(grids)), ({}, {}))[1])
-    monkeypatch.setattr(nt, "settings_from_kwargs", lambda _k: type("S", (), {"key": lambda self: settings})())
+    monkeypatch.setattr(nt, "settings_from_kwargs", lambda _k: real)
     nt.reanchor_plate(tmp_path / "out", [], {}, "PHASE", [], "m", ["experiment"], "_", "key",
                       grouper=None, parse=None)
     assert sorted(seen) == [["A01", "A02"], ["C03"], ["D04"]]

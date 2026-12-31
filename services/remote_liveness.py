@@ -88,10 +88,10 @@ def probe(host, pidfile: str, *, scheduler: bool, job_hint: str = "",
     stream named, asked about when the host has no sidecar (the job never
     started, so nothing inside it wrote one).
     """
-    name = getattr(host, "name", "") or getattr(host, "ssh_alias", "the host")
+    name = host.name or host.ssh_alias
     try:
         result = run_bounded(host.ssh_argv(allocate_tty=False) + [pack_for_login_shell(
-            _script(pidfile, job_hint, getattr(host, "remote_staging_dir", "~/.allwell-staging")))],
+            _script(pidfile, job_hint, host.remote_staging_dir))],
                                 capture_output=True, timeout=timeout_s, **TEXT_UTF8)
     except subprocess.TimeoutExpired:
         return Liveness(UNREACHABLE, f"{name} did not answer within {int(timeout_s)} s")
@@ -144,7 +144,7 @@ def cancel_pending(host, job_id: str, *, timeout_s: float = PROBE_TIMEOUT_S) -> 
         return False
     # Never a granted node's own job: a run's teardown must not release the node (services/slurm_ids.py). The id
     # the stream named is a run's own queued job, so this only ever declines a mistake.
-    script = (hold_check_shell(getattr(host, "remote_staging_dir", "~/.allwell-staging")) +
+    script = (hold_check_shell(host.remote_staging_dir) +
               f'_jid={job_id}; if _aw_is_hold "$_jid"; then echo AW_END; exit 0; fi; ' +
               _only_my_job("_jid", "AW_NOTMINE") +
               '[ "$(squeue -h -j "$_jid" -o %T 2>/dev/null | head -n1)" = PENDING ] && '

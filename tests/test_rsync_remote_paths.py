@@ -15,7 +15,9 @@ import subprocess
 import pytest
 
 from services import remote_transport
+from services.acquisition_transport import ZippedInput
 from services.remote_config import RemoteHost
+from services.remote_run_state import LocalInputMode
 from tests._repo_scan import parse_source, python_sources, rel
 
 OLD, BETWEEN, NEW, NONE = (2, 6, 9), (3, 2, 3), (3, 2, 4), (0, 0, 0)
@@ -372,7 +374,7 @@ def test_an_upload_names_its_folder_escaped(monkeypatch, tmp_path):
                         lambda self, script, *, check: SimpleNamespace(returncode=0, stdout="2\n", stderr=""))
     monkeypatch.setattr(remote_upload, "update_bandwidth", lambda *a: None)
     monkeypatch.setattr(remote_upload.DatasetCache, "remote_dataset_dir", lambda self, key: "/s/my plate/run")
-    cache.ensure_uploaded(SimpleNamespace(well_zips=wells, extra_upload_files=()))
+    cache.ensure_uploaded(ZippedInput(tmp_path, LocalInputMode.ZIP, tuple(wells)))
     assert sent == [["rsync", "-aH", "--old-args", str(wells[0]), str(wells[1]), "box:/s/my\\ plate/run/"]] * 2
 
 

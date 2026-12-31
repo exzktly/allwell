@@ -1056,7 +1056,7 @@ class RemoteRunner:
         # ``conda run --no-capture-output -n allwell python`` — the
         # surrounding shell prefix in ``spawn`` sources conda.sh first.
         self.env_selector = cellpose_env_selector(_conda_env_selector(self.host.remote_python)[0], local_argv)
-        remote_script = f"{getattr(self, '_code_dir', '') or self.host.remote_project_dir}/process_microscopy.py"
+        remote_script = f"{self._code_dir or self.host.remote_project_dir}/process_microscopy.py"
         self.track_requested = tracking_need(local_argv)
         out = [*_conda_run_prefix_for(self.env_selector), "python", remote_script]
         i = 2  # skip the interpreter + script slots

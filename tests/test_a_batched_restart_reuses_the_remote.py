@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import dataclasses
 import subprocess
 import threading
 import types
@@ -24,7 +25,7 @@ import pytest
 
 from services import run_journal
 from services.remote_transport import _remote_join
-from tests.test_batch_driver import _batched, _FakeProc
+from tests.test_batch_driver import _batched, _FakeProc, _host
 
 _REAL_POPEN = subprocess.Popen
 _MTIME = 1_700_000_000
@@ -74,13 +75,14 @@ def _harness(tmp_path, monkeypatch, *, earlier=(), force=False, nanowell=False):
                                      _ssh_script=lambda script, *, check: _bash(script, script=True),
                                      upload_subset=upload_subset),
         _run=types.SimpleNamespace(remote_input_dir=str(run_dir / "in"), remote_output_dir=str(run_dir / "out"),
-                                   remote_pidfile=str(run_dir / "run.pid")),
-        host=types.SimpleNamespace(remote_staging_dir=str(remote_root), compute_launcher="srun --time=1:00:00", launch_command="srun --time=1:00:00",
-                                   remote_scratch_dir="", ssh_argv=lambda **kw: ["ssh", "h"]),
+                                   remote_pidfile=str(run_dir / "run.pid"), reattached=False, registration_dir=""),
+        host=_host(str(remote_root)),
         env_selector=("name", "allwell"), track_requested=False,
         _build_remote_argv=lambda *a, **k: ["python", "pm.py"],
         _sweep_orphaned_allocation=lambda *a, **k: None,
         _claim_run_dirs=lambda *a, **k: "",
+        _host_argv_extras=lambda output_filter: [],
+        node_pending=lambda: False,
         close_remote_job=lambda **kw: None,
     )
     p._pipeline_argv = ["--force"] if force else []
@@ -425,7 +427,7 @@ def test_the_remote_scratch_line_is_recorded_in_the_journal(tmp_path, monkeypatc
     from services.remote_batch_resume import note_remote_scratch
 
     out = _journal_with(tmp_path, monkeypatch, ("run-first", "d-old"))
-    proc = types.SimpleNamespace(_local_output_dir=out)
+    proc = types.SimpleNamespace(_local_output_dir=out, _scratch_noted=False)
     note_remote_scratch(proc, "2026-10-17 01:00:00  INFO     Scratch  : /home/u/.allwell/scratch\n")
     note_remote_scratch(proc, "2026-10-17 02:00:00  INFO     Scratch  : /somewhere/else\n")   # once per run
     assert J.read_journal(out).remote["remote_scratch_dir"] == "/home/u/.allwell/scratch"
@@ -445,7 +447,7 @@ def test_a_restart_says_which_part_way_wells_will_resume(tmp_path, monkeypatch):
     p._pipeline_argv = ["python", "pm.py", "--input_dir", "/in", "--output_dir", "/out", "--nuclear_token", "DAPI"]
     p._runner._run.remote_output_dir = str(old / "out")
     p._runner._run.reattached = True
-    p._runner.host.remote_scratch_dir = str(scratch)
+    p._runner.host = dataclasses.replace(p._runner.host, remote_scratch_dir=str(scratch))
     (old / "out").mkdir(parents=True)
     stamp = _output_stamp(old / "out")
     assert stamp == hashlib.blake2b(str((old / "out").resolve()).encode(), digest_size=6).hexdigest()

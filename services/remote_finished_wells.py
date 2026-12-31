@@ -488,8 +488,8 @@ def list_remote_outputs(cache, remote_dir: str) -> RemoteOutputs | None:
         result = cache._ssh_script(script, check=False)
     except OSError:
         return None
-    lines = (getattr(result, "stdout", "") or "").splitlines() if result is not None else []
-    if result is None or getattr(result, "returncode", 1) != 0 or not lines or lines[-1].strip() != _LISTED:
+    lines = (result.stdout or "").splitlines() if result is not None else []
+    if result is None or result.returncode != 0 or not lines or lines[-1].strip() != _LISTED:
         return None
     with_output = {w for ln in lines if ln.startswith("O ") and (w := well_of_out_zip(ln[2:].strip()))}
     builds = {w: build.strip() for ln in lines if ln.startswith("S ")

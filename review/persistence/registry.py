@@ -39,6 +39,23 @@ _DEBOUNCE_MS = 500
 _logger = logging.getLogger("review")
 
 
+def say_not_saved(ctx, name: str, detail: str) -> str:
+    """Put on screen that an edit of *name* did not reach the disk, and return the words used."""
+    msg = (
+        f"WARNING — {name} could not be saved to disk ({detail}). The edit "
+        f"stays in memory for this session and will be lost when it ends. "
+        f"See the log."
+    )
+    notify = getattr(ctx, "notify", None)
+    fn = getattr(notify, "set_status", None)
+    if callable(fn):
+        fn(msg)
+    fn = getattr(notify, "toast", None)
+    if callable(fn):
+        fn(msg, kind="error", msec=8000)
+    return msg
+
+
 class PersistenceRegistry:
     """Named save/load dispatch with a single shared debounced-save path."""
 
@@ -194,20 +211,7 @@ class PersistenceRegistry:
         never written would be finding them gone next session — degraded output
         indistinguishable from good output, which is the defect itself.
         """
-        notify = getattr(self._ctx, "notify", None)
-        if notify is None:
-            return
-        msg = (
-            f"WARNING — {name} could not be saved to disk ({detail}). The edit "
-            f"stays in memory for this session and will be lost when it ends. "
-            f"See the log."
-        )
-        fn = getattr(notify, "set_status", None)
-        if callable(fn):
-            fn(msg)
-        fn = getattr(notify, "toast", None)
-        if callable(fn):
-            fn(msg, kind="error", msec=8000)
+        say_not_saved(self._ctx, name, detail)
 
 
 def build_persistence_registry(ctx) -> PersistenceRegistry:

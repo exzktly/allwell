@@ -132,9 +132,9 @@ def resolve_batch_size(opts: dict, host) -> tuple[int, str]:
     workers = _opt_int(opts, "workers")
     tf_threads = _opt_int(opts, "tf_threads")
     method = str(opts.get("segmentation_method", "") or "")
-    launcher = str(getattr(host, "compute_launcher", "") or "")
+    launcher = str(host.compute_launcher or "")
     res = launcher_resources(launcher) if launcher.strip() else LauncherResources()
-    exclusive = res.exclusive or bool(getattr(host, "exclusive_node", False))
+    exclusive = res.exclusive or bool(host.exclusive_node)
     cpus = None if exclusive else res.cpus
     # ``cpu_only`` is StarDist's switch and never keeps Cellpose off a GPU (``pipeline.parallelism``'s docstring), so
     # the GPUs the scheduler command asks for count whatever it says: zeroing them planned a Cellpose run — every

@@ -264,7 +264,7 @@ def _resolve_at_thresholds(model, frame, thresholds, nms_thresh, should_stop,
                       "this build expects it, falling back to one "
                       "segmentation per threshold", level=logging.WARNING)
             return None
-        counts.append(int(labels.max()) if getattr(labels, "size", 0) else 0)
+        counts.append(int(labels.max()) if labels.size else 0)
         if on_progress is not None:
             on_progress(i + 1, len(thresholds))
     return counts
@@ -385,7 +385,7 @@ def sweep_frame(arr, thresholds, *, nms_thresh=None,
                 break
             labels = segment_frame(arr, prob_thresh=float(thresh),
                                    nms_thresh=nms_thresh)
-            counts.append(int(labels.max()) if getattr(labels, "size", 0) else 0)
+            counts.append(int(labels.max()) if labels.size else 0)
             if on_progress is not None:
                 on_progress(i + 1, len(grid))
         return counts

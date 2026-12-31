@@ -268,14 +268,14 @@ def _label(well_or_zip) -> str:
 def well_removed(proc, well: str) -> None:
     """The Fetcher has deleted *well*'s files from the remote (``Fetcher.on_well_removed``): the next batch's upload,
     if one is waiting for room, may send a well in its place. Called on the Fetcher's thread."""
-    ahead = getattr(proc, "_upload_ahead", None)
+    ahead = proc._upload_ahead
     if ahead is not None:
         ahead.free(well)
 
 
 def abandon_upload_ahead(proc) -> None:
     """Stop the upload sent ahead, if one is in flight — for the loop to call however it ends."""
-    ahead = getattr(proc, "_upload_ahead", None)
+    ahead = proc._upload_ahead
     proc._upload_ahead = None
     if ahead is not None:
         ahead.abandon()
@@ -294,7 +294,7 @@ def run_batch(proc, index: int, n_batches: int, batch_zips, next_zips=None) -> i
 
 
 def _run_batch(proc, index: int, n_batches: int, batch_zips, next_zips) -> int | Step:
-    ahead: _Ahead | None = getattr(proc, "_upload_ahead", None)
+    ahead: _Ahead | None = proc._upload_ahead
     proc._upload_ahead = None
     if ahead is not None and ahead.index != index:
         ahead.abandon()
@@ -313,10 +313,10 @@ def _run_batch(proc, index: int, n_batches: int, batch_zips, next_zips) -> int |
         return sent
     # Batch 1 went up while the run's granted node was still being granted: the driver is launched now it is on the
     # host (`_BatchedRemoteProcess.launch_deferred_driver`), once the node is granted.
-    launch = getattr(proc, "launch_deferred_driver", None)
+    launch = proc.launch_deferred_driver
     if launch is not None and not launch():
         return Step.ENDED
-    mode = upload_ahead_mode(getattr(proc, "_upload_ahead_mode", None))
+    mode = upload_ahead_mode(proc._upload_ahead_mode)
     if next_zips and mode != UPLOAD_AHEAD_NONE:
         proc._upload_ahead = _Ahead(proc, index + 1, n_batches, next_zips, ahead_of=index, running_zips=batch_zips,
                                     whole=mode == UPLOAD_AHEAD_BATCH)

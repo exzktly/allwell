@@ -20,6 +20,7 @@ import tifffile
 from pipeline.auto_threshold import _sample_one_well
 from review.data.auto_threshold import _open_image_at
 from review.data.image_discovery import ImgRef
+from tests._real_state import pipeline_args
 
 
 def _tif(arr: np.ndarray, **kw) -> bytes:
@@ -149,7 +150,6 @@ def test_a_plane_handling_pass_reads_the_plane_the_run_read_by_the_records_kept_
     planes 0, 2, 4, 6, 8: acquisition plane 4 is page 2 (30), which is what the run read. The pass used to give its ``z_spec``
     no kept planes and read page 4 (50)."""
     import json
-    from types import SimpleNamespace
 
     import pipeline.auto_threshold as at
     from pipeline.auto_threshold_pass import run_auto_threshold_pass
@@ -182,7 +182,7 @@ def test_a_plane_handling_pass_reads_the_plane_the_run_read_by_the_records_kept_
         return real(channels, per_channel, *a, **kw)
 
     monkeypatch.setattr(at, "_otsu_per_channel", spy)
-    args = SimpleNamespace(
+    args = pipeline_args(
         input_dir=inp, filename_schema=PHASE_SCHEMA, filename_sep="_", phase_token="bf", nuclear_token="", csv_prefix="",
         z_handling="plane", z_range_index=None, z_plane_index=4, z_step_every=None)
     run_auto_threshold_pass(args, out, ["bf"], logging.getLogger("zstack_v11_plane"))

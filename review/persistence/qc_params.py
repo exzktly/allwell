@@ -17,12 +17,14 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 from pathlib import Path
 
 from review.domain.qc_params import (
     QCParams, default_exclude_border_cells, default_exclude_soft_nanowells, recorded_cut_is_stale, recorded_cut_setting,
 )
 from pipeline.zstack_record import FOCUS_CUT_STAMP_KEY, setting_differs, setting_words, z_setting
+from review.domain.nanowell_rim_focus import clamp_fraction
 from util.json_write import JSON_READ_ERRORS
 from review.persistence import _doc
 
@@ -115,8 +117,57 @@ def _note_a_recorded_cut_not_seeded(ctx) -> None:
         ctx.state.qc.focus_cut_reset_from = setting_words(recorded_cut_setting(info))
 
 
-def load_from_data_dir(ctx) -> bool:
-    """Hydrate the QC thresholds. ``False`` when saved ones are there and cannot be read."""
+def _number(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _is_bound(value) -> bool:
+    """A saved bound: unset, or a number that is not negative (0 is how a run says unset)."""
+    return value is None or (_number(value) and value >= 0)
+
+
+_SWITCHES = ("enabled", "exclude_flagged_fields", "exclude_soft_cells", "exclude_border_cells", "exclude_soft_nanowells")
+_BOUNDS = ("focus_min", "min_area", "max_area", "min_solidity", "max_region_area", "min_circularity", "max_circularity")
+_VALUE_CHECKS = {
+    **{key: lambda value: isinstance(value, bool) for key in _SWITCHES},
+    **{key: _is_bound for key in _BOUNDS},
+    "nanowell_focus_fraction": lambda value: clamp_fraction(value) is not None,
+    "population": lambda value: value is None or (_number(value) and value >= 0 and value == int(value)),
+    "size_unit": lambda value: value is None or isinstance(value, str),
+}
+_CLASS_CHECKS = {
+    "label": lambda value: value is None or isinstance(value, str),
+    "min_area": _is_bound,
+    "max_area": _is_bound,
+    "unit": lambda value: value is None or isinstance(value, str),
+}
+
+
+def usable_values(data: dict) -> tuple[dict, _doc.Dropped | None]:
+    """*data*, a saved section, without the values that cannot be used, and how many those are. A key this build does
+    not know is kept and not counted."""
+    out = {key: value for key, value in data.items() if _VALUE_CHECKS.get(key, lambda _v: True)(value)}
+    bad, total = len(data) - len(out), sum(key in _VALUE_CHECKS for key in data)
+    rows = out.get("size_classes")
+    if "size_classes" in out and not isinstance(rows, list):
+        del out["size_classes"]
+        bad, total = bad + 1, total + 1
+    elif rows:
+        kept = []
+        for row in rows:
+            if not isinstance(row, dict):
+                kept.append({})                 # a blank class, so the next one stays the second
+                bad, total = bad + 1, total + 1
+                continue
+            kept.append({k: v for k, v in row.items() if _CLASS_CHECKS.get(k, lambda _v: True)(v)})
+            bad, total = bad + len(row) - len(kept[-1]), total + sum(k in _CLASS_CHECKS for k in row)
+        out["size_classes"] = kept
+    return out, _doc.Dropped(bad, total, "value") if bad else None
+
+
+def load_from_data_dir(ctx) -> bool | _doc.Dropped:
+    """Hydrate the QC thresholds. ``False`` when saved ones are there and cannot be read; how many values could not be
+    used, each left unset, when some could not."""
     if not ctx.state.dataset.data_dir:
         return True
     ctx.state.qc.focus_cut_reset_from = None
@@ -136,6 +187,9 @@ def load_from_data_dir(ctx) -> bool:
         legacy = _legacy_path(ctx)
         return not (legacy is not None and legacy.exists())
     _drop_a_stale_focus_cut(ctx, data)
+    data, dropped = usable_values(data)
+    if dropped is not None:
+        _logger.warning("%s", dropped.text(_SECTION))
     params = QCParams.from_dict(data)
     if "focus_min" not in data:
         # Not overridden (see ``save_to_data_dir``) -- so the run's own
@@ -152,7 +206,7 @@ def load_from_data_dir(ctx) -> bool:
         params = params.with_updates(exclude_soft_nanowells=default_exclude_soft_nanowells(
             ctx.state.dataset.pipeline_info))
     ctx.state.qc.params = params
-    return True
+    return dropped or True
 
 
 def _legacy_path(ctx) -> Path | None:

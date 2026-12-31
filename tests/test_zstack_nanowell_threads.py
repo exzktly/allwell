@@ -109,7 +109,7 @@ def test_a_two_d_record_is_unchanged(monkeypatch):
     monkeypatch.setattr(par, "gpu_in_use", lambda environ=None: True)
     held = 2 * px * px * 4
     monkeypatch.setattr(nr, "_thread_share", lambda: held + 2 * px * px * nr.TILE_WORK_BYTES_PER_PX)
-    prep = types.SimpleNamespace(cellpose=False, images={"F0": np.zeros((px, px), np.float32)})   # no stack_planes at all
+    prep = _prepared(px, 0)                                                                        # no stack planes
     assert nr._tile_threads_why(prep) == (2, f"memory: {(held + 2 * px * px * 48) / 2 ** 30:.1f} GB for the worker's "
                                               f"threads, {held / 2 ** 30:.1f} GB of it two timepoints' tiles")
 

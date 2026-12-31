@@ -102,7 +102,7 @@ class BatchLedger:
 def ledger_of(proc) -> BatchLedger:
     """*proc*'s :class:`BatchLedger`, made on first use."""
     with _CREATE_LOCK:
-        ledger = getattr(proc, "_ledger", None)
+        ledger = proc._ledger
         if ledger is None:
             ledger = BatchLedger()
             proc._ledger = ledger
@@ -132,9 +132,9 @@ def driver_ended(proc) -> str:
     A launch that dies at once (``bash: line 1: exec: srun: not found``, exit 127) used to be reported as the
     allocation ending while the empty-well reference uploaded: the real cause was in the log, and the error named
     another. A process the reader never watched (``_driver_started`` unset) is taken as started."""
-    if getattr(proc, "_driver_started", True):
+    if proc._driver_started:
         return "the allocation ended"
-    last = getattr(proc, "_driver_last_line", "")
+    last = proc._driver_last_line
     return (f"the run could not start on the remote ({last})" if last
             else "the run could not start on the remote (it printed nothing)")
 
@@ -225,9 +225,9 @@ def checked(proc, argv: list[str], what: str, *, then: str) -> bool:
     survived its ``rm`` made the driver swap in a half-uploaded batch and report it finished.
     """
     result = proc._runner._cache._ssh_run(argv, check=False)
-    rc = getattr(result, "returncode", None)
+    rc = result.returncode
     if rc == 0:
         return True
-    detail = (getattr(result, "stderr", "") or "").strip().splitlines()
+    detail = (result.stderr or "").strip().splitlines()
     fail(proc, f"[remote] ERROR could not {what} (ssh exit {rc}{f': {detail[-1]}' if detail else ''}); {then}\n")
     return False

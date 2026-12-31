@@ -27,7 +27,7 @@ def _runner(monkeypatch, tmp_path, *, launches: list, cancels: list):
     import services.pipeline_runner as pr
 
     zipped = types.SimpleNamespace(
-        up_to_date_wells=(), well_zips=(), incremental=False, mode=types.SimpleNamespace(value="zip"),
+        up_to_date_wells=(), outside_subset_wells=(), well_zips=(), incremental=False, mode=types.SimpleNamespace(value="zip"),
         cleanup=None)
     monkeypatch.setattr(pr, "stage_local_zips", lambda *a, **k: zipped)
     uploading = threading.Event()
@@ -54,7 +54,11 @@ def _runner(monkeypatch, tmp_path, *, launches: list, cancels: list):
         launches.append(True)
         return _Proc()
 
+    from services.remote_config import RemoteHost
+
     remote = types.SimpleNamespace(
+        host=RemoteHost(name="h", ssh_alias="h"),
+        run=None,
         claim_granted_node=lambda **k: None,  # no granted node on this host
         estimate=lambda z: types.SimpleNamespace(format=lambda: "est"),
         spawn=spawn,

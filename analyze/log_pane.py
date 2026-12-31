@@ -427,15 +427,14 @@ class AnalyzeLogPaneMixin:
         # live ``was_stopped`` / ``was_suspended`` would let a Stop clicked in
         # the tick between the event landing and this draining turn a genuine
         # failure amber and silent — the reported bug, reintroduced by a race.
-        stopped, suspended = getattr(
-            self._runner, "cancel_state_at_failure", (False, False))
+        stopped, suspended = self._runner.cancel_state_at_failure
         try:
             if suspended:
                 self._dashboard.set_cancelled("suspended; resume to finish")
             elif stopped:
                 # A Stop whose kill and scancel could not reach the host left
                 # the run going; "stopped" alone would say otherwise (D3).
-                unconfirmed = getattr(self._runner, "stop_unconfirmed", "")
+                unconfirmed = self._runner.stop_unconfirmed
                 self._dashboard.set_cancelled(
                     f"stopped here, but not confirmed on the host ({unconfirmed}) — it may "
                     f"still be running" if unconfirmed else "stopped")

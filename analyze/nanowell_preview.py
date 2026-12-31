@@ -59,7 +59,7 @@ def site_marks(result) -> list[SiteMark]:
     marks = []
     for site in result.sites:
         colour = site["state"] if site["address"] is not None else "unaddressed"
-        if colour == "measured" and not getattr(result, "counted", True):
+        if colour == "measured" and not result.counted:
             colour = "uncounted"            # seen, but no cell was counted anywhere: not "holding cells"
         marks.append(SiteMark((site["well_x_um"] - result.origin_um[0]) / scale,
                               (site["well_y_um"] - result.origin_um[1]) / scale,

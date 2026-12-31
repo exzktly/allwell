@@ -31,6 +31,7 @@ from review.features.crop.region import CENTROID_COL_COL, CENTROID_ROW_COL  # no
 from review.features.home.cell_gating import controller  # noqa: E402
 from review.features.home.pipeline_info.pipeline_info_compute import raw_pipeline_info  # noqa: E402
 from review.persistence import _doc, cell_overrides, qc_params, view_state  # noqa: E402
+from review.persistence.cell_gating import save_to_pipeline_info as save_cell_gating  # noqa: E402
 from review.persistence.registry import build_persistence_registry  # noqa: E402
 from tests._minimal_shell import minimal_shell  # noqa: E402
 from tests.fixtures.mini_dataset import CELLS_PER_TP, build_mini_dataset  # noqa: E402
@@ -939,7 +940,7 @@ def test_a_document_that_reads_again_is_not_saved_over_and_the_user_is_told(shel
 
     load_controller.load_directory(ctx, root)
 
-    assert said[-1] == f"Loaded 4 well(s) — {root}", said[-1]
+    assert said[-2:] == [f"Loaded 4 well(s) — {root}", _reopened_notice("x")], said[-3:]
     assert not ctx.state.dataset.persistence_doc_reads_again, "the next dataset would never be told"
     assert ctx.state.dataset.crop_region is not None and ctx.state.qc.params.min_area == 1e6
     assert not list(root.glob("persistence.unreadable-*")), "the repaired file was set aside"
@@ -1372,3 +1373,369 @@ def test_a_pass_run_at_once_says_nothing_of_its_own(shell, tmp_path):
     controller.cell_gating_recompute_now(ctx)
 
     assert said == before
+
+
+def _not_saved(name: str) -> str:
+    return (f"WARNING — {name} could not be saved to disk (pipeline_info.json refused the update; see the log). The edit "
+            "stays in memory for this session and will be lost when it ends. See the log.")
+
+
+@pytest.mark.parametrize("content", [b"{", _NOT_UTF8, b"[1]"], ids=["truncated", "not UTF-8", "a list"])
+def test_a_refused_gating_edit_is_said_on_screen(shell, tmp_path, content):
+    ctx, window, said = shell
+    toasts = _toasts(window)
+    root = build_mini_dataset(tmp_path / "mini")
+    (root / "pipeline_info.json").write_bytes(content)
+    load_controller.load_directory(ctx, root)
+    toasts.clear()
+    ctx.state.cell_gating.thresh_frac_on["GFP"] = 12.0
+
+    refused_for_a_move = save_cell_gating(ctx)
+
+    assert not refused_for_a_move, "the edit stays in the session, so the caller applies it"
+    assert said[-1] == _not_saved("cell gating"), said[-1]
+    assert toasts == [(_not_saved("cell gating"), "error", 8000)], toasts
+    assert (root / "pipeline_info.json").read_bytes() == content
+    controller._cell_gating_on_finished(ctx)
+    assert said[-1] == _not_saved("cell gating"), "the pass's own line replaced the warning"
+
+
+@pytest.mark.parametrize("present", [True, False], ids=["readable", "absent"])
+def test_a_gating_edit_that_is_not_refused_says_nothing(shell, tmp_path, present):
+    ctx, _window, said = shell
+    root = build_mini_dataset(tmp_path / "mini")
+    if not present:
+        (root / "pipeline_info.json").unlink()
+    load_controller.load_directory(ctx, root)
+    before = list(said)
+    ctx.state.cell_gating.thresh_frac_on["GFP"] = 12.0
+
+    save_cell_gating(ctx)
+
+    assert said == before, said[len(before):]
+    assert ctx.state.cell_gating.notice_after_pass is None
+    assert (root / "pipeline_info.json").exists() == present
+
+
+def _left_notice(name: str) -> str:
+    return (f"{name}: persistence.json could not be read when it was opened and later could, so changes made there were not "
+            f"saved. Open {name} again to use the file, then make them again.")
+
+
+def _reopened_notice(name: str) -> str:
+    return f"Changes to {name} made before it was reopened were not saved; make them again."
+
+
+def _repaired_after_opening(shell, tmp_path):
+    """Dataset ``first`` opened with a damaged document, which is then repaired on disk; a second plate beside it."""
+    ctx, window, said = shell
+    toasts = _toasts(window)
+    root = _curated(tmp_path / "first")
+    good = (root / _DOC).read_bytes()
+    (root / _DOC).write_bytes(good[:-5])
+    load_controller.load_directory(ctx, root)
+    (root / _DOC).write_bytes(good)
+    said.clear(), toasts.clear()
+    return ctx, window, said, toasts, root, build_mini_dataset(tmp_path / "second")
+
+
+@pytest.mark.parametrize("edit", [None, "saved", "pending", "saved then pending"])
+@pytest.mark.parametrize("same", [True, False], ids=["reopened", "left"])
+def test_the_refused_save_is_said_only_where_it_is_true(shell, tmp_path, same, edit):
+    ctx, window, said, toasts, root, other = _repaired_after_opening(shell, tmp_path)
+    if edit in ("saved", "saved then pending"):
+        window._persistence.save("line_order")
+        assert said == [_READS_AGAIN], said
+    if edit in ("pending", "saved then pending"):
+        window._persistence.schedule_save("ratios")
+    said.clear(), toasts.clear()
+    ctx.notify.status_owner = "Bar Plots"
+    opened = root if same else other
+
+    load_controller.load_directory(ctx, opened)
+
+    loaded = f"Loaded 4 well(s) — {opened}"
+    notice = "" if edit is None else _reopened_notice("first") if same else _left_notice("first")
+    assert not any(_READS_AGAIN in line for line in said), said
+    assert toasts == ([(notice, "error", 12000)] if notice else []), toasts
+    assert said[-1] == (notice or loaded), said[-3:]
+    if notice:
+        assert ctx.notify.status_owner is None, "a tab change would clear it"
+        assert loaded in said, said
+
+    said.clear(), toasts.clear()
+    load_controller.load_directory(ctx, opened)
+    assert (said[-1], toasts) == (loaded, []), "said again on the next load"
+
+
+def test_reopening_through_a_symbolic_link_is_not_leaving(shell, tmp_path):
+    ctx, window, said, toasts, root, _other = _repaired_after_opening(shell, tmp_path)
+    window._persistence.save("line_order")
+    link = tmp_path / "link"
+    link.symlink_to(root, target_is_directory=True)
+    toasts.clear()
+
+    load_controller.load_directory(ctx, link)
+
+    assert toasts == [(_reopened_notice("first"), "error", 12000)], toasts
+
+
+def test_a_refused_save_that_a_later_one_made_good_is_not_said(shell, tmp_path):
+    ctx, window, said, toasts, root, other = _repaired_after_opening(shell, tmp_path)
+    good = (root / _DOC).read_bytes()
+    window._persistence.save("line_order")
+    (root / _DOC).write_bytes(good[:-5])
+    window._persistence.save("line_order")
+    assert "line_order" in json.loads((root / _DOC).read_text()), "the second save did not land"
+    toasts.clear()
+
+    load_controller.load_directory(ctx, other)
+
+    assert toasts == [], toasts
+
+
+def test_the_refused_save_and_the_new_plates_missing_items_are_both_said_after_its_gating_pass(shell, tmp_path, monkeypatch):
+    ctx, window, said, toasts, _root, other = _repaired_after_opening(shell, tmp_path)
+    window._persistence.save("line_order")
+    said.clear(), toasts.clear()
+    _start_a_pass(ctx, monkeypatch)
+    window._cell_gating_fluor_gate_edits = {}
+    window._load_gating_from_pipeline_info = lambda: window._app_state.cell_gating.fluor_gates.update(GFP=5.0)
+    _write(other, {"cell_sets.json": "[1]"})
+    gap = "Loaded with 1 item(s) missing: saved cells"
+    both = f"{gap} — {_left_notice('first')}"
+
+    load_controller.load_directory(ctx, other)
+
+    assert said[-1] == both, said[-3:]
+    assert toasts == [(f"{gap}\n{_left_notice('first')}", "error", 12000)], toasts
+    controller._cell_gating_on_finished(ctx)
+    assert said[-1] == both, "the pass's own line replaced it"
+
+
+def test_the_refused_save_is_said_when_the_next_plate_fails_to_load(shell, tmp_path, monkeypatch):
+    ctx, window, said, toasts, _root, other = _repaired_after_opening(shell, tmp_path)
+    window._persistence.save("line_order")
+    said.clear(), toasts.clear()
+    _fail_the_load_of(monkeypatch, window._persistence, "sample_variables")
+
+    with pytest.raises(OSError):
+        load_controller.load_directory(ctx, other)
+
+    assert said[-1] == f"Could not finish loading {other} — see the log. — {_left_notice('first')}", said[-3:]
+    assert toasts == [(_left_notice("first"), "error", 12000)], toasts
+
+
+def test_a_null_section_does_not_stop_the_old_file_being_absorbed(shell, tmp_path):
+    ctx, _window, said = shell
+    root = build_mini_dataset(tmp_path / "mini")
+    _write(root, {_DOC: {"ratios": None}, "ratios.json": _ONE_RATIO})
+
+    load_controller.load_directory(ctx, root)
+
+    assert said[-1] == f"Loaded 4 well(s) — {root}", said[-1]
+    assert json.loads((root / _DOC).read_text())["ratios"] == _ONE_RATIO
+    assert not (root / "ratios.json").exists()
+
+
+def test_a_null_section_beside_an_unreadable_old_file_is_named(shell, tmp_path):
+    ctx, _window, said = shell
+    root = build_mini_dataset(tmp_path / "mini")
+    _write(root, {_DOC: {"ratios": None}, "ratios.json": "{"})
+
+    load_controller.load_directory(ctx, root)
+
+    assert said[-1] == "Loaded with 1 item(s) missing: ratios", said[-1]
+
+
+def test_a_refused_save_after_an_earlier_one_was_left_behind_is_judged_on_its_own(shell, tmp_path):
+    """Second time round on the same window: the edit is said as it is made, and a later reopening with no edit says nothing."""
+    ctx, window, said, _toasts_shown, root, other = _repaired_after_opening(shell, tmp_path)
+    window._persistence.save("line_order")
+    load_controller.load_directory(ctx, other)          # leaves ``first``, with an edit lost
+    good = (root / _DOC).read_bytes()
+    (root / _DOC).write_bytes(good[:-5])
+    load_controller.load_directory(ctx, root)
+    (root / _DOC).write_bytes(good)
+    said.clear()
+
+    load_controller.load_directory(ctx, root)           # no edit this time
+
+    assert said[-1] == f"Loaded 4 well(s) — {root}", said[-3:]
+
+    load_controller.load_directory(ctx, other)
+    (root / _DOC).write_bytes(good[:-5])
+    load_controller.load_directory(ctx, root)
+    (root / _DOC).write_bytes(good)
+    said.clear()
+
+    window._persistence.save("line_order")
+
+    assert said == [_READS_AGAIN], said
+
+
+# ── One bad record, or value, inside a readable file ─────────────────────────
+
+
+def _override(nid, **changes):
+    return {"well": "A01", "fov": "1", "tp": "48", "nucleus_id": str(nid), "included": "0", "seg_fp": "", **changes}
+
+
+def test_an_override_that_cannot_be_used_is_counted_and_the_others_apply(shell, tmp_path):
+    ctx, _window, said = shell
+    root = build_mini_dataset(tmp_path / "mini")
+    with zipfile.ZipFile(root / "A01_out.zip", "w"):
+        pass
+    bad = ["row", _override(3, well=""), _override(4, fov=None), _override(5, included=None),
+           _override(6, included="yes"), _override(7, included=True), _override(8, nucleus_id="")]
+    # A row of an earlier segmentation is left out on purpose, and one for a well not loaded here is kept: neither counts.
+    ignored = [_override(9, seg_fp="1"), _override(1, well="H12")]
+    _write(root, {"cell_overrides.json": {"version": 2, "overrides": [_override(1), _override(2, included=0), *bad, *ignored]}})
+
+    load_controller.load_directory(ctx, root)
+
+    assert said[-1] == "Loaded with 1 item(s) missing: cell overrides: 7 of 11 records unreadable", said[-1]
+    assert sorted((well, nid, val) for (well, _f, _t, nid), val in ctx.runtime.review.included_overrides.items()) == [
+        ("A01", "1", "0"), ("A01", "2", "0"), ("H12", "1", "0")]
+    assert _left_out(ctx.state.repo.rows("A01"), "Curation_Pass") == 2, "an unusable row excluded its cell"
+
+
+def test_a_file_whose_every_override_is_unusable_says_so(shell, tmp_path):
+    ctx, _window, said = shell
+    root = build_mini_dataset(tmp_path / "mini")
+    _write(root, {"cell_overrides.json": {"version": 2, "overrides": [_override(1, included="maybe")]}})
+
+    load_controller.load_directory(ctx, root)
+
+    assert said[-1] == "Loaded with 1 item(s) missing: cell overrides: 1 of 1 record unreadable", said[-1]
+
+
+_CELL = ["A01", "1", "24", "1"]
+
+
+def test_saved_cell_sets_and_cells_that_cannot_be_used_are_counted(shell, tmp_path):
+    ctx, _window, said = shell
+    root = build_mini_dataset(tmp_path / "mini")
+    good = {"name": "good", "cells": [_CELL, ["A01", "1", "24", 2], ["A01"], 5, "abcd", ["A01", "1", None, "3"]]}
+    bad = ["row", {"cells": [_CELL]}, {"name": "c", "cells": 5}, {"name": 3}, {"name": "f", "cells": [], "fingerprints": [1]}]
+    _write(root, {"cell_sets.json": {"version": 1, "exclude": "good", "highlight": None, "sets": [good, *bad]}})
+
+    load_controller.load_directory(ctx, root)
+
+    assert said[-1] == ("Loaded with 2 item(s) missing: saved cells: 5 of 6 sets unreadable; "
+                        "saved cells: 4 of 6 cells unreadable"), said[-1]
+    (only,) = ctx.state.cell_sets.sets
+    assert (only.name, sorted(only.cells), ctx.state.cell_sets.exclude) == (
+        "good", [("A01", "1", "24", "1"), ("A01", "1", "24", "2")], "good")
+
+
+def test_a_left_out_set_that_is_not_there_is_named(shell, tmp_path):
+    ctx, _window, said = shell
+    root = build_mini_dataset(tmp_path / "mini")
+    _write(root, {"cell_sets.json": {"version": 1, "exclude": "gone", "highlight": "also gone",
+                                     "sets": [{"name": "good", "cells": [_CELL]}, 7]}})
+
+    load_controller.load_directory(ctx, root)
+
+    assert said[-1] == ("Loaded with 2 item(s) missing: which saved cells are left out and which saved cells are "
+                        "highlighted; saved cells: 1 of 2 sets unreadable"), said[-1]
+
+
+def test_field_exclusions_and_triage_decisions_that_cannot_be_used_are_counted_together(shell, tmp_path):
+    ctx, _window, said = shell
+    root = build_mini_dataset(tmp_path / "mini")
+    exclusion = {"well": "A01", "fov": "1", "timepoint": "0h", "reason": "debris", "at": ""}
+    _write(root, {_DOC: {
+        "field_exclusions": [exclusion, "junk", {"fov": "1"}, {**exclusion, "well": "H12"}],
+        "triage_decisions": {"a": {"state": "accepted"}, "b": {"state": "open"}, "c": 5},
+    }})
+
+    load_controller.load_directory(ctx, root)
+
+    assert said[-1] == ("Loaded with 2 item(s) missing: field exclusions: 2 of 4 records unreadable; "
+                        "triage decisions: 2 of 3 records unreadable"), said[-1]
+    assert sorted(well for well, _f, _t in ctx.state.dataset.field_exclusions) == ["A01", "H12"]
+    assert list(ctx.state.dataset.triage_decisions) == ["a"]
+    assert _cells_excluded_by_field(ctx) == CELLS_PER_TP
+
+
+@pytest.mark.parametrize("key, wrong", [
+    ("min_area", "large"), ("max_area", "5"), ("min_area", True), ("min_solidity", -1), ("max_region_area", [1]),
+    ("min_circularity", float("nan")), ("max_circularity", {}), ("focus_min", "0.1"), ("enabled", "false"),
+    ("max_area", float("inf")),
+    ("exclude_border_cells", 1), ("exclude_flagged_fields", None), ("exclude_soft_cells", "no"),
+    ("exclude_soft_nanowells", 0), ("nanowell_focus_fraction", "0.5"), ("nanowell_focus_fraction", 7),
+    ("population", "1"), ("population", 1.5), ("size_unit", 5), ("size_classes", "big")])
+def test_a_threshold_of_the_wrong_type_is_named_and_left_unset(shell, tmp_path, key, wrong):
+    ctx, _window, said = shell
+    root = build_mini_dataset(tmp_path / "mini")
+    _write(root, {_DOC: {"qc_params": {key: wrong}}})
+    load_controller.load_directory(ctx, root)
+    unset = qc_params.QCParams.from_dict({})
+    total = 1
+
+    assert said[-1] == f"Loaded with 1 item(s) missing: QC thresholds: 1 of {total} value unreadable", said[-1]
+    got = getattr(ctx.state.qc.params, key)
+    assert got == (True if key == "exclude_border_cells" else getattr(unset, key)), got
+    assert json.loads((root / _DOC).read_text())["qc_params"].keys() == {key}
+
+
+def test_the_good_thresholds_beside_a_bad_one_are_in_force(shell, tmp_path):
+    ctx, _window, said = shell
+    root = build_mini_dataset(tmp_path / "mini")
+    saved = {"enabled": True, "min_area": "large", "max_area": 1e6, "min_solidity": 0, "newer_key": "x",
+             "size_classes": [7, {"label": "DC", "min_area": "350", "max_area": 1200}]}
+    _write(root, {_DOC: {"qc_params": saved}})
+
+    load_controller.load_directory(ctx, root)
+
+    assert said[-1] == "Loaded with 1 item(s) missing: QC thresholds: 3 of 8 values unreadable", said[-1]
+    params = ctx.state.qc.params
+    assert (params.enabled, params.min_area, params.max_area, params.min_solidity) == (True, None, 1e6, None)
+    assert [(c.label, c.min_area, c.max_area) for c in params.size_classes.classes] == [("", None, None), ("DC", None, 1200.0)]
+
+
+def test_files_with_nothing_dropped_say_nothing(shell, tmp_path):
+    ctx, _window, said = shell
+    root = _curated(tmp_path / "x")
+    doc = json.loads((root / _DOC).read_text())
+    doc["qc_params"] = {**qc_params.QCParams(enabled=True, min_area=1.0, population=1).to_dict(),
+                        "size_classes": [{"label": "T", "min_area": 80, "max_area": None, "unit": "µm³"}]}
+    _write(root, {_DOC: doc})
+
+    load_controller.load_directory(ctx, root)
+
+    assert said[-1] == f"Loaded 4 well(s) — {root}", said[-1]
+
+
+def test_a_saved_view_from_a_version_that_cannot_be_brought_up_is_named(shell, tmp_path):
+    ctx, _window, said = shell
+    root = build_mini_dataset(tmp_path / "mini")
+    _write(root, {_DOC: {"view_state": {"schema_version": 999}}})
+
+    load_controller.load_directory(ctx, root)
+
+    assert said[-1] == "Loaded with 1 item(s) missing: saved view", said[-1]
+
+
+@pytest.mark.parametrize("key, name", [("cell_gating", "gates and ON cutoffs"), ("sample_definitions", "sample definitions"),
+                                       ("variables", "sample variables")])
+def test_a_saved_block_of_the_wrong_type_in_the_run_record_is_named(shell, tmp_path, key, name):
+    ctx, _window, said = shell
+    root = build_mini_dataset(tmp_path / "mini")
+    _write(root, {"pipeline_info.json": {**json.loads((root / "pipeline_info.json").read_text()), key: 5}})
+
+    load_controller.load_directory(ctx, root)
+
+    assert said[-1] == f"Loaded with 1 item(s) missing: {name}", said[-1]
+
+
+def test_entries_of_the_run_record_of_the_wrong_type_are_named_in_one_item(shell, tmp_path):
+    ctx, _window, said = shell
+    root = build_mini_dataset(tmp_path / "mini")
+    info = json.loads((root / "pipeline_info.json").read_text())
+    _write(root, {"pipeline_info.json": {**info, "run_check": [1], "shape_features": "area", "tracking": None}})
+
+    load_controller.load_directory(ctx, root)
+
+    assert said[-1] == "Loaded with 1 item(s) missing: pipeline_info.json entries run_check, shape_features", said[-1]

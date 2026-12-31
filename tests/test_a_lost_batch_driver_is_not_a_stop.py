@@ -35,7 +35,7 @@ def _run(tmp_path, monkeypatch, *, driver_lines, wells=("A01", "A02", "A03"), st
     import services.pipeline_runner as pr
 
     zipped = types.SimpleNamespace(
-        up_to_date_wells=(), well_zips=(), incremental=False, mode=types.SimpleNamespace(value="zip"),
+        up_to_date_wells=(), outside_subset_wells=(), well_zips=(), incremental=False, mode=types.SimpleNamespace(value="zip"),
         cleanup=None)
     monkeypatch.setattr(pr, "stage_local_zips", lambda *a, **k: zipped)
     proc = _FakeProc()
@@ -71,6 +71,7 @@ def _run(tmp_path, monkeypatch, *, driver_lines, wells=("A01", "A02", "A03"), st
 
     r._run.remote = types.SimpleNamespace(name="h")
     r._run.remote_runner = types.SimpleNamespace(
+        run=None,
         claim_granted_node=lambda **k: None,  # no granted node on this host
         estimate=lambda z: types.SimpleNamespace(format=lambda: "est"),
         spawn=spawn,

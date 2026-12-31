@@ -47,8 +47,12 @@ def save_to_data_dir(ctx) -> None:
     _doc.set_section(ctx, SECTION, dict(sorted(decisions.items())) or None)
 
 
-def load_from_data_dir(ctx) -> bool:
-    """Hydrate the section. ``False`` when it is there and is not a dict, so none of it can be read."""
+def load_from_data_dir(ctx) -> bool | _doc.Dropped:
+    """Hydrate the section. ``False`` when it is there and is not a dict, so none of it can be read; how many decisions
+    could not be used when some could not."""
     raw = _doc.get_section(ctx, SECTION)
     ctx.state.dataset.triage_decisions = from_section(raw)
-    return raw is None or isinstance(raw, dict)
+    if not isinstance(raw, dict):
+        return raw is None
+    bad = len(raw) - len(ctx.state.dataset.triage_decisions)
+    return _doc.Dropped(bad, len(raw)) if bad else True

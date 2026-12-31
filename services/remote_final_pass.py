@@ -46,7 +46,7 @@ def adopt_earlier_holds(proc, run_dir: str) -> bool:
     verification pull their re-anchored output back (tracker F3). A script that fails moves nothing it did not
     report, and the run stops rather than leave the held wells' timepoints unaddressed.
     """
-    if not getattr(proc, "_final_pass", False):
+    if not proc._final_pass:
         return True
     from services.remote_transport import _remote_quote
 
@@ -56,7 +56,7 @@ def adopt_earlier_holds(proc, run_dir: str) -> bool:
                    f"re-anchoring", then=then):
         return False
     out = proc._runner._run.remote_output_dir.rstrip("/")     # the run record; the Fetcher holds the same one
-    running = sorted({z.stem for batch in (getattr(proc, "_batches", None) or []) for z in batch})
+    running = sorted({z.stem for batch in (proc._batches or []) for z in batch})
     q_here, q_out = _remote_quote(here), _remote_quote(out)
     lines = [f"_aw_running={_remote_quote(' ' + ' '.join(running) + ' ')}"]
     # This run's own keep/ first: a stale archive (no output here, or a well a batch of this run runs) goes.
@@ -70,14 +70,14 @@ def adopt_earlier_holds(proc, run_dir: str) -> bool:
                      f"mv -f \"$f\" {q_here}/ && echo \"allwell-held: $w\"; done")
     result = proc._runner._cache._ssh_script("\n".join(lines) + "\ntrue\n", check=False)
     taken = sorted({canonical_well_label(line.split(": ", 1)[1].strip()) or line.split(": ", 1)[1].strip().upper()
-                    for line in (getattr(result, "stdout", "") or "").splitlines()
+                    for line in (result.stdout or "").splitlines()
                     if line.startswith("allwell-held: ")})
     if not hasattr(run, "nanowell_adopted_holds"):
         run.nanowell_adopted_holds = set()
     run.nanowell_adopted_holds |= set(taken)                  # what did move is this run's, whatever else failed
-    if getattr(result, "returncode", None) != 0:
+    if result.returncode != 0:
         fail(proc, f"[remote] ERROR could not take over the wells an earlier attempt held for the end-of-run "
-                   f"re-anchoring (exit {getattr(result, 'returncode', None)}); {then}, rather than leaving their "
+                   f"re-anchoring (exit {result.returncode}); {then}, rather than leaving their "
                    f"unaddressed timepoints unaddressed\n")
         return False
     if taken:
@@ -92,11 +92,11 @@ def _earlier_run_dirs(proc, run_dir: str) -> list[str]:
     from services import run_journal
 
     dirs = [posixpath.dirname(proc._runner._run.remote_output_dir.rstrip("/"))]
-    keys = getattr(proc, "_journal_keys", None)
+    keys = proc._journal_keys
     if keys is not None:
         try:
             attempts = run_journal.recorded_remote_attempts(
-                proc._local_output_dir, argv_digests=[keys["argv_digest"], *getattr(proc, "_legacy_digests", ())],
+                proc._local_output_dir, argv_digests=[keys["argv_digest"], *proc._legacy_digests],
                 source_key=keys["source_key"], host_alias=keys["host_alias"])
         except OSError:
             attempts = []
@@ -118,7 +118,7 @@ def finish_with_final_pass(proc, n_batches: int) -> int | None:
     run that reported success over them would look exactly like one whose pass ran. A suspend that landed during the
     last data batch runs no pass: the held wells stay in ``keep/``, and the resumed run's pass takes them.
     """
-    if not getattr(proc, "_final_pass", False):
+    if not proc._final_pass:
         return 0
     if proc._suspending.is_set():
         proc._log("[remote] suspended before the end-of-run re-anchoring; the wells held for it stay on the remote "
@@ -205,7 +205,7 @@ def _back_to_keep(proc, keep: str, staged: str) -> None:
     script = (f"mkdir -p {q_keep} && for f in {_remote_quote(staged)}/*.zip {_remote_quote(in_dir)}/*.zip; do "
               f"[ -f \"$f\" ] && mv -f \"$f\" {q_keep}/; done; true\n")
     result = proc._runner._cache._ssh_script(script, check=False)
-    ok = result is not None and getattr(result, "returncode", 1) == 0
+    ok = result is not None and result.returncode == 0
     proc._log("[remote] the wells held for the end-of-run re-anchoring are back in keep/, for a later run's\n" if ok
               else "[remote] WARN could not put the held wells back in keep/ after the re-anchoring did not finish\n")
 

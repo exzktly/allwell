@@ -90,7 +90,7 @@ def _fraction_title_sites():
     out = {}
     nodes = []
     for module in ("_per_cell_draw.py", "_grouped_bars.py", "controller.py"):
-        nodes.extend(ast.walk(ast.parse((REPO_ROOT / "review" / "features" / "barplot" / module).read_text())))
+        nodes.extend(ast.walk(parse_source(REPO_ROOT / "review" / "features" / "barplot" / module)))
     for fn in nodes:
         if not isinstance(fn, ast.FunctionDef):
             continue

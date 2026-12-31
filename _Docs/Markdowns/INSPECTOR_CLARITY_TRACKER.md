@@ -44,7 +44,7 @@ States: `open`, `building`, `review`, `done` (with evidence), `held` (waits for 
 | Id | Item | Files | Depends | State | Evidence |
 |---|---|---|---|---|---|
 | T0 | The Lineage list said "Of the focused track" with nothing focused, and went out of sight with the Data tab | `review/features/tracking/` | — | done | Commit `e364168`: `tests/test_tracking_lineage.py::test_the_row_stays_on_screen_while_the_track_viewer_has_the_inspector` and `::test_the_lineage_control_lists_the_lineages_and_shows_the_one_drawn` |
-| T1 | Detail is emptied by visiting another page while its thing is still picked | `inspector_service.py`, tracking `controller.py`, nanowell `tab_view.py`, `cell_viewer_view.py` | — | review | |
+| T1 | Detail is emptied by visiting another page while its thing is still picked | `inspector_service.py`, tracking `controller.py`, nanowell `tab_view.py`, `cell_viewer_view.py` | — | done | Branch `inspector-t1` up to its last commit, `A nanowell of a well not read never opens another one's detail`: `tests/test_inspector_hosts.py` (a pick stays with its page), `tests/test_nanowell_page_on_a_phone.py` (every case of `settle_ask`'s table) and `tests/test_tracking_pick_split_view_app.py` |
 | T2 | An empty Detail tab gives a wrong reason and no help | `inspector_service.py`, `band_fixed_actions.py`, `cell_inspector/controller.py`, `viewer_view.py`, and the tab builders of Tracking, Scatter Plot and Nanowells | T1 | building | |
 | T3 | Nothing says that Data is about the whole figure and Detail about one thing | `widgets/inspector.py`, `inspector_service.py` | T2 | open | |
 | T4 | Scatter Plot's Detail is wider than the inspector and is cut off | `cell_viewer_view.py` | T1 | building | |
@@ -560,4 +560,5 @@ For the coordinator, not a worker. Check each finding against the running app an
 5. Settle with the user what was found on the way and is older than these rows, none of it built: in Split View with both Scatter Plot and Nanowells open, Scatter's link to a
    nanowell opens nothing and says the build has no Nanowells page (`show_nanowell` in `_plot_links.py`: a page in Split View is not in the notebook); there too, the first click on
    Distribution in the pane not in use only changes pane; Batch Export's bar figure may ignore the chosen baseline (T22's review measures it).
+   `test_nanowell_page_app.py::test_group_by_and_colour_by_are_one_setting_on_the_page_and_the_plotting_band` fails now and then with and without T1 (a legend label wraps); make it steady.
 6. Delete this file in the pull request that closes the last row, and say so in its description.

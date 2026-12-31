@@ -1668,9 +1668,7 @@ class TrackViewer(QWidget):
             return
         from review.core import inspector_service
 
-        insp = inspector_service.inspector(self.ctx) if self.ctx.widgets.has(inspector_service.KEY) else None
-        if insp is not None and insp.tabWidget("detail") is self:
-            inspector_service.clear_detail(self.ctx)
+        inspector_service.forget_detail(self.ctx, self)      # no page takes it out of its window
         self._popout = TrackViewerWindow(self.ctx.window, self)
         self._popout.show()
 
@@ -1683,7 +1681,11 @@ class TrackViewer(QWidget):
             return
         from review.core import inspector_service
 
-        inspector_service.show_detail(self.ctx, self, "Track", anchor=self.ctx.widgets.get_or_none("_tr_card"))
+        page = self.ctx.widgets.get_or_none("_tr_page")
+        if inspector_service.serves(self.ctx, page):
+            inspector_service.show_detail(self.ctx, self, "Track", anchor=page)
+        else:                                             # the Detail tab on screen is another page's
+            inspector_service.file_detail(self.ctx, "Tracking", self)
 
 
 class TrackViewerWindow(QDialog):

@@ -976,15 +976,50 @@ def test_a_focus_while_the_card_is_not_on_the_detail_tab_reads_nothing(world):
     assert card.st.request == request and card.cell == CELL
 
 
-def test_a_new_dataset_clears_the_card_and_refills_its_channels(world):
+def test_the_card_given_back_to_its_page_shows_the_cell_focused_meanwhile(world, monkeypatch):
+    from review.core import inspector_service as svc
+    from review.core.cell_focus import set_focused_cell
+
+    ctx, leaf = world.ctx, {"name": "Scatter Plot"}
+    monkeypatch.setattr(svc, "current_leaf", lambda _ctx: leaf["name"])
+
+    def visit(name):
+        leaf["name"] = name
+        svc.sync(ctx)
+
+    visit("Scatter Plot")
+    card, insp = _open(world), svc.inspector(ctx)
+    other = FocusedCell(well="A01", fov="F001", tp="0", nucleus_id=2)
+    visit("Segmentation")
+    set_focused_cell(ctx, other)
+    world.qtbot.wait(50)
+    assert card.cell == CELL                                                 # off the tab: nothing is read
+    visit("Scatter Plot")
+    assert insp.tabWidget("detail") is card and svc.open_tab(ctx, "detail")
+    _until(world, lambda: "Cell 2" in _texts(card), "the cell focused elsewhere was drawn")
+    assert card.cell == other
+    visit("Segmentation")
+    set_focused_cell(ctx, None)
+    visit("Scatter Plot")
+    assert insp.tabWidget("detail") is None                                  # no cell is focused, so none is shown
+
+
+def test_a_new_dataset_clears_the_card_takes_it_off_detail_and_refills_its_channels(world):
     card = _open(world)
+    card.message.setText("the last dataset's words")
+    card.message.setVisible(True)
     world.ctx.state.channel.fluor_channels = ["mcherry"]
     world.ctx.state.dataset.pipeline_info = {**world.ctx.state.dataset.pipeline_info, "nuclear_token": "",
                                              "z": {"handling": "plane", "planes_total": 5}}
     world.ctx.bus.dataset_loaded.emit(world.ctx.state.dataset)
     assert card.cell is None and card._loaded is None and not card._track_row.isVisibleTo(card)
     assert [card.channel_box.itemText(i) for i in range(card.channel_box.count())] == ["mcherry"]
-    assert card.message.text() == "The inspector needs a whole-volume dataset."
+    # The last dataset's pick leaves the Detail tab, so the card is off show and says nothing (opening the inspector on a
+    # cell of a dataset that is not a whole volume is refused by ``open_inspector``).
+    from review.core import inspector_service
+
+    assert inspector_service.inspector(world.ctx).tabWidget("detail") is None
+    assert card.message.text() == "" and card.message.isHidden()
 
 
 def test_the_run_s_numbers_are_the_row_at_the_cell_s_own_timepoint(world):

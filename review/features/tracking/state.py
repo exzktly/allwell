@@ -11,7 +11,7 @@ These fields are not settings and are left out of ``to_config``: ``data`` (what 
 agent's answer is read off, ``_agent_draw``), ``request`` (the collection counter) and ``bridge`` (the
 ``WorkerBridge`` of the collection in flight, kept here so it is not garbage-collected; ``ctx.runtime`` has a fixed
 set of namespaces and Tracking adds none), ``summary`` (the status line's sentence), ``restored`` (whether the focus came from a Saved Plot and has not been
-checked yet) ``refocus`` (a refresh after an edit waiting for its collection) and ``narrow_drawn`` (whether the figure on show was drawn
+checked yet), ``refocus`` (a refresh after an edit waiting for its collection), ``reveal_owed`` (a track asked for before its well was read) and ``narrow_drawn`` (whether the figure on show was drawn
 stacked, which ``_narrow_watch`` compares with the page's width and phone state), ``mask_request`` and
 ``mask_latest`` and ``mask_bridges`` (the bookkeeping of the re-measurements that follow a saved mask edit, see
 ``controller._reach_every_page``: a counter that only rises, the newest request per well, and the bridges in flight), and
@@ -44,7 +44,7 @@ TABLE_STARTS = ("", "first_frame", "born", "after_gap", "appeared")
 TABLE_FATES = ("", "divided", "present_at_end", "before_gap", "left_field", "lost")
 
 #: The fields that are not settings (see the module docstring).
-_NOT_STORED = frozenset({"data", "hits", "drawn", "request", "bridge", "summary", "restored", "refocus", "narrow_drawn",
+_NOT_STORED = frozenset({"data", "hits", "drawn", "request", "bridge", "summary", "restored", "refocus", "reveal_owed", "narrow_drawn",
                          "mask_request", "mask_latest", "mask_bridges", "film_side_views", "film_side_mode",
                          "lineage_memo"})
 
@@ -150,6 +150,8 @@ class TrackingState:
     #: A refresh of one well after an edit that is waiting for its collection: ``(well, (fov, timepoint,
     #: nucleus_id))``, the cell the focused track is found again by (track ids shift across an edit).
     refocus: tuple | None = None
+    #: The focused track was asked for (Show track) before its well was read: the inspector opens on it when the well lands.
+    reveal_owed: bool = False
     #: A counter that only rises: each saved or withdrawn mask edit takes the next number for its re-measurement.
     mask_request: int = 0
     #: ``{well: the newest request number}``. A re-measurement that lands under an older number is dropped, because the
@@ -223,6 +225,7 @@ class TrackingState:
         self.summary = ""
         self.restored = False
         self.refocus = None
+        self.reveal_owed = False
         self.narrow_drawn = None
         self.lineage_memo = None
         self.mask_latest = {}                        # a re-measurement still running for the old dataset lands nowhere

@@ -354,8 +354,3 @@ def by_id(specs: Sequence[ControlSpec]) -> dict[str, ControlSpec]:
             raise ValueError(f"two controls share the id {spec.id!r}")
         out[spec.id] = spec
     return out
-
-
-def in_home(specs: Sequence[ControlSpec], home: str, section: str | None = None) -> list[ControlSpec]:
-    """The specs placed in *home* (and *section*, when given), in page order."""
-    return [s for s in specs if s.place.home == home and (section is None or s.place.section == section)]

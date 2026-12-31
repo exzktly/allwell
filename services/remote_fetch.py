@@ -886,8 +886,7 @@ class Fetcher:
         # the denominator for this well's download dial; without it the
         # heartbeat can only say how many bytes have arrived, which cannot be
         # turned into a proportion.
-        expected_bytes = self._remote_file_size(
-            f"{self.run.remote_output_dir}/{well}_out.zip")
+        expected_bytes = self._remote_file_size(zip_src)
 
         # A well's output arrives as TWO transfers — the zip, then its CSVs —
         # and the dial has to span both or it stops moving partway through a
@@ -918,8 +917,7 @@ class Fetcher:
                 # whole transfer blocking until the 5-min subprocess deadline —
                 # which used to leave the final fetch sitting there for minutes.
                 [resolve_rsync_binary(), *_rsync_ssh_transport(self.host),
-                 "-a", "--partial", "--timeout=120",
-                 *rsync_remote(self.host.ssh_alias, zip_src), to_rsync_path(tmp_zip)]
+                 "-a", "--partial", "--timeout=120", *rsync_remote(self.host.ssh_alias, zip_src), to_rsync_path(tmp_zip)]
             )
         # rsync can report a non-zero exit (timeout / connection reset on close)
         # *after* the zip is fully across. Don't throw away a complete file and

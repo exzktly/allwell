@@ -44,7 +44,7 @@ States: `open`, `building`, `review`, `done` (with evidence), `held` (waits for 
 | Id | Item | Files | Depends | State | Evidence |
 |---|---|---|---|---|---|
 | T0 | The Lineage list said "Of the focused track" with nothing focused, and went out of sight with the Data tab | `review/features/tracking/` | — | done | Commit `e364168`: `tests/test_tracking_lineage.py::test_the_row_stays_on_screen_while_the_track_viewer_has_the_inspector` and `::test_the_lineage_control_lists_the_lineages_and_shows_the_one_drawn` |
-| T1 | Detail is emptied by visiting another page while its thing is still picked | `inspector_service.py`, tracking `controller.py`, nanowell `tab_view.py`, `cell_viewer_view.py` | — | review | |
+| T1 | Detail is emptied by visiting another page while its thing is still picked | `inspector_service.py`, tracking `controller.py`, nanowell `tab_view.py`, `cell_viewer_view.py` | — | building | |
 | T2 | An empty Detail tab gives a wrong reason and no help | `inspector_service.py`, `band_fixed_actions.py`, `cell_inspector/controller.py`, `viewer_view.py`, and the tab builders of Tracking, Scatter Plot and Nanowells | T1 | building | |
 | T3 | Nothing says that Data is about the whole figure and Detail about one thing | `widgets/inspector.py`, `inspector_service.py` | T2 | open | |
 | T4 | Scatter Plot's Detail is wider than the inspector and is cut off | `cell_viewer_view.py` | T1 | building | |
@@ -57,7 +57,7 @@ States: `open`, `building`, `review`, `done` (with evidence), `held` (waits for 
 | T11 | "Timepoints" is a boxed button among list rows | `control_band_form.py` | T7 | done | Commit `efe0340`: `tests/test_timepoints_is_a_list_row.py`, 16 cases on the four pages; all fail with the property removed |
 | T12 | Labels that say nothing: "Viz", Nanowells' "Settings", a bare "A01" | spatial `controls.py`, nanowell `tab_view.py`, review_image `renderer.py` | T2 | open | |
 | T13 | Tracking's settings are not grouped by what they affect | `control_band_form.py`, `ui/controls/build.py`, tracking `controls.py`, `list_row.py` | T11 | building | |
-| T14 | On Cells, two panels describe one cell and call the next frame a daughter | `inspector_compute.py`, `editor_inspector_view.py` | — | review | |
+| T14 | On Cells, two panels describe one cell and call the next frame a daughter | `inspector_compute.py`, `editor_inspector_view.py` | — | building | |
 | T15 | Segmentation rings the clicked cell but Detail stays empty on an ordinary run | `cell_viewer_view.py` (moved), image_browser `_navigate.py` and `controller.py` | T2, T6 | open | |
 | T16 | The track viewer is one long ungrouped stack | `viewer_view.py`, `_viewer_phone.py` | T5, T6, T8, T9 | open | |
 | T17 | The cell viewer and the track viewer each build their own brightness row | the moved cell viewer, `viewer_view.py` | T15, T16 | open | |

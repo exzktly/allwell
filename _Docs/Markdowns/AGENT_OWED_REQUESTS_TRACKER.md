@@ -31,7 +31,7 @@ local storage, copying or resetting another dataset's analysis) and the ones tha
 view, side views through the crosshair). About 30 h to 40 h of wall time with four builders, because R1 to R4 and R10
 each carry a safety ruling and R5, R6 and R21 each need a renderer that works without the window.
 
-Choice: not yet made. The user chooses Smallest, Full, or a named set of rows before any builder starts.
+Choice: Full, chosen by the user on 2026-12-30, less the rows the rulings decline (R11, R14, R19; section 5).
 
 Estimate: Smallest 11 to 15 h; Full 30 to 40 h. Both assume four Sonnet builders at once, a fresh Opus review per row,
 and that about half of all rows need one fix round (the rate measured on the agent-coverage tracker, where every row
@@ -59,18 +59,18 @@ builders its eight rows run in two waves.
 | R8 | Nanowell range rules: the any-timepoint rule and keep-to-one-panel, as fields of `nanowell_view` | H0 | open | |
 | R9 | Nanowell subsets: save, rename, delete | H0 | open | Smallest |
 | R10 | Set up local tracking on this computer, and download and test its environment | H0 | open | Ruling S2 first |
-| R11 | Delete or crop cells across the wells, fields and frames a scope names | H0 | open | Ruling S3 first |
+| R11 | Delete or crop cells across the wells, fields and frames a scope names | H0 | declined | Ruling S3 (no): an agent may not delete or crop cells across a scope. C1 rewrites its owed entries as the person's own, citing the ruling |
 | R12 | Sample variables: set the order of a variable's values, remove a value | H0 | open | Smallest |
 | R13 | Saved cell sets: rename a set, pick the set every plot excludes | H0 | open | Smallest |
-| R14 | Copy another dataset's analysis into this one; reset this dataset's view or saved analysis by scope | H0 | open | Ruling S3 first |
+| R14 | Copy another dataset's analysis into this one; reset this dataset's view or saved analysis by scope | H0 | declined | Ruling S3 (no): an agent may not copy another dataset's analysis over this one or reset it. C1 rewrites its owed entries as the person's own, citing the ruling |
 | R15 | Auto-threshold: compute every channel's ON cutoff by Otsu and keep it | H0 | open | Smallest |
 | R16 | Save the appearance settings as a preset | H0 | open | |
 | R17 | Sort cells by more than one key in `cell_images` and `read_cells` | | open | Smallest |
 | R18 | Read and write a dataset's Home notes | H0 | open | Smallest |
-| R19 | Clear the person's saved plots (all, or named), behind the person's approval | H0 | open | Smallest; ruling S4 first |
+| R19 | Clear the person's saved plots (all, or named), behind the person's approval | H0 | declined | Ruling S4 (no): an agent removes only the plots it saved. C1 rewrites the owed entry as the person's own, citing the ruling |
 | R20 | Draw the plate's distribution of focus scores (QC) | | open | Smallest |
 | R21 | Draw the Segmentation page's side views through a point; find the nanowell array in an archive or frame; take one channel's nanowell fold-change baseline; list the cells of a gate drawn on a nanowell value | H0 | open | Four small items, one row because each is a field or a variant of an existing request |
-| R22 | Clear the files All-Well keeps on this computer, and correct tracks by hand | H0 | open | Ruling S5 first; may be declined |
+| R22 | Clear the files All-Well keeps on this computer, and correct tracks by hand | H0 | open | Waiting on ruling S5 |
 | C1 | Close: reconcile against the owed rosters, documents, the whole fast lane once, the pull request, this file deleted | every row chosen | open | |
 
 ## How the work is run
@@ -356,12 +356,14 @@ declined item is rewritten in its roster as the person's own, with the reason, w
 
 ### C1. Close
 
-1. Reconcile: for every row chosen, check against the tree that its owed entries are gone from the owed rosters and that
+1. Declined rows: rewrite the owed entries of R11, R14 and R19 as the person's own (`COMMANDS` with `()` and a reason
+   that cites ruling S3 or S4), so the owed rosters list only what is still owed.
+2. Reconcile: for every row chosen, check against the tree that its owed entries are gone from the owed rosters and that
    the new requests are named in the normal answers. List any owed line still present and why.
-2. Documents: ARCHITECTURE.md §6c and the user manual's agent section describe the new requests as true now.
-3. The whole fast lane once (`ALLWELL_FULL_LANE=1 scripts/test.sh`), `tests/test_agent_mcp_server.py` in the agent
+3. Documents: ARCHITECTURE.md §6c and the user manual's agent section describe the new requests as true now.
+4. The whole fast lane once (`ALLWELL_FULL_LANE=1 scripts/test.sh`), `tests/test_agent_mcp_server.py` in the agent
    environment, and `scripts/preflight.sh`, each reported against its commit.
-4. Open the pull request last; delete this file in it and say so.
+5. Open the pull request last; delete this file in it and say so.
 
 ## 4. Found along the way
 
@@ -370,3 +372,16 @@ Things found while building that belong to no row go here, one line each, before
 ## 5. Rulings
 
 The answers to section 2, with the date, are recorded here as they arrive.
+
+- **Scope, 2026-12-30:** Full.
+- **S1, 2026-12-30: yes.** Recorded as option (c), the recommended one: an agent may list, save, change and delete
+  remote connections, and each save and delete asks the person's approval in a form, the way `start_run` does. Listing is
+  read-only and returns no secret. (The user answered "yes" without naming an option; if they meant (d), without
+  approval, this line and rows R2 and R3 change.)
+- **S2, 2026-12-30: yes.** Installing All-Well on a server (R4) and downloading and testing the tracking environment (R10)
+  are allowed behind the person's approval, marked destructive and as reaching beyond this computer, the way
+  `request_node` is.
+- **S3, 2026-12-30: no.** An agent may not delete or crop cells across a scope (R11), nor copy another dataset's analysis
+  over this one or reset it (R14). Both rows are declined.
+- **S4, 2026-12-30: no.** An agent removes only the plots it saved; `remove_saved_plot` stays as it is. R19 is declined.
+- **S5:** asked for more explanation; not yet answered.

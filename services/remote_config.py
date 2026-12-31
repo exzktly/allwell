@@ -759,7 +759,8 @@ def load_remotes(path: Path | None = None) -> dict[str, RemoteHost]:
     Missing-file is **not** an error: the user may simply have no remotes
     configured. Malformed-file *is* an error and surfaces as a
     ``ValueError`` so the GUI can show it cleanly. The one exception is an entry
-    whose ``ssh_alias`` is refused (:func:`alias_refusal`): it alone is left out,
+    whose ``ssh_alias`` is refused (:func:`alias_refusal`), or whose code or staging
+    folder is (:func:`folder_refusal`): it alone is left out,
     with a warning, so the other hosts stay usable. :func:`left_out_remotes` names
     such entries for a caller that shows the list.
     """
@@ -782,7 +783,7 @@ def load_remotes(path: Path | None = None) -> dict[str, RemoteHost]:
             raise ValueError(f"{p}: 'remote.{name}' must be a table.")
         try:
             out[name] = _parse_entry(name, entry)
-        except AliasRefused as exc:
+        except EntryRefused as exc:
             logging.getLogger(__name__).warning("%s: 'remote.%s' is left out: %s", p, name, exc)
         except (TypeError, ValueError) as exc:
             raise ValueError(f"{p}: 'remote.{name}': {exc}") from exc
@@ -791,7 +792,7 @@ def load_remotes(path: Path | None = None) -> dict[str, RemoteHost]:
 
 def get_remote(name: str, path: Path | None = None) -> RemoteHost | None:
     """Convenience accessor: load + look up by name in one call. ``None`` when the file has no such entry; raises
-    :class:`AliasRefused`, saying so, for one that is in the file and left out (:func:`left_out_remotes`)."""
+    :class:`EntryRefused`, saying so, for one that is in the file and left out (:func:`left_out_remotes`)."""
     host = load_remotes(path).get(name)
     if host is None:
         _refuse_left_out(name, path or default_config_path())
@@ -809,15 +810,14 @@ def left_out_remotes(path: Path | None = None) -> dict[str, str]:
     except _toml.TOMLDecodeError as exc:
         raise ValueError(f"Cannot parse {p}: {exc}") from exc
     entries = table.items() if isinstance(table, dict) else ()
-    aliases = {name: entry.get("ssh_alias") for name, entry in entries if isinstance(entry, dict)}
-    return {name: alias_refusal(alias) for name, alias in aliases.items()
-            if isinstance(alias, str) and alias_refusal(alias)}
+    refusals = {name: _entry_refusal(entry) for name, entry in entries if isinstance(entry, dict)}
+    return {name: str(refused) for name, refused in refusals.items() if refused}
 
 
 def _refuse_left_out(name: str, path: Path) -> None:
-    """Raise :class:`AliasRefused` when *path* holds *name* as an entry that is left out."""
+    """Raise :class:`EntryRefused` when *path* holds *name* as an entry that is left out."""
     if why := left_out_remotes(path).get(name):
-        raise AliasRefused(f"'remote.{name}' is in {path} but is left out: {why} Correct or delete that entry there.")
+        raise EntryRefused(f"'remote.{name}' is in {path} but is left out: {why} Correct or delete that entry there.")
 
 
 def default_remote_index(n_combo_items: int) -> int:
@@ -970,7 +970,7 @@ def write_remote(host: RemoteHost, path: Path | None = None) -> bool:
     Raises ``OSError`` if the file can't be written. Callers that can't
     surface IO failures (the GUI) should catch that explicitly. Raises
     :class:`AliasRefused`, leaving the file as it was, for an ``ssh_alias``
-    :func:`alias_refusal` refuses, and for a name the file already holds as an
+    :func:`alias_refusal` refuses, and :class:`EntryRefused` for a name the file already holds as an
     entry :func:`load_remotes` leaves out: the caller has not seen that entry,
     so replacing it would lose its settings. A file that is not TOML raises
     ``ValueError`` too, and so does a save whose result would not be TOML
@@ -1014,7 +1014,9 @@ def delete_remote(name: str, path: Path | None = None) -> bool:
 
     Idempotent: a name that isn't present is a silent no-op. Comments
     and other sections are preserved. Returns True iff the file
-    actually changed.
+    actually changed. Raises ``ValueError``, leaving the file as it was, for
+    an entry the file holds with no section of its own (an inline table, or
+    dotted keys), and for a file that is not TOML and has no such section.
     """
     p = path or default_config_path()
     if not p.is_file():
@@ -1023,6 +1025,14 @@ def delete_remote(name: str, path: Path | None = None) -> bool:
     lines = text.splitlines(keepends=True)
     span = _entry_span(lines, name)
     if span is None:
+        try:
+            table = _toml.loads(text).get("remote")
+        except _toml.TOMLDecodeError as exc:
+            raise ValueError(f"Cannot parse {p}: {exc}") from exc
+        if isinstance(table, dict) and name in table:
+            raise ValueError(f"'remote.{name}' cannot be deleted: {p} writes it in a form that has no [remote.<name>] "
+                             "section to remove (an inline table, or dotted keys). Delete it in that file, or write "
+                             "each entry there as a [remote.<name>] section.")
         return False
     start, end = span
     kept, after = lines[:start], lines[end:]
@@ -1095,10 +1105,37 @@ def alias_refusal(alias: str) -> str:
     return ""
 
 
-class AliasRefused(OSError, ValueError):
-    """An ``ssh_alias`` :func:`alias_refusal` refuses. An ``OSError`` because every caller of ssh already handles one
-    (no ssh program on this machine), and nothing was started either way; a ``ValueError`` as every other fault in
-    remotes.toml is."""
+def folder_refusal(key: str, path: str) -> str:
+    """Why *path* cannot be a host's staging or code folder (*key*, its name in remotes.toml), or ``""``. The remote
+    paths are quoted, which leaves ``~`` and ``~/…`` expanded and nothing else: a ``~user`` folder would be made by
+    that literal name, while rsync, which expands it, would put the files in the user's home."""
+    if path.startswith("~") and path != "~" and not path.startswith("~/"):
+        return (f"'{key}' cannot be '{path}': '~' followed by a user name is not expanded. Write it as '~/…' (in your "
+                "own home folder) or as an absolute path.")
+    return ""
+
+
+class EntryRefused(OSError, ValueError):
+    """An entry of remotes.toml that cannot be used and is left out, so the others stay usable. An ``OSError`` because
+    every caller of ssh already handles one (no ssh program on this machine), and nothing was started either way; a
+    ``ValueError`` as every other fault in remotes.toml is."""
+
+
+class AliasRefused(EntryRefused):
+    """An ``ssh_alias`` :func:`alias_refusal` refuses."""
+
+
+def _entry_refusal(entry: dict[str, Any]) -> EntryRefused | None:
+    """The reason *entry* of remotes.toml is left out, as the error to raise for it, or ``None``."""
+    alias = entry.get("ssh_alias")
+    if not isinstance(alias, str):
+        return None
+    if why := alias_refusal(alias):
+        return AliasRefused(why)
+    for key in ("remote_project_dir", "remote_staging_dir"):
+        if why := folder_refusal(key, str(entry.get(key, ""))):
+            return EntryRefused(why)
+    return None
 
 
 def require_alias(alias: str) -> None:
@@ -1111,7 +1148,8 @@ def _parse_entry(name: str, entry: dict[str, Any]) -> RemoteHost:
     alias = entry.get("ssh_alias")
     if not isinstance(alias, str) or not alias.strip():
         raise ValueError("'ssh_alias' is required and must be a non-empty string.")
-    require_alias(alias)
+    if refused := _entry_refusal(entry):
+        raise refused
 
     extra_args = entry.get("extra_args", [])
     if not isinstance(extra_args, list) or not all(

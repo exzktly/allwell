@@ -635,9 +635,57 @@ def test_a_notice_printed_beside_the_job_id_keeps_the_record(cluster, nodes, pri
     record = cluster.hold_dir(host) / "job"
     with pytest.raises(HoldError) as said:
         node.request()
+    end = " If the job is still queued or running, end it with `scancel 4002` on the host."
     assert str(said.value) == (
-        f"the scheduler's answer to the request is not a job id: {printed!r}. A line of it is a number, so a job may "
-        f"be queued; its record is kept on the host (the file {node.paths.job}).")
+        f"the scheduler's answer to the request is not a job id: {printed!r}. It holds a number, so a job may "
+        f"be queued; its record is kept on the host (the file {node.paths.job}).{end}")
     assert record.read_text(encoding="utf-8") == printed
-    with pytest.raises(HoldError, match="the job id recorded for this host's granted node is not a number"):
+    with pytest.raises(HoldError) as again:
         node.state()
+    assert str(again.value) == (
+        f"the job id recorded for this host's granted node is not a number: {printed!r}. Delete that record on the "
+        f"host (the file {node.paths.job}) if no node is held.{end}")
+
+
+def _end(job):
+    return f" If the job is still queued or running, end it with `scancel {job}` on the host."
+
+
+_UNSURE = (" Which number in it is the job is not certain, so none is given here: find the job named allwell-hold with "
+           "`squeue -u $USER` on the host and end it with `scancel <number>`.")
+
+
+@pytest.mark.parametrize("printed, end", [
+    ("Submitted batch job 4002", _end(4002)),
+    ("Maintenance on 2026-12-31\nSubmitted batch job 4002", _end(4002)),
+    ("2 days until maintenance; save your work\n4002;c1", _end(4002)),
+    ("Maintenance on 2026-12-31: queued as 4002", _UNSURE),
+    ("queued as 4002", _UNSURE),
+    ("1234\nSubmitted batch job 4002", _UNSURE),
+    ("17\n4002", _UNSURE),
+], ids=["sbatch's sentence", "a date before it", "a ; before the id", "a date and no sentence", "one number, no form",
+        "two forms that disagree", "two bare lines"])
+def test_a_number_anywhere_keeps_the_record_and_only_a_certain_one_is_given(cluster, nodes, printed, end):
+    (cluster.fake / "answer").write_text(printed, encoding="utf-8")
+    node, host, lines = _node(cluster, nodes, _Script(cluster, []))
+    with pytest.raises(HoldError) as said:
+        node.request()
+    assert str(said.value) == (
+        f"the scheduler's answer to the request is not a job id: {printed!r}. It holds a number, so a job may "
+        f"be queued; its record is kept on the host (the file {node.paths.job}).{end}")
+    assert (cluster.hold_dir(host) / "job").read_text(encoding="utf-8") == printed
+    assert not (cluster.fake / "scancel.log").exists(), "words that are no job id were given to scancel"
+    assert not any("released" in line or "could not" in line for line in lines), lines
+    assert node.last_state is None, "the record was read again for a node the header could show"
+
+
+def test_a_cluster_name_after_the_id_is_not_recorded(cluster, nodes):
+    """``--parsable`` prints ``id;cluster``; the record and the answer are the id alone."""
+    from services.remote_hold import prepare_script, submit_script
+
+    (cluster.fake / "answer").write_text("4002;c1", encoding="utf-8")
+    node, host, _ = _node(cluster, nodes, _Script(cluster, []))
+    cluster._ssh_script(prepare_script(node.paths), check=True)
+    sent = cluster._ssh_script(submit_script(node.paths, "#!/bin/sh\n", [], limit_s=60), check=True)
+    assert sent.stdout == "4002\n"
+    assert (cluster.hold_dir(host) / "job").read_text(encoding="utf-8") == "4002"

@@ -341,3 +341,46 @@ def test_manage_remotes_opens_on_a_file_it_cannot_parse_and_reports_it_once(qtbo
     qtbot.addWidget(dlg)
     assert len(said) == 1 and "Cannot parse" in said[0]
     assert dlg._left_out_lbl.isHidden()
+
+
+@pytest.mark.parametrize("text", [
+    'remote = { doomed = { ssh_alias = "x" } }\n', 'remote.doomed.ssh_alias = "x"\n',
+], ids=["inline table", "dotted keys"])
+def test_delete_of_an_entry_with_no_section_says_so_and_leaves_the_file(qtbot, isolated_config, monkeypatch, text):
+    from PySide6.QtWidgets import QMessageBox
+
+    isolated_config.write_text(text, encoding="utf-8")
+    dlg = ManageRemotesDialog()
+    qtbot.addWidget(dlg)
+    dlg._list.setCurrentRow(0)
+    said, changed = [], []
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.Yes)
+    monkeypatch.setattr(QMessageBox, "critical", lambda _p, title, body, *a: said.append((title, body)))
+    dlg.remotes_changed.connect(lambda: changed.append(True))
+    assert dlg._delete_btn.isEnabled()
+    dlg._delete_btn.click()
+    (title, body), = said
+    assert title == "Delete failed"
+    assert body.startswith("Could not write to remotes.toml:\n'remote.doomed' cannot be deleted: ")
+    assert changed == [] and dlg._list.count() == 1
+    assert isolated_config.read_text(encoding="utf-8") == text
+
+
+@pytest.mark.parametrize("field, key", [("_project_dir_edit", "remote_project_dir"),
+                                        ("_staging_dir_edit", "remote_staging_dir")])
+def test_save_refuses_a_tilde_user_folder(qtbot, isolated_config, monkeypatch, field, key):
+    from PySide6.QtWidgets import QMessageBox
+
+    said = []
+    monkeypatch.setattr(QMessageBox, "critical", lambda _p, title, body, *a: said.append((title, body)))
+    dlg = RemoteFormDialog()
+    qtbot.addWidget(dlg)
+    dlg._name_edit.setText("box")
+    dlg._ssh_alias_edit.setText("box")
+    getattr(dlg, field).setText("  ~bo/runs ")
+    dlg._ok_btn.click()
+    assert said == [("Invalid form", f"'{key}' cannot be '~bo/runs': '~' followed by a user name is not expanded. "
+                                     "Write it as '~/…' (in your own home folder) or as an absolute path.")]
+    assert not isolated_config.exists()
+    getattr(dlg, field).setText("~/runs")
+    assert dlg.form_error() is None

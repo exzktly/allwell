@@ -8,7 +8,8 @@ pulls them into ``out/tracks/`` with the well (:func:`fetch_track_files`, called
 (:func:`track_paths_to_delete`, appended by ``remote_fetch_nanowells.well_files_to_delete``).
 
 Names are exact, never a pattern built on the well label: a glob on ``A1`` would also match ``A10``. The four are
-listed in **one** remote call and, when the well is first fetched, pulled in **one** rsync. There are no transit
+listed in **one** remote call and, when the well is first fetched, pulled in **one** rsync (one each with an rsync below
+3.0, which takes a single remote source). There are no transit
 directories (those exist for incremental fetches, and a tracked run is never incremental), so a file lands directly
 in ``tracks/``.
 
@@ -27,7 +28,9 @@ from __future__ import annotations
 from pathlib import Path
 
 from services.remote_config import resolve_rsync_binary, to_rsync_path
-from services.remote_transport import _remote_quote, _rsync_ssh_transport, rsync_remote
+from services.remote_transport import (
+    _remote_quote, _rsync_ssh_transport, _rsync_takes_several_sources, rsync_remote,
+)
 
 #: The folder of a run's output the tracking files are in, locally and on the host.
 TRACKS_DIR = "tracks"
@@ -83,9 +86,13 @@ def _fetch(fetcher, well: str) -> tuple[int | None, str]:
         return 0, ""
     dest = Path(run.local_output_dir) / TRACKS_DIR
     dest.mkdir(parents=True, exist_ok=True)
-    argv = [resolve_rsync_binary(), *_rsync_ssh_transport(fetcher.host), "-a", "--timeout=120",
-            *rsync_remote(host, *files), to_rsync_path(dest).rstrip("/") + "/"]
-    if not fetcher._rsync(argv):
+    # One command for all of them where rsync can take that; else one each, in the listed order. Every one is tried,
+    # as one command goes on past a file it cannot send, and any that fails leaves the well incomplete.
+    groups = [files] if _rsync_takes_several_sources() else [[f] for f in files]
+    landed = [fetcher._rsync([resolve_rsync_binary(), *_rsync_ssh_transport(fetcher.host), "-a", "--timeout=120",
+                              *rsync_remote(host, *group), to_rsync_path(dest).rstrip("/") + "/"])
+              for group in groups]
+    if not all(landed):
         return None, "pulled"
     _warn_of_a_record_without_links(fetcher, well, dest)
     return len(files), ""

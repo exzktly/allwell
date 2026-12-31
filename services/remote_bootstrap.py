@@ -509,13 +509,12 @@ def _load_existing_key(alias: str) -> str:
 
 
 def _refused_target(alias: str) -> str:
-    """Why nothing can be bootstrapped under *alias*, or ``""``: its saved entry is left out of the servers for its
-    ``ssh_alias``, or there is no saved entry and *alias* itself is one ssh would read as an option."""
+    """Why nothing can be bootstrapped under *alias*, or ``""``: its saved entry is left out of the servers, or there is no saved entry and *alias* itself is one ssh would read as an option."""
     sys.path.insert(0, str(REPO_ROOT))
-    from services.remote_config import AliasRefused, alias_refusal, get_remote
+    from services.remote_config import EntryRefused, alias_refusal, get_remote
     try:
         saved = get_remote(alias)
-    except AliasRefused as exc:
+    except EntryRefused as exc:
         return str(exc)
     except (ValueError, OSError):  # an unreadable file is not this check's to report (``_load_existing_key``)
         saved = None

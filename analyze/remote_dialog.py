@@ -42,6 +42,7 @@ from services.remote_config import (
     GRANTED_TIME_LIMIT_H_RANGE,
     RemoteHost,
     alias_refusal,
+    folder_refusal,
     default_config_path,
     delete_remote,
     left_out_remotes,
@@ -623,6 +624,10 @@ class RemoteFormDialog(QDialog):
         """
         if refused := alias_refusal(self._state.ssh_alias):
             return refused
+        for key, value in (("remote_project_dir", self._state.remote_project_dir),
+                           ("remote_staging_dir", self._state.remote_staging_dir)):
+            if refused := folder_refusal(key, value.strip()):
+                return refused
         if (self._state.compute_loc == "scheduled"
                 and not self._state.compute_launcher.strip()):
             return (
@@ -1766,7 +1771,7 @@ class ManageRemotesDialog(QDialog):
             return
         try:
             delete_remote(name)
-        except OSError as exc:
+        except (OSError, ValueError) as exc:        # ValueError: the entry has no section to remove
             QMessageBox.critical(
                 self, "Delete failed",
                 f"Could not write to remotes.toml:\n{exc}",

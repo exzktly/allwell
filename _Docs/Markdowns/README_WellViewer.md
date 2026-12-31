@@ -6866,13 +6866,19 @@ cells it kept.
   one channel at a time, with the cell's boundary drawn in red, its well,
   field, timepoint and nucleus number in the title, and **Source** to switch
   between the raw and the corrected image. Its brightness is the same as in the
-  [Cell Browser](#cell-browser) and the Image Table — typing a **Brightness
-  min / max**, or dragging the slider between them and letting go, sets that
+  [Cell Browser](#cell-browser) and the Image Table — typing its **min** or
+  **max**, or dragging the slider above those boxes and letting go, sets that
   channel's brightness in all three (while you drag, only this cell is redrawn),
-  and **Auto** goes back to stretching each cell to itself; the line under the image says which
-  one you are looking at. A cell that cannot be shown says why where the image
-  would be (no segmentation mask for the field, the nucleus is not in it, or
-  the plot is out of date and needs redrawing).
+  and **Auto** goes back to stretching each cell to itself; the line under the
+  image says which one you are looking at. A cell that cannot be shown says why
+  where the image would be (no segmentation mask for the field, the nucleus is
+  not in it, or the plot is out of date and needs redrawing); the line under it
+  then reads *Brightness: no image to read.*, and the brightness controls are
+  greyed out until there is a picture. The panel fits the inspector at any
+  width: the picture is drawn as wide as the panel, in a box of the cell's own
+  shape (120 to 300 pixels tall), and the controls wrap onto further lines
+  rather than being cut off. A button at the foot that has no room on its line
+  is in that line's **⋯** menu.
 - **Highlight saved cells** (under **Display**, or **Highlight on scatter** in
   Cell Gating → Saved cells). Draws one saved set's cells solid in cyan over the
   rest of the cloud, which fades but keeps its colors. A line under the plot

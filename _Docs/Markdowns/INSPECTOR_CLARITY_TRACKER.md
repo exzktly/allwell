@@ -47,7 +47,7 @@ States: `open`, `building`, `review`, `done` (with evidence), `held` (waits for 
 | T1 | Detail is emptied by visiting another page while its thing is still picked | `inspector_service.py`, tracking `controller.py`, nanowell `tab_view.py`, `cell_viewer_view.py` | — | done | Branch `inspector-t1` up to its last commit, `A nanowell of a well not read never opens another one's detail`: `tests/test_inspector_hosts.py` (a pick stays with its page), `tests/test_nanowell_page_on_a_phone.py` (every case of `settle_ask`'s table) and `tests/test_tracking_pick_split_view_app.py` |
 | T2 | An empty Detail tab gives a wrong reason and no help | `inspector_service.py`, `band_fixed_actions.py`, `cell_inspector/controller.py`, `viewer_view.py`, and the tab builders of Tracking, Scatter Plot and Nanowells | T1 | building | |
 | T3 | Nothing says that Data is about the whole figure and Detail about one thing | `widgets/inspector.py`, `inspector_service.py` | T2 | open | |
-| T4 | Scatter Plot's Detail is wider than the inspector and is cut off | `cell_viewer_view.py` | T1 | building | |
+| T4 | Scatter Plot's Detail is wider than the inspector and is cut off | `cell_viewer_view.py` | T1 | done | Commits `ab358eb`, `937b11e` and `b303e3f`: `tests/test_scatter_cell_popup.py` (the least width, the picture's shape at every width from 280 to 400 px and back, each control driven, Tab's order) |
 | T5 | "Channel" means the measured channel in Data and the picture's in Detail | `cell_viewer_view.py`, `viewer_view.py` | T2, T4 | open | |
 | T6 | One cell carries two "#" numbers, a track's and a nucleus's | `focus_state.py`, `cell_viewer_view.py`, `viewer_view.py` | T5 | open | |
 | T7 | The Data tab opens with ACTIONS above every setting | `control_band_form.py` | — | done | Commit `3928f94`, merged in `488ab9d`: `tests/test_control_band_form.py::test_the_form_is_the_data_tab_panel_rows_are_rows_and_a_tab_s_root_is_not_in_it` and `::test_a_page_of_actions_alone_starts_at_the_top_and_one_of_none_has_no_heading`; the first fails with the old order, the second with an empty section left showing |
@@ -497,6 +497,8 @@ the 280 px minimum; phone tests stay green with touch-sized headers.
 **Build.** One widget, `review/core/brightness_row.py`: a sentence, the range slider, "min", "max", **Auto**. Signals for a drag, a commit (typing or letting go) and Auto. It holds
 no rule about *which* window applies: the cell viewer's is shared per channel with the Image Table, the track viewer's is one range for the whole track. Both viewers use it and keep their own
 rule and sentence. Delete the two copies.
+
+On a phone held sideways the picture and its slider cannot be seen together (225 px are visible; the picture alone is up to 300): with the row shared, make both fit there, in a `*_phone.py` beside the view.
 
 **Done when.** The existing brightness tests of both viewers pass unchanged except for widget lookups; invalid typing (text, max below min) restores the range in force in both; searching
 `review/features/tracking/viewer_view.py` and the cell viewer finds no `RangeSlider`. If another viewer builds the same row, name it in the report and leave it.

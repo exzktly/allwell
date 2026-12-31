@@ -1,7 +1,6 @@
 """The Scatter tab's single-cell viewer: the cell a clicked point stands for.
 
-A slide-out in the Scatter tab's right dock (shared with the Properties
-sidebar, one panel at a time). It shows one channel of the cell at a time with
+The inspector's Detail tab on the Scatter Plot (:class:`ScatterCellViewer`). It shows one channel of the cell at a time with
 the cell's boundary drawn over it.
 
 **One image path.** The cell is addressed by its well, field, timepoint and
@@ -19,6 +18,13 @@ Browser use), else the crop's 1st–99th percentile
 shared one; *Auto* clears it. The caption under the image says which rule drew
 it, so a brighter-looking cell is never mistaken for brighter data.
 
+**It fits the inspector it is in.** The inspector never scrolls sideways, so
+nothing here may hold the viewer wider than its column (280 px at the narrowest):
+the brightness slider has a line of its own, every caption and its control is one
+pair in a flow that wraps, and the picture takes the width it is given, its
+pixmap rescaled to it (:class:`_Picture`). The viewer keeps no side margin of
+its own: the inspector's tab has one.
+
 **Off the GUI thread.** Loading reads up to one field per channel from the
 well's archives. It runs through ``core.worker_bridge.run_off_thread``, and a
 load that finishes after another point was clicked is dropped.
@@ -30,13 +36,14 @@ import logging
 from dataclasses import dataclass
 
 import numpy as np
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import (
     QComboBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -45,17 +52,16 @@ from review.data.cell_crop import display_window, grey_with_outline, popup_chann
 from review.data.data_loading import get_rows
 from ui import theme
 from ui import buttons
+from widgets.flow_layout import FlowLayout
 from widgets.overflow_row import OverflowRow
 from widgets.range_slider import RangeSlider
 
 _logger = logging.getLogger(__name__)
 
 # Pixel geometry for this module's controls, named once (ARCHITECTURE §8).
-_IMG_LABEL_MIN_W = 300
-_IMG_LABEL_MIN_H = 300
-
-#: Width of the slide-out (the Properties sidebar's order of magnitude, so the
-#: shared dock does not jump when the two swap).
+#: The least side of the picture's box, and the tallest it grows as the viewer widens.
+_IMG_MIN_PX = 120
+_IMG_MAX_PX = 300
 
 
 @dataclass(frozen=True)
@@ -139,8 +145,51 @@ def measured_chips(ctx, address, channels: list[str], cache: dict | None = None)
     return chips
 
 
+class _Picture(QLabel):
+    """The cell's picture, or the sentence in its place: as wide as the viewer makes it, and as tall as the cell's crop is
+    at that width, no taller than :data:`_IMG_MAX_PX` and no shorter than :data:`_IMG_MIN_PX`, so a long, thin crop does
+    not hold a tall empty box above the brightness slider. A sentence has a square's height, or more if it wraps to more.
+
+    A label asks for at least its pixmap's size, so a picture scaled for a wide inspector held the viewer that wide
+    once the inspector was narrowed. The minimum size set here replaces that, and the picture is rescaled from the cell's
+    own pixels, at the screen's own resolution, each time the label's size changes."""
+
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        self._full = QPixmap()
+        self.setAlignment(Qt.AlignCenter)
+        self.setWordWrap(True)
+        self.setMinimumSize(_IMG_MIN_PX, _IMG_MIN_PX)
+
+    def heightForWidth(self, width: int) -> int:  # noqa: N802 — Qt naming
+        # The crop's own shape, never the scaled pixmap's: the height then follows from the width alone.
+        full = self._full
+        shaped = width if full.isNull() else round(width * full.height() / full.width())     # the minimum size floors it
+        # A sentence may wrap to more lines than that holds; a picture asks for none.
+        return max(min(shaped, _IMG_MAX_PX), super().heightForWidth(width))
+
+    def show_picture(self, picture: QPixmap) -> None:
+        self._full = picture
+        self._fit()                    # setting the pixmap asks the layout for the new crop's height
+
+    def show_message(self, text: str) -> None:
+        self._full = QPixmap()
+        self.setText(text)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 — Qt naming
+        super().resizeEvent(event)
+        self._fit()
+
+    def _fit(self) -> None:
+        if not self._full.isNull():
+            ratio = self.devicePixelRatioF()
+            picture = self._full.scaled(self.contentsRect().size() * ratio, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+            picture.setDevicePixelRatio(ratio)
+            self.setPixmap(picture)
+
+
 class ScatterCellViewer(QWidget):
-    """The slide-out: header, channel and source, the image, its brightness."""
+    """The Detail tab's content: title, channel and source, the picture, its brightness, the ways on from the cell."""
 
     def __init__(self, parent, ctx) -> None:
         super().__init__(parent)
@@ -154,72 +203,89 @@ class ScatterCellViewer(QWidget):
 
     # ── layout ──────────────────────────────────────────────────────────────
 
+    @staticmethod
+    def _pair(caption: str, parent: QWidget) -> tuple[QWidget, QHBoxLayout]:
+        """A caption and the room for the control that follows it, as one widget a flow keeps on one line."""
+        host = QWidget(parent)
+        row = QHBoxLayout(host)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.addWidget(QLabel(caption, host))
+        return host, row
+
     def _build_ui(self) -> None:
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(theme.Spacing.sm, theme.Spacing.xs, theme.Spacing.sm, theme.Spacing.sm)
+        layout.setContentsMargins(0, theme.Spacing.xs, 0, theme.Spacing.sm)
 
-        head = QHBoxLayout()
-        self._title_label = QLabel("Cell")
+        self._title_label = QLabel("Cell", self)
         self._title_label.setProperty("textRole", "sectionHeading")
+        self._title_label.setWordWrap(True)
         # No close of its own: the viewer is the inspector's Detail tab, and
         # the inspector's header holds the one Close.
-        head.addWidget(self._title_label, 1)
-        layout.addLayout(head)
+        layout.addWidget(self._title_label)
 
-        ctrl = QHBoxLayout()
-        ctrl.addWidget(QLabel("Channel"))
-        self._channel_dropdown = QComboBox()
+        # The widgets are built in the order they are seen, which is the order Tab takes them.
+        combos = QWidget(self)
+        ctrl = FlowLayout(combos, 0, theme.Spacing.sm, theme.Spacing.xs)
+        channel_pair, channel_row = self._pair("Channel", combos)
+        self._channel_dropdown = QComboBox(channel_pair)
         self._channel_dropdown.currentIndexChanged.connect(self._display_current_image)
-        ctrl.addWidget(self._channel_dropdown)
-        ctrl.addSpacing(10)
-        ctrl.addWidget(QLabel("Source"))
-        self._source_dropdown = QComboBox()
+        # A long channel name gives way in a narrow inspector rather than holding the viewer wide.
+        self._channel_dropdown.setMinimumWidth(theme.Metrics.num_field_w)
+        channel_row.addWidget(self._channel_dropdown)
+        ctrl.addWidget(channel_pair)
+        source_pair, source_row = self._pair("Source", combos)
+        self._source_dropdown = QComboBox(source_pair)
         self._source_dropdown.addItem("Raw", "raw")
         self._source_dropdown.addItem("Corrected", "corrected")
         self._source_dropdown.setToolTip(
             "Raw: the unprocessed input frame.\n"
             "Corrected: the pipeline's top-hat output (raw where a field was not corrected).")
         self._source_dropdown.currentIndexChanged.connect(lambda *_a: self.reload())
-        ctrl.addWidget(self._source_dropdown)
-        ctrl.addStretch(1)
-        layout.addLayout(ctrl)
+        source_row.addWidget(self._source_dropdown)
+        ctrl.addWidget(source_pair)
+        layout.addWidget(combos)
 
-        self._img_label = QLabel("")
-        self._img_label.setAlignment(Qt.AlignCenter)
-        self._img_label.setWordWrap(True)
-        self._img_label.setMinimumSize(_IMG_LABEL_MIN_W, _IMG_LABEL_MIN_H)
+        self._img_label = _Picture(self)
         layout.addWidget(self._img_label, 1)
 
-        self._window_note = QLabel("")
+        self._window_note = QLabel("", self)
         self._window_note.setProperty("textRole", "help")
         self._window_note.setWordWrap(True)
+        # A reason under it may name a file: a word with no spaces must not hold the viewer wide.
+        policy = self._window_note.sizePolicy()
+        policy.setHorizontalPolicy(QSizePolicy.Ignored)
+        self._window_note.setSizePolicy(policy)
         layout.addWidget(self._window_note)
 
-        lut = QHBoxLayout()
-        lut.addWidget(QLabel("Brightness min"))
-        self._lut_min_edit = QLineEdit("")
-        self._lut_min_edit.setFixedWidth(theme.Metrics.num_field_w)
-        self._lut_min_edit.editingFinished.connect(self._on_lut_typed)
-        lut.addWidget(self._lut_min_edit)
         # The window as two handles along this cell's own pixels: a drag previews it, letting go makes it the channel's
-        # shared window, as typing does (design tracker P3).
+        # shared window, as typing does (design tracker P3). On a line of its own; its two ends and Auto flow under it.
         self._lut_slider = RangeSlider(self)
         self._lut_slider.setToolTip("Drag either end to set this channel's brightness; letting go shares it")
         self._lut_slider.rangeChanged.connect(self._on_lut_dragged)
         self._lut_slider.rangeCommitted.connect(self._on_lut_dropped)
         self._preview_window = None
-        lut.addWidget(self._lut_slider, 1)
-        lut.addWidget(QLabel("max"))
-        self._lut_max_edit = QLineEdit("")
-        self._lut_max_edit.setFixedWidth(theme.Metrics.num_field_w)
+        layout.addWidget(self._lut_slider)
+
+        lut_host = QWidget(self)
+        lut = FlowLayout(lut_host, 0, theme.Spacing.sm, theme.Spacing.xs)
+        lo_pair, lo_row = self._pair("min", lut_host)
+        self._lut_min_edit = QLineEdit("", lo_pair)
+        theme.hold_desk_ceiling(self._lut_min_edit, theme.Metrics.num_field_w)
+        self._lut_min_edit.editingFinished.connect(self._on_lut_typed)
+        lo_row.addWidget(self._lut_min_edit)
+        lut.addWidget(lo_pair)
+        hi_pair, hi_row = self._pair("max", lut_host)
+        self._lut_max_edit = QLineEdit("", hi_pair)
+        theme.hold_desk_ceiling(self._lut_max_edit, theme.Metrics.num_field_w)
         self._lut_max_edit.editingFinished.connect(self._on_lut_typed)
-        lut.addWidget(self._lut_max_edit)
-        self._auto_btn = buttons.default("Auto")
+        hi_row.addWidget(self._lut_max_edit)
+        lut.addWidget(hi_pair)
+        self._auto_btn = buttons.default("Auto", lut_host)
         self._auto_btn.setToolTip("Forget this channel's shared brightness and stretch each cell "
                                   "to its own 1st–99th percentile")
         self._auto_btn.clicked.connect(self._auto_lut)
         lut.addWidget(self._auto_btn)
-        layout.addLayout(lut)
+        layout.addWidget(lut_host)
 
         jump = OverflowRow(self)
         self._show_in_seg_btn = buttons.default("Show in Segmentation")
@@ -227,7 +293,9 @@ class ScatterCellViewer(QWidget):
                                          "with the cell outlined")
         self._show_in_seg_btn.clicked.connect(self._show_in_segmentation)
         self._show_in_seg_btn.setEnabled(False)
-        jump.add(self._show_in_seg_btn)
+        # On a line of its own where it does not fit beside the ⋯: at a phone's touch sizes its label alone is most of
+        # the unfolded Duo's sheet, and held to the one line it kept the viewer wider than that sheet.
+        jump.add(self._show_in_seg_btn, keep=True, own_line=True)
         # Across to the Tracking page: built only where that page's service exists (it is removable), and shown only for
         # a cell that is in a track (:meth:`_refresh_show_track`). Reached by service name; Scatter imports no feature.
         self._show_track_btn = None
@@ -247,6 +315,18 @@ class ScatterCellViewer(QWidget):
             jump.set_offered(self._inspect_btn, False)
         layout.addWidget(jump)
         self._jump_row = jump
+        # The row moves *Show in Segmentation* under the others where it has to: Tab follows where each button is.
+        self._jump_buttons = [b for b in (self._show_in_seg_btn, self._show_track_btn, self._inspect_btn) if b is not None]
+        for button in self._jump_buttons:
+            button.installEventFilter(self)
+
+    def eventFilter(self, obj, event) -> bool:  # noqa: N802 — Qt naming
+        if event.type() == QEvent.Move:
+            # By line; on one line the buttons were built in the order they stand, which a stable sort keeps.
+            seen = sorted(self._jump_buttons, key=lambda b: b.y())
+            for first, then in zip(seen, seen[1:]):
+                QWidget.setTabOrder(first, then)
+        return super().eventFilter(obj, event)
 
     def _show_in_segmentation(self) -> None:
         a = self.address
@@ -301,11 +381,6 @@ class ScatterCellViewer(QWidget):
         a = self.address
         return a is not None and focused_nucleus_in(self.ctx, a.well, a.fov, a.tp) == a.nucleus_id
 
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        if self._crops is not None:
-            self._display_current_image()
-
     # ── loading ─────────────────────────────────────────────────────────────
 
     def show_cell(self, well: str, row_idx: int, nuclear_id: str) -> None:
@@ -335,9 +410,7 @@ class ScatterCellViewer(QWidget):
         request = self._request
         self._crops = None
         self._chips = {}
-        self._img_label.setPixmap(QPixmap())
-        self._img_label.setText("Loading…")
-        self._window_note.setText("")
+        self._show_no_picture("Loading…", "")
         address, ctx = self.address, self.ctx
         channels = popup_channels(ctx)
         use_tophat = self._source_dropdown.currentData() == "corrected"
@@ -384,9 +457,20 @@ class ScatterCellViewer(QWidget):
         self._display_current_image()
 
     def _show_problem(self, text: str) -> None:
-        self._img_label.setPixmap(QPixmap())
-        self._img_label.setText(text)
-        self._window_note.setText("")
+        self._show_no_picture(text, "Brightness: no image to read.")
+
+    def _show_no_picture(self, text: str, note: str) -> None:
+        """*text* in the picture's place, *note* under it, and no brightness to read or set."""
+        self._img_label.show_message(text)
+        self._window_note.setText(note)
+        self._lut_min_edit.clear()
+        self._lut_max_edit.clear()
+        self._lut_slider.setExtent(None, None)
+        self._set_window_enabled(False)
+
+    def _set_window_enabled(self, on: bool) -> None:
+        for widget in (self._lut_min_edit, self._lut_max_edit, self._auto_btn):
+            widget.setEnabled(on)
 
     # ── drawing ─────────────────────────────────────────────────────────────
 
@@ -400,6 +484,7 @@ class ScatterCellViewer(QWidget):
             return
         crop = crops.crops[channel]
         window, rule = display_window(crop, self._shared_window(channel))
+        self._set_window_enabled(True)
         if self._preview_window is not None:          # a handle is being dragged: show what letting go would share
             window = self._preview_window
         self._lut_min_edit.setText(f"{window[0]:.1f}")
@@ -420,11 +505,7 @@ class ScatterCellViewer(QWidget):
         rgb = np.ascontiguousarray(grey_with_outline(crop, window, crops.outline, theme.Colors.cell_outline))
         h, w, _ = rgb.shape
         qimg = QImage(rgb.data, w, h, 3 * w, QImage.Format_RGB888).copy()
-        size_w = max(self._img_label.width(), _IMG_LABEL_MIN_W)
-        size_h = max(self._img_label.height(), _IMG_LABEL_MIN_H)
-        self._img_label.setText("")
-        self._img_label.setPixmap(QPixmap.fromImage(qimg).scaled(
-            size_w, size_h, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        self._img_label.show_picture(QPixmap.fromImage(qimg))
 
     def _on_lut_typed(self) -> None:
         """A typed window becomes the channel's shared one."""

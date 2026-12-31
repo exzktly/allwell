@@ -23,6 +23,7 @@ from datasets.concatenate import in_place
 from datasets.concatenate import concatenate_compute as cc
 from tests._append_crash import crash_append
 from util.zip_append import locate_tail
+from datasets.core.cancellation import is_cancelled
 
 JUNK = {".DS_Store": b"\x00\x01junk", "__MACOSX/._sidecar": b"appledouble"}
 
@@ -285,8 +286,9 @@ def test_cancelling_restores_dataset_1(pair):
         asked["n"] += 1
         return asked["n"] > 3
 
-    with pytest.raises(cc.ConcatError, match="Cancelled"):
+    with pytest.raises(cc.ConcatError, match="Cancelled") as stop:
         in_place.append_in_place(plan, is_cancelled=cancel_once_copying_has_begun, workers=1)
+    assert is_cancelled(stop.value)
     assert _hashes(pair / "d1") == before
 
 
@@ -720,8 +722,9 @@ def test_stop_is_honoured_while_a_folder_well_is_read_for_checksums(tmp_path):
 
     import unittest.mock as mock
     with mock.patch.object(in_place, "_file_content", counted), \
-            pytest.raises(cc.ConcatError, match="Cancelled — nothing was appended"):
+            pytest.raises(cc.ConcatError, match="Cancelled — nothing was appended") as stop:
         in_place.append_in_place(plan, lines.append, is_cancelled=lambda: reads["n"] >= 1)
+    assert is_cancelled(stop.value)
     assert any("Reading dataset 2's folder well A01 (3 file(s))" in line for line in lines)
     assert reads["n"] == 1                                  # stopped after the first file
     assert _hashes(tmp_path / "d1") == before

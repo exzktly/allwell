@@ -61,8 +61,8 @@ def _pipeline_runner(host, stop_fetchers):
     from services.remote_runner import RemoteRunner
 
     r = pr.PipelineRunner()
-    r._remote = host
-    r._remote_runner = RemoteRunner(host)
-    stop_fetchers(r._remote_runner)
-    r._journal_spec = {"opts": {}}
+    r._run.remote = host
+    r._run.remote_runner = RemoteRunner(host)
+    stop_fetchers(r._run.remote_runner)
+    r._run.journal_spec = {"opts": {}}
     return r

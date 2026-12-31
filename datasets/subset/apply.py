@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import csv
 import json
+from datasets.core.cancellation import CancelledText
 from util.acquisition_record import read_record, write_record, filter_record_to_archives
 import threading
 from util.json_write import write_json_atomic
@@ -337,7 +338,7 @@ def execute_plan(
 
     def _copy_one_well(well: str):
         if cancelled():
-            raise SubsetError("Cancelled — the in-progress destination was left in place to resume later.")
+            raise SubsetError(CancelledText("Cancelled — the in-progress destination was left in place to resume later."))
         with callback_lock:
             emit(f"  {well}…")
             report(well, "copying")

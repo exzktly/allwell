@@ -118,7 +118,7 @@ def test_a_stop_during_grouping_is_not_painted_as_a_failure():
     journal recorded `stopped`.
     """
     r = _runner()
-    r._stop_requested.set()
+    r._run.stop_requested.set()
     r.log_q.put(("error", "Input error: Grouping step exited with code -15.\n"))
     assert r.cancel_state_at_failure == (True, False), (
         "the GUI would read this as a failure rather than the user's own Stop, "
@@ -128,7 +128,7 @@ def test_a_stop_during_grouping_is_not_painted_as_a_failure():
 
 def test_a_suspend_during_grouping_is_latched_the_same_way():
     r = _runner()
-    r._suspend_requested.set()
+    r._run.suspend_requested.set()
     r.log_q.put(("error", "Input error: cancelled\n"))
     assert r.cancel_state_at_failure == (False, True)
 
@@ -150,7 +150,7 @@ def test_a_failure_on_the_public_queue_reaches_the_record(tmp_path, monkeypatch)
     out.mkdir()
 
     r = _runner()
-    r._journal_spec = {}
+    r._run.journal_spec = {}
     r._open_journal(tmp_path / "in", out, ["process_microscopy.py"], {})
     assert r.journal_token is not None, "the journal did not open; nothing below measures anything"
 
@@ -215,7 +215,7 @@ def test_a_failure_before_the_journal_opens_leaves_the_previous_record_alone(
         time.sleep(0.02)
     assert not r.is_busy, "the run never finished"
 
-    assert r._had_error is True, (
+    assert r._run.had_error is True, (
         "the dashboard would paint this failure as an ordinary end of run")
     assert r.journal_token is None and r.last_output_dir is None, (
         "the failed run opened a journal for a run that never started")
@@ -229,7 +229,7 @@ def test_a_failure_before_the_journal_opens_leaves_the_previous_record_alone(
 
 def test_an_ordinary_line_latches_nothing():
     r = _runner()
-    r._stop_requested.set()
+    r._run.stop_requested.set()
     r.log_q.put(("line", "error: this is log output, not an event\n"))
     r.log_q.put(("zipper_well", "A01"))
     assert r.cancel_state_at_failure == (False, False)
@@ -239,7 +239,7 @@ def test_an_ordinary_line_latches_nothing():
 def test_put_nowait_latches_too():
     """CPython routes it through `put`; assert that rather than trusting it."""
     r = _runner()
-    r._stop_requested.set()
+    r._run.stop_requested.set()
     r.log_q.put_nowait(("error", "boom\n"))
     assert r.cancel_state_at_failure == (True, False)
-    assert r._had_error is True
+    assert r._run.had_error is True

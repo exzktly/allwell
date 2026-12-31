@@ -10,22 +10,22 @@ from collections.abc import Callable
 from PySide6.QtCore import QObject, QTimer
 from PySide6.QtWidgets import QMessageBox
 
-from util.aw_safe import swallowed
 from datasets.core.dataset_paths import shorten_headline
 from datasets.import_loose.view import ImportLoosePage
 from datasets.import_loose.import_loose_compute import unreadable_sentence
 from datasets.import_loose.worker import ImageCheck, ImportLooseWorker
-from datasets.core.tool_controller import DatasetToolController
+from datasets.core.tool_controller import QueueingToolController
 
 
 #: How long the folder and the schema must have been still before the images are opened: a schema is typed.
 _SETTLE_MS = 400
 
 
-class ImportLooseController(DatasetToolController):
+class ImportLooseController(QueueingToolController):
     """Behaviour for the Import Loose Folder feature."""
 
     _shutdown_label = "import-loose"
+    _queue_kind = "import_loose"
     _check_timer: QTimer | None = None      # none until the page is built
 
     def _request_worker_stop(self, worker) -> None:
@@ -146,13 +146,10 @@ class ImportLooseController(DatasetToolController):
             in_place=self.page.in_place(),
             move_source_tifs=self.page.in_place(),
         )
-        worker.logLine.connect(self.page.append_log)
+        self._wire_worker(worker)
         worker.wellsPlanned.connect(self._on_wells_planned)
         worker.wellStage.connect(self.page.dashboard.set_well_stage)
         worker.wellFraction.connect(self.page.dashboard.set_well_progress)
-        worker.succeeded.connect(self._on_succeeded)
-        worker.failed.connect(self._on_failed)
-        worker.finished.connect(self._on_finished)
         self._start_worker(worker)
 
     # ── job queue ────────────────────────────────────────────────────────────
@@ -165,23 +162,12 @@ class ImportLooseController(DatasetToolController):
             "filename_sep": self.page.filename_sep(),
         }
 
-    def _on_queue_requested(self) -> None:
-        if self._on_add_to_queue is not None:
-            self._on_add_to_queue("import_loose", self.collect_spec())
-
     def show_job(self, spec: dict) -> None:
         self.page.set_source_path(spec.get("source", ""))
         self.page.set_destination_path(spec.get("destination", ""))
         self.page.set_in_place(bool(spec.get("in_place", False)))
         self.page.set_filename_schema(spec.get("filename_schema", ""))
         self.page.set_filename_sep(spec.get("filename_sep", ""))
-
-    def start_from_queue(self, spec: dict) -> None:
-        """A queued in-place import proceeds without the interactive
-        "this deletes your loose TIFs" confirmation — unattended by
-        definition, same trade-off as the other tools' restart confirms."""
-        self.show_job(spec)
-        self._launch()
 
     def _on_wells_planned(self, wells: list) -> None:
         # Reset first: the plate may be holding the page's pre-run guess, and a
@@ -211,23 +197,12 @@ class ImportLooseController(DatasetToolController):
             self.page.mark_in_place_done()
         self._last_result = (True, summary, produced)
 
-    def _on_failed(self, message: str) -> None:
-        self.page.append_log(f"✗ {message}")
-        if message.startswith("Cancelled"):
-            self.page.dashboard.set_cancelled(message)
-        else:
-            self.page.dashboard.set_failed(message)
-        self._last_result = (False, message, "")
-
     def _on_finished(self) -> None:
         self.page.set_running(False)
         ok, message, dataset_root = self._last_result
         self.page.revalidate_fields(ok=ok)
         self.page.refresh_readout()
-        try:
-            self.jobFinished.emit(ok, message, dataset_root)
-        except Exception:
-            swallowed()
+        self._emit_job_finished(ok, message, dataset_root)
 
     def _on_open_in_analyze_requested(self, dataset_root: str) -> None:
         if self._on_open_in_analyze is not None and dataset_root:

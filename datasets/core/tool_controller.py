@@ -8,15 +8,13 @@ a swallowed teardown error is logged under — so they lived as six copies of on
 decision, which is the shape §6b describes the log furniture having before
 ``LogPanelMixin``.
 
-**What is deliberately *not* here.** ``_on_run``, ``_on_queue_requested``,
-``_on_succeeded``, ``_on_failed`` and ``_on_finished`` look like siblings and are
-not. Measured across the seven by hashing each one's normalised body,
-``_on_queue_requested`` has seven distinct bodies and ``_on_finished`` five,
-while ``_on_succeeded``'s signature diverges outright (Validate's takes a
-``DatasetReport``). Pulling them up would mean a base full of flags and
-overrides that says less than the seven plain methods do. The three
-copy-into-a-destination tools do share a run-and-confirm-restart cluster; that
-belongs to those three (see :class:`DestinationToolController`), not to all six.
+**What is shared and what is not.** The wiring of the four signals every run worker has, the emit of
+``jobFinished`` and the failed-run report are one body each; the queue request and a queued start are one body each on
+:class:`QueueingToolController`, with the differing value (``_queue_kind``) as a class attribute; a tool whose page
+shows a failure elsewhere, or starts a queued job differently, overrides the method. ``_on_run``, ``_on_succeeded`` and ``_on_finished`` look like siblings and are not: measured
+across the tools by hashing each one's normalised body, ``_on_finished`` differs tool to tool (what it re-reads before
+it emits), and ``_on_succeeded``'s signature diverges outright (Validate's takes a ``DatasetReport``). The three
+copy-into-a-destination tools also share a run-and-confirm-restart cluster (:class:`DestinationToolController`).
 """
 
 from __future__ import annotations
@@ -26,6 +24,7 @@ import logging
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtWidgets import QWidget
 
+from datasets.core.cancellation import is_cancelled
 from datasets.core.tool_page import RevealOnRun
 from util.aw_safe import swallowed
 
@@ -41,7 +40,7 @@ class DatasetToolController(QObject):
     """
 
     #: QueueableController hook: ``(ok, message, dest_root — "" for none)``.
-    jobFinished = Signal(bool, str, str)
+    jobFinished = Signal(bool, object, str)
     #: Emitted as a run starts, with that run as a queue spec. The Job Queue
     #: takes in a run started on this page (``QueueBridge._on_run_started``)
     #: so jobs queued after it wait for it; it ignores the runs it started.
@@ -106,6 +105,29 @@ class DatasetToolController(QObject):
             return
         self.runStarted.emit(spec)
 
+    def _wire_worker(self, worker) -> None:
+        """Connect the four signals every tool's run worker has; a tool connects its progress signals itself."""
+        worker.logLine.connect(self.page.append_log)
+        worker.succeeded.connect(self._on_succeeded)
+        worker.failed.connect(self._on_failed)
+        worker.finished.connect(self._on_finished)
+
+    def _emit_job_finished(self, ok: bool, message: str, dest_root: str) -> None:
+        """Emit :attr:`jobFinished`. A slot that raises does not stop the caller."""
+        try:
+            self.jobFinished.emit(ok, message, dest_root)
+        except Exception:
+            swallowed(f"{self._shutdown_label} jobFinished", logger=_logger)
+
+    def _on_failed(self, message: str) -> None:
+        """The failed run of a tool whose page has a dashboard; a tool that shows it elsewhere overrides this."""
+        self.page.append_log(f"✗ {message}")
+        if is_cancelled(message):
+            self.page.dashboard.set_cancelled(message)
+        else:
+            self.page.dashboard.set_failed(message)
+        self._last_result = (False, message, "")
+
     def stop(self) -> None:
         """QueueableController hook: cancel the run in flight, if any."""
         if self._worker is not None and self._worker.isRunning():
@@ -157,7 +179,29 @@ class DatasetToolController(QObject):
             swallowed(f"{self._shutdown_label} worker shutdown")
 
 
-class DestinationToolController(DatasetToolController):
+class QueueingToolController(DatasetToolController):
+    """A tool the Job Queue can run.
+
+    A subclass defines ``show_job(spec)``, ``collect_spec()`` and ``_launch()``, and keeps the queue's ``add`` call in
+    ``self._on_add_to_queue``. A tool with no queued form (Sample Data) stays on :class:`DatasetToolController`, which
+    offers none of this.
+    """
+
+    #: The Job Queue's name for this tool's jobs.
+    _queue_kind = ""
+
+    def _on_queue_requested(self) -> None:
+        if self._on_add_to_queue is not None:
+            self._on_add_to_queue(self._queue_kind, self.collect_spec())
+
+    def start_from_queue(self, spec: dict) -> None:
+        """Run a queued job. A queued run is unattended, so nothing here asks a question: a destination holding an
+        interrupted attempt is rebuilt, and an in-place run goes ahead without its confirmation."""
+        self.show_job(spec)
+        self._launch()
+
+
+class DestinationToolController(QueueingToolController):
     """A tool that copies a dataset into a destination folder the user names.
 
     Subset, Merge Plates and Concatenate share more than the worker lifecycle:
@@ -175,6 +219,11 @@ class DestinationToolController(DatasetToolController):
     @staticmethod
     def _destination_has_marker(dest) -> bool:  # pragma: no cover - overridden
         raise NotImplementedError
+
+    def set_pending_inputs(self, pending: dict, projection: dict | None = None) -> None:
+        """Show inputs that are queued jobs' outputs not written yet (``QueueBridge.show_pending``). *projection* is
+        unused here: a page that builds nothing from the input's contents has no use for it."""
+        self.page.set_pending_inputs(pending)
 
     def _on_run(self) -> None:
         dest_path = self.page.destination_path()

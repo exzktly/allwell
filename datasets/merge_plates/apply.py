@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import csv
 import json
+from datasets.core.cancellation import CancelledText
 from util.acquisition_record import (
     AcquisitionRecordError, read_record, write_record, merge_plate_records, validate_against_archives,
 )
@@ -523,7 +524,7 @@ def execute_plan(
 
     def _merge_ds1_well(src_well: str):
         if cancelled():
-            raise MergePlatesError("Cancelled — the in-progress destination was left in place to resume later.")
+            raise MergePlatesError(CancelledText("Cancelled — the in-progress destination was left in place to resume later."))
         with callback_lock:
             report(src_well, "merging")
             emit(f"  {src_well} (dataset 1)…")
@@ -539,7 +540,7 @@ def execute_plan(
     def _merge_ds2_well(src_well: str):
         dest_well = plan.well_map.get(src_well, src_well)
         if cancelled():
-            raise MergePlatesError("Cancelled — the in-progress destination was left in place to resume later.")
+            raise MergePlatesError(CancelledText("Cancelled — the in-progress destination was left in place to resume later."))
         with callback_lock:
             report(dest_well, "merging")
             emit(f"  {src_well} → {dest_well} (dataset 2)…")

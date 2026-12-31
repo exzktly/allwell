@@ -13,6 +13,7 @@ import pytest
 from datasets.subset import apply as subset_apply
 from datasets.subset import subset_compute as sc
 from tests.fixtures.dataset_builder import JUNK_MEMBERS, STRAY_MEMBERS, build_dataset
+from datasets.core.cancellation import is_cancelled
 
 
 def _build(root, **kw):
@@ -136,8 +137,9 @@ def test_marker_survives_cancel(tmp_path):
     dest = tmp_path / "dest"
     _build(src, wells=["A01"])
     plan = sc.build_subset_plan(src, dest, sc.SubsetFilter())
-    with pytest.raises(sc.SubsetError, match="Cancelled"):
+    with pytest.raises(sc.SubsetError, match="Cancelled") as stop:
         subset_apply.execute_plan(plan, is_cancelled=lambda: True)
+    assert is_cancelled(stop.value)
     assert (dest / sc.IN_PROGRESS_MARKER).exists()
     assert not (dest / "out" / "pipeline_info.json").exists()
 

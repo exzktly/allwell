@@ -27,6 +27,7 @@ from agent.protocol import Refused
 from agent.unfinished import refuse_unfinished_source, unfinished_addition
 from core.open_datasets import windows_with
 from datasets.core.agent_change import Change, Copy, files_of, listed
+from datasets.core.cancellation import is_cancelled
 from pipeline.suspend import live_pipeline_pid
 from util.aw_safe import swallowed
 from util.well_token import canonical_well_label
@@ -192,7 +193,7 @@ class InPlace(Change):
         try:
             done = self.do(job)
         except self.ERRORS as exc:
-            asked = job.stop_asked() and str(exc).startswith("Cancelled")
+            asked = job.stop_asked() and is_cancelled(exc)
             left = self.left(stopped=asked)
             if asked:
                 raise Stopped("It was stopped before it had finished. " + left["says"], left) from exc

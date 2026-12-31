@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QThread, Signal
 
+from datasets.core.cancellation import failure_message
 from util.aw_safe import swallowed
 from datasets.subset.apply import execute_plan
 from datasets.subset.subset_compute import SubsetError, SubsetFilter, build_subset_plan
@@ -24,7 +25,7 @@ class SubsetWorker(QThread):
     # well's several read/write passes are fused into one 0 → total sweep.
     wellFraction = Signal(str, int, int)
     succeeded = Signal(str, str)   # (destination root, summary line)
-    failed = Signal(str)
+    failed = Signal(object)
 
     def __init__(self, src_root: str, dest_root: str, filt: SubsetFilter, parent=None, *,
                  schema: str = "", separator: str = "_", in_place: bool = False) -> None:
@@ -42,7 +43,7 @@ class SubsetWorker(QThread):
             plan = build_subset_plan(self._src_root, self._dest_root, self._filt, schema=self._schema,
                                      separator=self._separator, in_place=self._in_place)
         except SubsetError as exc:
-            self.failed.emit(str(exc))
+            self.failed.emit(failure_message(exc))
             return
         except Exception as exc:  # pragma: no cover — defensive
             swallowed("subset planning")
@@ -58,7 +59,7 @@ class SubsetWorker(QThread):
                 sub_progress=self.wellFraction.emit,
             )
         except SubsetError as exc:
-            self.failed.emit(str(exc))
+            self.failed.emit(failure_message(exc))
         except Exception as exc:  # pragma: no cover — defensive
             swallowed("subset execute")
             self.failed.emit(f"Subset failed: {exc}")

@@ -118,8 +118,8 @@ def failure_reason(job: JobSpec) -> str | None:
         return (f"{word} — no reason was reported. Open the job (click the "
                 "row) and read its page's log.")
     if message.lower().startswith(word.lower()):
-        # Every Datasets worker's cancel message already opens with
-        # "Cancelled" (JobQueueController._was_cancelled reads it so).
+        # A Datasets worker's message for a stop already opens with "Cancelled",
+        # so the word is not put in front of it a second time.
         return message
     return f"{word} — {message}"
 

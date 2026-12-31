@@ -44,7 +44,7 @@ def remote(tmp_path, monkeypatch, host):  # noqa: F811
 
     def keeping(self, *a, **k):
         init(self, *a, **k)
-        self._keep_node = True
+        self._run.keep_node = True
     monkeypatch.setattr(pr.PipelineRunner, "__init__", keeping)
     return it
 

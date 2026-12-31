@@ -24,6 +24,7 @@ from datasets.subset.subset_compute import IN_PLACE_MARKER, SubsetError, SubsetF
 from pipeline import zstack
 from pipeline.converter_record import TileSource, build_record
 from util.acquisition_record import read_record, validate_against_archives, write_record
+from datasets.core.cancellation import is_cancelled
 
 WELLS = ("A01", "A02")
 DEPTH = 6
@@ -198,8 +199,9 @@ def test_an_interrupted_in_place_plane_cut_finishes(tmp_path):
         calls.append(1)
         return len(calls) > 1
 
-    with pytest.raises(SubsetError, match="Cancelled"):
+    with pytest.raises(SubsetError, match="Cancelled") as stop:
         execute_plan(plan, is_cancelled=cancel_after_one, workers=1)
+    assert is_cancelled(stop.value)
     marker = json.loads((src / IN_PLACE_MARKER).read_text())
     assert marker["filter"]["plane_indices"] == [1, 3, 5]
     depths = sorted(zstack.page_count(_read(src, w, GFP)) for w in WELLS)

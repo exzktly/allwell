@@ -158,13 +158,13 @@ def test_a_successful_run_still_paints_it(tab, monkeypatch):
 
 def _end_run(tab, *, stopped=False, suspended=False, message=_REFUSAL):
     if stopped:
-        tab._runner._stop_requested.set()
+        tab._runner._run.stop_requested.set()
     if suspended:
-        tab._runner._suspend_requested.set()
+        tab._runner._run.suspend_requested.set()
     # The runner snapshots these when it queues the failure; this stands in for
     # the enqueue the real runner would have done.
-    tab._runner._error_was_stopped = tab._runner._stop_requested.is_set()
-    tab._runner._error_was_suspended = tab._runner._suspend_requested.is_set()
+    tab._runner._run.error_was_stopped = tab._runner._run.stop_requested.is_set()
+    tab._runner._run.error_was_suspended = tab._runner._run.suspend_requested.is_set()
     tab._run_ok = False
     tab._run_error = None
     tab._log_q.put(("error", message))
@@ -312,11 +312,11 @@ def test_a_stop_clicked_after_the_failure_does_not_hide_it(tab):
     tab._run_ok = False
     tab._run_error = None
     # Failure queued while nothing was cancelled …
-    tab._runner._error_was_stopped = False
-    tab._runner._error_was_suspended = False
+    tab._runner._run.error_was_stopped = False
+    tab._runner._run.error_was_suspended = False
     tab._log_q.put(("error", _REFUSAL))
     # … then the user hits Stop before the next poll.
-    tab._runner._stop_requested.set()
+    tab._runner._run.stop_requested.set()
     tab._log_q.put(("finished", None))
     tab._poll_log()
 

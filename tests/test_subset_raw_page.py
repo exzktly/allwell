@@ -13,6 +13,7 @@ import pytest
 from services.job_kinds import planned_output
 from tests._datasets_worker import run_worker_to_completion
 from tests.test_subset_raw import CHANNELS, TPS, WELLS, _expected, _members, _raw
+from datasets.core.cancellation import is_cancelled
 
 
 def _page_for(src):
@@ -142,8 +143,9 @@ def _interrupt(src, filt):
 
     plan = build_subset_plan(src, "", filt, in_place=True)
     calls = []
-    with pytest.raises(SubsetError, match="Cancelled"):
+    with pytest.raises(SubsetError, match="Cancelled") as stop:
         execute_plan(plan, is_cancelled=lambda: bool(calls.append(1)) or len(calls) > 1, workers=1)
+    assert is_cancelled(stop.value)
 
 
 def test_an_interrupted_in_place_edit_is_finished_from_the_page(qapp, tmp_path):

@@ -292,15 +292,16 @@ def test_the_runner_refuses_an_incremental_nanowell_run_before_staging_anything(
                         lambda *a, **k: SimpleNamespace(ok=True, pulled=[], still_missing=[]))
     monkeypatch.setattr(pr, "stage_local_zips", lambda *a, **k: pytest.fail("staged before refusing"))
     runner = pr.PipelineRunner.__new__(pr.PipelineRunner)
+    runner._run = pr._RunState()
     events = []
-    runner._remote_runner = SimpleNamespace(
+    runner._run.remote_runner = SimpleNamespace(
         spawn=lambda *a, **k: pytest.fail("spawned before refusing"),
         # A refused run must not wait for a busy granted node just to be told it cannot run.
         claim_granted_node=lambda **k: pytest.fail("claimed the granted node before refusing"))
-    runner._output_filter = "full"
-    runner._remote = SimpleNamespace(name="bench-box")
-    runner._stop_requested = threading.Event()
-    runner._job_settled = True          # nothing is launched, so there is no job to settle
+    runner._run.output_filter = "full"
+    runner._run.remote = SimpleNamespace(name="bench-box")
+    runner._run.stop_requested = threading.Event()
+    runner._run.job_settled = True          # nothing is launched, so there is no job to settle
     runner._enqueue = events.append
     runner._enqueue_error = lambda text: events.append(("error", text))
     runner._enqueue_stopped = lambda **k: events.append(("stopped", k))
@@ -321,9 +322,10 @@ def test_recovering_a_remote_nanowell_plate_does_not_make_the_run_incremental(mo
     monkeypatch.setattr(pr, "recover_finished_outputs",
                         lambda *a, **k: SimpleNamespace(ok=True, pulled=["A01"], still_missing=[]))
     runner = pr.PipelineRunner.__new__(pr.PipelineRunner)
+    runner._run = pr._RunState()
     lines = []
-    runner._remote_runner, runner._output_filter = None, "full"
-    runner._stop_requested = threading.Event()
+    runner._run.remote_runner, runner._run.output_filter = None, "full"
+    runner._run.stop_requested = threading.Event()
     runner._enqueue = lines.append
     plain = ["--input_dir", "in", "--output_dir", "out"]
     assert runner._recover_remote_outputs(Path("out"), plain + ["--nanowell_format", "100um"], {}) is False

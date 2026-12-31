@@ -4,7 +4,8 @@ Owns the worker thread, the subprocess handle, and the log/event queue that
 the GUI polls. Decouples ``analyze/tab.py`` from threading + subprocess +
 log-line parsing so the tab module is a pure view + form.
 
-Event protocol (queue payloads are ``(kind, payload)`` tuples):
+Event protocol (queue payloads are ``(kind, payload)`` tuples; what ``ProgressTracker.parse`` returns are
+the :mod:`services.progress_events` dataclasses, which read as the same pairs):
     line          str        Raw stdout line.
     workers       int        Worker count parsed from a TF banner line.
     zipper_start  int        Begin the Ready stage, expected well count.
@@ -49,6 +50,7 @@ import re
 import subprocess
 import threading
 import time
+from dataclasses import dataclass, field
 from pathlib import Path
 from collections.abc import Callable
 
@@ -56,6 +58,28 @@ from util.well_token import blank_wells_for_run, canonical_well_label
 from pipeline.well_skip import _canonical_force_wells, skip_wells_scope
 from services.input_resolution_service import iter_well_tokens
 from services.pipeline_service import build_pipeline_args, spawn_pipeline
+from services.progress_events import (
+    ProgressEvent,
+    Scheduler,
+    SlurmJob,
+    Stage,
+    Status,
+    WellDone,
+    WellFov,
+    WellNotStarted,
+    WellNotTracked,
+    WellPartial,
+    WellReanchor,
+    WellRepeat,
+    WellSites,
+    WellStage,
+    WellTotal,
+    WellTrack,
+    WellUntracked,
+    WellXfer,
+    Workers,
+    XferEnd,
+)
 from services.remote_config import RemoteHost, ssh_binary_lines
 from services.remote_batch_auto import RESOLVED_KEY, resolve_batch_size
 from services.remote_batch_step import AHEAD_UP_MARK, upload_ahead_mode
@@ -319,61 +343,61 @@ _RE_WELL_WORKER_FAIL = re.compile(r"Well (\S+) failed \(")
 _RE_WELL_NOT_STARTED = re.compile(r"Well (\S+)\s+\S+\s+not started \(")
 
 
-def _job_events(line: str) -> list[tuple[str, object]]:
+def _job_events(line: str) -> list[ProgressEvent]:
     """``("slurm_job", …)`` for the node-specs line, the job closing, or its
     state left unknown at the end of the run."""
-    events: list[tuple[str, object]] = []
+    events: list[ProgressEvent] = []
     specs = parse_node_specs(line)
     if specs is not None:
-        events.append(("slurm_job", ("specs", specs)))
+        events.append(SlurmJob("specs", specs))
     if _RE_JOB_CLOSED.search(line):
-        events.append(("slurm_job", ("closed", {})))
+        events.append(SlurmJob("closed", {}))
     elif _RE_JOB_UNKNOWN.search(line):
-        events.append(("slurm_job", ("unknown", {})))
+        events.append(SlurmJob("unknown", {}))
     return events
 
 
-def _sched_events(line: str) -> list[tuple[str, object]]:
+def _sched_events(line: str) -> list[ProgressEvent]:
     """``("sched", (state, job id, launcher))`` for the lines marking the ends of a wait for a node."""
-    events: list[tuple[str, object]] = []
+    events: list[ProgressEvent] = []
     msr = _RE_SCHED_REQUEST.search(line)
     if msr:
-        events.append(("sched", ("waiting-early" if msr.group("early") else "waiting", "",
-                                 msr.group("launcher").strip())))
+        events.append(Scheduler("waiting-early" if msr.group("early") else "waiting", "",
+                                msr.group("launcher").strip()))
     if _RE_SCHED_HANDED.search(line):
-        events.append(("sched", ("handed", "", "")))
+        events.append(Scheduler("handed", "", ""))
     if _RE_SCHED_EARLY_ENDED.search(line):
-        events.append(("sched", ("early-ended", "", "")))
+        events.append(Scheduler("early-ended", "", ""))
     msq = _RE_SCHED_QUEUED.search(line)
     if msq:
-        events.append(("sched", ("queued", msq.group(1), "")))
+        events.append(Scheduler("queued", msq.group(1), ""))
     msa = _RE_SCHED_ALLOCATED.search(line)
     if msa:
         # Slurm has picked a node, which on a cluster that powers nodes down is
         # when its boot begins. Not the job starting: the boot can still fail,
         # and the wrapper then asks again (``services.remote_srun_retry``).
-        events.append(("sched", ("allocated", msa.group(1), "")))
+        events.append(Scheduler("allocated", msa.group(1), ""))
     msg = _RE_SCHED_GRANTED.search(line)
     if msg:
-        events.append(("sched", ("granted", msg.group(1), "")))
+        events.append(Scheduler("granted", msg.group(1), ""))
     return events
 
 
-def _well_outcome_events(line: str) -> list[tuple[str, object]]:
+def _well_outcome_events(line: str) -> list[ProgressEvent]:
     """``("well_partial", (well, why))`` for a marker saying a well's output is
     short, ``("well_stage", (well, "error"))`` for a worker's own failure line,
     ``("well_not_started", well)`` for a well a suspend reached first."""
-    events: list[tuple[str, object]] = []
+    events: list[ProgressEvent] = []
     for pattern, why in _PARTIAL_MARKERS:
         found = pattern.search(line)
         if found:
-            events.append(("well_partial", (found.group(1), why.format(**found.groupdict()))))
+            events.append(WellPartial(found.group(1), why.format(**found.groupdict())))
     found = _RE_WELL_WORKER_FAIL.search(line)
     if found:
-        events.append(("well_stage", (found.group(1), "error")))
+        events.append(WellStage(found.group(1), "error"))
     found = _RE_WELL_NOT_STARTED.search(line)
     if found:
-        events.append(("well_not_started", found.group(1)))
+        events.append(WellNotStarted(found.group(1)))
     return events
 
 # A scheduler-backed host queues the pipeline rather than starting it, and a
@@ -454,7 +478,7 @@ _RE_WELL_REFETCHED = re.compile(r"\[remote\] (\S+): pulled again after the end-o
 _RE_WELL_REFETCH_SHORT = re.compile(r"\[remote\] (\S+): the re-anchored output did not all arrive")
 
 
-def _reanchor_events(line: str) -> list[tuple[str, object]]:
+def _reanchor_events(line: str) -> list[ProgressEvent]:
     """``("well_reanchor", (well, what, timepoints))`` for a re-anchoring line: *what* is ``start`` (with the
     timepoints it re-runs), ``held`` (a batch left the well to the run's final pass, with the timepoints that
     wait), ``unplaced`` (the pass could not anchor a timepoint, with ``"<timepoint>: <why>"``), ``done`` (a timepoint
@@ -464,17 +488,16 @@ def _reanchor_events(line: str) -> list[tuple[str, object]]:
     for pattern, what in ((_RE_WELL_REANCHORING, "start"), (_RE_WELL_HELD, "held")):
         found = pattern.search(line)
         if found:
-            return [("well_reanchor", (found.group(1), what, found.group(2)))]
+            return [WellReanchor(found.group(1), what, found.group(2))]
     unplaced = _RE_WELL_UNPLACED.search(line)
     if unplaced:
-        return [("well_reanchor", (unplaced.group(1), "unplaced",
-                                   f"{unplaced.group(2)}: {unplaced.group(3).strip()}"))]
+        return [WellReanchor(unplaced.group(1), "unplaced", f"{unplaced.group(2)}: {unplaced.group(3).strip()}")]
     for pattern, what in ((_RE_WELL_REANCHORED, "done"), (_RE_WELL_REANCHOR_FAILED, "failed"),
                           (_RE_WELL_REANCHOR_UNCHANGED, "unchanged"), (_RE_WELL_REFETCHED, "fetched"),
                           (_RE_WELL_REFETCH_SHORT, "short")):
         found = pattern.search(line)
         if found:
-            return [("well_reanchor", (found.group(1), what, ""))]
+            return [WellReanchor(found.group(1), what, "")]
     return []
 # Finalize-phase status lines. After the last well the run is still busy
 # (auto-threshold scans every well's zip; a remote run then drains downloads
@@ -483,9 +506,9 @@ _RE_TF_SCAN = re.compile(r"Auto-threshold: scanning (\d+) well")
 _RE_TF_PROG = re.compile(r"Auto-threshold: completed well (\d+)/(\d+)")
 
 
-def _fov_payload(well: str, done: int, total: int, unit: str) -> tuple:
-    """``(well, done, total)`` for a field-by-field well, ``(well, done, total, "step")`` for a nanowell well."""
-    return (well, done, total) if unit.startswith("FOV") else (well, done, total, "step")
+def _fov_event(well: str, done: int, total: int, unit: str) -> WellFov:
+    """A field-by-field well's progress, or, with ``unit`` "step", a nanowell well's."""
+    return WellFov(well, done, total, None if unit.startswith("FOV") else "step")
 
 
 def is_transient_progress(line: str) -> bool:
@@ -537,7 +560,7 @@ _STATE_PATTERNS: tuple[re.Pattern, ...] = (
 )
 
 
-def _tracking_events(line: str) -> list[tuple]:
+def _tracking_events(line: str) -> list[ProgressEvent]:
     """The events a tracking progress line yields.
 
     A field line puts the run in the ``track`` stage and says which field of the well is being linked. The well's last
@@ -548,16 +571,16 @@ def _tracking_events(line: str) -> list[tuple]:
     """
     mf = _RE_TRACK_FIELD.search(line)
     if mf:
-        return [("stage", "track"), ("well_track", (mf.group(1), int(mf.group(2)), int(mf.group(3))))]
+        return [Stage("track"), WellTrack(mf.group(1), int(mf.group(2)), int(mf.group(3)))]
     for pattern in (_RE_TRACK_FAILED, _RE_TRACK_SKIPPED):
         mn = pattern.search(line)
         if mn:
-            return [("well_not_tracked", (mn.group(1), mn.group("why")))]
+            return [WellNotTracked(mn.group(1), mn.group("why"))]
     mw = _RE_TRACK_WELL.search(line)
     if mw and int(mw.group(2)) >= 1:
-        return [("well_stage", (mw.group(1), "track"))]
+        return [WellStage(mw.group(1), "track")]
     if mw:
-        return [("well_untracked", (mw.group(1), int(mw.group(3))))]
+        return [WellUntracked(mw.group(1), int(mw.group(3)))]
     return []
 
 
@@ -692,7 +715,7 @@ class ProgressTracker:
     _RECORD_FOR_MARKER = {"process": "analysed", "uptodate": "skipped", "empty": "failed"}
 
     def _count_well_done(self, well: str,
-                         stage: str = "process") -> list[tuple[str, object]]:
+                         stage: str = "process") -> list[ProgressEvent]:
         """Record that *well* reached a terminal state, counting it once.
 
         *stage* is what the marker said happened, and it is not always
@@ -725,14 +748,14 @@ class ProgressTracker:
         token = well.upper()
         if token in self._done_wells:
             self.well_repeats += 1
-            return [("well_repeat", token)]
+            return [WellRepeat(token)]
         self._done_wells.add(token)
         self.well_done = len(self._done_wells)
-        events: list[tuple[str, object]] = []
+        events: list[ProgressEvent] = []
         if self.well_done > self.well_total:
             self.well_total = self.well_done
-            events.append(("well_total", self.well_total))
-        events.append(("well_done", (self.well_done, self.well_total)))
+            events.append(WellTotal(self.well_total))
+        events.append(WellDone(self.well_done, self.well_total))
         # The plate is told "process" whatever the marker was: all three mean
         # this well is finished, and the plate paints finished wells alike. The
         # journal is told the truth, and it rides in the *same* event, because
@@ -756,18 +779,17 @@ class ProgressTracker:
         # branch as the app's behaviour is worse than saying nothing
         # (CLAUDE.md §7.1 #3), and the one-event shape has to stand on being
         # simpler, which it is.
-        events.append(("well_stage",
-                       (well, "process", self._RECORD_FOR_MARKER[stage])))
+        events.append(WellStage(well, "process", self._RECORD_FOR_MARKER[stage]))
         return events
 
-    def parse(self, line: str) -> list[tuple[str, object]]:
+    def parse(self, line: str) -> list[ProgressEvent]:
         """Return queue events for a single stdout line.
 
         Caller is expected to forward the events to its GUI queue. Returning a
         list (rather than enqueuing directly) keeps this method test-friendly
         and free of any dependency on the queue object.
         """
-        events: list[tuple[str, object]] = []
+        events: list[ProgressEvent] = []
         if line.lstrip().startswith(WELL_XFER_PREFIX):
             # Per-well upload/download progress: a gauge position for one
             # well's dial, and nothing else. Claimed before the generic
@@ -776,31 +798,31 @@ class ProgressTracker:
             # dropped rather than falling through to the status line, where it
             # would show the user "xfer down C02 0.4180" as prose.
             xfer = parse_well_transfer(line)
-            return [("well_xfer", xfer)] if xfer is not None else []
+            return [WellXfer(*xfer)] if xfer is not None else []
         if is_transient_progress(line):
             # Live state: straight to the status line, nothing else to parse.
-            return [("status", line.strip()[len(TRANSIENT_PREFIX):].strip())]
+            return [Status(line.strip()[len(TRANSIENT_PREFIX):].strip())]
         m = _RE_TF_WORKERS.search(line)
         if m:
-            events.append(("workers", int(m.group(1))))
+            events.append(Workers(int(m.group(1))))
         # Remote transfer phases (the runner logs "[remote] ↑" while uploading
         # inputs, "[remote] ↓" while fetching outputs) drive the active stage.
         # Per-well: the input zip's upload and the output zip's local landing.
         if _RE_UPLOAD_OVER.search(line):
-            events.append(("xfer_end", "up"))
+            events.append(XferEnd("up"))
         if "[remote] ↑" in line:
-            events.append(("stage", "upload"))
+            events.append(Stage("upload"))
             mu = _RE_REMOTE_UP_WELL.search(line)
             if mu:
-                events.append(("well_stage", (mu.group(1), "upload")))
+                events.append(WellStage(mu.group(1), "upload"))
         elif AHEAD_UP_MARK in line:
             # The next batch, uploading while this one computes (remote_batch_step): the well's own dial moves; the
             # run's stage, headline and transfer label stay on the batch that is running.
             mu = _RE_REMOTE_UP_WELL.search(line)
             if mu:
-                events.append(("well_stage", (mu.group(1), "upload")))
+                events.append(WellStage(mu.group(1), "upload"))
         elif "[remote] ↓" in line:
-            events.append(("stage", "download"))
+            events.append(Stage("download"))
         # A well is "downloaded" only once BOTH its output zip and its CSV(s)
         # have transferred — not on the first part, and not on ``✓ materialised``
         # (which fires even when the CSV pull failed and is deferred to a retry).
@@ -812,27 +834,27 @@ class ProgressTracker:
         # backstop has usually registered neither.
         mz = _RE_FETCH_ZIP.search(line)
         if mz and self._mark_fetch_part(mz.group(1), "zip"):
-            events.append(("well_stage", (mz.group(1), "download")))
+            events.append(WellStage(mz.group(1), "download"))
         mc = _RE_FETCH_CSV.search(line)
         if mc and self._mark_fetch_part(mc.group(1), "csv"):
-            events.append(("well_stage", (mc.group(1), "download")))
+            events.append(WellStage(mc.group(1), "download"))
         # Per-well compute lifecycle (fires regardless of the well_total banner).
         ms = _RE_WELL_START.search(line)
         if ms:
-            events.append(("stage", "process"))
-            events.append(("well_stage", (ms.group(1), "active")))
+            events.append(Stage("process"))
+            events.append(WellStage(ms.group(1), "active"))
         mf = _RE_WELL_FAIL.search(line)
         if mf:
-            events.append(("well_stage", (mf.group(1), "error")))
+            events.append(WellStage(mf.group(1), "error"))
         events.extend(_tracking_events(line))
         mt = _RE_THRESH_WELL.search(line)
         if mt:
-            events.append(("well_stage", (mt.group(1), "threshold")))
+            events.append(WellStage(mt.group(1), "threshold"))
         # Remote: a well skipped because its local output is already current —
         # mark it fetched/complete (green) on the plate.
         mru = _RE_REMOTE_UPTODATE.search(line) or _RE_WELL_SKIP_LOCAL.search(line)
         if mru:
-            events.append(("well_stage", (mru.group(1), "download")))
+            events.append(WellStage(mru.group(1), "download"))
         events.extend(_well_outcome_events(line))
         # Scheduler hand-off. Reported as its own kind rather than folded into
         # ``status`` because the GUI has to start and stop a clock, not just
@@ -848,35 +870,35 @@ class ProgressTracker:
         # Finalize-phase status — replace the generic "Finalizing…" with what
         # the run is actually doing so it doesn't read as a hang.
         if _RE_TF_SCAN.search(line):
-            events.append(("status", "Auto-thresholding…"))
+            events.append(Status("Auto-thresholding…"))
         mtp = _RE_TF_PROG.search(line)
         if mtp:
-            events.append(("status", f"Auto-thresholding {mtp.group(1)}/{mtp.group(2)}…"))
+            events.append(Status(f"Auto-thresholding {mtp.group(1)}/{mtp.group(2)}…"))
         if "draining fetcher" in line or "] ↓ fetcher:" in line:
-            events.append(("status", "Finalizing downloads…"))
+            events.append(Status("Finalizing downloads…"))
         elif "[remote] verify:" in line or "[remote] removed " in line:
-            events.append(("status", "Cleaning up remote…"))
+            events.append(Status("Cleaning up remote…"))
         # Per-well FOV-group sub-progress (within the Process stage).
         mft = _RE_WELL_FOV_TOTAL.search(line)
         if mft:
-            events.append(("well_fov", _fov_payload(mft.group(1), 0, int(mft.group(2)), mft.group(3))))
+            events.append(_fov_event(mft.group(1), 0, int(mft.group(2)), mft.group(3)))
         mfd = _RE_WELL_FOV_DONE.search(line)
         if mfd:
-            events.append(("well_fov", _fov_payload(mfd.group(1), int(mfd.group(3)), int(mfd.group(4)), mfd.group(2))))
+            events.append(_fov_event(mfd.group(1), int(mfd.group(3)), int(mfd.group(4)), mfd.group(2)))
         mns = _RE_WELL_SITES.search(line)
         if mns:
-            events.append(("well_sites", (mns.group(1), mns.group(2), int(mns.group(3)), int(mns.group(4)))))
+            events.append(WellSites(mns.group(1), mns.group(2), int(mns.group(3)), int(mns.group(4))))
         events.extend(_reanchor_events(line))
         # Auto-threshold pass runs after the last well → the "Threshold" stage.
         if not self._finalize_emitted and line.lstrip().startswith("Auto-threshold:"):
             self._finalize_emitted = True
-            events.append(("stage", "finalize"))
+            events.append(Stage("finalize"))
         if not self.well_total:
             m = _RE_MODE_WELLS.search(line)
             if m:
                 self.well_total = int(m.group(1))
-                events.append(("well_total", self.well_total))
-                events.append(("stage", "process"))
+                events.append(WellTotal(self.well_total))
+                events.append(Stage("process"))
                 return events
         if self.well_total:
             # Count a well as "done" when the pipeline emits its
@@ -933,7 +955,7 @@ class RunEventQueue(queue.Queue):
     and forced open the raw log pane the user had closed, while the journal
     correctly recorded ``stopped``. Two surfaces, one run, opposite verdicts.
 
-    The one nobody had reported: ``_had_error`` was not set either, so a failure
+    The one nobody had reported: ``_run.had_error`` was not set either, so a failure
     put here by a writer outside the runner left the run journalling ``ok`` —
     recorded as a run that succeeded, and therefore never offered for resume.
 
@@ -953,9 +975,10 @@ class RunEventQueue(queue.Queue):
     including ``put_nowait``, which CPython implements in terms of it.
     """
 
-    def __init__(self, maxsize: int = 0) -> None:
+    def __init__(self, maxsize: int = 0, *, on_error: Callable[[str], None] | None = None) -> None:
+        """*on_error* is called with the text of each ``("error", …)`` event, before it is queued."""
         super().__init__(maxsize)
-        self._on_error: Callable[[str], None] | None = None
+        self._on_error = on_error
 
     def put(self, item, block: bool = True, timeout: float | None = None) -> None:
         # Before the put, not after: the snapshot has to be of the flags as
@@ -1069,6 +1092,76 @@ def argv_with_only_wells(argv, wells):
         i += 1
     return out
 
+@dataclass
+class _RunState:
+    """What belongs to one run of :class:`PipelineRunner`, and to no other.
+
+    ``start`` replaces the instance, so a field added here begins every run at its default without a line of its own.
+    What outlives a run (the event queue, the subprocess handle, the threads app close waits for) stays on the runner.
+    """
+
+    #: The host and its runner when the run is remote; ``None`` swaps in the local pipeline.
+    remote: RemoteHost | None = None
+    remote_runner: RemoteRunner | None = None
+    output_filter: str = "full"
+    #: "none" by default so a shared-machine remote never has files deleted without the user opting in.
+    cleanup_remote: str = "none"
+    dry_run_cleanup: bool = False
+    selective_channels: bool = True
+    local_track_python: str = ""
+    keep_node: bool = False
+    on_checked: Callable[[], None] | None = None
+    #: What the run log says about the batch size a remote run resolved its Batch size of 0 to (``start``).
+    batch_note: str = ""
+    #: The ``RunSpec.to_json()`` payload, recorded into the journal so a run that dies can be offered back with the
+    #: settings it had. ``None`` for a caller that supplies none.
+    journal_spec: dict | None = None
+    #: Whether the job queue started this run and therefore owns resuming it; see ``RunJournal.queued``.
+    journal_queued: bool = False
+    #: Set on Stop; checked between the zipper phase and the pipeline launch so a cancel during grouping doesn't slip
+    #: through and start a fresh pipeline run.
+    stop_requested: threading.Event = field(default_factory=threading.Event)
+    #: Set on Suspend, alongside ``stop_requested``. The signal sent is the one Stop sends; what differs is that the
+    #: pipeline catches it and winds down, and that the runner then leaves the remote's files alone so a resume can
+    #: pick them up. Read by ``was_suspended``.
+    suspend_requested: threading.Event = field(default_factory=threading.Event)
+    #: What the run's own stream said about how it ended — a suspend request seen (``pipeline.suspend.LOG_MARKER``),
+    #: slurmstepd's cancellation, the driver's time budget, ssh's reason for a drop.
+    evidence: RunEvidence = field(default_factory=RunEvidence)
+    #: The run's claim on the host's granted node (``services.remote_hold.GrantedRun``), set by the remote run's
+    #: thread. ``_external_end`` passes its ``why_ended`` to ``RunEvidence.termination``, which asks why the node
+    #: ended in two cases: slurmstepd cancelled a step of it and named no cause, or the stream holds the pipeline's
+    #: suspend marker and no slurmstepd line at all (a step killed with its node often leaves only that). The node's
+    #: record then names the end — its own script releasing it (idle, or this app's heartbeat gone quiet), a Release
+    #: pressed in Manage Remotes, or the scheduler ending its job.
+    granted_run: GrantedRun | None = None
+    #: Whether this run asked to suspend. ``suspend_requested`` cannot say: a remote ask whose ssh failed clears it
+    #: again, and a suspend marker would then count as the user's whoever had sent the signal.
+    suspend_asked: bool = False
+    #: The scheduler job's settlement (``_settle_remote_job``): done once, what the probe found, and what it could not
+    #: confirm about a Stop.
+    job_settled: bool = False
+    job_liveness: Liveness | None = None
+    stop_unconfirmed: str = ""
+    #: A Suspend pressed while the job was queued, which cancels the job.
+    queued_suspend: bool = False
+    #: When the run last said anything, and what (``seconds_since_output``).
+    last_output_at: float | None = None
+    last_output_line: str = ""
+    #: Snapshots of the two events above, taken when a failure is queued — see ``cancel_state_at_failure``.
+    error_was_stopped: bool = False
+    error_was_suspended: bool = False
+    #: Latched by ``_enqueue_error``. The run journal is closed with an outcome from inside the worker thread's
+    #: ``finally``, which cannot see the queue it just wrote to, so a flag set at the moment of failure answers it.
+    had_error: bool = False
+    error_message: str = ""
+    #: Where this run's journal lives, and its token — ``open_run``'s ``opened_at``, handed to every write so a record
+    #: can say *which* run it belongs to.
+    journal_dir: Path | None = None
+    journal_token: float | None = None
+    last_output_dir: Path | None = None
+
+
 class PipelineRunner:
     """Run the pipeline subprocess on a daemon thread and report progress.
 
@@ -1084,16 +1177,15 @@ class PipelineRunner:
 
     def __init__(self) -> None:
         self.log_q: RunEventQueue = RunEventQueue(
-            maxsize=self._LOG_QUEUE_MAXSIZE,
+            maxsize=self._LOG_QUEUE_MAXSIZE, on_error=self._latch_error_state,
         )
-        self.log_q._on_error = self._latch_error_state
         self._proc: subprocess.Popen | None = None
         # Guards ``_proc`` across the worker thread (which
         # assigns it at launch) and the GUI thread (which reads them in
         # stop()). Without it a Stop click racing a subprocess launch could
         # read _proc as None *after* the worker already passed its stop check,
         # orphaning the subprocess (audit E21). The launch path checks
-        # _stop_requested and assigns _proc under this lock so the two are
+        # _run.stop_requested and assigns _proc under this lock so the two are
         # atomic with respect to stop().
         self._proc_lock: threading.Lock = threading.Lock()
         # True while `_spawn_tracked` is inside its spawn call, which for a
@@ -1104,20 +1196,10 @@ class PipelineRunner:
         # The thread `_signal_run` starts to kill and `scancel` a remote run;
         # held so app close can wait for it (see `wait_for_teardown`).
         self._cancel_thread: threading.Thread | None = None
-        self._last_output_dir: Path | None = None
         # Lines dropped from a full queue since the count was last said
         # (``_say_dropped``); several threads write the queue, hence the lock.
         self._dropped_lines = 0
         self._dropped_lock = threading.Lock()
-        # Set on Stop; checked between the zipper phase and the pipeline
-        # launch so a cancel during grouping doesn't slip through and
-        # start a fresh pipeline run.
-        self._stop_requested: threading.Event = threading.Event()
-        # Set on Suspend, alongside ``_stop_requested``. The signal sent is the
-        # same one Stop sends; what differs is that the pipeline catches it and
-        # winds down, and that this runner then leaves the remote's files alone
-        # so a resume can pick them up. Read by ``was_suspended``.
-        self._suspend_requested: threading.Event = threading.Event()
         # The thread a remote suspend's request runs on (see ``suspend``), and
         # the two counters that keep a late one from undoing a later decision:
         # `_suspend_seq` numbers the requests within a run, `_run_generation`
@@ -1126,84 +1208,15 @@ class PipelineRunner:
         self._suspend_thread: threading.Thread | None = None
         self._suspend_seq = 0
         self._run_generation = 0
-        # What the run's own stream said about how it ended — a suspend
-        # request seen (`pipeline.suspend.LOG_MARKER`), slurmstepd's
-        # cancellation, the driver's time budget, ssh's reason for a drop.
-        self._evidence = RunEvidence()
-        # The run's claim on the host's granted node (`services.remote_hold.GrantedRun`), set by the remote run's
-        # thread. `_external_end` passes its `why_ended` to `RunEvidence.termination`, which asks why the node ended
-        # in two cases: slurmstepd cancelled a step of it and named no cause, or the stream holds the pipeline's
-        # suspend marker and no slurmstepd line at all (a step killed with its node often leaves only that). The
-        # node's record then names the end — its own script releasing it (idle, or this app's heartbeat gone quiet),
-        # a Release pressed in Manage Remotes, or the scheduler ending its job.
-        self._granted_run: GrantedRun | None = None
-        # What the run log says about the batch size a remote run resolved its Batch size of 0 to (`start`).
-        self._batch_note = ""
-        # Whether this run asked to suspend. `_suspend_requested` cannot say:
-        # a remote ask whose ssh failed clears it again. Without this a suspend
-        # marker counted as the user's whoever had sent the signal (D1).
-        self._suspend_asked = False
-        # The scheduler job's settlement (`_settle_remote_job`): done once,
-        # what the probe found, and what it could not confirm about a Stop.
-        self._job_settled = False
-        self._job_liveness: Liveness | None = None
-        self._stop_unconfirmed = ""
-        # A Suspend pressed while the job was queued, which cancels the job.
-        self._queued_suspend = False
-        # When the run last said anything, and what (``seconds_since_output``),
-        # and the silent-stream probe in flight (``probe_silence``).
-        self._last_output_at: float | None = None
-        self._last_output_line = ""
+        # The silent-stream probe in flight (``probe_silence``).
         self._silence_probe: threading.Thread | None = None
-        # Snapshots of the two events above, taken when a failure is queued —
-        # see ``cancel_state_at_failure``.
-        self._error_was_stopped = False
-        self._error_was_suspended = False
-        # Latched by ``_enqueue_error``. The run journal has to be closed with
-        # an outcome from inside the worker thread's ``finally``, which is
-        # upstream of the GUI's ``_run_ok`` / ``_run_error`` latch and cannot
-        # see the queue it just wrote to. Reading "was there a failure" off a
-        # flag set at the moment of failure is the only answer available there
-        # — and it is the same discipline the two snapshots above already use.
-        self._had_error = False
-        self._error_message = ""
-        # The ``RunSpec.to_json()`` payload for the run in flight, recorded
-        # into the journal so a run that dies can be offered back with the
-        # settings it had. ``None`` for a caller that supplies none.
-        self._journal_spec: dict | None = None
-        # Whether the job queue started this run and therefore owns resuming
-        # it; see ``RunJournal.queued``.
-        self._journal_queued: bool = False
-        #: Where this run's journal lives, and its token — `open_run`'s
-        #: `opened_at`, handed to every write so a record can say *which* run
-        #: it belongs to. Declared here rather than only in `start()`, because
-        #: a runner that is asked about them before its first run should get
-        #: `None` rather than an `AttributeError`: `stop()` and the queue's
-        #: gate can both be reached on a freshly built runner.
-        self._journal_dir: Path | None = None
-        self._journal_token: float | None = None
         #: The run whose ``run_started`` provenance event was written, so
         #: ``_close_journal`` can write the matching ``run_finished``. Separate
-        #: from ``_journal_dir`` because a run whose journal could not be
-        #: opened still belongs in the history.
+        #: from the run's ``journal_dir`` because a run whose journal could not
+        #: be opened still belongs in the history.
         self._provenance_run: run_provenance.RunMark | None = None
-        # Remote-execution state. Set in start() when the user chose a
-        # remote host; the runner threads it through _run_pipeline_thread
-        # to swap spawn_pipeline for the SSH-staged remote run.
-        self._remote: RemoteHost | None = None
-        self._remote_runner: RemoteRunner | None = None
-        self._output_filter: str = "full"
-        # v5.2.11: default to "none" so a shared-machine remote never
-        # has files deleted without the user explicitly opting in.
-        # Pre-v5.2.11 default was "run" (auto-delete per-run output);
-        # users who want that behaviour now toggle it via the GUI
-        # checkbox or pass --cleanup-remote=run on the CLI.
-        self._cleanup_remote: str = "none"
-        self._dry_run_cleanup: bool = False
-        self._selective_channels: bool = True
-        self._local_track_python = ""
-        self._keep_node = False
-        self._on_checked: Callable[[], None] | None = None
+        #: What belongs to one run; ``start`` replaces it.
+        self._run = _RunState()
 
     # Completion is decided by these three event kinds — a job queue's
     # scheduler advances or blocks entirely on having seen one. Dropping one
@@ -1213,7 +1226,7 @@ class PipelineRunner:
     #: Suspend exits 0 on purpose, and it is neither a completion nor a failure.
     _CONTROL_KINDS = frozenset({"done", "suspended", "error", "finished"})
 
-    def _enqueue(self, event: tuple[str, object], *, activity: bool = True, early: bool = False) -> None:
+    def _enqueue(self, event: tuple[str, object] | ProgressEvent, *, activity: bool = True, early: bool = False) -> None:
         """Non-blocking enqueue for a log line; drops it on overflow rather
         than blocking the reader thread — unless the run's state depends on it.
         *early* marks a line from the scheduler job asked for before staging
@@ -1243,14 +1256,14 @@ class PipelineRunner:
             # The run said something: the silent-stream check's clock
             # (``seconds_since_output``). Not for the check's own report, which
             # passes ``activity=False`` — a probe must not prove itself alive.
-            self._last_output_at = time.monotonic()
+            self._run.last_output_at = time.monotonic()
             if event[0] == "line" and str(event[1]).strip():
-                self._last_output_line = str(event[1]).strip()
+                self._run.last_output_line = str(event[1]).strip()
         if event[0] == "line" and not str(event[1]).startswith(JOB_UNKNOWN_PREFIX):
             # Every line the run says, from whichever thread: the stream, and
             # the spawn's own lines before there is one (the allocation request).
             # Not the runner's own report of a probe, which quotes ssh too.
-            self._evidence.note(str(event[1]), early=early)
+            self._run.evidence.note(str(event[1]), early=early)
         must_keep = event[0] in self._CONTROL_KINDS or (
             event[0] == "line" and carries_state(str(event[1])))
         if must_keep:
@@ -1310,7 +1323,7 @@ class PipelineRunner:
 
     @property
     def last_output_dir(self) -> Path | None:
-        return self._last_output_dir
+        return self._run.last_output_dir
 
     @property
     def running_spec(self) -> dict | None:
@@ -1320,7 +1333,7 @@ class PipelineRunner:
         description of what is running; this is. A copy, so a caller cannot
         change what the journal will record.
         """
-        return dict(self._journal_spec) if self._journal_spec else None
+        return dict(self._run.journal_spec) if self._run.journal_spec else None
 
     @property
     def journal_queued(self) -> bool:
@@ -1330,7 +1343,7 @@ class PipelineRunner:
         who-owns-resuming-this question the journal does — a suspend writes both
         pointers, and filtering one is filtering neither.
         """
-        return self._journal_queued
+        return self._run.journal_queued
 
     @property
     def journal_token(self) -> float | None:
@@ -1344,7 +1357,7 @@ class PipelineRunner:
         closes the record, and every one of them needs the token to be
         accepted. It is reset when the next run starts.
         """
-        return self._journal_token
+        return self._run.journal_token
 
     @property
     def was_stopped(self) -> bool:
@@ -1353,7 +1366,7 @@ class PipelineRunner:
         still readable after a stopped run's ``("finished", None)`` event —
         letting a caller tell a user-requested cancel apart from a genuine
         failure, which otherwise both surface as ``("error", …)``."""
-        return self._stop_requested.is_set()
+        return self._run.stop_requested.is_set()
 
     def start(
         self,
@@ -1417,58 +1430,34 @@ class PipelineRunner:
             raise RuntimeError(
                 "a pipeline is already running in this runner; stop it before "
                 "starting another")
-        self._remote = remote
-        self._remote_runner: RemoteRunner | None = (
-            RemoteRunner(remote) if remote is not None else None
-        )
         # A remote run's Batch size of 0 is one well per worker, resolved here — before the journal names the run's
         # mode — into a copy of the options, beside the setting, which stays as typed (services.remote_batch_auto).
-        self._batch_note = ""
+        batch_note = ""
         if remote is not None:
             opts = dict(opts)
             with swallow("resolving the remote batch size"):
-                opts[RESOLVED_KEY], self._batch_note = resolve_batch_size(opts, remote)
-        self._output_filter = output_filter
-        self._cleanup_remote = cleanup_remote
-        self._dry_run_cleanup = dry_run_cleanup
-        self._selective_channels = selective_channels
-        self._journal_spec = journal_spec
-        self._journal_queued = bool(queued)
-        self._local_track_python = local_track_python
-        self._keep_node = keep_node
-        self._on_checked = on_checked
-        # Every per-run flag is cleared **here**, on the caller's thread,
-        # before the worker is started — not at the top of the worker itself.
-        # `start()` returns as soon as the thread is created, and the thread
-        # may not be scheduled for some time after that. A Stop pressed in
-        # that gap sets `_stop_requested`, and the worker's first act used to
-        # be clearing it: the run carried on with the user's cancellation
-        # discarded, and the button had already gone back to its idle state.
-        # Clearing before the thread exists closes the window entirely.
-        self._stop_requested.clear()
-        self._suspend_requested.clear()
-        self._evidence = RunEvidence()
-        self._granted_run = None
-        self._suspend_asked = False
-        self._job_settled = False
-        self._job_liveness = None
-        self._stop_unconfirmed = ""
-        self._queued_suspend = False
-        self._last_output_at = time.monotonic()
-        self._last_output_line = ""
+                opts[RESOLVED_KEY], batch_note = resolve_batch_size(opts, remote)
+        # A fresh state is made **here**, on the caller's thread, before the worker is started — not at the top of the
+        # worker itself. ``start()`` returns as soon as the thread is created, and the thread may not be scheduled for
+        # some time after that: a Stop pressed in that gap sets ``stop_requested``, and a worker that made the state
+        # would discard it. The journal and output folders start empty for the same reason: a setup-phase failure
+        # returns before this run's are resolved, and the previous run's must not be read or closed in its name.
         self._run_generation += 1
-        self._error_was_stopped = False
-        self._error_was_suspended = False
-        self._had_error = False
-        self._error_message = ""
-        # Cleared per run rather than at ``close_run``: a setup-phase failure
-        # returns before the journal is ever opened, and a stale directory
-        # from the previous run would then be closed in this run's name.
-        self._journal_dir = None
-        self._journal_token = None
-        # The same for the output folder: this run's is resolved on its own thread, and until then the previous
-        # run's would be read as this one's — by the run log file (``analyze.domain.run_log``) among others.
-        self._last_output_dir = None
+        self._run = _RunState(
+            remote=remote,
+            remote_runner=RemoteRunner(remote) if remote is not None else None,
+            batch_note=batch_note,
+            output_filter=output_filter,
+            cleanup_remote=cleanup_remote,
+            dry_run_cleanup=dry_run_cleanup,
+            selective_channels=selective_channels,
+            journal_spec=journal_spec,
+            journal_queued=bool(queued),
+            local_track_python=local_track_python,
+            keep_node=keep_node,
+            on_checked=on_checked,
+            last_output_at=time.monotonic(),
+        )
         self._thread = threading.Thread(
             target=self._run_pipeline_thread,
             args=(pipeline, opts, resolve_dirs),
@@ -1481,14 +1470,14 @@ class PipelineRunner:
         lock, but only if a Stop has not already been requested.
 
         Making the stop-check and the assignment atomic (w.r.t. ``stop()``,
-        which sets ``_stop_requested`` then reads ``_proc`` under the same
+        which sets ``_run.stop_requested`` then reads ``_proc`` under the same
         lock) closes the launch-after-stop race in audit E21: either stop()
         wins and we never launch, or we launch and stop() sees the assigned
         ``_proc`` and signals it. Returns the ``Popen`` or ``None`` if the run
         was already cancelled.
         """
         with self._proc_lock:
-            if self._stop_requested.is_set():
+            if self._run.stop_requested.is_set():
                 return None
             self._spawning = True
             try:
@@ -1500,8 +1489,8 @@ class PipelineRunner:
         # lock held. `stop` therefore does not wait for it — it sets the stop
         # event the upload watches and returns — so a Stop that landed while
         # this was spawning has not signalled what it launched. Do it here.
-        if self._stop_requested.is_set():
-            self._signal_run(proc, escalate=not self._suspend_requested.is_set())
+        if self._run.stop_requested.is_set():
+            self._signal_run(proc, escalate=not self._run.suspend_requested.is_set())
         return proc
 
     def suspend(self) -> None:
@@ -1535,21 +1524,21 @@ class PipelineRunner:
         only the missing groups and never re-attaches (``RemoteRunner.spawn``).
         Keeping the directory "for the resume" left it on the host for ever.
         """
-        if self._suspend_requested.is_set() and self._remote_runner is None:
+        if self._run.suspend_requested.is_set() and self._run.remote_runner is None:
             # Already winding down. The pipeline's handler gives SIGTERM back to
             # its default after the first, so a second one is a hard stop —
             # the opposite of what a second Suspend asks for. (A remote run's
             # request is a file, and asking twice is harmless.)
             return
-        self._suspend_requested.set()
-        self._suspend_asked = True
-        remote = self._remote_runner
-        if remote is not None and self._evidence.waiting_for_node:
+        self._run.suspend_requested.set()
+        self._run.suspend_asked = True
+        remote = self._run.remote_runner
+        if remote is not None and self._run.evidence.waiting_for_node:
             # Still queued for a node: nothing has run, so there is nothing to
             # wind down. The request file would only be read once the job
             # started — so the job waited out the queue, took a node, and
             # suspended at once (tracker D6). Cancelling it is the suspend.
-            self._queued_suspend = True
+            self._run.queued_suspend = True
             self._enqueue(("line", "[Suspending] The job is still queued for a node, so nothing "
                                    "has run yet: cancelling the queued job rather than letting "
                                    "it start only to wind down. Resume queues it again.\n"))
@@ -1595,7 +1584,7 @@ class PipelineRunner:
         # timeout can fail after the ``touch`` ran. That case is not guessed at
         # here: a pipeline that saw the request says so on its stream, and
         # `_run_pipeline_remote` restores the suspend from that line.
-        self._suspend_requested.clear()
+        self._run.suspend_requested.clear()
 
     def _settle_remote_job(self) -> None:
         """Once the remote process has exited (or the run failed before it
@@ -1617,18 +1606,18 @@ class PipelineRunner:
         ``scancel`` behind it are ssh round trips that fail with the network,
         and the run was reported "stopped" while it went on. The cancel thread
         is given its bounded time first, so the probe does not race the kill.
-        What a probe could not confirm is kept in ``_stop_unconfirmed``.
+        What a probe could not confirm is kept in ``_run.stop_unconfirmed``.
 
         Idempotent: the reader calls it as soon as the stream ends, and the run
         thread's ``finally`` again for a run that failed before it had one.
         """
-        if self._job_settled or self._remote_runner is None:
+        if self._run.job_settled or self._run.remote_runner is None:
             return
-        self._job_settled = True
-        remote = self._remote_runner
+        self._run.job_settled = True
+        remote = self._run.remote_runner
         host = getattr(remote, "host", None)
         scheduler = bool(str(getattr(host, "compute_launcher", "") or "").strip())
-        stopping = self._stop_requested.is_set()
+        stopping = self._run.stop_requested.is_set()
         cancel = self._cancel_thread
         if stopping and cancel is not None and cancel.is_alive():
             cancel.join(25.0)            # a Stop's own kill + scancel go first, not alongside
@@ -1640,18 +1629,18 @@ class PipelineRunner:
         if run is None or host is None or not (scheduler or stopping):
             return
         found = probe(host, run.remote_pidfile, scheduler=scheduler,
-                      job_hint=self._evidence.job_id)
+                      job_hint=self._run.evidence.job_id)
         if stopping and found.state == ALIVE and found.job_state == "PENDING" and found.job_id:
             # Still queued: no sidecar, so the backstop had no id to cancel.
             if cancel_pending(host, found.job_id):
                 found = probe(host, run.remote_pidfile, scheduler=scheduler, job_hint=found.job_id)
-        self._job_liveness = found
+        self._run.job_liveness = found
         if scheduler:
             self._enqueue(("line", JOB_CLOSED_LINE if found.state == GONE else
                            f"{JOB_UNKNOWN_PREFIX}{found.words}; it may still be running — "
                            f"check squeue on the host.\n"))
         if stopping and found.state != GONE:
-            self._stop_unconfirmed = found.words
+            self._run.stop_unconfirmed = found.words
 
     def _external_end(self, rc: int, *, where: str) -> str | None:
         """The failure text for a run neither the user nor the pipeline's own
@@ -1659,18 +1648,18 @@ class PipelineRunner:
         else caused (tracker D1), or a connection that dropped (D3) — or
         ``None``. Never for a run the user stopped or suspended: those are
         theirs, and are reported as such."""
-        if self._stop_requested.is_set() or self._suspend_requested.is_set():
+        if self._run.stop_requested.is_set() or self._run.suspend_requested.is_set():
             return None
-        granted = self._granted_run
-        said = self._evidence.termination(where, node_ended=granted.why_ended if granted is not None else None)
+        granted = self._run.granted_run
+        said = self._run.evidence.termination(where, node_ended=granted.why_ended if granted is not None else None)
         if said is not None:
             return said
-        if rc == 255 and self._remote_runner is not None:
-            found = self._job_liveness
+        if rc == 255 and self._run.remote_runner is not None:
+            found = self._run.job_liveness
             words = {ALIVE: f"The job is still running ({found.words})." if found else "",
                      GONE: f"The job is no longer running ({found.words})." if found else ""}
-            host = getattr(self._remote, "name", "") or "the remote host"
-            return self._evidence.connection_lost(
+            host = getattr(self._run.remote, "name", "") or "the remote host"
+            return self._run.evidence.connection_lost(
                 host, job_words=words.get(getattr(found, "state", ""), ""))
         return None
 
@@ -1688,11 +1677,11 @@ class PipelineRunner:
         # (released by itself or from Manage Remotes), walltime, preemption, an
         # scancel, the driver's budget — and it is reported as the failure it is
         # (``_external_end``), not as the user's suspend (tracker D1).
-        if self._evidence.suspend_seen and self._suspend_asked:
-            self._suspend_requested.set()
-        if self._stop_requested.is_set():
+        if self._run.evidence.suspend_seen and self._run.suspend_asked:
+            self._run.suspend_requested.set()
+        if self._run.stop_requested.is_set():
             return "none"
-        return self._cleanup_remote
+        return self._run.cleanup_remote
 
     @property
     def was_suspended(self) -> bool:
@@ -1702,7 +1691,7 @@ class PipelineRunner:
         event so a caller can tell a suspend apart from a cancel apart from a
         failure — all three of which otherwise look the same from outside.
         """
-        return self._suspend_requested.is_set()
+        return self._run.suspend_requested.is_set()
 
     @property
     def seconds_since_output(self) -> float | None:
@@ -1714,17 +1703,17 @@ class PipelineRunner:
         line, and an hour after the job had died every surface still read
         "Processing N/M" and "ETA 0s".
         """
-        return None if self._last_output_at is None else time.monotonic() - self._last_output_at
+        return None if self._run.last_output_at is None else time.monotonic() - self._run.last_output_at
 
     @property
     def last_output_line(self) -> str:
         """The last non-empty line the run said, for the silence warning."""
-        return self._last_output_line
+        return self._run.last_output_line
 
     @property
     def remote_name(self) -> str:
         """The remote host's name, or ``""`` for a local run."""
-        return str(getattr(self._remote, "name", "") or "")
+        return str(getattr(self._run.remote, "name", "") or "")
 
     @property
     def waiting_for_granted_node(self) -> bool:
@@ -1737,7 +1726,7 @@ class PipelineRunner:
         silence check must not ask the host about it — the probe finds nothing and reads that as a run that has
         gone (reported: "<host> holds no job id or pid for this run" while the run waited for its node).
         """
-        remote = self._remote_runner
+        remote = self._run.remote_runner
         if getattr(remote, "awaiting_granted_node", False):
             # Inside `GrantedRun.await_node`, where the run spends the wait: `node_wait` is already cleared there,
             # so `node_pending` alone would say False for exactly the stretch this property exists for.
@@ -1756,7 +1745,7 @@ class PipelineRunner:
         its granted node — :attr:`waiting_for_granted_node`) or a probe is
         already out.
         """
-        remote = self._remote_runner
+        remote = self._run.remote_runner
         run = getattr(remote, "run", None)
         host = getattr(remote, "host", None)
         if run is None or host is None or self.waiting_for_granted_node:
@@ -1771,7 +1760,7 @@ class PipelineRunner:
         }
 
         def _ask() -> None:
-            found = probe(host, run.remote_pidfile, scheduler=scheduler, job_hint=self._evidence.job_id)
+            found = probe(host, run.remote_pidfile, scheduler=scheduler, job_hint=self._run.evidence.job_id)
             then = advice.get(found.state, "the state of the run there is not known — if it stays "
                                            "silent, Stop and Resume")
             self._enqueue(("line", f"[remote] no-output check: {found.words}; {then}.\n"),
@@ -1788,7 +1777,7 @@ class PipelineRunner:
         Read by the Analyze pane, which says it beside "stopped": a Stop whose
         kill and ``scancel`` could not reach the host leaves the run going.
         """
-        return self._stop_unconfirmed
+        return self._run.stop_unconfirmed
 
     @property
     def cancel_state_at_failure(self) -> tuple[bool, bool]:
@@ -1802,7 +1791,7 @@ class PipelineRunner:
         by a race. So the answer is taken at ``_enqueue_error`` time and read
         from here.
         """
-        return self._error_was_stopped, self._error_was_suspended
+        return self._run.error_was_stopped, self._run.error_was_suspended
 
     def _latch_error_state(self, message: str = "") -> None:
         """Record that this run failed, and how things stood when it did.
@@ -1815,10 +1804,10 @@ class PipelineRunner:
         failure's *message* is kept for the run journal: what follows it is
         usually its consequence.
         """
-        self._error_message = self._error_message or message.strip()
-        self._error_was_stopped = self._stop_requested.is_set()
-        self._error_was_suspended = self._suspend_requested.is_set()
-        self._had_error = True
+        self._run.error_message = self._run.error_message or message.strip()
+        self._run.error_was_stopped = self._run.stop_requested.is_set()
+        self._run.error_was_suspended = self._run.suspend_requested.is_set()
+        self._run.had_error = True
 
     def _enqueue_queued_suspend(self, *, where: str) -> None:
         """Report a Suspend that cancelled a job still queued for a node.
@@ -1828,8 +1817,8 @@ class PipelineRunner:
         to finish — and, when the host could not confirm the job gone, said so.
         """
         unconfirmed = (f" The host could not confirm the job was cancelled "
-                       f"({self._stop_unconfirmed}); it may still be queued — check "
-                       f"squeue.") if self._stop_unconfirmed else ""
+                       f"({self._run.stop_unconfirmed}); it may still be queued — check "
+                       f"squeue.") if self._run.stop_unconfirmed else ""
         self._enqueue((
             "suspended",
             f"{where} suspended before it started: its job was still queued for a "
@@ -1873,10 +1862,10 @@ class PipelineRunner:
         the error seam, so it is latched as a cancel (`cancel_state_at_failure`)
         and the GUI shows it amber, the same as a Stop that ended by signal.
         """
-        if self._stop_unconfirmed:
+        if self._run.stop_unconfirmed:
             self._enqueue_error(
                 f"{where} stopped here, but the run on the host could not be "
-                f"confirmed stopped: {self._stop_unconfirmed}. It may still be "
+                f"confirmed stopped: {self._run.stop_unconfirmed}. It may still be "
                 "running — check the host (squeue, for a cluster job). The wells "
                 "that finished are kept.\n")
             return
@@ -1951,25 +1940,25 @@ class PipelineRunner:
         """How this run ended, in the run journal's vocabulary.
 
         Order matters and is not arbitrary. A suspend is a stop with the
-        escalation suppressed, so ``_stop_requested`` is set for both and
+        escalation suppressed, so ``_run.stop_requested`` is set for both and
         asking about the stop first would record every suspend as a cancel —
         which is the one distinction a resume banner depends on. A failure is
         only reported when neither flag is set: a Stop mid-run makes the
         pipeline exit non-zero, and calling the user's own cancel an error is
         exactly the misreport ``cancel_state_at_failure`` exists to prevent.
         """
-        if self._suspend_requested.is_set():
+        if self._run.suspend_requested.is_set():
             return "suspended"
-        if self._stop_requested.is_set():
+        if self._run.stop_requested.is_set():
             return "stopped"
-        return "error" if self._had_error else "ok"
+        return "error" if self._run.had_error else "ok"
 
     def stop(self, *, escalate: bool = True) -> None:
         # Flag the in-progress run as cancelled — used by the worker
         # thread to abort between phases (e.g. between grouping and
         # pipeline launch) so a Stop click during the zipper phase
         # doesn't slip through and start the pipeline.
-        self._stop_requested.set()
+        self._run.stop_requested.set()
 
         # Snapshot both subprocess handles under the lock so we can't read a
         # half-assigned _proc mid-launch (audit E21). Signalling is done on the
@@ -2017,8 +2006,8 @@ class PipelineRunner:
         # 10 s timeout, then the scheduler's `scancel`), and this is reached
         # from the Stop button, where they froze the window for as long as a
         # slow or unreachable host took to answer. Nothing in it touches Qt.
-        if self._remote_runner is not None and proc is not None:
-            remote, inner = self._remote_runner, getattr(proc, "_ssh", None) or proc
+        if self._run.remote_runner is not None and proc is not None:
+            remote, inner = self._run.remote_runner, getattr(proc, "_ssh", None) or proc
 
             def _cancel() -> None:
                 try:
@@ -2087,7 +2076,7 @@ class PipelineRunner:
             resolved = resolve_dirs(opts, self.log_q)
             # Stop button may have fired during resolution. Bail before
             # launching the pipeline in that case.
-            if self._stop_requested.is_set():
+            if self._run.stop_requested.is_set():
                 self._cancelled_before_launch()
                 return
             if resolved is None:
@@ -2106,7 +2095,7 @@ class PipelineRunner:
             if opts is None:
                 return
             args = build_pipeline_args(pipeline, input_dir, output_dir, opts)
-            tracked_here = self._remote is None and bool(str(opts.get("track") or "").strip())
+            tracked_here = self._run.remote is None and bool(str(opts.get("track") or "").strip())
             if tracked_here and not self._check_local_tracking(opts):
                 return
             try:
@@ -2114,7 +2103,7 @@ class PipelineRunner:
             except OSError as exc:
                 self._enqueue_error(f"Cannot create output dir: {exc}\n")
                 return
-            self._last_output_dir = output_dir
+            self._run.last_output_dir = output_dir
             # The run begins on disk here, and not one line earlier: the output
             # directory is resolved inside this thread, so this is the first
             # moment the journal has a home. Opening it before the fork below
@@ -2123,7 +2112,7 @@ class PipelineRunner:
             self._open_journal(input_dir, output_dir, args, opts)
             self._enqueue(("line", f"$ {' '.join(args)}\n"))
             target = (
-                f"remote:{self._remote.name}" if self._remote is not None else "local"
+                f"remote:{self._run.remote.name}" if self._run.remote is not None else "local"
             )
             self._enqueue((
                 "line",
@@ -2131,13 +2120,13 @@ class PipelineRunner:
                 f"Schema : {opts['filename_schema']}  sep={opts['filename_sep']!r}\n"
                 f"Target : {target}\n\n",
             ))
-            if self._remote is not None and self._remote_runner is not None:
+            if self._run.remote is not None and self._run.remote_runner is not None:
                 self._run_pipeline_remote(input_dir, output_dir, args, opts)
             else:
                 # The interpreter's path is added only here, after the journal, the provenance record and the
                 # ``$ …`` line, all of which are kept under the dataset.
                 self._run_pipeline_subprocess(
-                    [*args, "--track_python", self._local_track_python] if tracked_here else args)
+                    [*args, "--track_python", self._run.local_track_python] if tracked_here else args)
         except Exception as exc:
             # A setup-phase failure (grouping/zipper RuntimeError, a bad
             # build_pipeline_args value, etc.) must surface as an ``error`` so
@@ -2157,17 +2146,17 @@ class PipelineRunner:
         Runs the chosen Python on the worker thread, and Stop ends it.
         """
         self._enqueue(("line", "Checking local tracking…\n"))
-        self._enqueue(("stage", "check_tracking"))
-        status = tracking_env.check_local_tracking(self._local_track_python, cancel=self._stop_requested)
+        self._enqueue(Stage("check_tracking"))
+        status = tracking_env.check_local_tracking(self._run.local_track_python, cancel=self._run.stop_requested)
         problem = status.problem_for(str(opts["track"]).strip(), str(opts.get("track_model") or "general_2d"),
                                      volume=opts.get("z_handling") == "volume")
-        if self._stop_requested.is_set():
+        if self._run.stop_requested.is_set():
             self._cancelled_before_launch()
             return False
         if problem is not None:
-            self._enqueue_error(tracking_env.refusal(problem, self._local_track_python) + "\n")
+            self._enqueue_error(tracking_env.refusal(problem, self._run.local_track_python) + "\n")
             return False
-        self._enqueue(("stage", "check_done"))
+        self._enqueue(Stage("check_done"))
         return True
 
     def _cancelled_before_launch(self) -> None:
@@ -2176,15 +2165,15 @@ class PipelineRunner:
         A Suspend sets the stop flag too, and is not a stop: it is left as it was, so that the queue keeps the job.
         """
         self._enqueue(("line", "[stopped] Cancelled before pipeline launch.\n"))
-        if not self._suspend_requested.is_set():
-            self._enqueue_stopped(where="Remote run" if self._remote is not None else "Pipeline")
+        if not self._run.suspend_requested.is_set():
+            self._enqueue_stopped(where="Remote run" if self._run.remote is not None else "Pipeline")
 
     def _run_checked_hook(self) -> None:
         """Tell the caller the run is going ahead; its failure is logged and does not stop the run."""
-        if self._on_checked is None:
+        if self._run.on_checked is None:
             return
         try:
-            self._on_checked()
+            self._run.on_checked()
         except Exception:
             swallowed("the run's on_checked callback failed")
 
@@ -2204,7 +2193,7 @@ class PipelineRunner:
         order (``services/run_provenance.py``).
         """
         mode = "local"
-        if self._remote is not None:
+        if self._run.remote is not None:
             # Read the batch size the same way ``_run_pipeline_remote`` does —
             # off ``opts``, not off the host — so the journal cannot name a
             # mode the run did not take.
@@ -2212,13 +2201,13 @@ class PipelineRunner:
         self._provenance_run = run_provenance.begin_run(
             output_dir, mode=mode, input_dir=input_dir, argv=argv, opts=opts)
         try:
-            self._journal_token = run_journal.open_run(
+            self._run.journal_token = run_journal.open_run(
                 output_dir,
-                spec=self._journal_spec,
+                spec=self._run.journal_spec,
                 mode=mode,
                 input_dir=input_dir,
                 argv=argv,
-                queued=self._journal_queued,
+                queued=self._run.journal_queued,
             )
         except (OSError, ValueError):
             # ``ValueError`` is ``open_run`` refusing a mode it does not know —
@@ -2227,7 +2216,7 @@ class PipelineRunner:
             # produces. It is logged with its reason rather than passed over.
             swallowed(f"could not open the run journal in {output_dir}")
             return
-        if self._journal_token is None:
+        if self._run.journal_token is None:
             # ``open_run`` answers ``None`` for a write that failed as well as
             # raising for a mode it will not accept, and only the second reached
             # the handler above. Recording the directory anyway armed
@@ -2259,7 +2248,7 @@ class PipelineRunner:
                 "itself is unaffected.\n",
             ))
             return
-        self._journal_dir = output_dir
+        self._run.journal_dir = output_dir
 
     def _close_journal(self) -> None:
         """Close the journal with how this run ended, whatever ended it.
@@ -2272,7 +2261,7 @@ class PipelineRunner:
         mark, self._provenance_run = self._provenance_run, None
         if mark is not None:
             run_provenance.finish_run(mark, outcome=self._journal_outcome())
-        output_dir, self._journal_dir = self._journal_dir, None
+        output_dir, self._run.journal_dir = self._run.journal_dir, None
         if output_dir is None:
             return
         try:
@@ -2282,8 +2271,8 @@ class PipelineRunner:
             # run can be offered for resume.
             outcome = self._journal_outcome()
             run_journal.close_run(output_dir, outcome=outcome,
-                                  message=self._error_message if outcome == "error" else "",
-                                  run_token=self._journal_token)
+                                  message=self._run.error_message if outcome == "error" else "",
+                                  run_token=self._run.journal_token)
         except OSError:
             swallowed(f"could not close the run journal in {output_dir}")
 
@@ -2322,9 +2311,9 @@ class PipelineRunner:
                     proc.wait()
             rc = proc.returncode
             external = self._external_end(rc, where="Pipeline")
-            if rc == 0 and self._suspend_requested.is_set():
+            if rc == 0 and self._run.suspend_requested.is_set():
                 self._enqueue_suspended()
-            elif rc == 0 and self._stop_requested.is_set():
+            elif rc == 0 and self._run.stop_requested.is_set():
                 self._enqueue_stopped()
             elif external is not None:
                 self._enqueue_error(external)
@@ -2418,8 +2407,8 @@ class PipelineRunner:
     def _host_extras(self):
         """The flags the host adds to the run's argv (``RemoteRunner._host_argv_extras``), which its settings
         records carry too."""
-        extras_of = getattr(self._remote_runner, "_host_argv_extras", None)
-        return extras_of(OutputFilter(self._output_filter)) if callable(extras_of) else ()
+        extras_of = getattr(self._run.remote_runner, "_host_argv_extras", None)
+        return extras_of(OutputFilter(self._run.output_filter)) if callable(extras_of) else ()
 
     def _finished_here(self, output_dir: Path, args: list[str], opts: dict) -> list[str]:
         """The wells finished in *output_dir* under this run's settings, which a
@@ -2437,7 +2426,7 @@ class PipelineRunner:
         prefix = opts.get("csv_prefix", "measurements")
         finished = finished_here(output_dir, args, wells_with_csvs(output_dir, prefix),
                                  extras=extras, keep=blanks,
-                                 require_archive=OutputFilter(self._output_filter) is OutputFilter.FULL)
+                                 require_archive=OutputFilter(self._run.output_filter) is OutputFilter.FULL)
         if finished:
             shown = ", ".join(finished[:12]) + (f" and {len(finished) - 12} more" if len(finished) > 12 else "")
             self._enqueue(("line", f"[remote] {len(finished)} well(s) already finished here under these "
@@ -2543,14 +2532,14 @@ class PipelineRunner:
         staged = [canonical_well_label(Path(wz).stem) or Path(wz).stem for wz in zipped.well_zips]
         if not set(staged) <= blanks:
             return False
-        extras_of = getattr(self._remote_runner, "_host_argv_extras", None)
-        extras = extras_of(OutputFilter(self._output_filter)) if callable(extras_of) else ()
+        extras_of = getattr(self._run.remote_runner, "_host_argv_extras", None)
+        extras = extras_of(OutputFilter(self._run.output_filter)) if callable(extras_of) else ()
         # Asked of the blank itself, which staging sends whole on an incremental run too: `finished_here` answers
         # nothing for an incremental run (its split decides per field), so the question is put without the flag.
         whole_run = [a for a in args if a != "--incremental"]
         return set(finished_here(
             output_dir, whole_run, staged, extras=extras,
-            require_archive=OutputFilter(self._output_filter) is OutputFilter.FULL)) == set(staged)
+            require_archive=OutputFilter(self._run.output_filter) is OutputFilter.FULL)) == set(staged)
 
     def _recover_remote_outputs(self, output_dir: Path, args: list[str],
                                 opts: dict) -> bool | None:
@@ -2581,10 +2570,10 @@ class PipelineRunner:
             # before the wells already local are even painted on the plate.
             return bool(opts.get("incremental", False))
         recovery = recover_finished_outputs(
-            self._remote_runner, output_dir, args,
-            output_filter=OutputFilter(self._output_filter),
+            self._run.remote_runner, output_dir, args,
+            output_filter=OutputFilter(self._run.output_filter),
             log_fn=lambda m: self._enqueue(("line", m)),
-            stop_event=self._stop_requested,
+            stop_event=self._run.stop_requested,
         )
         if (recovery.pulled and not opts.get("incremental", False) and "--nanowell_format" not in args
                 and "--track" not in args):
@@ -2609,7 +2598,7 @@ class PipelineRunner:
                                        "part-way is analysed and tracked in full; finished wells are not sent again\n"))
                 return bool(opts.get("incremental", False))
             return bool(opts.get("incremental", False)) or recovery.pulled
-        if self._stop_requested.is_set():
+        if self._run.stop_requested.is_set():
             self._enqueue_stopped(where="Remote run")
             return None
         self._enqueue_error(
@@ -2635,8 +2624,8 @@ class PipelineRunner:
         ``_run_pipeline_subprocess``. After the pipeline exits, we
         verify the local manifest and run the configured remote cleanup.
         """
-        assert self._remote_runner is not None
-        assert self._remote is not None
+        assert self._run.remote_runner is not None
+        assert self._run.remote is not None
         zipped = None
         regate_argv = None
         batch_size = _remote_batch_size(opts)
@@ -2645,22 +2634,22 @@ class PipelineRunner:
         # Its lines are read as the early job's: what it says about its own end is the run's only once the run is
         # handed to it (`RunEvidence`), since a job that ends during staging is replaced by another.
         # A node the host keeps granted (Manage Remotes) is used instead, and the early job below is not asked for.
-        granted = GrantedRun(self._remote_runner, batch_size=batch_size, nanowell="--nanowell_format" in args,
-                             log_fn=lambda m: self._enqueue(("line", m)), stop_event=self._stop_requested)
-        self._granted_run = granted         # read by `_external_end`, before the `finally` below releases it
-        early = _EarlyAllocation(self._remote_runner, batch_size=batch_size, nanowell="--nanowell_format" in args,
+        granted = GrantedRun(self._run.remote_runner, batch_size=batch_size, nanowell="--nanowell_format" in args,
+                             log_fn=lambda m: self._enqueue(("line", m)), stop_event=self._run.stop_requested)
+        self._run.granted_run = granted         # read by `_external_end`, before the `finally` below releases it
+        early = _EarlyAllocation(self._run.remote_runner, batch_size=batch_size, nanowell="--nanowell_format" in args,
                                  log_fn=lambda m: self._enqueue(("line", m), early=True),
-                                 stop_event=self._stop_requested, granted=granted)
+                                 stop_event=self._run.stop_requested, granted=granted)
         # This machine drives the run for its whole length; one that sleeps
         # stops it on the cluster (services.sleep_guard). Released in `finally`.
         awake = SleepGuard(log_fn=lambda m: self._enqueue(("line", m)))
         awake.start()
         try:
-            self._enqueue(("line", f"[remote] target: {self._remote.name}\n"))
+            self._enqueue(("line", f"[remote] target: {self._run.remote.name}\n"))
             with swallow("naming the ssh this run uses"):
                 for said in ssh_binary_lines():
                     self._enqueue(("line", said))
-            batch_note = getattr(self, "_batch_note", "")     # a runner built without `start` has none
+            batch_note = self._run.batch_note
             if batch_note:
                 self._enqueue(("line", batch_note))
             incremental = self._recover_remote_outputs(output_dir, args, opts)
@@ -2674,8 +2663,8 @@ class PipelineRunner:
             # After the refusals, which must not wait on a busy node, and before anything is staged: preparing and
             # uploading a plate must not run the node's idle clock. A node still being granted is claimed without
             # waiting; the run stages and uploads meanwhile and waits for the grant at launch (GrantedRun.await_node).
-            if self._keep_node:
-                keep_a_node(self._remote, self._remote_runner._cache, stop_event=self._stop_requested,
+            if self._run.keep_node:
+                keep_a_node(self._run.remote, self._run.remote_runner._cache, stop_event=self._run.stop_requested,
                             log_fn=lambda m: self._enqueue(("line", m)))
             granted.claim()
             # What is finished here under these settings is not sent again, as a local run skips it
@@ -2685,8 +2674,8 @@ class PipelineRunner:
                 input_dir,
                 filename_schema=opts["filename_schema"],
                 filename_sep=opts["filename_sep"],
-                fluor_tokens=opts["fluor_tokens"] if self._selective_channels else None,
-                nuclear_token=opts["nuclear_token"] if self._selective_channels else None,
+                fluor_tokens=opts["fluor_tokens"] if self._run.selective_channels else None,
+                nuclear_token=opts["nuclear_token"] if self._run.selective_channels else None,
                 log_fn=lambda m: self._enqueue(("line", m)),
                 # Never under --force: an incremental staging drops every well
                 # that is complete locally before it is uploaded, and the
@@ -2721,14 +2710,14 @@ class PipelineRunner:
             args, regate_argv = self._host_argv(zipped, opts, args, output_dir, incremental=incremental)
             self._announce_staged_plate(zipped, grouped, download_n)
 
-            est = self._remote_runner.estimate(zipped)
+            est = self._run.remote_runner.estimate(zipped)
             self._enqueue(("line", f"[remote] {est.format()}\n"))
 
-            output_filter = OutputFilter(self._output_filter)
+            output_filter = OutputFilter(self._run.output_filter)
 
             _on_xfer_progress = TransferProgress(self._enqueue)
 
-            proc = self._spawn_tracked(lambda: self._remote_runner.spawn(
+            proc = self._spawn_tracked(lambda: self._run.remote_runner.spawn(
                 zipped,
                 output_dir,
                 args,
@@ -2739,7 +2728,7 @@ class PipelineRunner:
                 upload_ahead=opts.get("remote_upload_ahead"),
                 # What Stop sets first. Without it the upload never heard a
                 # Stop: it ran to the end and the pipeline was launched.
-                stop_event=self._stop_requested,
+                stop_event=self._run.stop_requested,
                 reservation=early.reservation,
             ))
             if proc is None:
@@ -2771,22 +2760,22 @@ class PipelineRunner:
             cleanup_mode = self._settle_remote_suspend()
             external = self._external_end(rc, where="Remote pipeline")
 
-            ok = self._remote_runner.verify_and_cleanup(
+            ok = self._run.remote_runner.verify_and_cleanup(
                 ok=(rc == 0),
                 cleanup_mode=cleanup_mode,
-                dry_run=self._dry_run_cleanup,
+                dry_run=self._run.dry_run_cleanup,
                 log_fn=lambda m: self._enqueue(("line", m)),
-                suspended=self._suspend_requested.is_set(),
+                suspended=self._run.suspend_requested.is_set(),
             )
             # After the fetch above, which replaced the local sidecar.
             record_remote_batch_size(output_dir, opts)
-            if self._queued_suspend:
+            if self._run.queued_suspend:
                 self._enqueue_queued_suspend(where="Remote pipeline")
-            elif rc == 0 and ok and self._suspend_requested.is_set():
+            elif rc == 0 and ok and self._run.suspend_requested.is_set():
                 self._enqueue_suspended(where="Remote pipeline")
             # 130 is a batched run's own code for a Stop (`_BatchedRemoteProcess`, set only once its stop event is
             # set); read as an exit code, a Stop between batches said "Remote pipeline exited with code 130" (D8).
-            elif self._stop_requested.is_set() and (rc in (0, 130) or self._stop_unconfirmed):
+            elif self._run.stop_requested.is_set() and (rc in (0, 130) or self._run.stop_unconfirmed):
                 self._enqueue_stopped(where="Remote pipeline")
             elif external is not None:
                 self._enqueue_error(external)
@@ -2800,7 +2789,7 @@ class PipelineRunner:
                 self._enqueue_error(exit_message(rc, [*reasons, *tail], where="Remote pipeline"))
             else:
                 # Through `_enqueue_error`, not by hand. Building the tuple
-                # here skipped `_had_error` and the cancel-state latch, so a
+                # here skipped `_run.had_error` and the cancel-state latch, so a
                 # remote run that finished and then failed local verification
                 # was journalled `ok`: the index held it as a completed run,
                 # the resume banner never offered it, and the remote files it
@@ -2809,7 +2798,7 @@ class PipelineRunner:
                     "Remote pipeline finished but local verification failed; "
                     "remote files preserved for retry.\n")
         except Exception as exc:  # surface any failure to the GUI
-            if self._stop_requested.is_set():
+            if self._run.stop_requested.is_set():
                 # Stop (or a Suspend before launch) ends a remote upload by
                 # interrupting its rsync, which then fails: that failure is the
                 # stop, and reads as one rather than as the run breaking.

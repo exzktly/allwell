@@ -702,7 +702,7 @@ def _statement_blocks(node: ast.AST):
 
 
 def _emits_job_finished(stmt: ast.stmt) -> bool:
-    return any("jobFinished.emit" in ast.unparse(n)
+    return any("jobFinished.emit" in ast.unparse(n) or "_emit_job_finished" in ast.unparse(n)
                for n in ast.walk(stmt) if isinstance(n, ast.Call))
 
 

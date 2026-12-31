@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QThread, Signal
 
+from datasets.core.cancellation import failure_message
 from util.aw_safe import swallowed
 from datasets.concatenate.apply import execute_plan
 from datasets.concatenate.concatenate_compute import (
@@ -32,7 +33,7 @@ class ConcatenateWorker(QThread):
     # well lands. See datasets.core.containers.WellFraction.
     wellFraction = Signal(str, int, int)
     succeeded = Signal(str, str)   # (destination root, summary line)
-    failed = Signal(str)           # user-facing error message
+    failed = Signal(object)           # user-facing error message
 
     def __init__(self, ds1_root: str, ds2_root: str, dest_root: str,
                  gap_text: str = "", parent=None, *, in_place: bool = False) -> None:
@@ -62,7 +63,7 @@ class ConcatenateWorker(QThread):
                 plan = build_merge_plan(self._ds1_root, self._ds2_root, self._dest_root,
                                         gap_hours=gap)
         except ConcatError as exc:
-            self.failed.emit(str(exc))
+            self.failed.emit(failure_message(exc))
             return
         except Exception as exc:  # pragma: no cover — defensive
             swallowed("concatenate planning")
@@ -80,7 +81,7 @@ class ConcatenateWorker(QThread):
                 sub_progress=self.wellFraction.emit,
             )
         except ConcatError as exc:
-            self.failed.emit(str(exc))
+            self.failed.emit(failure_message(exc))
         except Exception as exc:  # pragma: no cover — defensive
             swallowed("concatenate execute")
             self.failed.emit(f"Concatenation failed: {exc}")

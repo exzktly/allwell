@@ -11,6 +11,7 @@ import pytest
 from datasets.merge_plates import apply as mp_apply
 from datasets.merge_plates import merge_plates_compute as mpc
 from tests.fixtures.dataset_builder import build_dataset
+from datasets.core.cancellation import is_cancelled
 
 
 def test_identity_merge_is_a_pure_copy_no_rewriting(tmp_path):
@@ -257,8 +258,9 @@ def test_marker_survives_cancel(tmp_path):
     build_dataset(ds1, wells=["A01"], timepoints=["0h"])
     build_dataset(ds2, wells=["B02"], timepoints=["0h"])
     plan = mpc.build_plate_merge_plan(ds1, ds2, dest)
-    with pytest.raises(mpc.MergePlatesError, match="Cancelled"):
+    with pytest.raises(mpc.MergePlatesError, match="Cancelled") as stop:
         mp_apply.execute_plan(plan, is_cancelled=lambda: True)
+    assert is_cancelled(stop.value)
     assert (dest / mpc.IN_PROGRESS_MARKER).exists()
     assert not (dest / "out" / "pipeline_info.json").exists()
 

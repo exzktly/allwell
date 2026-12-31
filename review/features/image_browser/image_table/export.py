@@ -681,13 +681,13 @@ def image_table_copy_svg(ctx) -> None:
     save_kwargs.pop("_dpi", None)
     save_kwargs.pop("format", None)
 
-    status = copy_figure_to_clipboard(
+    result = copy_figure_to_clipboard(
         fig, svg_kwargs=save_kwargs, pdf_kwargs=save_kwargs,
     )
-    if status.startswith("Copy failed"):
+    if not result.ok:
         QMessageBox.critical(ctx.window, "Copy failed", "Could not render the image table.")
         return
-    ctx.notify.set_status("Image table " + status[0].lower() + status[1:]
+    ctx.notify.set_status("Image table " + result.message[0].lower() + result.message[1:]
                           + partial_scan_clause(ctx)
                           + scale_bar_refusal_clause(ctx))
 

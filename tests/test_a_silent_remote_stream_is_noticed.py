@@ -38,7 +38,7 @@ def setup(qtbot, tmp_path, monkeypatch):
     remote._run = _RemoteRun(run_id="r1", cache_key="k", remote_input_dir="~/i", remote_output_dir="~/o",
                              remote_pidfile=PIDFILE, local_output_dir=tmp_path, local_input_mode=LocalInputMode.ZIP)
     runner = PipelineRunner()
-    runner._remote, runner._remote_runner = remote_host, remote
+    runner._run.remote, runner._run.remote_runner = remote_host, remote
     runner._enqueue(("line", LAST + "\n"))
     tab = AnalyzeTab()
     qtbot.addWidget(tab)
@@ -56,7 +56,7 @@ def setup(qtbot, tmp_path, monkeypatch):
 
 
 def _quiet_for(runner, seconds):
-    runner._last_output_at = time.monotonic() - seconds
+    runner._run.last_output_at = time.monotonic() - seconds
 
 
 def _probe_answer(tab, runner, logged):
@@ -125,7 +125,7 @@ def _waiting_for_granted_node(host, runner):
     pidfile and ``.slurm`` sidecar are written by the launch, so neither exists yet."""
     host.write(PIDFILE, "")
     host.write(PIDFILE + ".slurm", "")
-    runner._remote_runner.node_wait = lambda: None
+    runner._run.remote_runner.node_wait = lambda: None
     runner._enqueue(("line", "[remote] scheduler: waiting for the granted node (job 777) to be granted.\n"))
 
 
@@ -149,11 +149,11 @@ def test_a_probe_during_the_granted_node_wait_does_not_call_the_run_gone(setup):
     tab, runner, host, logged = setup
     _waiting_for_granted_node(host, runner)
     # What asking the host would say, and why it must not be asked: the reported line, about a run that is fine.
-    found = probe(runner._remote_runner.host, PIDFILE, scheduler=True, job_hint="")
+    found = probe(runner._run.remote_runner.host, PIDFILE, scheduler=True, job_hint="")
     assert (found.state, found.words) == (GONE, "hpc holds no job id or pid for this run")
     assert runner.probe_silence() is False
     assert runner._silence_probe is None
-    runner._remote_runner.node_wait = None              # granted: the run is launched, and a silence is asked about
+    runner._run.remote_runner.node_wait = None              # granted: the run is launched, and a silence is asked about
     host.write(PIDFILE, "2147483646\n")
     host.write(PIDFILE + ".slurm", "4242\n")
     host.add_job("4242", "RUNNING")
@@ -194,7 +194,7 @@ def test_a_run_inside_the_real_wait_for_its_granted_node_is_not_probed(setup, tm
         def refresh(self):
             pass
 
-    remote = runner._remote_runner
+    remote = runner._run.remote_runner
     inside: list[str] = []
 
     def nap(_seconds):

@@ -22,6 +22,7 @@ import json
 import math
 import threading
 import zipfile
+from datasets.core.cancellation import CancelledText
 from datasets.core.dataset_paths import dataset_wells
 from datasets.core.nanowell_tables import carry_nanowell_tables
 from datasets.core.track_files import TRACKS_NOT_CARRIED, wells_with_track_files, with_tracking_block
@@ -905,7 +906,7 @@ def execute_plan(
 
     def _merge_one_well(well: str):
         if cancelled():
-            raise ConcatError("Cancelled — the in-progress destination was left in place to resume later.")
+            raise ConcatError(CancelledText("Cancelled — the in-progress destination was left in place to resume later."))
         with callback_lock:
             emit(f"  {well}…")
             report(well, "merging")

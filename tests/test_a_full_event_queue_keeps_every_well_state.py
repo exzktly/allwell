@@ -26,8 +26,7 @@ PARTIAL = "2026-05-27 10:30:45  WARNING   Well C03 — PARTIAL: 2 of 9 FOV-group
 
 def _runner(maxsize: int) -> PipelineRunner:
     r = PipelineRunner()
-    r.log_q = RunEventQueue(maxsize=maxsize)
-    r.log_q._on_error = r._latch_error_state
+    r.log_q = RunEventQueue(maxsize=maxsize, on_error=r._latch_error_state)
     return r
 
 

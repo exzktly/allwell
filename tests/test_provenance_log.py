@@ -256,8 +256,8 @@ def test_a_remote_run_is_recorded_locally_with_the_fetched_run_check(
     out = tmp_path / "out"
     out.mkdir()
     runner = PR.PipelineRunner()
-    runner._journal_spec = {"opts": {}}
-    runner._remote = object()          # only its presence decides the mode
+    runner._run.journal_spec = {"opts": {}}
+    runner._run.remote = object()          # only its presence decides the mode
     runner._open_journal(tmp_path / "in", out, ["--x"],
                          {"remote_batch_size": batch, "incremental": True})
     _write_sidecar(out, "2020-01-01T00:00:00+00:00", {"complete": 8})   # the fetch

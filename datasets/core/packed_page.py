@@ -31,6 +31,7 @@ from datasets.core.z_rows_page import ZRowsMixin
 from ui import text_roles, theme
 from ui.controls.binding import bound_of
 from ui.controls.build import render_actions
+from widgets._support import set_variant
 from widgets.form_grid import FormGrid
 
 #: Widths of the small numeric boxes. Named rather than written at the call site, both because ARCHITECTURE §8 asks for
@@ -331,6 +332,75 @@ class PackedConverterPage(ZRowsMixin):
         enabled = ready and not self._running
         self._run_btn.setEnabled(enabled)
         self._queue_btn.setEnabled(enabled)
+
+    def set_running(self, running: bool) -> None:
+        self._running = bool(running)
+        self._run_btn.setText("Converting…" if running else "Convert")
+        self._run_btn.setEnabled(not running and self._can_convert())
+        self._queue_btn.setEnabled(not running and self._can_convert())
+        if running:
+            self._state.dest_root = ""
+            set_variant(self._run_btn, "primary")
+        # The form's boxes are specs and say so through their disabled reasons; these are what the page built.
+        for widget in (*self._run_locked_widgets(), self._timepoint_pick, self._plane_pick):
+            widget.setEnabled(not running)
+        self._state.running = bool(running)
+        self._binder.refresh()
+        # Path fields lock rather than disable: ``setEnabled(False)`` dims the
+        # path text too, which is the one piece of context someone watching a
+        # long run most wants to read (see ``widgets/path_field.py``).
+        self._dashboard.set_selection_enabled(not running)
+        self._src_field.setLocked(running)
+        self._dest_field.setLocked(running)
+
+    def _run_locked_widgets(self) -> tuple[QWidget, ...]:
+        """What a page adds to the widgets a run disables (CZI's whole-folder box and folder button)."""
+        return ()
+
+    def set_progress(self, done: int, total: int) -> None:
+        """Report the run's image count — as text, deliberately not as the bar.
+
+        The dashboard's bar counts **wells**: that is what its plate draws and
+        what its rail tallies, and it is what every other Datasets dashboard
+        puts there. The worker reports *images*, which is a finer and more
+        useful number but a different unit, and writing both to one bar is two
+        writers with two denominators on one widget — it reads "2 / 4" at the
+        end of a two-well run that wrote four images, which is either number
+        being wrong depending on which label is assumed. Both numbers are worth
+        having, so each goes where it means something.
+        """
+        if total <= 0:
+            self._dashboard.set_status("")
+            return
+        self._dashboard.set_status(f"{done:,} of {total:,} images")
+
+    def _open_scan(self) -> int:
+        """Start a new source scan and return its generation; a callback carrying an older one is ignored."""
+        self._scan_generation += 1
+        self._scanning = True
+        # Release what has already been delivered. Safe here and nowhere else:
+        # this runs from a GUI event, never from inside a handler.
+        for key in list(self._scan_delivered):
+            self._scan_bridges.pop(key, None)
+            self._scan_delivered.discard(key)
+        return self._scan_generation
+
+    def _show_scan_failure(self, verdict: str) -> None:
+        """Show that the current scan raised, after the page has dropped what it held of the last one.
+
+        The scan key is deliberately **kept**. Clearing it looks like the fix for "a share that blinked leaves the
+        page stuck", and it is a worse bug: with no key, the next ``refresh_readout`` — which a keystroke in the grid
+        or experiment box triggers — starts another scan, which fails, which clears it again: one scan per character
+        typed. Recovery is re-picking the source, which always rescans; a keystroke is not a request to go back to a
+        filer that just refused.
+        """
+        self._scanning = False
+        self._set_z_offered(False)
+        self._readout.setText("")
+        self._set_reading(False)
+        self._set_verdict(verdict, "error")
+        self._dashboard.set_wells([])
+        self._update_run_gate(False)
 
     def _can_convert(self) -> bool:
         return bool(getattr(self, "_ready", False))

@@ -25,8 +25,9 @@ from services.remote_run_state import OutputFilter
 
 def _runner(lines):
     runner = pr.PipelineRunner.__new__(pr.PipelineRunner)
-    runner._remote_runner, runner._output_filter = None, "full"
-    runner._stop_requested = threading.Event()
+    runner._run = pr._RunState()
+    runner._run.remote_runner, runner._run.output_filter = None, "full"
+    runner._run.stop_requested = threading.Event()
     runner._enqueue = lines.append
     return runner
 

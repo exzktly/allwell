@@ -22,7 +22,7 @@ class _FakeProc:
 
 def test_spawn_tracked_skips_launch_when_already_stopped():
     r = PipelineRunner()
-    r._stop_requested.set()
+    r._run.stop_requested.set()
     called = {"n": 0}
 
     def _spawn():

@@ -11589,7 +11589,9 @@ object, `analyze.domain.run_progress.RunProgress` (Qt-free, on the host as `_run
 scheduler-wait clocks, the silent-stream warning, the phase and the `ok` / `error` latch. Each host makes one in
 `__init__`, and `_reset_run_phase` replaces it for the next run, carrying only `zipper_done`, which `_on_run_done`
 falls back to; a new field needs no reset line. The redraw timers stay on the mixin. All of it is read and written on
-the UI thread. `_apply_progress_event` turns each `ProgressTracker` event into dashboard state
+the UI thread. `analyze/run_window.py`, which draws a run another process owns, gives the mixin an `IdleRunner` (no
+output folder, so nothing reaches the run journal) as its `_runner`.
+`_apply_progress_event` turns each `ProgressTracker` event into dashboard state
 (headline, overall bar, per-well plate colour, per-well FOV and transfer dials),
 `_apply_grouping_event` does the same for the Ready stage's four events
 (`zipper_start` / `zipper_well` / `zipper_done` / `stage_total`) — which, since

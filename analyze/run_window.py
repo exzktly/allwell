@@ -8,12 +8,11 @@ from __future__ import annotations
 
 import time
 from pathlib import Path
-from types import SimpleNamespace
 
 from PySide6.QtWidgets import QWidget
 
 from agent import jobs
-from analyze.domain.run_progress import RunProgress
+from analyze.domain.run_progress import IdleRunner, RunProgress
 from analyze.progress import AnalyzeProgressMixin
 from ui.job_window import JobWindow
 from analyze.run_dashboard import RunDashboard
@@ -26,7 +25,7 @@ class RunWindow(AnalyzeProgressMixin, JobWindow):
 
     def __init__(self, folder: Path, parent: QWidget | None = None) -> None:
         # The state the drawing reads, as the page holds it. No runner of its own: the run is another process's.
-        self._runner = SimpleNamespace(last_output_dir=None, journal_token=None, was_stopped=False)
+        self._runner = IdleRunner()
         self._running = False
         self._run_progress = RunProgress()
         super().__init__(folder, parent)

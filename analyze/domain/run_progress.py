@@ -67,3 +67,13 @@ class RunProgress:
         self.sched_since = None
         self.sched_job = self.sched_launcher = ""
         self.sched_booting = False
+
+
+@dataclass
+class IdleRunner:
+    """The runner of a host that only draws a run another process owns (``analyze.run_window``): no output folder,
+    so nothing is written to the run journal, which is that run's own to write."""
+
+    last_output_dir: None = None
+    journal_token: None = None
+    was_stopped: bool = False

@@ -28,7 +28,7 @@ import logging
 import os
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from util.json_write import JSON_READ_ERRORS
 from core.safe import swallow
@@ -73,6 +73,17 @@ LEFT_NOTICE = (
     "{name}: " + PERSISTENCE_FILENAME + " could not be read when it was opened and later could, so changes made there were "
     "not saved. Open {name} again to use the file, then make them again.")
 REOPENED_NOTICE = "Changes to {name} made before it was reopened were not saved; make them again."
+
+
+class Dropped(NamedTuple):
+    """What a loader that read its file could not use of it: *bad* of the *total* things called *noun*."""
+
+    bad: int
+    total: int
+    noun: str = "record"
+
+    def text(self, name: str) -> str:
+        return f"{name}: {self.bad} of {self.total} {self.noun}{'' if self.total == 1 else 's'} unreadable"
 
 
 def path_for(state) -> Path | None:

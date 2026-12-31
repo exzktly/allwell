@@ -35,7 +35,7 @@ from review.data.curation import apply_curation_to_cache
 from review.data.field_exclusions import apply_field_exclusions_to_cache
 from review.domain.dataset_name import dataset_display_name
 from review.domain.gating_state import CUTOFF_BANKS
-from review.domain.viewer_state import pipeline_info_is_unreadable
+from review.domain.viewer_state import mistyped_blocks, pipeline_info_is_unreadable
 from review.persistence import _doc
 from review.persistence.view_state import say_gaps
 
@@ -558,10 +558,13 @@ def _persistence_doc_gaps(ctx) -> list[_Gap]:
 
 
 def _run_record_gaps(ctx) -> list[_Gap]:
-    """``pipeline_info.json`` as one missing item, when none of it can be read. Every save into it refuses then
-    (``_io.update_json_atomic``), so it stays as it is."""
+    """``pipeline_info.json`` as one missing item, when none of it can be read; every save into it refuses then
+    (``_io.update_json_atomic``), so it stays as it is. When it can, the blocks of the wrong type in it, which each
+    reader takes as absent."""
     if not pipeline_info_is_unreadable(ctx.state.dataset.data_dir):
-        return []
+        saved, record = mistyped_blocks(ctx.state.dataset.data_dir)
+        return [_Gap(name) for name in saved] + (
+            [_Gap(f"pipeline_info.json entries {', '.join(record)}")] if record else [])
     return [_Gap(f"everything in pipeline_info.json ({_IN_THE_RUN_RECORD}), which could not be read and is left "
                  "untouched, so changes to these made now will not be saved",
                  brief=f"pipeline_info.json ({_NOT_SAVED})")]
@@ -860,10 +863,16 @@ def _saved_layer(name: str, unread: list[_Gap]):
 
 def _read_layer(persistence, domain: str, name: str, unread: list[_Gap]) -> None:
     """Load *domain*; record *name* when what is saved for it is there and cannot be read (its loader says ``False``), or
-    the part of it that cannot (its loader names it)."""
+    what of it cannot: a part its loader names, or how many of its records (``_doc.Dropped``), or a list of both."""
     said = persistence.load(domain)
-    if said is False or isinstance(said, str):
-        unread.append(_Gap(said or name))
+    if said is False:
+        unread.append(_Gap(name))
+        return
+    for part in said if isinstance(said, list) else [said]:
+        if isinstance(part, str):
+            unread.append(_Gap(part))
+        elif isinstance(part, _doc.Dropped):
+            unread.append(_Gap(part.text(name)))
 
 
 def _note_wells(name: str, failed: list[str] | None, unread: list[_Gap]) -> None:

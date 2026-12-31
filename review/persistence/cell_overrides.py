@@ -30,6 +30,7 @@ from util.json_write import JSON_READ_ERRORS
 from util.well_token import canonical_well_label
 from core.safe import swallowed
 from domain.image_identity import CellKey
+from review.persistence._doc import Dropped
 from review.persistence._io import atomic_write_json
 
 _logger = logging.getLogger("review")
@@ -127,10 +128,11 @@ def fingerprints_for_data_dir(data_dir: Path) -> dict[str, str]:
 
 def load_overrides(data_dir: Path) -> dict[tuple[str, str, str, str], str]:
     """The include-map of *data_dir* (see :func:`_read_overrides`); ``{}`` when there is none or it cannot be read."""
-    return _read_overrides(data_dir) or {}
+    read = _read_overrides(data_dir)
+    return read[0] if read else {}
 
 
-def _read_overrides(data_dir: Path) -> dict[tuple[str, str, str, str], str] | None:
+def _read_overrides(data_dir: Path) -> tuple[dict[tuple[str, str, str, str], str], int, int] | None:
     """Read ``<data_dir>/cell_overrides.json`` into a ``CellKey.as_tuple()``
     keyed include-map, applying the same staleness/legacy rules
     :func:`load_from_data_dir` does — extracted as a pure function (no
@@ -138,13 +140,13 @@ def _read_overrides(data_dir: Path) -> dict[tuple[str, str, str, str], str] | No
     can call directly on a plain path, rather than driving a four-attribute
     app stub to exercise the same logic.
 
-    Returns ``{}`` on a missing or empty file — the caller decides
-    whether that means "nothing to load" or "don't touch existing state" —
-    and ``None`` on a file that is there and cannot be read.
+    Returns ``(include-map, unusable rows, rows)``. The map is empty on a missing or empty file — the caller decides
+    whether that means "nothing to load" or "don't touch existing state". ``None`` on a file that is there and cannot
+    be read. A row dropped for a stale fingerprint is not counted as unusable: it names cells that no longer exist.
     """
     path = Path(data_dir) / "cell_overrides.json"
     if not path.exists():
-        return {}
+        return {}, 0, 0
     try:
         with open(path, "r", encoding="utf-8-sig") as fh:
             data = json.load(fh)
@@ -166,8 +168,10 @@ def _read_overrides(data_dir: Path) -> dict[tuple[str, str, str, str], str] | No
     dropped_stale = 0
     legacy_unfingerprinted = 0
     unverifiable = 0
+    unusable = 0
     for entry in overrides:
-        if not isinstance(entry, dict):
+        if not isinstance(entry, dict) or any(entry.get(k, "") is None for k in ("well", "fov", "tp", "nucleus_id")):
+            unusable += 1
             continue
         well = str(entry.get("well", "")).strip()
         fov = str(entry.get("fov", "")).strip()
@@ -175,7 +179,9 @@ def _read_overrides(data_dir: Path) -> dict[tuple[str, str, str, str], str] | No
         nid = str(entry.get("nucleus_id", "")).strip()
         inc = str(entry.get("included", "1")).strip() or "1"
         stored_fp = str(entry.get("seg_fp", "")).strip()
-        if not (well and fov and tp and nid):
+        # Anything but the two verdicts would be read as "excluded" (``data/curation``), whatever it meant.
+        if not (well and fov and tp and nid) or inc not in ("0", "1"):
+            unusable += 1
             continue
         if stored_fp:
             current_fp = fingerprints.get(well, "")
@@ -235,20 +241,25 @@ def _read_overrides(data_dir: Path) -> dict[tuple[str, str, str, str], str] | No
             "this data directory; they were kept unverified.",
             unverifiable,
         )
-    return new_map
+    if unusable:
+        _logger.warning("cell_overrides: %d of %d row(s) could not be used and were skipped", unusable, len(overrides))
+    return new_map, unusable, len(overrides)
 
 
-def load_from_data_dir(ctx) -> bool:
-    """Hydrate the override map. ``False`` when the file is there and cannot be read."""
+def load_from_data_dir(ctx) -> bool | Dropped:
+    """Hydrate the override map. ``False`` when the file is there and cannot be read; how many rows could not be used
+    when some could not."""
     data_dir = ctx.state.dataset.data_dir
     if not data_dir:
         return True
-    new_map = _read_overrides(data_dir)
-    if new_map is None:
+    read = _read_overrides(data_dir)
+    if read is None:
         return False
+    new_map, unusable, total = read
+    said = Dropped(unusable, total) if unusable else True
     if not new_map:
         # Refuse to wipe a populated in-memory state with a no-op load.
-        return True
+        return said
     ctx.runtime.review.included_overrides.clear()
     ctx.runtime.review.included_overrides.update(new_map)
     # Bump the include-map version so Review Image recomputes; skipped when
@@ -256,4 +267,4 @@ def load_from_data_dir(ctx) -> bool:
     _review_image = ctx.state.feature_slice("review_image")
     if _review_image is not None:
         _review_image.override_version += 1
-    return True
+    return said

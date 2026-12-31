@@ -1542,3 +1542,170 @@ def test_a_refused_save_after_an_earlier_one_was_left_behind_is_judged_on_its_ow
     window._persistence.save("line_order")
 
     assert said == [_READS_AGAIN], said
+
+
+# ── One bad record, or value, inside a readable file ─────────────────────────
+
+
+def _override(nid, **changes):
+    return {"well": "A01", "fov": "1", "tp": "48", "nucleus_id": str(nid), "included": "0", "seg_fp": "", **changes}
+
+
+def test_an_override_that_cannot_be_used_is_counted_and_the_others_apply(shell, tmp_path):
+    ctx, _window, said = shell
+    root = build_mini_dataset(tmp_path / "mini")
+    with zipfile.ZipFile(root / "A01_out.zip", "w"):
+        pass
+    bad = ["row", _override(3, well=""), _override(4, fov=None), _override(5, included=None),
+           _override(6, included="yes"), _override(7, included=True), _override(8, nucleus_id="")]
+    # A row of an earlier segmentation is left out on purpose, and one for a well not loaded here is kept: neither counts.
+    ignored = [_override(9, seg_fp="1"), _override(1, well="H12")]
+    _write(root, {"cell_overrides.json": {"version": 2, "overrides": [_override(1), _override(2, included=0), *bad, *ignored]}})
+
+    load_controller.load_directory(ctx, root)
+
+    assert said[-1] == "Loaded with 1 item(s) missing: cell overrides: 7 of 11 records unreadable", said[-1]
+    assert sorted((well, nid, val) for (well, _f, _t, nid), val in ctx.runtime.review.included_overrides.items()) == [
+        ("A01", "1", "0"), ("A01", "2", "0"), ("H12", "1", "0")]
+    assert _left_out(ctx.state.repo.rows("A01"), "Curation_Pass") == 2, "an unusable row excluded its cell"
+
+
+def test_a_file_whose_every_override_is_unusable_says_so(shell, tmp_path):
+    ctx, _window, said = shell
+    root = build_mini_dataset(tmp_path / "mini")
+    _write(root, {"cell_overrides.json": {"version": 2, "overrides": [_override(1, included="maybe")]}})
+
+    load_controller.load_directory(ctx, root)
+
+    assert said[-1] == "Loaded with 1 item(s) missing: cell overrides: 1 of 1 record unreadable", said[-1]
+
+
+_CELL = ["A01", "1", "24", "1"]
+
+
+def test_saved_cell_sets_and_cells_that_cannot_be_used_are_counted(shell, tmp_path):
+    ctx, _window, said = shell
+    root = build_mini_dataset(tmp_path / "mini")
+    good = {"name": "good", "cells": [_CELL, ["A01", "1", "24", 2], ["A01"], 5, "abcd", ["A01", "1", None, "3"]]}
+    bad = ["row", {"cells": [_CELL]}, {"name": "c", "cells": 5}, {"name": 3}, {"name": "f", "cells": [], "fingerprints": [1]}]
+    _write(root, {"cell_sets.json": {"version": 1, "exclude": "good", "highlight": None, "sets": [good, *bad]}})
+
+    load_controller.load_directory(ctx, root)
+
+    assert said[-1] == ("Loaded with 2 item(s) missing: saved cells: 5 of 6 sets unreadable; "
+                        "saved cells: 4 of 6 cells unreadable"), said[-1]
+    (only,) = ctx.state.cell_sets.sets
+    assert (only.name, sorted(only.cells), ctx.state.cell_sets.exclude) == (
+        "good", [("A01", "1", "24", "1"), ("A01", "1", "24", "2")], "good")
+
+
+def test_a_left_out_set_that_is_not_there_is_named(shell, tmp_path):
+    ctx, _window, said = shell
+    root = build_mini_dataset(tmp_path / "mini")
+    _write(root, {"cell_sets.json": {"version": 1, "exclude": "gone", "highlight": "also gone",
+                                     "sets": [{"name": "good", "cells": [_CELL]}, 7]}})
+
+    load_controller.load_directory(ctx, root)
+
+    assert said[-1] == ("Loaded with 2 item(s) missing: which saved cells are left out and which saved cells are "
+                        "highlighted; saved cells: 1 of 2 sets unreadable"), said[-1]
+
+
+def test_field_exclusions_and_triage_decisions_that_cannot_be_used_are_counted_together(shell, tmp_path):
+    ctx, _window, said = shell
+    root = build_mini_dataset(tmp_path / "mini")
+    exclusion = {"well": "A01", "fov": "1", "timepoint": "0h", "reason": "debris", "at": ""}
+    _write(root, {_DOC: {
+        "field_exclusions": [exclusion, "junk", {"fov": "1"}, {**exclusion, "well": "H12"}],
+        "triage_decisions": {"a": {"state": "accepted"}, "b": {"state": "open"}, "c": 5},
+    }})
+
+    load_controller.load_directory(ctx, root)
+
+    assert said[-1] == ("Loaded with 2 item(s) missing: field exclusions: 2 of 4 records unreadable; "
+                        "triage decisions: 2 of 3 records unreadable"), said[-1]
+    assert sorted(well for well, _f, _t in ctx.state.dataset.field_exclusions) == ["A01", "H12"]
+    assert list(ctx.state.dataset.triage_decisions) == ["a"]
+    assert _cells_excluded_by_field(ctx) == CELLS_PER_TP
+
+
+@pytest.mark.parametrize("key, wrong", [
+    ("min_area", "large"), ("max_area", "5"), ("min_area", True), ("min_solidity", -1), ("max_region_area", [1]),
+    ("min_circularity", float("nan")), ("max_circularity", {}), ("focus_min", "0.1"), ("enabled", "false"),
+    ("max_area", float("inf")),
+    ("exclude_border_cells", 1), ("exclude_flagged_fields", None), ("exclude_soft_cells", "no"),
+    ("exclude_soft_nanowells", 0), ("nanowell_focus_fraction", "0.5"), ("nanowell_focus_fraction", 7),
+    ("population", "1"), ("population", 1.5), ("size_unit", 5), ("size_classes", "big")])
+def test_a_threshold_of_the_wrong_type_is_named_and_left_unset(shell, tmp_path, key, wrong):
+    ctx, _window, said = shell
+    root = build_mini_dataset(tmp_path / "mini")
+    _write(root, {_DOC: {"qc_params": {key: wrong}}})
+    load_controller.load_directory(ctx, root)
+    unset = qc_params.QCParams.from_dict({})
+    total = 1
+
+    assert said[-1] == f"Loaded with 1 item(s) missing: QC thresholds: 1 of {total} value unreadable", said[-1]
+    got = getattr(ctx.state.qc.params, key)
+    assert got == (True if key == "exclude_border_cells" else getattr(unset, key)), got
+    assert json.loads((root / _DOC).read_text())["qc_params"].keys() == {key}
+
+
+def test_the_good_thresholds_beside_a_bad_one_are_in_force(shell, tmp_path):
+    ctx, _window, said = shell
+    root = build_mini_dataset(tmp_path / "mini")
+    saved = {"enabled": True, "min_area": "large", "max_area": 1e6, "min_solidity": 0, "newer_key": "x",
+             "size_classes": [7, {"label": "DC", "min_area": "350", "max_area": 1200}]}
+    _write(root, {_DOC: {"qc_params": saved}})
+
+    load_controller.load_directory(ctx, root)
+
+    assert said[-1] == "Loaded with 1 item(s) missing: QC thresholds: 3 of 8 values unreadable", said[-1]
+    params = ctx.state.qc.params
+    assert (params.enabled, params.min_area, params.max_area, params.min_solidity) == (True, None, 1e6, None)
+    assert [(c.label, c.min_area, c.max_area) for c in params.size_classes.classes] == [("", None, None), ("DC", None, 1200.0)]
+
+
+def test_files_with_nothing_dropped_say_nothing(shell, tmp_path):
+    ctx, _window, said = shell
+    root = _curated(tmp_path / "x")
+    doc = json.loads((root / _DOC).read_text())
+    doc["qc_params"] = {**qc_params.QCParams(enabled=True, min_area=1.0, population=1).to_dict(),
+                        "size_classes": [{"label": "T", "min_area": 80, "max_area": None, "unit": "µm³"}]}
+    _write(root, {_DOC: doc})
+
+    load_controller.load_directory(ctx, root)
+
+    assert said[-1] == f"Loaded 4 well(s) — {root}", said[-1]
+
+
+def test_a_saved_view_from_a_version_that_cannot_be_brought_up_is_named(shell, tmp_path):
+    ctx, _window, said = shell
+    root = build_mini_dataset(tmp_path / "mini")
+    _write(root, {_DOC: {"view_state": {"schema_version": 999}}})
+
+    load_controller.load_directory(ctx, root)
+
+    assert said[-1] == "Loaded with 1 item(s) missing: saved view", said[-1]
+
+
+@pytest.mark.parametrize("key, name", [("cell_gating", "gates and ON cutoffs"), ("sample_definitions", "sample definitions"),
+                                       ("variables", "sample variables")])
+def test_a_saved_block_of_the_wrong_type_in_the_run_record_is_named(shell, tmp_path, key, name):
+    ctx, _window, said = shell
+    root = build_mini_dataset(tmp_path / "mini")
+    _write(root, {"pipeline_info.json": {**json.loads((root / "pipeline_info.json").read_text()), key: 5}})
+
+    load_controller.load_directory(ctx, root)
+
+    assert said[-1] == f"Loaded with 1 item(s) missing: {name}", said[-1]
+
+
+def test_entries_of_the_run_record_of_the_wrong_type_are_named_in_one_item(shell, tmp_path):
+    ctx, _window, said = shell
+    root = build_mini_dataset(tmp_path / "mini")
+    info = json.loads((root / "pipeline_info.json").read_text())
+    _write(root, {"pipeline_info.json": {**info, "run_check": [1], "shape_features": "area", "tracking": None}})
+
+    load_controller.load_directory(ctx, root)
+
+    assert said[-1] == "Loaded with 1 item(s) missing: pipeline_info.json entries run_check, shape_features", said[-1]

@@ -2657,6 +2657,7 @@ def _select(ctx, site, *, in_popout: bool = False) -> None:
     if site is None and not st.selected_sites:
         return                                   # empty space with nothing selected: nothing changes, nothing redrawn
     st.selected_sites = [] if site is None else [[str(site[0]), int(site[1]), int(site[2])]]
+    st.site_asked = tuple(st.selected_sites[0]) if st.selected_sites else None
     if site is not None and not in_popout:
         show_selected_in_popout(ctx)
     selection_changed(ctx)
@@ -2778,6 +2779,7 @@ def nw_on_dataset_loaded(ctx) -> None:
         return
     st.request += 1                                      # any load still running is for the old dataset
     st.reset_data()
+    st.site_asked = None
     st.computing = False
     st.hits = None
     st.config_for = None

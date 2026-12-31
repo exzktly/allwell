@@ -199,7 +199,7 @@ def test_a_picked_cell_is_the_inspector_s_detail_tab_and_picking_another_updates
     assert insp.tabWidget("detail") is None
 
 
-def test_a_focus_moved_while_scatter_is_off_screen_drops_the_cell_it_no_longer_rings(qtbot, plate_ctx, monkeypatch):
+def test_scatter_gets_its_cell_back_only_while_it_is_the_one_the_plot_rings(qtbot, plate_ctx, monkeypatch):
     from dataclasses import replace
 
     from review.core import inspector_service as svc
@@ -208,25 +208,46 @@ def test_a_focus_moved_while_scatter_is_off_screen_drops_the_cell_it_no_longer_r
 
     leaf = {"name": "Scatter Plot"}
     monkeypatch.setattr(svc, "current_leaf", lambda _ctx: leaf["name"])
+
+    def visit(name):
+        leaf["name"] = name
+        svc.sync(plate_ctx)
+
     viewer = _open(qtbot, plate_ctx, "A01", 2)
-    a = viewer.address
+    insp, a = svc.inspector(plate_ctx), viewer.address
     held = FocusedCell(well=a.well, fov=a.fov, tp=a.tp, nucleus_id=a.nucleus_id)
-    leaf["name"] = "Line Graphs"
-    set_focused_cell(plate_ctx, None)
-    assert svc.remembered_pick(plate_ctx, "Scatter Plot") is None
-    for moved in (replace(held, nucleus_id=a.nucleus_id + 1), replace(held, well="A02")):
-        leaf["name"] = "Scatter Plot"
-        _open(qtbot, plate_ctx, "A01", 2)
-        leaf["name"] = "Line Graphs"
+    for moved in (None, replace(held, nucleus_id=a.nucleus_id + 1), replace(held, well="A02"), replace(held, tp="99h"),
+                  replace(held, fov="F099")):
+        visit("Line Graphs")
         set_focused_cell(plate_ctx, moved)
-        assert svc.remembered_pick(plate_ctx, "Scatter Plot") is None, moved
-    leaf["name"] = "Scatter Plot"
-    _open(qtbot, plate_ctx, "A01", 2)
-    set_focused_cell(plate_ctx, replace(held, nucleus_id=a.nucleus_id + 1))     # moved with the page on screen
-    assert svc.remembered_pick(plate_ctx, "Scatter Plot") is viewer
-    leaf["name"] = "Line Graphs"
-    set_focused_cell(plate_ctx, held)                                           # back on the cell the viewer shows
-    assert svc.remembered_pick(plate_ctx, "Scatter Plot") is viewer
+        visit("Scatter Plot")
+        assert insp.tabWidget("detail") is None and svc.remembered_pick(plate_ctx, "Scatter Plot") is None, moved
+        set_focused_cell(plate_ctx, held)                       # back on the cell: the plot rings it again
+        told = []
+        svc.add_listener(told.append)
+        try:
+            set_focused_cell(plate_ctx, None)
+            set_focused_cell(plate_ctx, held)
+        finally:
+            svc._listeners.remove(told.append)
+        assert told == [plate_ctx, plate_ctx], "the Detail button is not told"
+        visit("Line Graphs")
+        visit("Scatter Plot")
+        assert insp.tabWidget("detail") is viewer, moved
+
+
+def test_a_click_with_no_cell_to_show_is_not_given_back(qtbot, plate_ctx, monkeypatch):
+    from review.core import inspector_service as svc
+    from review.core.cell_focus import set_focused_cell
+    from review.core.focus_state import FocusedCell
+    from review.features.scatter.cell_viewer_view import open_scatter_cell_viewer
+
+    monkeypatch.setattr(svc, "current_leaf", lambda _ctx: "Scatter Plot")
+    open_scatter_cell_viewer(plate_ctx, "A01", "", "1", 10_000)
+    viewer = plate_ctx.runtime.scatter.cell_viewer
+    assert viewer.address is None and svc.inspector(plate_ctx).tabWidget("detail") is viewer     # it says why
+    set_focused_cell(plate_ctx, FocusedCell(well="A01", fov="F001", tp="0h", nucleus_id=1))
+    assert svc.remembered_pick(plate_ctx, "Scatter Plot") is None
 
 
 def test_the_mode_set_while_scatter_is_off_screen_drops_the_other_mode_s_pick(qtbot, tmp_path, monkeypatch):

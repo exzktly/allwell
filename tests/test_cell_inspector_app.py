@@ -976,6 +976,34 @@ def test_a_focus_while_the_card_is_not_on_the_detail_tab_reads_nothing(world):
     assert card.st.request == request and card.cell == CELL
 
 
+def test_the_card_given_back_to_its_page_shows_the_cell_focused_meanwhile(world, monkeypatch):
+    from review.core import inspector_service as svc
+    from review.core.cell_focus import set_focused_cell
+
+    ctx, leaf = world.ctx, {"name": "Scatter Plot"}
+    monkeypatch.setattr(svc, "current_leaf", lambda _ctx: leaf["name"])
+
+    def visit(name):
+        leaf["name"] = name
+        svc.sync(ctx)
+
+    visit("Scatter Plot")
+    card, insp = _open(world), svc.inspector(ctx)
+    other = FocusedCell(well="A01", fov="F001", tp="0", nucleus_id=2)
+    visit("Segmentation")
+    set_focused_cell(ctx, other)
+    world.qtbot.wait(50)
+    assert card.cell == CELL                                                 # off the tab: nothing is read
+    visit("Scatter Plot")
+    assert insp.tabWidget("detail") is card and svc.open_tab(ctx, "detail")
+    _until(world, lambda: "Cell 2" in _texts(card), "the cell focused elsewhere was drawn")
+    assert card.cell == other
+    visit("Segmentation")
+    set_focused_cell(ctx, None)
+    visit("Scatter Plot")
+    assert insp.tabWidget("detail") is None                                  # no cell is focused, so none is shown
+
+
 def test_a_new_dataset_clears_the_card_takes_it_off_detail_and_refills_its_channels(world):
     card = _open(world)
     world.ctx.state.channel.fluor_channels = ["mcherry"]

@@ -198,6 +198,7 @@ def build_tracking_tab(ctx, parent: QWidget) -> None:
     # The page's own area, never its band: phone layout lends the band to its Controls sheet, which hides it while the
     # page is on screen, and judged by the band the page would skip every read a selection asked for.
     reg.register("_tr_page_visible", plot_area.isVisible)
+    reg.register("_tr_page", plot_area)         # what the inspector tells this page by, whichever view is open
     trc.follow_app_focus(ctx)                   # a cell focused on another page follows its track here (one focus)
     refresh_controls()
     round_trip = reg.get_or_none("_tr_roundtrip")

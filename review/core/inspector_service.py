@@ -31,9 +31,15 @@ pane first (:func:`serve_widget`), so the inspector never shows one pane's
 options under the other pane's name.
 
 **A pick stays with its page.** A page change empties the tabs, so the host remembers, per page, the widget last given to
-:func:`show_detail` (held weakly) and lends it back when that page is served again. A widget belongs to one page, the last
-it was given for. :func:`clear_detail` forgets the entry of the page on screen, :func:`forget_page` a named page's,
-:func:`forget_detail` a widget's, and opening another dataset forgets them all and empties the tab.
+:func:`show_detail` (held weakly) and lends it back whenever that page is served and its Detail tab is empty: after a page
+change, and after the inspector (the phone's sheet) was closed. A widget belongs to one page, the last it was given for; one
+whose ``pick_is_current()`` says no is remembered but not lent. :func:`clear_detail` forgets the entry of the page on screen,
+:func:`forget_page` a named page's, :func:`forget_detail` a widget's, and opening another dataset forgets them all and empties
+the tab.
+
+**Only a click on a page opens the inspector, changes its tab or moves Split View's focus.** An owner that follows a change
+made elsewhere (its page shown again, a collection landing) calls :func:`show_detail` with ``reveal=False``, or
+:func:`file_detail` when its page is off screen, and neither does any of the three.
 
 The window's host object is registered in Review's widget registry under
 :data:`KEY`, the way the phone's rail drawer is, so nothing here is an
@@ -147,6 +153,7 @@ class InspectorHost(QObject):
         #: ``{page: (weakref of the widget on its Detail tab, fill)}``: what :func:`show_detail` was last given there.
         self.picks: dict[str, tuple[weakref.ref, bool]] = {}
         ctx.bus.dataset_loaded.connect(self._forget_picks)
+        ctx.bus.focused_cell_changed.connect(self._focus_moved)   # a pick may be current no more, or again
         self._listener = self._on_layout
         phone_layout.add_listener(self._listener)
         self.destroyed.connect(lambda *_: phone_layout.remove_listener(self._listener))
@@ -155,6 +162,9 @@ class InspectorHost(QObject):
         """Another dataset: nothing picked in the last one is kept, on show or not."""
         self.picks.clear()
         self.inspector.setTabWidget("detail", None)
+        _notify(self._ctx)
+
+    def _focus_moved(self, *_args) -> None:
         _notify(self._ctx)
 
     def _on_layout(self, _on: bool) -> None:
@@ -246,6 +256,31 @@ def serve_widget(ctx, widget: QWidget | None) -> None:
         split_view.focus_split(ctx, top)
 
 
+def _page_of(ctx, anchor: QWidget | None) -> str | None:
+    """The page *anchor* is on: the page on screen, or in Split View its pane's; ``None`` when it is not on screen."""
+    if anchor is None:
+        return current_leaf(ctx)
+    if not anchor.isVisible():
+        return None
+    if ctx.runtime.split.active:
+        from review.core import split_view, tab_controller
+        top = split_view._resolve_focused_pane(ctx, anchor)
+        if top:
+            return tab_controller._resolve_leaf(ctx, top)
+    return current_leaf(ctx)
+
+
+def serves(ctx, anchor: QWidget | None) -> bool:
+    """Whether *anchor* is on screen, on the page the inspector serves (not the unfocused pane's of Split View)."""
+    return _page_of(ctx, anchor) == current_leaf(ctx)
+
+
+def pick_beside(ctx, anchor: QWidget | None) -> QWidget | None:
+    """The pick remembered for the page *anchor* is on; ``None`` when that page has none or is not on screen."""
+    page = _page_of(ctx, anchor)
+    return remembered_pick(ctx, page) if page is not None else None
+
+
 def _fill_roots(ctx, h: InspectorHost) -> None:
     """Give the inspector the first pages of the page on screen."""
     leaf = current_leaf(ctx)
@@ -258,7 +293,8 @@ def _fill_roots(ctx, h: InspectorHost) -> None:
             if key != "data" or not _on_phone(h):
                 insp.setTabWidget(key, None)
         h.leaf = leaf
-        _lend_pick(h, leaf)
+    if insp.tabWidget("detail") is None:
+        _lend_pick(h, leaf)               # also on the same page, once the inspector was closed and gave everything back
     insp.setTitle(leaf)
     for finder in list(_root_finders):
         try:
@@ -275,10 +311,14 @@ def _fill_roots(ctx, h: InspectorHost) -> None:
 
 
 def _picked(h: InspectorHost, leaf: str) -> tuple[QWidget | None, bool]:
-    """``(widget, fill)`` remembered for page *leaf*; no widget when there is none or it no longer exists."""
+    """``(widget, fill)`` remembered for page *leaf*; no widget when there is none, it no longer exists, or it says that what
+    it shows is not what its page marks (``pick_is_current()``, which a widget may define)."""
     ref, filled = h.picks.get(leaf, (None, False))
     widget = ref() if ref is not None else None
-    return (widget if widget is not None and shiboken6.isValid(widget) else None), filled
+    if widget is None or not shiboken6.isValid(widget):
+        return None, filled
+    current = getattr(widget, "pick_is_current", None)
+    return (widget if current is None or current() else None), filled
 
 
 def _lend_pick(h: InspectorHost, leaf: str) -> None:
@@ -306,9 +346,13 @@ def remembered_pick(ctx, leaf: str) -> QWidget | None:
 
 
 def file_detail(ctx, leaf: str, widget: QWidget) -> None:
-    """Make *widget* page *leaf*'s pick without showing it: for an owner whose page is off screen, which may not take the
-    Detail tab of the page that is."""
-    _record_pick(host(ctx), leaf, widget, False)
+    """Make *widget* page *leaf*'s pick, for an owner whose page is off screen. It goes on the Detail tab now only when the
+    inspector is still filled from *leaf* (the whole Review pane is hidden, and no page change will follow its return)."""
+    h = host(ctx)
+    _record_pick(h, leaf, widget, False)
+    if h.leaf == leaf == current_leaf(ctx):
+        h.inspector.setTabWidget("detail", widget)
+    _notify(ctx)
 
 
 def forget_page(ctx, leaf: str) -> None:
@@ -669,11 +713,16 @@ def show_detail(ctx, widget: QWidget, title: str, *, anchor: QWidget | None = No
     Detail tab's without the inspector being opened or brought to that tab:
     for an owner redrawing the thing already picked, which must not re-open an
     inspector the user closed."""
-    if not reveal and anchor is not None and not anchor.isVisible():
+    if not reveal and not serves(ctx, anchor):
         # A redraw of a page no longer on screen — a worker's crops arriving after the user moved on — leaves the
-        # Detail tab to the page that is (#1385 review row A3: it took over another page's Detail).
+        # Detail tab to the page that is (#1385 review row A3: it took over another page's Detail). One of Split View's
+        # other pane is kept for that pane, whose turn comes when the user focuses it.
+        page = _page_of(ctx, anchor)
+        if page is not None:
+            _record_pick(host(ctx), page, widget, fill)
         return False
-    serve_widget(ctx, anchor)
+    if reveal:
+        serve_widget(ctx, anchor)
     h = host(ctx)
     _fill_roots(ctx, h)
     insp = h.inspector
@@ -695,6 +744,10 @@ def clear_detail(ctx) -> None:
     if not ctx.widgets.has(KEY):
         return
     host(ctx).picks.pop(current_leaf(ctx), None)
+    _empty_detail(ctx)
+
+
+def _empty_detail(ctx) -> None:
     insp = inspector(ctx)
     was_on = insp.currentTab() == "detail"
     insp.setTabWidget("detail", None)
@@ -711,7 +764,7 @@ def forget_detail(ctx, widget: QWidget) -> None:
     h = host(ctx)
     _drop_picks_of(h, widget)
     if h.inspector.tabWidget("detail") is widget:
-        clear_detail(ctx)
+        _empty_detail(ctx)
 
 
 def sync_soon(ctx) -> None:

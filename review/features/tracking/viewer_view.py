@@ -1660,11 +1660,11 @@ class TrackViewer(QWidget):
             return
         from review.core import inspector_service
 
-        visible = self.ctx.widgets.get_or_none("_tr_page_visible")
-        if callable(visible) and not visible():           # the Detail tab on screen is another page's
+        page = self.ctx.widgets.get_or_none("_tr_page")
+        if inspector_service.serves(self.ctx, page):
+            inspector_service.show_detail(self.ctx, self, "Track", anchor=page)
+        else:                                             # the Detail tab on screen is another page's
             inspector_service.file_detail(self.ctx, "Tracking", self)
-            return
-        inspector_service.show_detail(self.ctx, self, "Track", anchor=self.ctx.widgets.get_or_none("_tr_card"))
 
 
 class TrackViewerWindow(QDialog):

@@ -90,8 +90,8 @@ def exclusion_is_on(ctx) -> bool:
     freshly seeded value give the same answer here, and reading the state
     directly cannot disagree with the accessor about it.
     """
-    qc = getattr(ctx.state, "qc", None)
-    params = getattr(qc, "params", None)
+    qc = ctx.state.qc
+    params = qc.params
     return bool(getattr(params, "exclude_flagged_fields", False))
 
 
@@ -99,7 +99,7 @@ def field_quality_block(ctx) -> dict | None:
     """The ``field_quality`` block for the loaded dataset, or ``None``."""
     from pipeline.field_quality import FIELD_QUALITY_BLOCK
 
-    info = getattr(ctx.state.dataset, "pipeline_info", None) or {}
+    info = ctx.state.dataset.pipeline_info or {}
     block = info.get(FIELD_QUALITY_BLOCK)
     return block if isinstance(block, dict) else None
 
@@ -165,7 +165,7 @@ def untrusted_wells(ctx) -> list[str]:
     derivation is a second chance to disagree with the one the rest of the app
     reads.
     """
-    integrity = getattr(ctx.state.dataset, "fov_integrity", None) or {}
+    integrity = ctx.state.dataset.fov_integrity or {}
     return sorted(w for w, verdict in integrity.items() if not verdict)
 
 

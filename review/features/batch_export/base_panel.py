@@ -1311,21 +1311,6 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
             widest += _CHECKBOX_INDICATOR_W
         return max(_FIELD_LABEL_W, widest + _LABEL_PADDING_W)
 
-    def _axes_label_w_ceiling(self) -> int:
-        """The widest this column has any business being.
-
-        Paired with :meth:`_axes_label_w` because a lower bound alone is
-        satisfied by any number: a column nine thousand pixels wide clips
-        nothing and pushes every min/max field off the screen, which is the
-        same failure from the other side. Stated here so the guard can hold
-        both ends rather than re-deriving one of them.
-        """
-        metrics = self.fontMetrics()
-        widest = max((metrics.horizontalAdvance(p.label) for p in self._PANELS),
-                     default=0)
-        return max(_FIELD_LABEL_W,
-                   widest + _CHECKBOX_INDICATOR_W + 2 * _LABEL_PADDING_W)
-
     def _build_panel_rows(self, layout: QVBoxLayout) -> None:
         """One row per panel this mode declares. See ``_build_axes_rows``."""
         #: ``{panel key: (include checkbox, min edit, max edit, scale combo)}``, the widgets of each row's controls.
@@ -3121,7 +3106,7 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
         for _ax_time in (ax_mean, ax_frac, ax_n):
             _ax_time.set_xlabel(_time_lbl, fontsize=theme.PlotType.small, labelpad=5)
             apply_time_rescale(_ax_time, _time_rescale)
-        # Same rule as the on-tab figures (``barplot.renderer._set_frac_ylim``,
+        # Same rule as the on-tab figures (``barplot.renderer.clamp_fraction_axis``,
         # ``lineplot.controller``): a raw fraction is bounded so the clamp is a
         # good default, but under fold change the field is a ratio or a
         # difference and the clamp silently clips the effect out of the panel.

@@ -166,7 +166,7 @@ def scratch_context(ctx, cache: dict, *, populations=None):
 
     dataset = _Overlay(ctx.state.dataset, cache=cache)
     replaced = {}
-    stats = getattr(ctx.state, "stats_cache", None)
+    stats = ctx.state.stats_cache
     if populations is not None and stats is not None:
         replaced["stats_cache"] = _Overlay(stats, populations=populations)
     scratch_state = _Overlay(ctx.state, dataset=dataset, **replaced)
@@ -186,11 +186,11 @@ def narrow_rows(ctx, label: str, want: Iterable[str] | None) -> pd.DataFrame:
     from review.data.parquet_cache import cached_column_names, read_cached
 
     dataset = ctx.state.dataset
-    cache = getattr(dataset, "cache", None)
+    cache = dataset.cache
     held = cache.get(label) if cache is not None else None
     if held is not None:
         return held
-    path = (getattr(dataset, "well_paths", None) or {}).get(label)
+    path = (dataset.well_paths or {}).get(label)
     if want is None or path is None:
         return get_rows(ctx, label)
     verdicts = verdict_columns(ctx, label)
@@ -222,11 +222,11 @@ def well_column_names(ctx, label: str) -> set[str]:
     from review.data.parquet_cache import cached_column_names
 
     dataset = ctx.state.dataset
-    cache = getattr(dataset, "cache", None)
+    cache = dataset.cache
     held = cache.get(label) if cache is not None else None
     if held is not None:
         return {str(c) for c in held.columns}
-    path = (getattr(dataset, "well_paths", None) or {}).get(label)
+    path = (dataset.well_paths or {}).get(label)
     if path is not None:
         names = cached_column_names(Path(path))
         if names is not None:

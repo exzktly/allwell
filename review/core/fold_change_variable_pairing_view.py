@@ -38,7 +38,7 @@ from ui import buttons
 
 
 def _vset(ctx):
-    return getattr(ctx.state.selection, "variables", None)
+    return ctx.state.selection.variables
 
 
 def addressable_member_refs(ctx, scope: str) -> dict:
@@ -66,7 +66,7 @@ def run_variable_pairing(ctx, scope: str, variable_id: str, value_id: str,
         _vset(ctx), _members.member_wells(ctx, scope),
         addressable_member_refs(ctx, scope),
         variable_id=variable_id, value_id=value_id, within=within)
-    current = dict(getattr(ctx.state.plot, "fc_control_map", {}) or {})
+    current = dict(ctx.state.plot.fc_control_map or {})
     set_fold_change_state(ctx, control_map=_vp.apply_pairing(current, pairing),
                           initiating_scope="")
     return pairing
@@ -160,7 +160,7 @@ def build_variable_pairing_row(ctx, scope: str, parent: QWidget) -> QWidget:
     def _refresh() -> None:
         # The sentence describes one press of Pair. Once the mapping has been
         # edited since, it describes a table that is no longer on screen.
-        current = dict(getattr(ctx.state.plot, "fc_control_map", {}) or {})
+        current = dict(ctx.state.plot.fc_control_map or {})
         if built.get("written") is not None and current != built["written"]:
             built["written"] = None
             result.setVisible(False)
@@ -191,7 +191,7 @@ def build_variable_pairing_row(ctx, scope: str, parent: QWidget) -> QWidget:
             return
         within = [vid for vid, check in checks.items() if check.isChecked()]
         pairing = run_variable_pairing(ctx, scope, variable_id, value_id, within)
-        built["written"] = dict(getattr(ctx.state.plot, "fc_control_map", {}) or {})
+        built["written"] = dict(ctx.state.plot.fc_control_map or {})
         result.setText(_vp.summary_text(pairing))
         result.setVisible(True)
 

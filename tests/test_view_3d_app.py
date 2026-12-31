@@ -107,7 +107,7 @@ def test_the_3d_view_opens_from_segmentation_follows_the_focused_cell_and_closes
 
     # Another channel picked in the window, then the page's Stage changed: each reads the field again in the window's channel and
     # keeps the angle turned to; pressing the button opens the field again, in the page's channel, at the default angle.
-    from review.features.image_browser.review_image.renderer import set_review_image_source
+    from review.features.image_browser.review_image.display_view import set_review_image_source
 
     uploads = _spy_uploads(win.canvas, monkeypatch)
     other = next(name for name in (win.channel_combo.itemText(i) for i in range(win.channel_combo.count())) if name != "gfp")

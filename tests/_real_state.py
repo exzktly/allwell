@@ -6,8 +6,13 @@ attribute fails on it. The real object declares every field the application decl
 
 from __future__ import annotations
 
+import dataclasses
+from types import SimpleNamespace
+
 from pipeline.cli_args import build_parser
 from review.core.app_runtime import AppRuntime
+from review.core.app_state import _FEATURE_STATE_OWNERS, AppState
+from review.viewer_context import ViewerContext
 
 
 def real(cls, **fields):
@@ -46,3 +51,21 @@ def pipeline_args(**flags):
             raise AttributeError(f"the pipeline's parser declares no {name!r}")
         setattr(args, name, value)
     return args
+
+
+def app_state(**slices) -> AppState:
+    """The app's ``AppState`` as it is constructed, with the given slices in place of its own. A core field or a
+    feature's slice may be named; anything else is refused."""
+    made = AppState()
+    for name, value in slices.items():
+        if name not in AppState.__dataclass_fields__ and name not in _FEATURE_STATE_OWNERS and name != "feature_slice":
+            raise AttributeError(f"AppState declares no {name!r}")
+        setattr(made, name, value)
+    return made
+
+
+def viewer_ctx(**parts) -> SimpleNamespace:
+    """A stand-in context holding every collaborator ``ViewerContext`` declares (each ``None`` unless given), so a
+    test names only the ones it uses."""
+    declared = {f.name for f in dataclasses.fields(ViewerContext) if not f.name.startswith("_")} | {"window"}
+    return SimpleNamespace(**{**dict.fromkeys(declared), **parts})

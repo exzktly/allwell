@@ -32,8 +32,8 @@ from tests._repo_scan import parse_source
 #: have been blind to the very call site this rule exists for.
 _CALL_NAMES = {"render_bar_items", "_render_bar_items", "_bar_render_items"}
 
-#: The renderer's own module — the ``def`` lives there, not a call.
-_DEFINITION = "review/features/barplot/controller.py"
+#: The function's own module — the ``def`` lives there, not a call.
+_DEFINITION = "review/features/barplot/_bar_panels.py"
 
 
 def rel(path) -> str:
@@ -115,7 +115,7 @@ def test_the_guard_can_see_both_known_call_sites():
     is §7.5 #3 — the guard measuring nothing and reporting success. So the two
     call sites this rule exists for are named, and must be found."""
     expected = {
-        "review/features/barplot/renderer.py",
+        "review/features/barplot/_grouped_bars.py",
         "review/features/batch_export/bar_panel.py",
     }
     found: set[str] = set()
@@ -150,7 +150,7 @@ def test_the_guard_can_see_both_known_call_sites():
 #: and §7.6 #3 is the answer to that: ask what else the syntax tree can decide.
 _PER_CELL_RENDERERS = ("_draw_column_shapes", "draw_beeswarm", "draw_per_well_n_bars")
 
-_RENDERER_MODULE = "review/features/barplot/renderer.py"
+_PER_CELL_MODULE = "review/features/barplot/_per_cell_draw.py"
 
 
 def _is_apply_call(value: ast.AST) -> bool:
@@ -163,7 +163,7 @@ def _is_apply_call(value: ast.AST) -> bool:
 
 
 def test_each_per_cell_renderer_applies_the_colour_mode():
-    tree = parse_source((REPO_ROOT / _RENDERER_MODULE))
+    tree = parse_source((REPO_ROOT / _PER_CELL_MODULE))
     by_name = {
         node.name: node for node in ast.walk(tree)
         if isinstance(node, ast.FunctionDef)
@@ -171,7 +171,7 @@ def test_each_per_cell_renderer_applies_the_colour_mode():
     missing = []
     for name in _PER_CELL_RENDERERS:
         fn = by_name.get(name)
-        assert fn is not None, f"{name} is gone from {_RENDERER_MODULE} — update this guard"
+        assert fn is not None, f"{name} is gone from {_PER_CELL_MODULE} — update this guard"
         # The *binding*, not the call. ``apply_bar_color_mode`` returns a new
         # list and mutates nothing, so a bare expression statement calling it
         # is dead code that a "does the call appear?" check waves through —

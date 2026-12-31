@@ -21,6 +21,7 @@ pytest.importorskip("PySide6")
 from review.core.channel_state import ChannelState  # noqa: E402
 from review.features.scatter.collect import collect_scatter_agg_data  # noqa: E402
 from tests.test_scatter_agg_count_cutoff import _ctx as _agg_ctx, _well_df  # noqa: E402
+from tests._real_state import app_state, viewer_ctx
 
 SPOTS = "smFISH Spots (3-D)"
 VOLUME = {"handling": "volume", "planes_total": 5, "plane_indices": [0, 1, 2, 3, 4], "z_step_um": 0.5}
@@ -32,7 +33,7 @@ def _state_ctx(*, volume=True, smfish=("mcherry", "gfp"), spots3d=("mcherry",), 
                            fluor_channels=["mcherry", "gfp"], active_channel=active_channel, active_metric=active_metric)
     dataset = SimpleNamespace(pipeline_info={"z": dict(VOLUME)} if volume else {}, data_dir="x")
     cell_gating = SimpleNamespace(thresh_frac_on={}, fluor_gates={}, thresh_count_on={}, thresh_spots3d_on={})
-    return SimpleNamespace(state=SimpleNamespace(channel=channel, dataset=dataset, cell_gating=cell_gating))
+    return viewer_ctx(state=app_state(channel=channel, dataset=dataset, cell_gating=cell_gating))
 
 
 # ── the lists ────────────────────────────────────────────────────────────────────────────────────────────────────────

@@ -170,7 +170,7 @@ def apply_curation_to_cache(ctx, label: str | None = None, *, note_change: bool 
 def _curated_frame(ctx, label: str, *, held_only: bool) -> pd.DataFrame | None:
     """*label*'s frame: only if the row cache holds it when *held_only*, else read if need be."""
     if held_only:
-        repo = getattr(ctx.state, "repo", None)
+        repo = ctx.state.repo
         return repo.rows_or_none(label) if repo is not None else None
     try:
         return get_rows(ctx, label)

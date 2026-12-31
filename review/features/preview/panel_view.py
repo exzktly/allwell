@@ -56,7 +56,7 @@ _SWATCH_H = 18
 # imported by image_browser/controller; bind its review_image delegates lazily
 # so importing this module never imports image_browser (keeps it deletable).
 _RI_CTRL = "review.features.image_browser.review_image.controller"
-_RI_RENDER = "review.features.image_browser.review_image.renderer"
+_RI_RENDER = "review.features.image_browser.review_image.display_view"
 on_review_image_channel_selected = _lazy(_RI_CTRL, "on_review_image_channel_selected")
 on_review_image_move = _lazy(_RI_CTRL, "on_review_image_move")
 on_review_image_press = _lazy(_RI_CTRL, "on_review_image_press")
@@ -71,7 +71,7 @@ place_z_chip = _lazy(_RI_RENDER, "place_z_chip")
 # the whole callback web is ctx now, so the builder names no god-object).
 apply_review_image_cursor = _lazy(_RI_RENDER, "apply_review_image_cursor")
 review_image_auto_lut = _lazy(_RI_RENDER, "review_image_auto_lut")
-#: Read by the renderer too (``renderer.NONE_TO_PICK``), which this module does not import.
+#: Read by the renderer too (``display_view.NONE_TO_PICK``), which this module does not import.
 _NONE_TO_PICK = "none"
 review_image_zoom_fit = _lazy(_RI_RENDER, "review_image_zoom_fit")
 review_image_zoom_step = _lazy(_RI_RENDER, "review_image_zoom_step")

@@ -10,7 +10,7 @@ import pytest
 pytest.importorskip("PySide6")
 import numpy as np
 
-from review.features.image_browser.review_image.renderer import review_image_resolve_lut
+from review.features.image_browser.review_image.display_view import review_image_resolve_lut
 
 
 def _ctx(saved=None):
@@ -54,20 +54,20 @@ def _set_lut_ctx(saved=None):
 
 @pytest.mark.parametrize("low, high, expected", [(8, 22, (8.0, 22.0)), (5, None, (5.0, 30.0)), (None, 25, (0.0, 25.0))])
 def test_set_lut_applies_a_bound_left_open_from_the_data(monkeypatch, low, high, expected):
-    from review.features.image_browser.review_image import renderer
+    from review.features.image_browser.review_image import display_view
 
-    monkeypatch.setattr(renderer, "refresh_review_image_ctx", lambda c: None)
+    monkeypatch.setattr(display_view, "refresh_review_image_ctx", lambda c: None)
     ctx = _set_lut_ctx()
-    renderer.review_image_set_lut(ctx, low, high)
+    display_view.review_image_set_lut(ctx, low, high)
     assert ctx.state.image_view.lut_by_channel["gfp"] == expected
 
 
 def test_set_lut_refuses_a_range_whose_high_is_not_above_its_low(monkeypatch):
-    from review.features.image_browser.review_image import renderer
+    from review.features.image_browser.review_image import display_view
 
-    monkeypatch.setattr(renderer, "refresh_review_image_ctx", lambda c: None)
+    monkeypatch.setattr(display_view, "refresh_review_image_ctx", lambda c: None)
     ctx = _set_lut_ctx((1.0, 2.0))
-    renderer.review_image_set_lut(ctx, 20, 10)
+    display_view.review_image_set_lut(ctx, 20, 10)
     assert ctx.state.image_view.lut_by_channel["gfp"] == (1.0, 2.0)
 
 

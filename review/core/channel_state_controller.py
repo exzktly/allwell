@@ -200,6 +200,7 @@ def _recalculate_threshold(ctx) -> None:
     # Hydrate persisted gating params from pipeline_info.json.
     from review.persistence.cell_gating import load_from_pipeline_info
     load_from_pipeline_info(ctx)
+    # getattr: a context need not carry this runtime namespace (Tracking's agent page has only ``export``).
     cell_gating_rt = getattr(getattr(ctx, "runtime", None), "cell_gating", None)
     if cell_gating_rt is not None and cell_gating_rt.fluor_gate_edits is not None:
         ctx.features.call("cell_gating.load_cell_areas", ctx)
@@ -656,7 +657,7 @@ def set_active_metric(ctx, metric: str) -> None:
         channel.active_val_col = f"{channel.active_channel}_{channel.active_metric}"
     active_val_col = channel.active_val_col
     if not is_ratio_key(active_val_col) and not is_shape_column(active_val_col):
-        cache = getattr(ctx.state.dataset, "cache", {}) or {}
+        cache = ctx.state.dataset.cache or {}
         first_df = next(iter(cache.values()), None)
         if (
             first_df is not None
@@ -674,8 +675,7 @@ def set_active_metric(ctx, metric: str) -> None:
                 metric,
                 sorted(first_df.columns.tolist()),
             )
-            # Drop the per-well DataFrame cache (the ctx-native equivalent of
-            # ``app._invalidate_dataset_cache()`` — a bare ``cache.clear()``).
+            # Drop the per-well DataFrame cache.
             ctx.state.dataset.cache.clear()
     sync_metric_combos(ctx, metric)
     refresh_metric_combo_for_channel(ctx)
@@ -1117,7 +1117,7 @@ def channel_key_for_label(ctx, label: str) -> str:
     # included) BEFORE assuming a real channel — otherwise a ratio read in this
     # window is lossily lowercased into a bogus real-channel token like
     # ``"gfp/mcherry"`` (audit X5).
-    for r in getattr(channel, "ratio_metrics", None) or []:
+    for r in channel.ratio_metrics or []:
         if label == ratio_label_for(ctx, r):
             return r.key()
     # Otherwise assume a real channel and lowercase the label.
@@ -1163,14 +1163,11 @@ def stored_fluor_gates(ctx) -> dict[str, float]:
 def seg_channel_token_of(ctx) -> str:
     """The dataset's nuclear/segmentation channel token, or ``""``.
 
-    Read defensively: the threshold leaves are reached from unit tests that
-    stand ``ctx.state`` up as a minimal namespace carrying only the slices that
-    leaf needs, and an absent token simply means "no channel is the nuclear
-    one". The token itself is seeded from ``pipeline_info.json``'s
+    An empty token means "no channel is the nuclear one". The token is seeded from ``pipeline_info.json``'s
     ``nuclear_token`` by :func:`recalculate_threshold`.
     """
-    channel_state = getattr(ctx.state, "channel", None)
-    return str(getattr(channel_state, "seg_channel_token", "") or "")
+    channel_state = ctx.state.channel
+    return str(channel_state.seg_channel_token or "")
 
 
 def _gating_row_key(ctx, channel: str) -> str:
@@ -1204,7 +1201,7 @@ def get_thresh_frac_on(ctx, channel: str | None = None) -> float:
     tf = ctx.state.cell_gating.thresh_frac_on
     if key in tf:
         return tf[key]
-    if not getattr(ctx.state.cell_gating, "starting_cutoffs", True):
+    if not ctx.state.cell_gating.starting_cutoffs:
         return float("-inf")
     return default_thresh_frac_on(channel, seg_channel_token_of(ctx))
 
@@ -1312,11 +1309,10 @@ def on_cut_not_set(ctx, val_col: str, *, channel: str | None = None) -> bool:
         from review.data.metric_labels import split_metric_col
         parts = split_metric_col(val_col) if isinstance(val_col, str) else None
         channel = val_col if _names_a_ratio(val_col) else parts[0] if parts else ctx.state.channel.active_channel
-    # Read defensively, as ``get_thresh_count_on`` is: unit tests stand the state up as a bare namespace.
-    stored = getattr(getattr(ctx.state, "cell_gating", None), "thresh_frac_on", None)
+    stored = ctx.state.cell_gating.thresh_frac_on
     if stored is None or _gating_row_key(ctx, channel) in stored:
         return False
-    if not getattr(ctx.state.cell_gating, "starting_cutoffs", True):
+    if not ctx.state.cell_gating.starting_cutoffs:
         # No starting value either, so nothing says which cells are ON unless scatter gates do.
         from review.domain.stats_compute import _thresh_on_col
         return _thresh_on_col(ctx) is None
@@ -1391,18 +1387,6 @@ def _set_count_cutoff(ctx, bank: CutoffBank, value, channel: str | None = None) 
     if not ensure_cell_gating_tab_built(ctx):
         return
     _write_gating_edit(ctx, channel, value, kind=bank.kind)
-
-
-def set_thresh_count_on(ctx, value, channel: str | None = None) -> None:
-    """Set ThreshCountOn for a channel (the active channel by default): the count-metric half of
-    :func:`set_thresh_frac_on`. See :func:`_set_count_cutoff`."""
-    _set_count_cutoff(ctx, COUNT_BANK, value, channel)
-
-
-def set_thresh_spots3d_on(ctx, value, channel: str | None = None) -> None:
-    """Set ThreshSpots3DOn for a channel (the active channel by default): the 3-D spot count's own cutoff. See
-    :func:`_set_count_cutoff`."""
-    _set_count_cutoff(ctx, SPOTS3D_BANK, value, channel)
 
 
 def _write_gating_edit(ctx, channel: str, value, *, kind: str) -> None:

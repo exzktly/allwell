@@ -79,7 +79,7 @@ def test_one_opened_late_counts_from_when_things_happened(job, opened):
     """Fifty seconds a well, two to go, and ten seconds gone since the second: ninety. From its own opening it would be none."""
     job[2](*HALF, ago=112)
     window = opened()
-    assert 80 <= window._eta_deadline - window._now() <= 92
+    assert 80 <= window._run_progress.eta_deadline - window._now() <= 92
 
 
 def test_what_comes_later_is_drawn_too_and_half_a_line_waits(job, opened):

@@ -16,6 +16,7 @@ from review.core.channel_state import ChannelState  # noqa: E402
 from review.core.dataset_state import DatasetState  # noqa: E402
 from review.core.selection_state import SelectionState  # noqa: E402
 from tests._real_state import real  # noqa: E402
+from tests._real_state import app_state, viewer_ctx
 
 
 def _df_for(well, gfp, tps):
@@ -33,14 +34,14 @@ def _df_for(well, gfp, tps):
 
 def _multi_app(frames: dict):
     app = SimpleNamespace()
-    app._app_state = SimpleNamespace(
+    app._app_state = app_state(
         dataset=real(DatasetState, well_paths={k: None for k in frames},
                                 cache=dict(frames)),
         selection=real(SelectionState, selected_wells=list(frames), selections=[]),
         channel=real(ChannelState, ratio_index={}, fluor_channels=["gfp"], active_channel=""),
     )
     from review.core.app_runtime import AppRuntime
-    app._ctx = SimpleNamespace(app=app, state=app._app_state,
+    app._ctx = viewer_ctx(app=app, state=app._app_state,
                                runtime=AppRuntime(app))
     return app
 

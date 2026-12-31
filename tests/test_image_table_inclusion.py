@@ -26,6 +26,10 @@ pd = pytest.importorskip("pandas")
 from review.data.inclusion import (
     drop_excluded_labels, excluded_nids_by_frame, excluded_nids_for_frame,
 )
+from review.core.dataset_state import DatasetState
+from review.core.plot_state import PlotState
+from review.core.stats_cache_state import StatsCacheState
+from tests._real_state import app_state, real, viewer_ctx
 
 
 def _df(rows):
@@ -36,8 +40,8 @@ def _df(rows):
 
 
 def _ctx(cache, *, version=1, has_slice=True):
-    state = SimpleNamespace(
-        dataset=SimpleNamespace(
+    state = app_state(
+        dataset=real(DatasetState,
             cache=cache,
             well_paths={k: f"/tmp/{k}.csv" for k in cache},
             fov_integrity={},
@@ -45,8 +49,10 @@ def _ctx(cache, *, version=1, has_slice=True):
         feature_slice=lambda name: (
             SimpleNamespace(override_version=version)
             if has_slice and name == "review_image" else None),
+        # No population store: the memo under test is the one kept on the frame.
+        stats_cache=SimpleNamespace(populations=None),
     )
-    return SimpleNamespace(state=state)
+    return viewer_ctx(state=state)
 
 
 # ── which cells are dropped ──────────────────────────────────────────────────
@@ -248,10 +254,10 @@ def test_an_inclusion_edit_cues_a_generate_on_a_drawn_grid():
 
     marked: list[int] = []
     review_image = SimpleNamespace(override_version=0)
-    ctx = SimpleNamespace(
-        state=SimpleNamespace(
-            stats_cache=SimpleNamespace(invalidate=lambda: None),
-            plot=SimpleNamespace(use_fov_replicates=False),
+    ctx = viewer_ctx(
+        state=app_state(
+            stats_cache=real(StatsCacheState, invalidate=lambda: None),
+            plot=real(PlotState, use_fov_replicates=False),
             feature_slice=lambda name: (
                 review_image if name == "review_image" else None),
         ),
@@ -270,10 +276,10 @@ def test_an_inclusion_edit_cues_a_generate_on_a_drawn_grid():
 def test_the_cue_is_a_no_op_when_the_image_table_was_never_built():
     from review.core.selection_controller import invalidate_stats_cache
 
-    ctx = SimpleNamespace(
-        state=SimpleNamespace(
-            stats_cache=SimpleNamespace(invalidate=lambda: None),
-            plot=SimpleNamespace(use_fov_replicates=False),
+    ctx = viewer_ctx(
+        state=app_state(
+            stats_cache=real(StatsCacheState, invalidate=lambda: None),
+            plot=real(PlotState, use_fov_replicates=False),
             feature_slice=lambda _n: None,
         ),
         widgets=SimpleNamespace(get_or_none=lambda _n: None),

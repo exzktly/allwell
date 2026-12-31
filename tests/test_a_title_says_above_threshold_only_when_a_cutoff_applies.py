@@ -113,7 +113,7 @@ def test_the_exported_cells_csv(bar_ctx):  # noqa: F811
 def test_every_title_asks_whether_a_cutoff_applies():
     """The batch figures build their titles inside a run: each site passes ``cut_applies``' answer, not a guess."""
     asks = {}
-    for path in ("barplot/renderer.py", "lineplot/controller.py", "batch_export/base_panel.py", "batch_export/bar_panel.py",
+    for path in ("barplot/_bar_panels.py", "lineplot/controller.py", "batch_export/base_panel.py", "batch_export/bar_panel.py",
                  "batch_export/response_panel.py", "response/controller.py", "stats/controller.py", "heatmap/controller.py"):
         from tests._repo_scan import REPO_ROOT
         tree = parse_source(REPO_ROOT / "review" / "features" / path)

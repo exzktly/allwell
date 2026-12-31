@@ -2568,10 +2568,14 @@ or delete it in `remotes.toml` itself.
 
 The staging folder and the code folder on a host may hold spaces, quotes and
 other characters a shell acts on; each is taken as written, so a `$VARIABLE` in
-one is not expanded, while a leading `~/` is (a `~user` one is not). A save is refused, and the file left
-as it was, when `remotes.toml` writes an entry as an inline table
-(`name = { … }`) or as dotted keys and the change cannot be added to it: write
-that entry as a `[remote.<name>]` section.
+one is not expanded, while `~` and a leading `~/` are. A `~user` folder is not
+accepted: write it as `~/…` (in your own home folder) or as an absolute path.
+The add/edit form refuses to save one, and an entry in `remotes.toml` that holds
+one is left out of the servers and named under the list, as a refused
+`ssh_alias` is. A save or a **Delete** is refused, and the file left as it was,
+when `remotes.toml` writes an entry as an inline table (`name = { … }`) or as
+dotted keys and the change cannot be made to it: write that entry as a
+`[remote.<name>]` section.
 
 **Test** in that dialog, and **Test SSH** in the add/edit form, both run in the
 background: an unreachable host takes up to fifteen seconds to time out and the
@@ -2747,6 +2751,13 @@ granted node, All-Well requests one first, as the button does, and the run goes 
 fails*. If no node can be kept, the log says why and the run asks for a node of its own. A kept node is billed until something in
 the table below releases it. To turn this off for a host, untick **Request and keep a node when a run starts** in *Edit…*,
 under *Granted node*: a run then gets a node of its own, which ends with it, unless you pressed the button.
+
+If the scheduler answers a request with words and no job id, the request ends
+and says what it answered. When the answer holds a number a job may be queued,
+so All-Well keeps its record on the host and says how to end the job: with
+`scancel` and the number when the answer says which number it is, and otherwise
+by looking for the job named `allwell-hold` with `squeue -u $USER`. Delete the
+record it names before asking again.
 
 A granted node runs **one run at a time**. A second run on the same host waits
 for it (bounded by *Max queue wait*) rather than asking for a node of its own,
@@ -3763,7 +3774,7 @@ in force until you close the dataset.
 If the file becomes unreadable (or disappears) while the dataset is open, the gates and cutoffs on screen stay as they
 are and the status line says *pipeline_info.json is missing or cannot be read, so changes to gates and cutoffs are on
 screen only and are not saved.* Once the file is repaired, the line says *Changes to gates and cutoffs are not saved
-yet; your next change of gating saves them*, and that change saves everything on screen. The same holds when the file
+yet; your next change of gating tries to save them*, and that change saves everything on screen. The same holds when the file
 can be read but refuses a save, as on a read-only share: your edits stay on screen, and the first save that works
 writes them all. If the file meanwhile holds other gating than before, Review shows the file's values instead and says
 that your unsaved changes are not among them. A dataset that has no `pipeline_info.json` at all has nowhere to keep

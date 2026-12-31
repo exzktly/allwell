@@ -41,7 +41,8 @@ from review.core.plot_annotations import (  # noqa: E402
 )
 from review.core.plot_state import PlotState  # noqa: E402
 from review.features.barplot.collect import BarItem  # noqa: E402
-from review.features.barplot.controller import render_bar_items  # noqa: E402
+from review.features.barplot._bar_panels import render_bar_items  # noqa: E402
+from tests._real_state import real
 
 
 # ── defaults ─────────────────────────────────────────────────────────────────
@@ -215,20 +216,14 @@ def test_a_users_format_reaches_the_bars():
     assert _texts(axm) == ["1.2e+03 ± 8.5e+01"]
 
 
-class _StubPlot:
-    show_value_labels = True
-    value_label_format = ""
-    bar_err_kind = "sem"
-    bar_show_mode = "mean"          # "Mean" — bars only, no error bars
-    use_fov_replicates = False
-    bar_group_mode = "well"
-    bar_color_mode = "plate"
-    show_threshold_line = False
-    fold_change_active = False
+def _stub_plot():
+    # "Mean" — bars only, no error bars
+    return real(PlotState, show_value_labels=True, value_label_format="", bar_err_kind="sem", bar_show_mode="mean",
+                use_fov_replicates=False, bar_group_mode="well", bar_color_mode="plate", show_threshold_line=False)
 
 
 class _StubState:
-    plot = _StubPlot()
+    plot = _stub_plot()
 
 
 class _StubBar:

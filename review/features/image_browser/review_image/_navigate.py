@@ -17,7 +17,7 @@ import logging
 
 from review.core.ui_helpers import norm_timepoint
 from review.features.image_browser.review_image.collect import review_row_keys
-from review.features.image_browser.review_image.renderer import (
+from review.features.image_browser.review_image.display_view import (
     refresh_review_image_ctx,
     update_preview_ctx,
     zoom_review_image_to_selected_nucleus_ctx,

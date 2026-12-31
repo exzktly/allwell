@@ -29,10 +29,8 @@ from review.domain.significance import (  # noqa: E402
     significance_label,
     significance_stars,
 )
-from review.features.barplot.renderer import (  # noqa: E402
-    SIGNIFICANCE_NOTE_TAG,
-    draw_significance_brackets,
-)
+from review.features.barplot.renderer import SIGNIFICANCE_NOTE_TAG
+from review.features.barplot._significance import draw_significance_brackets
 
 
 # ── formatting the number ────────────────────────────────────────────────────
@@ -284,12 +282,12 @@ def test_a_p_value_label_is_drawn_a_point_smaller_than_the_stars():
     """One label per bracket is a lot of text on a busy panel; a whole
     expression takes the smaller of the two sizes and a glyph does not."""
     from review.features.barplot.renderer import (
-        _BRACKET_P_VALUE_PT, _BRACKET_STARS_PT, _bracket_font_pt,
+        _BRACKET_P_VALUE_PT, _BRACKET_STARS_PT, bracket_font_pt,
     )
     assert _BRACKET_P_VALUE_PT < _BRACKET_STARS_PT
-    assert _bracket_font_pt("stars") == _BRACKET_STARS_PT
-    assert _bracket_font_pt("p") == _BRACKET_P_VALUE_PT
-    assert _bracket_font_pt("both") == _BRACKET_P_VALUE_PT
+    assert bracket_font_pt("stars") == _BRACKET_STARS_PT
+    assert bracket_font_pt("p") == _BRACKET_P_VALUE_PT
+    assert bracket_font_pt("both") == _BRACKET_P_VALUE_PT
 
     ax_mean, ax_frac = _axes()
     app = _app(list(_ONE_RUN))

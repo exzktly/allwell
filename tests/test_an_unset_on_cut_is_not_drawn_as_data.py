@@ -50,7 +50,7 @@ def bar_ctx(qtbot, tmp_path):
 
 
 def _draw(ctx, channel: str):
-    from review.features.barplot.renderer import redraw_bars
+    from review.features.barplot.controller import redraw_bars
 
     ctx.state.channel.active_channel = channel
     ctx.state.channel.active_val_col = f"{channel}_mean_intensity"

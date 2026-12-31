@@ -39,8 +39,8 @@ def resync_run_check(ctx) -> bool:
     dropped, because reporting a stale one as current is the failure mode this
     whole module exists to avoid.
     """
-    info = getattr(ctx.state.dataset, "pipeline_info", None)
-    data_dir = getattr(ctx.state.dataset, "data_dir", None)
+    info = ctx.state.dataset.pipeline_info
+    data_dir = ctx.state.dataset.data_dir
     if not isinstance(info, dict) or data_dir is None:
         return False
     before = info.get("run_check")

@@ -128,6 +128,7 @@ def on_tab_change(ctx, _e=None) -> None:
     if not tab:
         return
     # A status line another tab wrote describes what is no longer on screen; the new tab writes its own.
+    # getattr: written for a caller that passes no context, or a partial one.
     notify = getattr(ctx, "notify", None)
     if notify is not None and hasattr(notify, "clear_unless_owned_by"):
         notify.clear_unless_owned_by(tab)

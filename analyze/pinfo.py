@@ -70,7 +70,10 @@ def recorded_elsewhere(d: dict, source: Path | None) -> bool:
 
 
 class AnalyzePipelineInfoMixin:
-    """Read a ``pipeline_info.json`` sidecar back into the Analyze form."""
+    """Read a ``pipeline_info.json`` sidecar back into the Analyze form.
+
+    Shared state: the host's ``_form_shared`` (:class:`analyze.domain.form_shared.FormShared`).
+    """
 
     # ── Load a prior run's settings from its pipeline_info.json sidecar ───────
     def _open_pipeline_info(self) -> None:
@@ -134,8 +137,8 @@ class AnalyzePipelineInfoMixin:
             cut = _positive_or_none(d.get("focus_min"))
             # A restored cut is for the setting the run recorded beside it; the form's Z card is restored with it, and
             # ``_sync_focus_min_for_z`` shows the cut only while the two agree.
-            self._focus_cut = ((str(cut), self._restored_focus_cut_setting(d)) if cut is not None else ("", None))
-            self._focus_synced_for = None
+            self._form_shared.focus_cut = ((str(cut), self._restored_focus_cut_setting(d)) if cut is not None else ("", None))
+            self._form_shared.focus_synced_for = None
             self._focus_min_edit.setText("" if cut is None else str(cut))
 
     @staticmethod
@@ -434,7 +437,7 @@ class AnalyzePipelineInfoMixin:
         scratch = None if foreign else d.get("scratch_dir")
         if scratch and hasattr(self, "_scratch_edit"):
             self._scratch_edit.setText(str(scratch))
-            self._scratch_user_set = True
+            self._form_shared.scratch_user_set = True
 
         # Paths last, and only when the caller wants them — see the docstring.
         if set_input_path:

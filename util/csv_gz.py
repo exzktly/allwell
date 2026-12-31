@@ -25,7 +25,7 @@ import os
 import shutil
 import zlib
 from pathlib import Path
-from typing import IO, Callable
+from typing import IO
 
 CSV_SUFFIX = ".csv"
 GZ_SUFFIX = ".gz"
@@ -170,21 +170,3 @@ def gzip_csv(path: Path | str) -> Path:
         raise
     src.unlink()
     return dest
-
-
-def gzip_csvs(directory: Path | str, pattern: str = "*",
-              log_fn: Callable[[str], None] | None = None) -> int:
-    """Gzip every plain CSV in *directory* matching *pattern* (see
-    :func:`glob_csvs`); return how many were compressed. A failure is logged and
-    skipped, never raised."""
-    done = 0
-    for p in glob_csvs(directory, pattern):
-        if is_gz_csv_name(p.name):
-            continue
-        try:
-            gzip_csv(p)
-            done += 1
-        except OSError as exc:
-            if log_fn:
-                log_fn(f"could not compress {p.name}: {exc}")
-    return done

@@ -41,7 +41,7 @@ from PySide6.QtWidgets import (
 
 from review.domain import plot_members as _members
 from review.domain import variable_pairing as _vp
-from review.features.barplot.renderer import redraw_bars
+from review.features.barplot.controller import redraw_bars
 from ui import theme
 from ui.controls import spec as k
 from ui.controls.spec import ControlSpec, Option

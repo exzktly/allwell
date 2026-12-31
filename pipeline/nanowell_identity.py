@@ -152,7 +152,7 @@ MAX_LISTED = 200
 
 _MONTAGE_NAME = "{well}_{tp}_montage.png"
 #: The argument ``all_well_launcher`` routes to :func:`main` in the packaged app, where ``python -m`` has no
-#: interpreter to run it (review tracker M5); :func:`audit_argv` names it there.
+#: interpreter to run it (review tracker M5).
 FROZEN_SENTINEL = "--run-identity"
 
 
@@ -1073,27 +1073,6 @@ def montage_loaders(out_dir, well: str, timepoints) -> dict:
             if _MONTAGE_NAME.format(well=well, tp=tp) in names}
 
 
-def read_montages(out_dir, well: str, timepoints) -> dict:
-    """``timepoint -> uint8 montage`` from ``<well>_out.zip``; a timepoint without one is absent."""
-    from skimage.io import imread
-
-    archive = Path(out_dir) / f"{well}_out.zip"
-    out = {}
-    if not archive.is_file():
-        return out
-    try:
-        with zipfile.ZipFile(archive) as zf:
-            names = set(zf.namelist())
-            for tp in timepoints:
-                name = _MONTAGE_NAME.format(well=well, tp=tp)
-                if name in names:
-                    image = imread(io.BytesIO(zf.read(name)))
-                    out[tp] = image if image.ndim == 2 else image[..., 0]
-    except (OSError, zipfile.BadZipFile, ValueError) as exc:
-        log.warning("Well %s — the montage archive cannot be read for the identity check: %s", well, exc)
-    return out
-
-
 def _read_sites(path: Path) -> list[dict]:
     with path.open(newline="", encoding="utf-8") as fh:
         return list(csv.DictReader(fh))
@@ -1412,17 +1391,6 @@ def number_rows(payloads: dict) -> list[dict]:
                 "tile_moved_um": round(max(moved), 1) if moved else None,
                 "stage_um": (stage.get(tp) or {}).get("residual_um")})
     return rows
-
-
-def audit_argv(out_dir) -> list[str]:
-    """The command that audits *out_dir* in this copy of All-Well: the app's own executable with
-    :data:`FROZEN_SENTINEL` in the packaged app, ``python -m pipeline.nanowell_identity`` (from the repository root)
-    when running from source."""
-    import sys
-
-    if getattr(sys, "frozen", False):
-        return [sys.executable, FROZEN_SENTINEL, str(out_dir)]
-    return ["python", "-m", "pipeline.nanowell_identity", str(out_dir)]
 
 
 def main(argv=None) -> int:

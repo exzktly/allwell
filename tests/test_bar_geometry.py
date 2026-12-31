@@ -155,7 +155,7 @@ def _draw_tab(ctx, *, width=0.0, spacing=0.2):
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    from review.features.barplot.renderer import draw_grouped_bar_mode
+    from review.features.barplot._grouped_bars import draw_grouped_bar_mode
 
     ctx.widgets = SimpleNamespace(get_or_none=lambda _name: None)
     ctx.state.plot.bar_width = width

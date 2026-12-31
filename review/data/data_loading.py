@@ -855,7 +855,7 @@ def load_and_project(ctx, label: str, path: Path | None = None) -> pd.DataFrame:
     # eviction does not change, and judging a 1.1M-row well's labels took a
     # second — on every re-read, when the cache is bounded. A well opened from
     # its summary already has the summary's verdict; ``begin_load`` clears them.
-    if label not in getattr(dataset, "fov_integrity", {}):
+    if label not in dataset.fov_integrity:
         record_fov_verdict(ctx, label, frame)
     # The projectors added columns in place; the budget should count them. The
     # local *frame* is what is returned: a frame larger than the budget is held
@@ -878,7 +878,7 @@ def held_wells_note(ctx) -> str:
     all of it is the silent shortfall CLAUDE.md §7 forbids.
     """
     dataset = ctx.state.dataset
-    wells = getattr(dataset, "well_paths", None) or {}
+    wells = dataset.well_paths or {}
     total = len(wells)
     held = sum(1 for label in dataset.cache.keys() if label in wells)
     if total == 0 or held >= total:
@@ -952,8 +952,8 @@ def get_timepoints_with_rows(ctx) -> list[float]:
     and then compute nothing at all.
     """
     dataset = ctx.state.dataset
-    summaries = getattr(dataset, "summaries", None) or {}
-    labels = list(getattr(dataset, "well_paths", None) or ())
+    summaries = dataset.summaries or {}
+    labels = list(dataset.well_paths or ())
     if labels and all(label in summaries for label in labels):
         timepoints: set[float] = set()
         for label in labels:

@@ -61,8 +61,8 @@ BORDER_PASS_COLUMN = "Border_Pass"
 def _params(ctx):
     """The loaded dataset's :class:`~review.domain.qc_params.QCParams`, read
     straight off typed state (``data/`` may not import the QC feature)."""
-    qc = getattr(ctx.state, "qc", None)
-    return getattr(qc, "params", None)
+    qc = ctx.state.qc
+    return qc.params
 
 
 def gate_is_on(ctx) -> bool:
@@ -174,10 +174,10 @@ def dataset_has_border_column(ctx) -> bool | None:
     """
     from pipeline.shape_features import BORDER_COLUMN
 
-    summaries = getattr(ctx.state.dataset, "summaries", None) or {}
+    summaries = ctx.state.dataset.summaries or {}
     if summaries:
         return any(BORDER_COLUMN in s.columns for s in summaries.values())
-    cache = getattr(ctx.state.dataset, "cache", None) or {}
+    cache = ctx.state.dataset.cache or {}
     frames = [df for df in cache.values() if df is not None and len(df)]
     if not frames:
         return None

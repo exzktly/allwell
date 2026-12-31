@@ -27,6 +27,12 @@ from tests.test_czi_import_page import _settle
 WELLS = ("C07", "A02", "H11")
 
 
+def _tick(picker, index, on):
+    """Tick or untick row *index* of a multi-select, through the same selection call a page uses."""
+    ticked = picker.checkedData()
+    picker.setCheckedData([d for j, d in enumerate(picker._data) if (on if j == index else d in ticked)])
+
+
 @pytest.fixture
 def controller(qapp):
     from datasets.czi_import.controller import CziImportController
@@ -102,7 +108,7 @@ def test_the_timepoints_are_listed_and_tickable_while_the_rest_of_the_plate_is_r
         assert page.is_scanning(), "the full read was held, so it cannot have landed"
         assert page._timepoint_pick.checkedLabels() == ["t0", "t1", "t2"]
         # Untick one while the plate is still being read: what a user does on a slow share.
-        page._timepoint_pick._set_checked(1, False)
+        _tick(page._timepoint_pick, 1, False)
         assert page.params().timepoint_subset == ("t0", "t2")
     finally:
         released.set()

@@ -298,6 +298,7 @@ def _values(ctx, scope: str, variable_id: str, wells_by_key) -> dict:
 
     if wells_by_key is None:
         return member_variable_values(ctx, scope, variable_id)
+    # getattr: written for a caller that passes no context, or a partial one.
     return variable_values_for(
         getattr(getattr(ctx, "state", None), "selection", None)
         and ctx.state.selection.variables, variable_id, wells_by_key)
@@ -352,7 +353,7 @@ def legend_entries(ctx, variable_id: str, used_labels) -> list:
 
 def _vset(ctx):
     """The plate's variable set, or ``None`` on a context that carries none."""
-    return getattr(getattr(ctx.state, "selection", None), "variables", None)
+    return ctx.state.selection.variables
 
 
 def _variable(ctx, variable_id: str) -> object | None:

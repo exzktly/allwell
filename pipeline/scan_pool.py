@@ -169,25 +169,3 @@ def _across_processes(fn, items, workers, on_result) -> "list | None":
     except Exception:
         swallowed("scan process pool; falling back to threads")
         return None
-
-
-def is_picklable_by_name(fn: Callable) -> bool:
-    """Whether *fn* can be sent to a spawned worker at all.
-
-    A closure, a lambda, or a bound method of an instance cannot: the child is
-    told a module and a qualified name and imports it. Exposed so a test can
-    assert the property of the functions this module is given, rather than
-    waiting for a ``PicklingError`` on the first real plate.
-    """
-    module = getattr(fn, "__module__", None)
-    qualname = getattr(fn, "__qualname__", "")
-    if not module or not qualname or "<locals>" in qualname:
-        return False
-    import importlib
-    try:
-        found: Any = importlib.import_module(module)
-        for part in qualname.split("."):
-            found = getattr(found, part)
-    except (ImportError, AttributeError):
-        return False
-    return found is fn

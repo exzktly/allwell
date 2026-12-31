@@ -201,10 +201,6 @@ class DatasetState:
     def has_data(self) -> bool:
         return bool(self.well_paths)
 
-    @property
-    def well_count(self) -> int:
-        return len(self.well_paths)
-
     # ── load lifecycle ───────────────────────────────────────────────────────
 
     def begin_load(self, data_dir: Path) -> None:

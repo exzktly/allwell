@@ -64,10 +64,6 @@ class LabelledField(QWidget):
         lay.setAlignment(lbl, Qt.AlignLeft | Qt.AlignVCenter)
         lbl.setFixedWidth(width)
 
-    def labelIsBeside(self) -> bool:  # noqa: N802 — Qt naming
-        """Whether the label is beside the control (built so, or set so by :meth:`setLabelBeside`)."""
-        return self._beside is not None or not self._above
-
     def label(self) -> QLabel:
         return self._label
 

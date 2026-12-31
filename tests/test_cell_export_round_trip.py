@@ -248,7 +248,7 @@ def test_bar_heights_recompute_from_the_exported_cells(
     patch's index is not its item's index.
     """
     from review.features.barplot.cell_scope_compute import cell_scope
-    from review.features.barplot.renderer import redraw_bars
+    from review.features.barplot.controller import redraw_bars
 
     ctx = two_wells._ctx
     redraw_bars(ctx)
@@ -606,7 +606,7 @@ def test_a_replicate_sets_bar_recomputes_as_a_mean_of_per_well_means(
     "group by well_label to reproduce it" note would be a promise nothing kept.
     """
     from review.features.barplot.cell_scope_compute import cell_scope
-    from review.features.barplot.renderer import redraw_bars
+    from review.features.barplot.controller import redraw_bars
 
     ctx = two_wells._ctx
     ctx.state.selection.selections = [

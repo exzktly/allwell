@@ -15,7 +15,6 @@ from review.domain.metric_registry import (
     MetricDef,
     column_gating_exempt,
     intensity_keys,
-    metric_key_gating_exempt,
     metric_labels_in_order,
 )
 
@@ -37,10 +36,9 @@ def test_metric_labels_tables_are_derived_from_the_registry():
 
 def test_gate_exemption_follows_the_registry_flag():
     for m in reg.METRICS:
-        assert metric_key_gating_exempt(m.key) is m.gating_exempt
         assert column_gating_exempt(f"gfp_{m.key}") is m.gating_exempt
     # Unknown / non-metric keys are never exempt.
-    assert metric_key_gating_exempt("not_a_metric") is False
+    assert column_gating_exempt("gfp_not_a_metric") is False
     assert column_gating_exempt("gfp_mean_intensity") is False
     # Shape/morphology columns are exempt via is_shape_column even though they
     # aren't combo metrics.
@@ -62,8 +60,7 @@ def test_adding_a_metric_flows_everywhere(monkeypatch):
     assert "Foci Count" in metric_labels_in_order()
     assert "median_intensity" in intensity_keys()
     assert "foci_count" not in intensity_keys()
-    assert metric_key_gating_exempt("foci_count") is True
-    assert metric_key_gating_exempt("median_intensity") is False
+    assert column_gating_exempt("gfp_median_intensity") is False
     assert column_gating_exempt("gfp_foci_count") is True
 
     # (c): the Property combo renders whatever METRIC_ORDER holds, so the new

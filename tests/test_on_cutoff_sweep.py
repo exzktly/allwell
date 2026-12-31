@@ -74,9 +74,6 @@ ALLOWED: frozenset[tuple[str, str]] = frozenset({
     # through the resolver handed it a spot tally to compare against pixels.
     ("review/features/image_browser/playground/controller.py",
      "_effective_threshold"),
-    # The god-object shim, kept while the burn-down runs, and its import line.
-    ("review/runtime_app.py", "_get_thresh_frac_on"),
-    ("review/runtime_app.py", "<module>"),
 })
 
 
@@ -110,7 +107,7 @@ def _guarded_name(node: ast.AST) -> str | None:
 
     ``get_thresh_frac_on(ctx)``       → the bare call
     ``_get_thresh_frac_on(ctx)``      → aliased import (both batch-export panels)
-    ``app._get_thresh_frac_on()``     → the god-object method shim
+    ``app._get_thresh_frac_on()``     → a method of that name
     ``read = get_thresh_frac_on``     → bound to a local, called on the next line
     ``import ... as fetch_cutoff``    → aliased to an unrelated name
     ``_lazy("...", "get_thresh_frac_on")`` → this repo's own lazy-binding idiom

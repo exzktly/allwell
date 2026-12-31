@@ -37,6 +37,7 @@ from review.domain.selections_model import (
 )
 from review.core.channel_state import ChannelState  # noqa: E402
 from review.core.dataset_state import DatasetState  # noqa: E402
+from review.core.focus_state import FocusState  # noqa: E402
 from review.core.plot_state import PlotState  # noqa: E402
 from review.core.selection_state import SelectionState  # noqa: E402
 from tests._real_state import real  # noqa: E402
@@ -70,7 +71,7 @@ def _plate(*, unit: str = "µM", labels=None, wells=WELLS, dose_only=False):
         assignments["v_line"] = {w: ("c_hela" if w[0] == "A" else "c_u2os")
                                  for w in WELLS}
     return SimpleNamespace(state=SimpleNamespace(
-        qc=QcState(),
+        qc=QcState(), focus=FocusState(),
         dataset=real(DatasetState, well_labels=dict(labels or {}),
                                 well_paths=dict.fromkeys(wells, "x")),
         selection=real(SelectionState, variables=sv.VariableSet(

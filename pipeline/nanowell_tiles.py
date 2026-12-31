@@ -52,7 +52,7 @@ from pipeline.zstack import ZSpec, colour_image_error, native_dtype, open_stack,
 log = logging.getLogger("process_microscopy")
 
 #: The share of the worker's memory budget the tile cache may fill; the rest is the timepoints being located at once
-#: (``nanowell_run._locate_threads``).
+#: (``nanowell_run._locate_threads_why``).
 CACHE_SHARE = 0.5
 
 #: Free space the node's disk must keep beyond the copies every worker may be making at once.

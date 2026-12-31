@@ -28,6 +28,7 @@ from tests.test_agent_draw_plot_app import (
     _let_saves_run_out,
     _live,
 )
+from review.core.selection_controller import sel_add
 
 pytestmark = [pytest.mark.slow, pytest.mark.timeout(600)]
 
@@ -172,7 +173,7 @@ def test_with_nothing_asked_the_figures_are_the_pages_own(gated, tmp_path):
 
     ctx, folder = gated
     for name, wells in (("zeta", ["B02", "B01"]), ("alpha", ["A02"])):
-        ctx.window._sel_add(name=name, wells=wells, replicates=None, source="user", make_current=True)
+        sel_add(ctx, name=name, wells=wells, replicates=None, source="user", make_current=True)
     plot = ctx.state.plot
     plain = _make(ctx, tmp_path / "plain", [BAR, LINE], channels=["gfp"], groups=[])
     assert (plain["figures_are"], plain["settings_in_force"], plain["saved_properties_in_force"]) == (None, [], {})
@@ -242,7 +243,7 @@ def test_what_of_a_saved_view_is_named_is_on_the_figures(gated, tmp_path):
     ctx, _folder = gated
     _give_doses(ctx)
     for name, wells in (("zeta", ["B02", "B01"]), ("alpha", ["A02"])):
-        ctx.window._sel_add(name=name, wells=wells, replicates=None, source="user", make_current=True)
+        sel_add(ctx, name=name, wells=wells, replicates=None, source="user", make_current=True)
     plot, variable = ctx.state.plot, numeric_variables(ctx)[0].id
 
     def drawn(tag):
@@ -611,7 +612,7 @@ def test_the_runs_groups_are_the_datasets_or_the_ones_asked_for(gated, tmp_path)
     ctx, _folder = gated
     _give_doses(ctx)
     for name, wells in (("zeta", ["B02", "B01"]), ("alpha", ["A02"])):
-        ctx.window._sel_add(name=name, wells=wells, replicates=None, source="user", make_current=True)
+        sel_add(ctx, name=name, wells=wells, replicates=None, source="user", make_current=True)
     for selection, color in zip(ctx.state.selection.selections, ("#123456", "#654321"), strict=True):
         selection["color"] = color
     own = [type(GROUPS[0])("zeta", ["B02", "B01"]), type(GROUPS[0])("alpha", ["A02"])]
@@ -641,7 +642,7 @@ def test_a_tabs_own_table_has_no_share_where_no_cutoff_is_set(gated, tmp_path, m
 
     ctx, _folder = gated
     monkeypatch.setattr(service, "ask_save_csv", lambda *_a, **_k: str(tmp_path / f"{tab}.csv"))
-    ctx.window._sel_add(name="zeta", wells=["B01", "B02"], replicates=None, source="user", make_current=True)
+    sel_add(ctx, name="zeta", wells=["B01", "B02"], replicates=None, source="user", make_current=True)
     export = {"plot": service.export_plot_data, "bar": service.export_bar_plot_data}[tab]
     for unset in (False, True):
         monkeypatch.setattr(service, "on_cut_not_set", lambda *_a, _unset=unset, **_k: _unset)

@@ -28,6 +28,12 @@ from review.data.metric_labels import (
     FRACTION_LABEL,
     SYNTHETIC_METRIC_LABEL_TO_KEY,
 )
+from review.core.cell_gating_state import CellGatingState
+from review.core.channel_state import ChannelState
+from review.core.dataset_state import DatasetState
+from review.core.plot_state import PlotState
+from review.core.selection_state import SelectionState
+from tests._real_state import app_state, real, viewer_ctx
 
 
 # ── the shared vocabulary ────────────────────────────────────────────────────
@@ -40,8 +46,8 @@ def test_the_events_entry_resolves_to_the_mean_intensity_column():
     """
     from review.core.channel_state_controller import col_for_scatter_axis
 
-    ctx = SimpleNamespace(state=SimpleNamespace(
-        channel=SimpleNamespace(label_to_channel_key={})))
+    ctx = viewer_ctx(state=app_state(
+        channel=real(ChannelState, label_to_channel_key={})))
     assert col_for_scatter_axis(ctx, "GFP", EVENTS_METRIC_KEY) == (
         "gfp_mean_intensity")
     assert SYNTHETIC_METRIC_LABEL_TO_KEY[EVENTS_LABEL] == EVENTS_METRIC_KEY
@@ -53,9 +59,9 @@ def test_a_property_combo_that_offers_the_fraction_offers_the_events_too(qapp):
 
     from review.core.channel_state_controller import populate_metric_combo
 
-    ctx = SimpleNamespace(state=SimpleNamespace(channel=SimpleNamespace(
+    ctx = viewer_ctx(state=app_state(channel=real(ChannelState,
         label_to_channel_key={}, active_metric="mean_intensity",
-        smfish_channels=set()), dataset=SimpleNamespace(pipeline_info={})))
+        smfish_channels=set()), dataset=real(DatasetState, pipeline_info={})))
     with_counts, without = QComboBox(), QComboBox()
     populate_metric_combo(ctx, with_counts, channel_entry="GFP",
                           include_fraction=True)
@@ -90,20 +96,20 @@ def _well_df(values, *, tp_hours=24.0):
 
 def _scatter_ctx(label_to_df, *, cutoff=50.0):
     cache = dict(label_to_df)
-    state = SimpleNamespace(
-        dataset=SimpleNamespace(well_paths=dict.fromkeys(label_to_df),
+    state = app_state(
+        dataset=real(DatasetState, well_paths=dict.fromkeys(label_to_df),
                                 well_labels={}, cache=cache),
-        channel=SimpleNamespace(ratio_index={}, label_to_channel_key={},
+        channel=real(ChannelState, ratio_index={}, label_to_channel_key={},
                                 fluor_channels=[], active_channel="gfp"),
-        cell_gating=SimpleNamespace(
+        cell_gating=real(CellGatingState,
             fluor_gates={}, thresh_frac_on={"gfp": cutoff}, thresh_count_on={},
             use_scatter_thresh=False, scatter_gates=[], thresh_choices=None),
-        selection=SimpleNamespace(selected_wells=list(label_to_df), selections=[]),
-        plot=SimpleNamespace(use_sem=False, use_fov_replicates=False),
+        selection=real(SelectionState, selected_wells=list(label_to_df), selections=[]),
+        plot=real(PlotState, use_sem=False, use_fov_replicates=False),
         repo=SimpleNamespace(rows_or_none=cache.get, rows=cache.get),
     )
     runtime = SimpleNamespace(aggregate=SimpleNamespace(well=None))
-    return SimpleNamespace(state=state, runtime=runtime)
+    return viewer_ctx(state=state, runtime=runtime)
 
 
 def test_the_wells_view_plots_the_count_above_the_cutoff():
@@ -154,8 +160,8 @@ def test_the_scatter_property_round_trips_to_the_events_stat_string():
         compose_scatter_agg_stat,
     )
 
-    ctx = SimpleNamespace(state=SimpleNamespace(
-        channel=SimpleNamespace(label_to_channel_key={})))
+    ctx = viewer_ctx(state=app_state(
+        channel=real(ChannelState, label_to_channel_key={})))
     assert compose_scatter_agg_stat(ctx, "gfp", EVENTS_LABEL) == "Events On GFP"
     assert SCATTER_AGG_METRIC_EXTRA[EVENTS_LABEL] == EVENTS_METRIC_KEY
 
@@ -175,15 +181,15 @@ _POINTS = {
 
 @pytest.fixture
 def heat_ctx():
-    return types.SimpleNamespace(
-        state=types.SimpleNamespace(
-            dataset=types.SimpleNamespace(well_paths={"A01": "a", "A02": "b"}),
-            channel=types.SimpleNamespace(ratio_index={}, active_val_col=_VAL),
-            plot=types.SimpleNamespace(use_fov_replicates=False, use_sem=False),
+    return viewer_ctx(
+        state=app_state(
+            dataset=real(DatasetState, well_paths={"A01": "a", "A02": "b"}),
+            channel=real(ChannelState, ratio_index={}, active_val_col=_VAL),
+            plot=real(PlotState, use_fov_replicates=False, use_sem=False),
             heatmap=types.SimpleNamespace(repset_avg=True),
-            cell_gating=types.SimpleNamespace(
+            cell_gating=real(CellGatingState,
                 use_scatter_thresh=False, use_scatter_gates=False,
-                selected_gate=None),
+                ),
             repo=None,
         ),
         runtime=types.SimpleNamespace(aggregate=types.SimpleNamespace(
@@ -263,21 +269,21 @@ def _response_ctx(monkeypatch, *, well_stats, fov_stats, n_stats):
     dose = sv.Variable(id="dose", name="Dose", kind=sv.NUMBER, unit="µM",
                        values=(sv.VariableValue("d0", "1", 1.0),))
     vset = sv.VariableSet(variables=(dose,), assignments={"dose": {"A01": "d0"}})
-    ctx = SimpleNamespace(
-        state=SimpleNamespace(
+    ctx = viewer_ctx(
+        state=app_state(
             feature_slice=lambda _name: None,
-            dataset=SimpleNamespace(well_paths={"A01": "/A01.csv"}),
-            selection=SimpleNamespace(
+            dataset=real(DatasetState, well_paths={"A01": "/A01.csv"}),
+            selection=real(SelectionState,
                 selections=[{"id": "g0", "name": "solo", "wells": ["A01"]}],
                 selected_wells=set(), variables=vset),
-            plot=SimpleNamespace(
+            plot=real(PlotState,
                 group_by_variable="", bar_pool_replicates=True, use_sem=True,
                 use_fov_replicates=False, line_order_rsets=[],
                 line_order_wells=[], fc_vs_control_on=False, fc_control=None,
                 fc_vs_t0_on=False, fc_control_mode="single", fc_control_map={},
                 fc_control_render="self", fc_baseline_tp="", fc_op_ctrl="ratio",
                 fc_op_t0="ratio", fc_order="ctrl_first"),
-            channel=SimpleNamespace(active_val_col="gfp_mean_intensity",
+            channel=real(ChannelState, active_val_col="gfp_mean_intensity",
                                     active_channel="gfp", fluor_channels=()),
         ),
         runtime=SimpleNamespace(barplot=SimpleNamespace(

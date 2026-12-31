@@ -1,7 +1,7 @@
 """Segmentation's Colors page: three swatches adopted over the colours the drawing reads, and Reset colors as a spec.
 
 The page is built when its row is pressed and deleted on leaving. The swatches show ``ReviewImageState``'s
-``boundary_color`` / ``selected_color`` / ``tint_color`` — the fields ``renderer`` draws with — and picking one writes
+``boundary_color`` / ``selected_color`` / ``tint_color`` — the fields ``display_view`` draws with — and picking one writes
 that field, which the picker used to leave alone (it wrote a runtime scratch the drawing never read). Driven through the
 real panel's row and swatches.
 """
@@ -21,7 +21,7 @@ def panel(qtbot, monkeypatch):
     from PySide6.QtWidgets import QSplitter, QVBoxLayout, QWidget
 
     from review.core import inspector_panels
-    from review.features.image_browser.review_image import renderer
+    from review.features.image_browser.review_image import display_view
     from review.features.preview import panel_view
     from tests._minimal_shell import minimal_shell
 
@@ -36,7 +36,7 @@ def panel(qtbot, monkeypatch):
     window.resize(1200, 700)
     window.show()
     redraws = []
-    monkeypatch.setattr(renderer, "refresh_review_image_ctx", lambda c: redraws.append(1))
+    monkeypatch.setattr(display_view, "refresh_review_image_ctx", lambda c: redraws.append(1))
     panel_view.build_review_image_panel(ctx, frame)
     assert inspector_panels.press(ctx.widgets.get("_review_colors_btn")), "the Colors row did not open"
     return ctx, window, redraws

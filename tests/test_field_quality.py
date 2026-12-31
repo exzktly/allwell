@@ -20,7 +20,7 @@ from scipy.ndimage import gaussian_filter, laplace
 
 from pipeline.field_quality import (
     ACQUISITION_METRICS, BIOLOGICAL_METRICS, METRIC_KEYS,
-    background_level, dynamic_range, field_metrics,
+    background_level, dynamic_range, group_record,
     saturated_fraction,
 )
 
@@ -308,27 +308,25 @@ def test_a_mask_of_the_wrong_shape_is_ignored_rather_than_crashing():
 
 # ── the record ──────────────────────────────────────────────────────────────
 
+def _record(image, *, labels=None, areas=None):
+    acquisition = {"sat_frac": saturated_fraction(image, dtype_max=None), "dyn_range": dynamic_range(image)}
+    return group_record(acquisition=acquisition, labels=labels, corrected_image=image, areas=areas)
+
+
 def test_a_field_record_carries_every_declared_metric():
-    """Excludes the record that quietly drops a key. The roster is named once
-    so the writer, the reader and the scorer cannot drift."""
-    rec = field_metrics(_frame(), labels=np.zeros((N, N), np.int32),
-                        dtype_max=None, areas=[10, 20, 30])
-    assert set(rec) == set(METRIC_KEYS)
+    rec = _record(_frame(), labels=np.zeros((N, N), np.int32), areas=[10, 20, 30])
+    assert set(rec) == set(METRIC_KEYS) | {"fov", "timepoint", "seeds_outside_mask"}
 
 
 def test_every_metric_is_either_a_number_or_absent_never_a_stand_in():
-    rec = field_metrics(np.zeros((4, 4), np.float32), labels=None,
-                        dtype_max=None, areas=None)
+    rec = _record(np.zeros((4, 4), np.float32))
     assert rec["focus"] is None
     assert rec["nuc_count"] is None, "no label image means no count, not zero"
     assert rec["nuc_area_median"] is None
 
 
 def test_a_label_image_with_no_nuclei_counts_zero_rather_than_nothing():
-    """The other side of the line: zero nuclei *is* a measurement when there
-    was a label image to measure."""
-    rec = field_metrics(_frame(), labels=np.zeros((N, N), np.int32),
-                        dtype_max=None)
+    rec = _record(_frame(), labels=np.zeros((N, N), np.int32))
     assert rec["nuc_count"] == 0
 
 

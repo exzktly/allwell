@@ -11,7 +11,7 @@ import pytest
 
 pytest.importorskip("PySide6")
 
-from review.features.barplot.controller import toggle_swarm, toggle_violin
+from review.features.barplot import _per_cell_mode as pcm
 from review.persistence import view_state as vs
 from review.features.barplot import view_state_io as bio
 
@@ -24,26 +24,17 @@ def test_slice_defaults_false(viewer_app):
     assert not hasattr(viewer_app, "_bar_violin")
 
 
-def test_toggles_are_mutually_exclusive_on_the_slice(viewer_app):
+def test_the_per_cell_modes_are_mutually_exclusive_on_the_slice(viewer_app):
     app = viewer_app
     bar = app._app_state.bar
-    toggle_swarm(app._ctx)
-    assert bar.swarm is True and bar.violin is False
-    toggle_violin(app._ctx)                 # turning violin on clears swarm
-    assert bar.violin is True and bar.swarm is False
-    toggle_violin(app._ctx)
-    assert bar.violin is False
-
-
-def test_the_show_selector_keeps_one_mode_on_and_its_controls_with_it(viewer_app):
-    from review.features.barplot import _per_cell_mode as pcm
-
-    app = viewer_app
-    bar = app._app_state.bar
-    pcm.set_per_cell_mode(app._ctx, pcm.HISTOGRAM)              # no redraw: the flags are the subject
-    assert (bar.swarm, bar.violin, bar.histogram) == (False, False, True)
-    toggle_violin(app._ctx)                 # the old toggle still turns the histogram off
+    pcm.set_per_cell_mode(app._ctx, pcm.BEESWARM)               # no redraw: the flags are the subject
+    assert (bar.swarm, bar.violin, bar.histogram) == (True, False, False)
+    pcm.set_per_cell_mode(app._ctx, pcm.VIOLIN)
     assert (bar.swarm, bar.violin, bar.histogram) == (False, True, False)
+    pcm.set_per_cell_mode(app._ctx, pcm.HISTOGRAM)
+    assert (bar.swarm, bar.violin, bar.histogram) == (False, False, True)
+    pcm.set_per_cell_mode(app._ctx, pcm.BARS)
+    assert (bar.swarm, bar.violin, bar.histogram) == (False, False, False)
 
 
 def test_persistence_round_trip_through_slice(viewer_app):

@@ -244,7 +244,8 @@ SCATTER_CONTROLLER_BUDGET = 738
 # module importing the naming vocabulary for one predicate.
 # 560 -> 472: the group / pool / reset-order widget sync is the page's binder now (``barplot/controls.py``).
 # 472 -> 470: the timepoint picker's ticks go through the shared ``review/core/multi_pickers`` helpers.
-BARPLOT_CONTROLLER_BUDGET = 470
+# 470 -> 403: ``redraw_bars`` came in from ``renderer.py`` and the bar panels moved to ``barplot/_bar_panels.py``.
+BARPLOT_CONTROLLER_BUDGET = 403
 # 963 -> 980: A8 ctx-seam. review_csv/tab_view stopped naming ctx.app (4 -> 0) by
 # calling refresh_review_csv[_rows] / on_review_csv_row_double_click with ctx; those
 # three fns gained thin ctx-adapter wrappers here that delegate to their unchanged
@@ -252,7 +253,7 @@ BARPLOT_CONTROLLER_BUDGET = 470
 # one-time +17 for the ctx boundary — not god-logic growth.
 # 1022 -> 870: the canvas-gesture *actions* moved out — what a finished
 # rubber-band drag does (``review_image/callbacks.py``) and the jump-to-nucleus
-# view transform (``review_image/renderer.py``, next to the other zoom entry
+# view transform (``review_image/display_view.py``, next to the other zoom entry
 # points). The handlers left here decide only which gesture is in progress.
 REVIEW_IMAGE_CONTROLLER_BUDGET = 870
 # Ratcheted back to 1176: the loose-TIFs-in-``in/`` work centralized the
@@ -302,7 +303,7 @@ REVIEW_IMAGE_CONTROLLER_BUDGET = 870
 # analyze.domain.input.AnalyzeInputMixin beside the folder scan it reports on,
 # when it learned to show a queued job's not-yet-written output. Genuine
 # extraction -- the whole method moved.
-ANALYZE_TAB_BUDGET = 568
+ANALYZE_TAB_BUDGET = 557
 
 # analyze/form.py carried no budget while analyze/tab.py did, so every
 # addition to the pair landed here by default. Opened at its measured size so it

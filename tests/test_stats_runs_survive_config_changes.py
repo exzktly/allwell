@@ -38,6 +38,10 @@ from review.features.stats.controller import (  # noqa: E402
     stats_update_tp_menu,
 )
 from review.features.stats.state import StatsState  # noqa: E402
+from review.core.channel_state import ChannelState
+from review.core.dataset_state import DatasetState
+from review.core.plot_state import PlotState
+from tests._real_state import app_state, real, viewer_ctx
 
 pytestmark = pytest.mark.qt
 
@@ -65,15 +69,15 @@ def _ctx(widgets, *, show_significance=True, pairwise=None):
     stats = StatsState()
     stats.pairwise = list(pairwise if pairwise is not None else RUN)
     emitted: list[object] = []
-    state = SimpleNamespace(
+    state = app_state(
         stats=stats,
-        plot=SimpleNamespace(show_significance=show_significance),
-        channel=SimpleNamespace(active_channel="gfp", smfish_channels=[],
+        plot=real(PlotState, show_significance=show_significance),
+        channel=real(ChannelState, active_channel="gfp", smfish_channels=[],
                                 ratio_metrics=[], shape_features=[]),
-        dataset=SimpleNamespace(well_paths={}),
+        dataset=real(DatasetState, well_paths={}),
     )
     state.feature_slice = lambda name: getattr(state, name, None)
-    ctx = SimpleNamespace(
+    ctx = viewer_ctx(
         state=state,
         widgets=_Widgets(widgets),
         bus=SimpleNamespace(plot_options_changed=SimpleNamespace(
@@ -232,6 +236,7 @@ def test_a_timepoint_that_no_longer_exists_falls_back_to_the_first(qtbot, monkey
     frame = pd.DataFrame({"timepoint_hours": [0.0, 12.0]})
     monkeypatch.setattr(ctrl, "get_rows", lambda _c, _l: frame, raising=False)
     monkeypatch.setattr(_dl, "get_rows", lambda _c, _l: frame, raising=False)
+    ctx.state.dataset.rows_version += 1       # as the app does when the rows change
 
     stats_update_tp_menu(ctx)
 
@@ -293,17 +298,17 @@ def _built_panel(qtbot, monkeypatch, timepoints=(0.0, 24.0, 48.0)):
     stats = StatsState()
     emitted: list[object] = []
     window = SimpleNamespace()
-    state = SimpleNamespace(
+    state = app_state(
         stats=stats,
-        plot=SimpleNamespace(show_significance=True, use_fov_replicates=False),
-        channel=SimpleNamespace(active_channel="gfp",
+        plot=real(PlotState, show_significance=True, use_fov_replicates=False),
+        channel=real(ChannelState, active_channel="gfp",
                                 fluor_channels=["gfp", "cy5"],
                                 smfish_channels=[], ratio_metrics=[], label_to_channel_key={},
                                 shape_features=[], active_metric="mean_intensity"),
-        dataset=SimpleNamespace(well_paths={"A01": None}),
+        dataset=real(DatasetState, well_paths={"A01": None}),
     )
     state.feature_slice = lambda name: getattr(state, name, None)
-    ctx = SimpleNamespace(
+    ctx = viewer_ctx(
         state=state,
         widgets=_Reg(window),
         bus=SimpleNamespace(plot_options_changed=SimpleNamespace(

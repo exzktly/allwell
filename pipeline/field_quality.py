@@ -435,39 +435,6 @@ def background_level(image, labels=None) -> float | None:
     return float(np.median(arr))
 
 
-def field_metrics(nuclear_image, *, labels=None, dtype_max: float | None = None,
-                  areas=None, cell_focus=None) -> dict:
-    """Every metric for one field, as a plain dict keyed by :data:`METRIC_KEYS`.
-
-    *nuclear_image* is the frame the spread and background metrics are read
-    from — the caller decides whether that is pre- or post-correction and
-    records which, because flat-field division rewrites the array in place
-    (``process_microscopy._correct_image_group``) and rescales it spatially.
-
-    *cell_focus* is the field's per-cell :func:`edge_focus` values; ``focus``
-    is their median. It is not derived from *nuclear_image* at all, because
-    every whole-image focus statistic tried here confounded nucleus size with
-    defocus by more than the defocus signal itself — see :func:`field_focus`.
-
-    Every value may be ``None``. That is the point: a metric that could not be
-    computed is absent, never zero.
-    """
-    lab = None if labels is None else np.asarray(labels)
-    count = int(lab.max()) if lab is not None and lab.size else None
-    if areas is not None and len(areas):
-        median_area = float(np.median(np.asarray(areas, dtype=np.float64)))
-    else:
-        median_area = None
-    return {
-        "focus": field_focus(cell_focus),
-        "sat_frac": saturated_fraction(nuclear_image, dtype_max=dtype_max),
-        "dyn_range": dynamic_range(nuclear_image),
-        "bg_level": background_level(nuclear_image, lab),
-        "nuc_count": count,
-        "nuc_area_median": median_area,
-    }
-
-
 def focus_on_end_plane(plane_index: int | None, plane_indices: list[int] | None) -> bool | None:
     """Whether a best-focus plane is the first or last of the planes that were measured.
 

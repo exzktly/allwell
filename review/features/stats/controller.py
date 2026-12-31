@@ -1587,21 +1587,6 @@ def stats_update_tp_menu(ctx) -> None:
         stats_on_test_change(ctx)
 
 
-def stats_refresh_colors(ctx) -> None:
-    """Refresh matplotlib figure facecolor on theme change.
-
-    Widget colours are driven by the app-level QSS stylesheet; only the
-    embedded matplotlib figure needs an explicit repaint.
-    """
-    from ui import theme
-    app = ctx.window  # transitional: figure handles still on app._stats_*
-
-    if hasattr(app, "_stats_fig"):
-        app._stats_fig.set_facecolor(theme.Colors.canvas)
-    if hasattr(app, "_stats_canvas_widget"):
-        app._stats_canvas_widget.draw()
-
-
 def threshold_for_val_col(ctx, val_col: str) -> float:
     """The ON cutoff of a value column, a ratio's among them: the one Cell Gating has for it, which its plots use too
     (``on_cutoff_for_column``). Keyed off the passed ``val_col`` (not the live widget) so it's reusable at Saved-Plot

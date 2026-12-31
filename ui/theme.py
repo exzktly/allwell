@@ -206,7 +206,7 @@ class Colors:
     # because it is a hue the overlay's other inks leave free that is not
     # green — and green is the app's "good" colour, while every outline the
     # overlay draws marks a removed cell. Measured ΔE ≥ 42 (CIE76) to each of
-    # the overlay's other eight inks (``review_image.renderer._layer_inks``).
+    # the overlay's other eight inks (``review_image.display_view._layer_inks``).
     exclusion_border  = "#E879F9"
     # Segmentation overlay: a cell in a field the Cell Gating FOV selection
     # leaves out (FOV_Pass). Pale lime: the yellow it was (#FDE047) sat ΔE 5

@@ -24,9 +24,6 @@ from review.domain.selections_model import (
 )
 from review.core.channel_state_controller import get_all_fluor_gates, on_cutoff_for_column
 from review.data.data_loading import extract_well_token as _extract_well_token
-from review.data.data_loading import get_rows
-from domain.text_columns import fov_text
-from review.domain.viewer_state import parse_rc
 
 import logging
 import math
@@ -63,7 +60,6 @@ from review.domain.stats_compute import (
 )
 from core import debug_flags as debug_flags
 from domain.tp_match import tp_close
-from review.domain.gating_state import active_fluor_gates
 from util.timepoint import label as timepoint_label
 
 _logger = logging.getLogger(__name__)
@@ -1317,183 +1313,6 @@ def batch_wells_by_key(members) -> dict:
     return {key: wells for (key, _d, wells, _r, _c) in members}
 
 
-def _pooled_wells_for_fov_mode(ctx) -> list[str]:
-    """Wells contributing to the FOV-pooled per-tp distribution.
-
-    When replicate sets are active, every well inside every visible rset is
-    pooled together (the user-set pool-replicates toggle is moot here — the
-    "Aggregate FOV" mode already collapses well identity). When no rsets are
-    active, the user's plate selection is pooled.
-    """
-    active_rsets = plot_replicate_sets(ctx)
-    out: list[str] = []
-    seen: set = set()
-    if active_rsets:
-        for rset in active_rsets:
-            for w in rset.wells:
-                if w in seen:
-                    continue
-                if w not in ctx.state.dataset.well_paths:
-                    continue
-                seen.add(w)
-                out.append(w)
-        return out
-    if ctx.state.selection.selections:
-        # Group mode but all groups hidden → no wells (don't resurrect the stale
-        # plate selection; see ordered_bar_keys).
-        return out
-    for label in ctx.state.selection.selected_wells:
-        if label in seen or label not in ctx.state.dataset.well_paths:
-            continue
-        seen.add(label)
-        out.append(label)
-    out.sort(key=parse_rc)
-    return out
-
-
-def collect_bar_items_fov_pooled(
-    ctx, target_ts: list[float], *,
-    threshold: float | None = None,
-) -> tuple[list[BarItem], str]:
-    """Build one ``BarItem`` per timepoint by pooling every well's cells.
-
-    Used when the *Aggregate FOV* toggle is on AND the user has selected
-    multiple timepoints (or even a single one). All cells from every well
-    contributing to the plot are pooled per timepoint and aggregated with
-    ``aggregate_with_threshold_df(..., per_fov_spread=True)`` so SD/SEM is
-    computed across per-FOV means (FOV ids prefixed by well to avoid
-    cross-well collisions).
-
-    Returns ``(items, band_lbl)`` — one ``BarItem`` per tp, in ascending tp
-    order; the items use ``group_key=""`` because they form a single
-    timepoint-axis sequence with no clustering.
-    """
-    import numpy as _np
-    import pandas as _pd
-    from review.data.data_loading import (
-        _aggregate_arrays as _agg_arrays,
-        df_included_mask as _incl_mask,
-        resolve_value_series as _resolve_vals,
-    )
-
-    use_sem = ctx.state.plot.use_sem
-    band_lbl = spread_label(use_sem)
-    if not target_ts:
-        return [], band_lbl
-
-    val_col = ctx.state.channel.active_val_col
-    if threshold is None:
-        threshold = on_cutoff_for_column(
-            ctx, val_col, channel=ctx.state.channel.active_channel)
-
-    fluor_gates = get_all_fluor_gates(ctx) or {}
-    ratios = ctx.state.channel.ratio_index
-
-    wells = _pooled_wells_for_fov_mode(ctx)
-
-    # Build one (tp, val, fov) triple stream across all pooled wells. FOV ids
-    # are well-prefixed so the same numeric FOV in two wells stays distinct.
-    tp_chunks: list[_np.ndarray] = []
-    val_chunks: list[_np.ndarray] = []
-    fov_chunks: list[_np.ndarray] = []
-    for w in wells:
-        df = get_rows(ctx, w)
-        if df is None or len(df) == 0:
-            continue
-        mask = _incl_mask(df).to_numpy(copy=True)
-        if "area_px" in df.columns:
-            area = _pd.to_numeric(df["area_px"], errors="coerce").to_numpy()
-            with _np.errstate(invalid="ignore"):
-                mask &= _np.isfinite(area)
-        for channel, gate in active_fluor_gates(fluor_gates).items():
-            col = f"{channel}_mean_intensity"
-            if col not in df.columns:
-                continue
-            v = _pd.to_numeric(df[col], errors="coerce").to_numpy()
-            mask &= _np.isfinite(v) & (v > gate)
-        if "timepoint_hours" in df.columns:
-            tp = _pd.to_numeric(df["timepoint_hours"], errors="coerce").to_numpy()
-        else:
-            tp = _np.full(len(df), _np.nan)
-        val = _resolve_vals(df, val_col, ratios).to_numpy()
-        fov_arr = fov_text(df).to_numpy()
-        final = mask & _np.isfinite(tp) & _np.isfinite(val)
-        if not final.any():
-            continue
-        # Prefix FOV by well so cross-well FOV ids stay disjoint.
-        fov_pref = _np.array([f"{w}|{f}" for f in fov_arr[final]], dtype=object)
-        tp_chunks.append(tp[final].astype(float))
-        val_chunks.append(val[final].astype(float))
-        fov_chunks.append(fov_pref)
-
-    # Same split as the per-well branch: the key is identity and stays in the
-    # hours the pipeline parsed, the display is a label and follows the
-    # Properties sidebar's rescale factor.
-    _tp_rescale = _time_rescale_for(ctx.state.plot)
-
-    items: list[BarItem] = []
-    if not tp_chunks:
-        for t in target_ts:
-            items.append(BarItem(
-                key=f"t{t:.4g}",
-                display=timepoint_label(_rescale_tp(t, _tp_rescale)),
-                color=color_for_well("A01"),
-                mean=float("nan"), spread=0.0, has_mean=False,
-                frac=float("nan"), frac_spread=0.0, has_frac=False,
-                n_above=0.0, n_above_spread=0.0,
-                tp=float(t), group_key="",
-            ))
-        return items, band_lbl
-
-    tp_all = _np.concatenate(tp_chunks)
-    val_all = _np.concatenate(val_chunks)
-    fov_all = _np.concatenate(fov_chunks)
-
-    # Aggregate per tp; only return the tps the user actually selected.
-    from review.domain.plate_layout import WELL_COLORS as _WELL_COLORS
-    target_set = set()
-    for t in target_ts:
-        target_set.add(float(t))
-    # _aggregate_arrays groups by exact tp values present in the stream; match
-    # against the shared relative tolerance (``tp_match.tp_close``) rather than
-    # an absolute one, which a 4-significant-figure combo round-trip defeats.
-    from review.domain.size_classes import is_class_ratio_column
-
-    pts = _agg_arrays(tp_all, val_all, fov_all, threshold, use_sem, True, counts_ratio=is_class_ratio_column(val_col))
-    pts_by_t = {float(p[0]): p for p in pts}
-
-    for i, t in enumerate(target_ts):
-        # Same relative tolerance as the per-well branch, for the same reason.
-        matched = None
-        for pt_t, pt in pts_by_t.items():
-            if tp_close(pt_t, float(t)):
-                matched = pt
-                break
-        color = _WELL_COLORS[i % len(_WELL_COLORS)]
-        display = timepoint_label(_rescale_tp(t, _tp_rescale))
-        if matched is None:
-            items.append(BarItem(
-                key=f"t{float(t):.4g}", display=display, color=color,
-                mean=float("nan"), spread=0.0, has_mean=False,
-                frac=float("nan"), frac_spread=0.0, has_frac=False,
-                n_above=0.0, n_above_spread=0.0,
-                tp=float(t), group_key="",
-            ))
-            continue
-        m, s, f = matched[1], matched[2], matched[3]
-        frac_spread = float(matched[6]) if len(matched) >= 7 else 0.0
-        n_above_pf_mean = float(matched[7]) if len(matched) >= 8 else 0.0
-        n_above_pf_spread = float(matched[8]) if len(matched) >= 9 else 0.0
-        items.append(BarItem(
-            key=f"t{float(t):.4g}", display=display, color=color,
-            mean=float(m), spread=float(s), has_mean=not math.isnan(m),
-            frac=float(f), frac_spread=frac_spread, has_frac=not math.isnan(f),
-            n_above=n_above_pf_mean, n_above_spread=n_above_pf_spread,
-            tp=float(t), group_key="",
-        ))
-    return items, band_lbl
-
-
 def collect_bar_items_for_app(ctx, target_t: float, *,
                        fc_state=None, miss_sink=None) -> tuple:
     """Return ``(use_groups, list[BarItem], band_lbl)`` for *target_t*.
@@ -1750,3 +1569,35 @@ def bar_well_display_label(ctx, lbl: str) -> str:
     if source == LABEL_FROM_CUSTOM and re.match(r"^\s*\d+\s*$", disp):
         return _extract_well_token(lbl) or disp
     return disp
+
+
+def resolve_bar_timepoints(ctx) -> list[tuple]:
+    """Return the list of ``(float, str)`` timepoints currently selected.
+
+    ``BarPlotState.tp_selections`` is authoritative once populated: an
+    empty selection there means "show nothing", regardless of what the
+    hidden ``_bar_tp_cb`` combo still carries. We only fall back to the
+    combo before the popup has been populated at all (e.g. very early
+    after construction, before ``update_bar_tp_menu`` ran), so the
+    legacy single-tp shape still works on a fresh ctx.
+    """
+    sels = ctx.state.bar.tp_selections if hasattr(ctx, "state") else None
+    if isinstance(sels, dict) and sels:
+        out: list[tuple] = []
+        for tp_str, on in sels.items():
+            if not on:
+                continue
+            try:
+                out.append((float(tp_str), tp_str))
+            except (TypeError, ValueError):
+                continue
+        out.sort(key=lambda p: p[0])
+        return out
+    # Fallback: derive from the hidden combo (popup not yet populated).
+    tp_str = ctx.runtime.barplot.tp_var.currentText() if (ctx.runtime.barplot.tp_var is not None) else ""
+    if tp_str in ("—", ""):
+        return []
+    try:
+        return [(float(tp_str), tp_str)]
+    except ValueError:
+        return []

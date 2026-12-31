@@ -100,7 +100,7 @@ def _redraw(which, qtbot, tmp_path):
     if which == "bar":
         from review.features.barplot.collect import bar_well_display_label
         from review.features.barplot.controller import ordered_bar_keys, update_bar_tp_menu
-        from review.features.barplot.renderer import redraw_bars
+        from review.features.barplot.controller import redraw_bars
 
         ctx = _shell(qtbot, tmp_path, "review.features.barplot.tab_view.build_bar_plots_tab", which)
         ctx.runtime.barplot.current_keys = lambda: ordered_bar_keys(ctx)

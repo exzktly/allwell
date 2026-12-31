@@ -56,10 +56,6 @@ class PageHeader(QWidget):
         """The title's label, for a page that names itself by a status it rewrites (a bootstrap's progress)."""
         return self._title
 
-    def setDetail(self, text: str) -> None:  # noqa: N802 — Qt naming
-        self._detail.setText(text)
-        self._detail.setVisible(bool(text))
-
 
 class _FollowEnabled(QObject):
     def __init__(self, row: "ActionRow") -> None:

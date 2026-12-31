@@ -29,6 +29,9 @@ pytest.importorskip("scipy")
 import numpy as np  # noqa: E402
 
 from review.domain.spatial_compute import radial_profile, ripley_l  # noqa: E402
+from review.core.channel_state import ChannelState
+from review.core.plot_state import PlotState
+from tests._real_state import app_state, real, viewer_ctx
 
 
 # ── spatial statistics ──────────────────────────────────────────────────────
@@ -82,7 +85,6 @@ def test_ripley_still_computes_for_a_real_frame():
 
 def _n_panel_bars(monkeypatch, pts_by_well):
     """Render ``draw_per_well_n_bars``; report "data" or "placeholder" per bar."""
-    import types
 
     import matplotlib
     matplotlib.use("Agg")
@@ -90,23 +92,23 @@ def _n_panel_bars(monkeypatch, pts_by_well):
     from matplotlib.colors import to_rgb
 
     from ui import theme
-    from review.features.barplot import renderer
+    from review.features.barplot import _per_cell_draw as per_cell
 
-    ctx = types.SimpleNamespace(state=types.SimpleNamespace(
-        channel=types.SimpleNamespace(active_val_col="Nuclear_Mean",
+    ctx = viewer_ctx(state=app_state(
+        channel=real(ChannelState, active_val_col="Nuclear_Mean",
                                       active_metric="mean_intensity",
                                       active_channel="gfp"),
-        plot=types.SimpleNamespace(use_fov_replicates=False, use_sem=False,
+        plot=real(PlotState, use_fov_replicates=False, use_sem=False,
                                    time_scale=1.0, show_threshold_line=False),
     ))
     wells = list(pts_by_well)
-    monkeypatch.setattr(renderer, "aggregate_well",
+    monkeypatch.setattr(per_cell, "aggregate_well",
                         lambda _c, lbl, **_kw: pts_by_well[lbl])
-    monkeypatch.setattr(renderer, "get_all_fluor_gates", lambda _c: {})
+    monkeypatch.setattr(per_cell, "get_all_fluor_gates", lambda _c: {})
 
     fig, ax_n = plt.subplots()
     try:
-        renderer.draw_per_well_n_bars(
+        per_cell.draw_per_well_n_bars(
             ctx, ax_n, wells=wells, colors=["#4488cc"] * len(wells),
             xlabels=wells, target_t=6.0, threshold=0.0,
         )
@@ -199,9 +201,9 @@ def test_the_events_bar_is_never_gated_on_has_mean_either():
     import inspect
     import textwrap
 
-    from review.features.barplot import controller
+    from review.features.barplot import renderer
 
-    src = textwrap.dedent(inspect.getsource(controller.render_bar_items))
+    src = textwrap.dedent(inspect.getsource(renderer.draw_bar_columns))
     for node in ast.walk(ast.parse(src)):
         if not (isinstance(node, ast.Assign) and len(node.targets) == 1):
             continue

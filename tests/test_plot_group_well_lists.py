@@ -12,7 +12,6 @@ with. So ``iter_plot_groups`` (pooled, for the renderers) and
 
 from __future__ import annotations
 
-from types import SimpleNamespace
 
 import pandas as pd
 import pytest
@@ -22,6 +21,9 @@ from review.data.data_loading import (
     iter_plot_groups,
     plot_group_well_lists,
 )
+from review.core.dataset_state import DatasetState
+from review.core.selection_state import SelectionState
+from tests._real_state import app_state, real, viewer_ctx
 
 
 class _Rset:
@@ -36,13 +38,13 @@ def _ctx(*, wells, selected=(), rsets=(), solo=()):
     frames = {w: pd.DataFrame({"well": [w] * 3, "v": [1.0, 2.0, 3.0]}) for w in wells}
     selections = [{"name": r.name, "wells": list(r.wells), "hidden": r.hidden}
                   for r in rsets]
-    return SimpleNamespace(
-        state=SimpleNamespace(
-            dataset=SimpleNamespace(
+    return viewer_ctx(
+        state=app_state(
+            dataset=real(DatasetState,
                 well_paths={w: f"/tmp/{w}.csv" for w in wells},
                 cache=frames,
             ),
-            selection=SimpleNamespace(
+            selection=real(SelectionState,
                 selections=selections,
                 selected_wells=set(selected),
                 active_solo_wells=set(solo),

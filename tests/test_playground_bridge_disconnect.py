@@ -14,6 +14,7 @@ from __future__ import annotations
 import numpy as np
 
 from review.features.image_browser.playground import worker as pg_worker
+from services.frame_preview import missing_stardist_deps
 from review.features.image_browser.playground.worker import (
     _ReferenceBridge, _SegmentationBridge, request_reference_fields,
     request_stardist_labels,
@@ -104,4 +105,4 @@ def test_missing_deps_are_named_not_guessed(monkeypatch):
     """The dependency probe names what is absent, and never imports it."""
     import importlib.util
     monkeypatch.setattr(importlib.util, "find_spec", lambda name: None)
-    assert pg_worker._missing_stardist_deps() == ["stardist", "csbdeep", "tensorflow"]
+    assert missing_stardist_deps() == ["stardist", "csbdeep", "tensorflow"]

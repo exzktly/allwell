@@ -1,11 +1,10 @@
 """The bar chart's per-cell columns over more cells than they can draw (tracker F3d).
 
-The beeswarm and violin modes (``renderer.draw_beeswarm`` / ``draw_violin``) draw
-one column per well or pooled replicate set at one timepoint. Each column used to
-concatenate every well's whole frame (``renderer._pooled_rows``) and then draw
-every above-threshold cell: a beeswarm point for each, and a KDE evaluated
-against all of them. A column pooling a replicate set of 1.1M-cell wells is
-millions of points, and its frame alone is gigabytes.
+The beeswarm and violin modes (``_per_cell_draw.draw_beeswarm`` / ``draw_violin``) draw
+one column per well or pooled replicate set at one timepoint. A column pooling a
+replicate set of 1.1M-cell wells is millions of points: concatenating its wells'
+whole frames alone is gigabytes, before a beeswarm point is drawn or a KDE
+evaluated for each above-threshold cell.
 
 :func:`column_cells` gives a column its cells well by well, from narrow reads:
 

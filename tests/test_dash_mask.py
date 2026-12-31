@@ -9,7 +9,7 @@ from ui.dash_mask import look_only_dash_mask
 
 
 def _the_review_renderers_original(h: int, w: int):
-    """The function as ``review_image.renderer`` defined it before it moved (the oracle, kept verbatim)."""
+    """The function as ``review_image.display_view`` defined it before it moved (the oracle, kept verbatim)."""
     t = max(2, int(round(min(h, w) / 200)))
     dash = max(2 * t, int(round(min(h, w) / 25)))
     yy, xx = np.indices((h, w))

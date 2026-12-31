@@ -23,6 +23,7 @@ from tests.test_agent_draw_plot_app import (
     _let_saves_run_out,
     _live,
 )
+from review.core.selection_controller import sel_add
 
 BOTH = {"channel": "mcherry", "groups": GROUPS, "timepoints_h": [24.0, 48.0], "replicate_unit": "well"}
 ONE = {**BOTH, "timepoints_h": [24.0]}
@@ -300,7 +301,7 @@ def test_a_restored_figure_leaves_the_window_its_starting_cutoffs_afterwards(vie
 
     folder, ctx = _dataset(tmp_path / "plate", gated=False), viewer_app._ctx
     viewer_app._load_path(folder)
-    viewer_app._sel_add(name="all", wells=["A01", "B02"], replicates=None, source="user", make_current=True)
+    sel_add(viewer_app._ctx, name="all", wells=["A01", "B02"], replicates=None, source="user", make_current=True)
     viewer_app._notebook.setCurrentByName("Bar Plots")
     ctx.runtime.saved_plots.cards_by_tab["Bar Plots"].saveFigureToGallery()
     person = get_store(ctx).records[-1]

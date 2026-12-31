@@ -24,8 +24,12 @@ from review.features.barplot import _per_cell_mode as pcm
 from review.features.barplot import ratio_baseline_view
 from review.features.barplot._drag_reorder import bar_reset_order
 from review.core.multi_pickers import ticked, timepoint_options
-from review.features.barplot.controller import apply_bar_timepoints, set_bar_group_mode, set_bar_pool_replicates
-from review.features.barplot.renderer import redraw_bars
+from review.features.barplot.controller import (
+    apply_bar_timepoints,
+    redraw_bars,
+    set_bar_group_mode,
+    set_bar_pool_replicates,
+)
 from ui.controls import spec as k
 from ui.controls.binding import Binder
 from ui.controls.spec import ControlSpec, Option

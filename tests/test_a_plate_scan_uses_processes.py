@@ -29,6 +29,7 @@ path that works until the day it is needed (CLAUDE.md §7.7).
 
 from __future__ import annotations
 
+import pickle
 import pytest
 
 from pipeline import czi_read, czi_set, scan_pool
@@ -176,16 +177,7 @@ def test_the_worker_entry_points_can_be_sent_to_a_child():
     on the first real plate — these were closures until this change, and the
     thread path would never have noticed."""
     for fn in (czi_set._read_one_layout, czi_set._peek_one_file):
-        assert scan_pool.is_picklable_by_name(fn), f"{fn!r} cannot be sent"
-
-
-def test_a_closure_is_refused_by_the_same_check():
-    """The check earns its keep only if it says no to something."""
-    def _local(item):                      # pragma: no cover - never called
-        return item
-
-    assert not scan_pool.is_picklable_by_name(_local)
-    assert not scan_pool.is_picklable_by_name(lambda item: item)
+        assert pickle.loads(pickle.dumps(fn)) is fn, f"{fn!r} cannot be sent"
 
 
 # ── when processes are worth starting ────────────────────────────────────────

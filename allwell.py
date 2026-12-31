@@ -73,7 +73,6 @@ REVIEW_SCATTER_DEBUG = False
 REVIEW_IMAGE_DEBUG = False
 REVIEW_IMAGE_LOAD_DEBUG = False
 REVIEW_IMAGE_CHANNEL_SWITCH_DEBUG = False
-MOVIE_MONTAGE_DEBUG = False
 MOVIE_MONTAGE_LOAD_DEBUG = False
 CELL_GATING_DEBUG = False
 
@@ -2213,7 +2212,7 @@ class AllWellApp(QMainWindow):
             except Exception:
                 swallowed()  # was: pass (silent except)
         try:
-            from review.features.barplot.renderer import redraw_bars
+            from review.features.barplot.controller import redraw_bars
             redraw_bars(self._review)
         except Exception:
             swallowed()  # was: pass (silent except)

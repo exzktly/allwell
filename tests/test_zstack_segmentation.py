@@ -25,6 +25,7 @@ from review.core.channel_state import ChannelState  # noqa: E402
 from review.core.dataset_state import DatasetState  # noqa: E402
 from review.features.image_browser.image_table.state import ImageTableState  # noqa: E402
 from tests._real_state import real  # noqa: E402
+from tests._real_state import app_state, viewer_ctx
 
 _app = QApplication.instance() or QApplication([])
 
@@ -144,7 +145,7 @@ def test_no_bare_projection_label():
 def _chip_ctx(block, view=ZView.MEASURED):
     image_view = ImageViewState()
     image_view.set_z_view(view)
-    return SimpleNamespace(state=SimpleNamespace(image_view=image_view,
+    return viewer_ctx(state=app_state(image_view=image_view,
                                                  dataset=real(DatasetState, pipeline_info={"z": block} if block else {})))
 
 
@@ -171,8 +172,8 @@ def test_update_chip_sets_the_words_and_hides_the_chip_for_a_2d_dataset():
 # ── the identity label ───────────────────────────────────────────────────────────────────────────────────────────
 
 def _label_ctx(block=None):
-    return SimpleNamespace(
-        state=SimpleNamespace(dataset=real(DatasetState, pipeline_info={"z": block} if block else {}, well_labels={}, well_paths={}),
+    return viewer_ctx(
+        state=app_state(dataset=real(DatasetState, pipeline_info={"z": block} if block else {}, well_labels={}, well_paths={}),
                               image_table=real(ImageTableState), image_view=ImageViewState()),
     )
 
@@ -225,7 +226,7 @@ class _Widgets:
 
 
 def _render_ctx(*, binary=False, widgets=None):
-    state = SimpleNamespace(
+    state = app_state(
         preview=SimpleNamespace(selected_well="A01", fluor={}, tophat_fluor={}, overlay={}, mask={}),
         review_image=SimpleNamespace(
             show_exclusion_layers=False,
@@ -244,7 +245,7 @@ def _render_ctx(*, binary=False, widgets=None):
         label=None, canvas=None, base_rgb=None, scale=None, color_swatches={}))
     status = _Status()
     named = {"_review_image_status": status, **(widgets or {})}
-    return SimpleNamespace(state=state, runtime=runtime, widgets=_Widgets(**named), window=SimpleNamespace(),
+    return viewer_ctx(state=state, runtime=runtime, widgets=_Widgets(**named), window=SimpleNamespace(),
                            notify=SimpleNamespace(set_status=lambda *_a, **_k: None))
 
 
@@ -264,7 +265,7 @@ def _boundary_pixels(mask):
 
 
 def _painted_outline(ctx, mask):
-    from review.features.image_browser.review_image import renderer as R
+    from review.features.image_browser.review_image import display_view as R
 
     arr, _ = _square_frame()
     R.draw_review_image(ctx, arr, mask, {1: True})
@@ -304,7 +305,7 @@ def test_every_look_only_view_dashes_the_outline(view):
 
 def test_binary_is_not_drawn_while_look_only():
     _arr, mask = _square_frame()
-    from review.features.image_browser.review_image import renderer as R
+    from review.features.image_browser.review_image import display_view as R
 
     arr, _ = _square_frame()
 
@@ -324,7 +325,7 @@ def test_binary_is_not_drawn_while_look_only():
 def _hover_ctx(view):
     image_view = ImageViewState()
     image_view.set_z_view(view)
-    return SimpleNamespace(state=SimpleNamespace(
+    return viewer_ctx(state=app_state(
         image_view=image_view, review_image=SimpleNamespace(last_fluor_arr=None, mfi_by_nid={}, exclusion_reasons_by_nid=None)))
 
 
@@ -372,7 +373,7 @@ def _tool_buttons():
 
 
 def test_edit_tools_say_switch_show():
-    from review.features.image_browser.review_image import renderer as R
+    from review.features.image_browser.review_image import display_view as R
 
     buttons = _tool_buttons()
     ctx = _render_ctx(widgets=buttons)
@@ -402,7 +403,7 @@ def test_edit_tools_say_switch_show():
 # ── Stage coupled to Show ────────────────────────────────────────────────────────────────────────────────────────
 
 def test_stage_follows_show_and_comes_back():
-    from review.features.image_browser.review_image import renderer as R
+    from review.features.image_browser.review_image import display_view as R
 
     ctx = _render_ctx()
     ctx.state.review_image.image_source = "flatfield"
@@ -487,7 +488,7 @@ def test_the_binary_switch_is_disabled_under_a_plane_with_the_reason():
 
 def test_every_look_only_outline_is_dashed_each_in_its_own_ink(monkeypatch):
     """Kept, excluded (the layer's ink) and focused outlines: the painted set of each ink, under a plane view."""
-    from review.features.image_browser.review_image import renderer as R
+    from review.features.image_browser.review_image import display_view as R
 
     mask = np.zeros((96, 96), np.int32)
     mask[8:39, 8:39] = 1                              # kept
@@ -522,7 +523,7 @@ def test_every_look_only_outline_is_dashed_each_in_its_own_ink(monkeypatch):
 
 def test_an_ordinary_refresh_leaves_the_threshold_tip_the_quick_edit_wrote():
     from review.core.channel_state_controller import ON_COUNT_TIP
-    from review.features.image_browser.review_image import renderer as R
+    from review.features.image_browser.review_image import display_view as R
     from widgets.stepper import Stepper
 
     stepper = Stepper(None)
@@ -546,7 +547,7 @@ def test_a_refresh_that_returns_early_greys_the_stepper_and_the_tools_under_a_lo
     """No well is selected, so the refresh returns before it draws anything. Under a plane view the stepper and the cell tools
     are greyed with their reasons whatever the last frame left them; under the measured view a tool that a look-only view
     greyed is put back saying nothing of it, and one disabled for another reason (no label map) is left as it was."""
-    from review.features.image_browser.review_image import renderer as R
+    from review.features.image_browser.review_image import display_view as R
 
     buttons = _tool_buttons()
     ctx = _render_ctx(widgets=buttons)
@@ -577,7 +578,7 @@ def test_every_early_return_greys_the_tools_under_a_look_only_view(early):
     """The refresh's three other early returns, each reached for real: with no FOV on the picker, and with no image for
     the frame."""
     from review.core.ui_helpers import set_combo_values
-    from review.features.image_browser.review_image import renderer as R
+    from review.features.image_browser.review_image import display_view as R
     from PySide6.QtWidgets import QComboBox
 
     buttons = _tool_buttons()
@@ -731,7 +732,7 @@ class _World:
         from PySide6.QtWidgets import QVBoxLayout
 
         from review.core.ui_helpers import set_combo_values
-        from review.features.image_browser.review_image import renderer as R
+        from review.features.image_browser.review_image import display_view as R
         from review.features.preview.panel_view import build_review_image_panel
         from tests._minimal_shell import minimal_shell
 

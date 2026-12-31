@@ -187,7 +187,7 @@ def _swap_dataset(ctx, root: Path, block, *, stack: bool) -> None:
     """Load another dataset into *ctx* as ``load_controller`` does: the data is swapped, the frame cache is invalidated (before
     any hook), then the ``on_dataset_loaded`` hooks run in declaration order, smFISH's before Image Browser's own reset."""
     from review.features import registry
-    from review.features.image_browser.review_image import renderer
+    from review.features.image_browser.review_image import display_view
     from tests._minimal_shell import load_dataset
     from tests.test_zstack_smfish import _dataset
 
@@ -195,7 +195,7 @@ def _swap_dataset(ctx, root: Path, block, *, stack: bool) -> None:
     load_dataset(ctx, out)
     ctx.state.dataset.in_dir = root / "in"
     ctx.state.selection.selected_wells = {"A01"}
-    renderer.invalidate_review_image_frame_cache(ctx)
+    display_view.invalidate_review_image_frame_cache(ctx)
     registry._loaded_smfish(ctx)
     registry._loaded_image_browser(ctx)
 

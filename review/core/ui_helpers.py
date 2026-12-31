@@ -7,7 +7,7 @@ from typing import Any
 from collections.abc import Callable
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QColor, QIcon, QImage, QPixmap
+from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QFrame, QHBoxLayout,
     QInputDialog, QLabel, QLineEdit, QPushButton,
@@ -46,7 +46,7 @@ def well_plate_tooltip_provider(ctx) -> Callable[[str], str]:
     def _tooltip(well_id: str) -> str:
         parts = []
         try:
-            labels = getattr(ctx.state.dataset, "well_labels", None) or {}
+            labels = ctx.state.dataset.well_labels or {}
             name = labels.get(well_id)
         except Exception:
             name = None
@@ -64,7 +64,7 @@ def _variable_clauses(ctx, well_id: str) -> list[str]:
     vset = None
     variables = ()
     with swallow("read the sample variables for a well tooltip"):
-        vset = getattr(ctx.state.selection, "variables", None)
+        vset = ctx.state.selection.variables
         variables = list(getattr(vset, "variables", ()) or ())
     out = []
     for variable in variables:
@@ -821,47 +821,6 @@ def ask_name_dialog(parent: QWidget, *, title: str, prompt: str, default: str,
     return text if text else None
 
 
-_THEMED_NAV_CLS = None
-
-
-def _themed_nav_toolbar_class():
-    """Return a cached NavigationToolbar2QT subclass that recolors icons from theme tokens.
-
-    The base class decides icon color from the QPalette background value, which
-    QSS does not update — so in Light theme icons came out white on a styled
-    light background. This subclass reads the current theme's ``TXT_PRI`` and
-    repaints the icons directly.
-    """
-    global _THEMED_NAV_CLS
-    if _THEMED_NAV_CLS is not None:
-        return _THEMED_NAV_CLS
-
-    from matplotlib import cbook
-    from matplotlib.backends.backend_qtagg import NavigationToolbar2QT
-
-    class _ThemedNavToolbar(NavigationToolbar2QT):
-        def _icon(self, name):
-            path_regular = cbook._get_data_path("images", name)
-            path_large = path_regular.with_name(
-                path_regular.name.replace(".png", "_large.png")
-            )
-            filename = str(path_large if path_large.exists() else path_regular)
-            pm = QPixmap(filename)
-            pm.setDevicePixelRatio(self.devicePixelRatioF() or 1)
-            try:
-                from ui import theme
-                icon_color = QColor(theme.Colors.text_primary)
-            except Exception:
-                icon_color = self.palette().color(self.foregroundRole())
-            mask = pm.createMaskFromColor(QColor("black"), Qt.MaskMode.MaskOutColor)
-            pm.fill(icon_color)
-            pm.setMask(mask)
-            return QIcon(pm)
-
-    _THEMED_NAV_CLS = _ThemedNavToolbar
-    return _ThemedNavToolbar
-
-
 def multiselect_button_text(prefix: str, selections: dict) -> str:
     """Self-describing text for a checkbox-menu multi-select button.
 
@@ -907,15 +866,6 @@ def apply_plot_card_decorators(ctx, card, tab_name: str, *, part: str = "") -> N
             import logging
             logging.getLogger("review").exception(
                 "plot-card decorator from %r failed", descriptor.name)
-
-
-def attach_plot_toolbar(layout, canvas, parent: QWidget) -> Any:
-    """Create a themed matplotlib nav toolbar and append it to *layout* (at bottom)."""
-    cls = _themed_nav_toolbar_class()
-    toolbar = cls(canvas, parent)
-    toolbar.setObjectName("PlotToolbar")
-    layout.addWidget(toolbar)
-    return toolbar
 
 
 # ── Thumbnail rendering ──────────────────────────────────────────────────────
@@ -1298,6 +1248,7 @@ def commit_pending_qc_bounds(ctx) -> None:
     the commit on ``ctx.runtime.qc.commit_pending_cb`` (it is a no-op when the
     panel was never built), so this module names no feature.
     """
+    # getattr: a context need not carry this runtime namespace (Tracking's agent page has only ``export``).
     runtime = getattr(ctx, "runtime", None)
     commit = getattr(getattr(runtime, "qc", None), "commit_pending_cb", None)
     if callable(commit):
@@ -1322,6 +1273,7 @@ def _commit_notes_text(ctx, text: str) -> None:
     if text == (ctx.state.selection.notes_text or ""):
         return
     ctx.state.selection.notes_text = text
+    # getattr: written for a caller that passes no context, or a partial one.
     persistence = getattr(ctx, "persistence", None)
     schedule = getattr(persistence, "schedule_save", None)
     if callable(schedule):

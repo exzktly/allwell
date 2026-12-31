@@ -32,9 +32,8 @@ log = logging.getLogger("process_microscopy")
 FLATFIELD_SIGMA = 50.0
 FLATFIELD_FLOOR = 0.1
 
-# Back-compat aliases for the original ``process_microscopy`` names.
+# Back-compat alias for the original ``process_microscopy`` name.
 _FLATFIELD_SIGMA = FLATFIELD_SIGMA
-_FLATFIELD_FLOOR = FLATFIELD_FLOOR
 
 #: Which settings each flat-field mode consults — the counterpart of
 #: :data:`pipeline.background.BACKGROUND_METHOD_PARAMS`, and read the same way
@@ -170,7 +169,3 @@ def apply_requested_flatfield(image: np.ndarray, flatfield: np.ndarray | None, c
             )
         return image
     return apply_flatfield(image, flatfield, channel)
-
-
-# Back-compat alias (``process_microscopy`` historically called the private name).
-_normalize_flatfield = normalize_flatfield

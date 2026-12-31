@@ -526,13 +526,6 @@ def _smfish_hide_progress(ctx) -> None:
     bar.hide()
 
 
-def _smfish_toggle_overlays(ctx) -> None:
-    sm = ctx.state.smfish
-    sm.show_overlays = not sm.show_overlays
-    _smfish_refresh_controls(ctx)
-    _smfish_redraw(ctx)
-
-
 def _smfish_open_cdf_popup(ctx) -> None:
     if ctx.runtime.smfish.cdf_popup is not None and ctx.runtime.smfish.cdf_popup.isVisible():
         ctx.runtime.smfish.cdf_popup.raise_()

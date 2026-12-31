@@ -9,7 +9,7 @@ import pytest
 pytest.importorskip("PySide6")
 
 from review.features.image_browser.review_image import controller as C
-from review.features.image_browser.review_image.renderer import set_review_image_source
+from review.features.image_browser.review_image.display_view import set_review_image_source
 
 
 def _set_flatfield_mode(app, mode, background_well=""):
@@ -84,34 +84,34 @@ def test_flatfield_cache_invalidated_on_dataset_caches_clear(loaded_app):
 def test_the_redraw_repaints_when_the_flat_field_lands_and_does_not_cache_the_pending_frame(loaded_app, monkeypatch):
     """The page's redraw hands ``flatfield_field_async`` the callback that repaints it, and a frame drawn without the field
     is not cached as the flat-field frame (it would be served again once the field exists)."""
-    from review.features.image_browser.review_image import renderer
+    from review.features.image_browser.review_image import display_view
 
     app = loaded_app
     ctx = app._ctx
     _build_segmentation_panel(app)
     _set_flatfield_mode(app, "basic")
-    renderer.set_review_image_source(ctx, "flatfield")
+    display_view.set_review_image_source(ctx, "flatfield")
     import types as _types
 
-    from review.features.image_browser.review_image.renderer import ZFrame
+    from review.features.image_browser.review_image.display_view import ZFrame
     ref = _types.SimpleNamespace(name="A01_GFP_F001_0.tif", full_path_str="/x/A01_GFP_F001_0.tif")
-    monkeypatch.setattr(renderer, "_resolve_review_fov_tp", lambda *a, **k: ("F001", "F001", "0", "0"))
-    monkeypatch.setattr(renderer, "review_resolve_image_refs", lambda *a, **k: (ref, None))
-    monkeypatch.setattr(renderer, "z_frame", lambda *a, **k: ZFrame(None, 1, None, None, False, False))
-    monkeypatch.setattr(renderer, "_decode_frame", lambda *a, **k: (np.full((16, 16), 5.0, np.float32), ""))
+    monkeypatch.setattr(display_view, "_resolve_review_fov_tp", lambda *a, **k: ("F001", "F001", "0", "0"))
+    monkeypatch.setattr(display_view, "review_resolve_image_refs", lambda *a, **k: (ref, None))
+    monkeypatch.setattr(display_view, "z_frame", lambda *a, **k: ZFrame(None, 1, None, None, False, False))
+    monkeypatch.setattr(display_view, "_decode_frame", lambda *a, **k: (np.full((16, 16), 5.0, np.float32), ""))
     asked = []
     # The redraw passes (…, on_ready, owner): the page's image waits under its own owner, so a second ask from it while
     # the build is pending replaces its waiter rather than adding one. A 2-D dataset passes no stack: its Gaussian field, were
     # it one, would be the frame's own, not a whole-volume stack's (Q209).
     stack_refs = []
-    monkeypatch.setattr(renderer, "flatfield_field_async",
+    monkeypatch.setattr(display_view, "flatfield_field_async",
                         lambda *a, stack_ref=None: stack_refs.append(stack_ref) or asked.append(a[-2:]) or (None, True))
     app._app_state.review_image.frame_cache = None
-    renderer.refresh_review_image_ctx(ctx)
+    display_view.refresh_review_image_ctx(ctx)
     assert asked, "the redraw never asked for the flat-field"
     assert app._app_state.review_image.frame_cache is None, "the frame drawn without the field was cached as the flat-field's"
     refreshed = []
-    monkeypatch.setattr(renderer, "refresh_review_image_ctx", lambda c: refreshed.append(c))
+    monkeypatch.setattr(display_view, "refresh_review_image_ctx", lambda c: refreshed.append(c))
     on_ready, owner = asked[-1]
     assert owner == "page.xy" and stack_refs[-1] is None
     on_ready()

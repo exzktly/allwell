@@ -44,6 +44,7 @@ def say_not_saved(ctx, name: str, detail: str,
     """Put on screen that an edit of *name* did not reach the disk, and return the words used. *then* says what becomes
     of the edit."""
     msg = f"WARNING — {name} could not be saved to disk ({detail}). {then} See the log."
+    # getattr: written for a caller that passes no context, or a partial one.
     notify = getattr(ctx, "notify", None)
     fn = getattr(notify, "set_status", None)
     if callable(fn):

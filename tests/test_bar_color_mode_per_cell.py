@@ -34,6 +34,8 @@ from review.core.cell_gating_state import CellGatingState
 from review.core.channel_state import ChannelState
 from review.core.plot_state import PlotState
 from review.features.barplot.state import BarPlotState
+from review.core.dataset_state import DatasetState
+from tests._real_state import app_state, real, viewer_ctx
 
 _WELLS = ["A01", "A02"]
 _PLATE = ["#4488CC", "#CC4488"]
@@ -54,7 +56,7 @@ def stub_ctx(monkeypatch):
     """
     from review.data import data_loading as dl
     from review.domain import stats_compute as sc
-    from review.features.barplot import renderer as rnd
+    from review.features.barplot import _per_cell_draw as rnd
 
     rng = np.random.default_rng(0)
 
@@ -78,17 +80,17 @@ def stub_ctx(monkeypatch):
             "area_px": rng.uniform(80.0, 400.0, n),
         })
 
-    for module in (rnd, sc, dl):
-        monkeypatch.setattr(module, "get_rows", _frame, raising=False)
+    for module in (sc, dl):
+        monkeypatch.setattr(module, "get_rows", _frame)
     monkeypatch.setattr(rnd, "get_all_fluor_gates", lambda _c: {})
 
     channel = ChannelState()
     channel.active_channel = "gfp"
     channel.active_val_col = _VAL_COL
-    return SimpleNamespace(
-        state=SimpleNamespace(
+    return viewer_ctx(
+        state=app_state(
             plot=PlotState(), channel=channel, bar=BarPlotState(),
-            dataset=SimpleNamespace(well_paths={w: w for w in _WELLS}, cache={}),
+            dataset=real(DatasetState, well_paths={w: w for w in _WELLS}, cache={}),
             # Real state objects, not stand-ins: the events panel routes
             # through ``stats_compute``, which reads the gating flags to
             # decide which column counts as "on". A SimpleNamespace here would
@@ -148,7 +150,7 @@ def _inks(*axes) -> set[str]:
 
 
 def _draw(ctx, name, axm, axf, axn, threshold: float = 10.0):
-    from review.features.barplot import renderer as rnd
+    from review.features.barplot import _per_cell_draw as rnd
 
     if name == "violin":
         rnd.draw_violin(ctx, axm, axf, _WELLS, list(_PLATE), list(_WELLS),

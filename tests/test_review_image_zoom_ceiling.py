@@ -45,17 +45,17 @@ def _ctx(qapp, *, side=2048, nucleus_px=30):
 
 
 def _limit():
-    from review.features.image_browser.review_image import renderer
-    return renderer._MAX_PIXMAP_SIDE
+    from review.features.image_browser.review_image import display_view
+    return display_view._MAX_PIXMAP_SIDE
 
 
 def test_the_zoom_buttons_furthest_zoom_builds_no_pixmap_beyond_the_limit(qapp):
-    from review.features.image_browser.review_image import renderer
+    from review.features.image_browser.review_image import display_view
 
     ctx, canvas, label = _ctx(qapp)
     try:
         for _ in range(30):  # every press past the stops, to the very top
-            renderer.review_image_zoom_step(ctx, +1)
+            display_view.review_image_zoom_step(ctx, +1)
         pm = label.pixmap()
         assert max(pm.width(), pm.height()) <= _limit(), (
             f"a {pm.width()} x {pm.height()} pixmap was built at zoom "
@@ -64,25 +64,25 @@ def test_the_zoom_buttons_furthest_zoom_builds_no_pixmap_beyond_the_limit(qapp):
         vp = canvas.viewport()
         fit = min(vp.width() / 2048, vp.height() / 2048)
         assert ctx.state.review_image.zoom == pytest.approx(
-            renderer.zoom_ceiling(2048, 2048, fit))
+            display_view.zoom_ceiling(2048, 2048, fit))
     finally:
         canvas.deleteLater()
 
 
 def test_a_jump_to_a_small_cell_builds_no_pixmap_beyond_the_limit(qapp, monkeypatch):
-    from review.features.image_browser.review_image import renderer
+    from review.features.image_browser.review_image import display_view
 
     ctx, canvas, label = _ctx(qapp, nucleus_px=15)
-    monkeypatch.setattr(renderer, "_focused_nucleus_here", lambda _ctx: 7)
+    monkeypatch.setattr(display_view, "_focused_nucleus_here", lambda _ctx: 7)
     try:
-        assert renderer.zoom_review_image_to_selected_nucleus(ctx) is True
+        assert display_view.zoom_review_image_to_selected_nucleus(ctx) is True
         pm = label.pixmap()
         assert max(pm.width(), pm.height()) <= _limit(), (
             f"a {pm.width()} x {pm.height()} pixmap was built for a 15 px cell")
         # The pan was computed for the zoom that was drawn: the cell's centre
         # sits in the middle of the viewport.
         vp = canvas.viewport()
-        scale = renderer.zoom_ceiling(2048, 2048, min(vp.width() / 2048, vp.height() / 2048)) * \
+        scale = display_view.zoom_ceiling(2048, 2048, min(vp.width() / 2048, vp.height() / 2048)) * \
             min(vp.width() / 2048, vp.height() / 2048)
         cx = (1024 + 7) * scale
         left = canvas.horizontalScrollBar().value()
@@ -92,11 +92,11 @@ def test_a_jump_to_a_small_cell_builds_no_pixmap_beyond_the_limit(qapp, monkeypa
 
 
 def test_the_ceiling_leaves_a_small_field_its_full_zoom():
-    from review.features.image_browser.review_image import renderer
+    from review.features.image_browser.review_image import display_view
 
     # A 100 px field fitted to 200 px may go the whole way to 40x (8,000 px);
     # a 2048 px field fitted to 800 px is held to 8192 / 800.
-    assert renderer.zoom_ceiling(100, 100, 2.0) == renderer._MAX_CELL_ZOOM
-    assert renderer.zoom_ceiling(2048, 2048, 800 / 2048) == pytest.approx(8192 / 800)
+    assert display_view.zoom_ceiling(100, 100, 2.0) == display_view._MAX_CELL_ZOOM
+    assert display_view.zoom_ceiling(2048, 2048, 800 / 2048) == pytest.approx(8192 / 800)
     # Never below the fit view itself, however large the field.
-    assert renderer.zoom_ceiling(100_000, 100_000, 1.0) == 1.0
+    assert display_view.zoom_ceiling(100_000, 100_000, 1.0) == 1.0

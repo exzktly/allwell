@@ -18,6 +18,10 @@ from types import SimpleNamespace
 from review.core.app_runtime import AppRuntime
 from review.core.plot_state import PlotState
 from review.persistence import view_state
+from review.core.channel_state import ChannelState
+from review.core.dataset_state import DatasetState
+from review.core.selection_state import SelectionState
+from tests._real_state import app_state, real, viewer_ctx
 
 
 class _FakeNotebook:
@@ -39,16 +43,16 @@ def _ctx(names=("Home", "Plotting", "Sample Definitions")):
     """A ctx holding only what ``restore``'s cross-cutting phase reads."""
     nb = _FakeNotebook(names)
     app = SimpleNamespace()
-    state = SimpleNamespace(
-        dataset=SimpleNamespace(well_paths={}),
+    state = app_state(
+        dataset=real(DatasetState, well_paths={}),
         plot=PlotState(),
-        selection=SimpleNamespace(
+        selection=real(SelectionState,
             selected_wells=set(), selections=[], active_solo_wells=set()),
-        channel=SimpleNamespace(
+        channel=real(ChannelState,
             active_channel="", active_metric="", sync_val_col=lambda: None),
     )
     app._app_state = state
-    ctx = SimpleNamespace(app=app, state=state, runtime=AppRuntime(app),
+    ctx = viewer_ctx(app=app, state=state, runtime=AppRuntime(app),
                           window=SimpleNamespace(_notebook=nb, _app_state=state))
     app._ctx = ctx
     return ctx, nb

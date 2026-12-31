@@ -27,7 +27,7 @@ OWN_GATES_KEPT = "The dataset's own gates that the saved plot did not have are k
 CANNOT_BE_READ = ("pipeline_info.json is missing or cannot be read, so changes to gates and cutoffs are on screen only "
                   "and are not saved.")
 #: Said after a gating pass in its place once the file can be read and nothing has been saved yet.
-NOT_YET_SAVED = "Changes to gates and cutoffs are not saved yet; your next change of gating saves them."
+NOT_YET_SAVED = "Changes to gates and cutoffs are not saved yet; your next change of gating tries to save them."
 #: Said by the first save that lands after one that did not, and once more when its gating pass ends.
 SAVED_AGAIN = "The gates and cutoffs on screen are saved to pipeline_info.json again."
 
@@ -157,6 +157,7 @@ def save_to_pipeline_info(ctx) -> bool:
     present, data = read_sidecar(state.dataset.data_dir)
     if _sidecar_cannot_be_read(ctx, present, data):
         state.cell_gating.unsaved = True
+        state.cell_gating.sidecar_present |= present
         state.cell_gating.notice_after_pass = CANNOT_BE_READ
         ctx.notify.set_status(CANNOT_BE_READ)
         ctx.notify.toast(CANNOT_BE_READ, kind="error", msec=8000)

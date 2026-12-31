@@ -27,6 +27,7 @@ from typing import ClassVar
 
 from PySide6.QtCore import QTimer
 
+from analyze.domain.run_progress import PHASE_PREPARE as _PHASE_PREPARE, RunProgress
 from services import run_journal
 from services.progress_events import (
     RemoteXfer,
@@ -72,7 +73,6 @@ def _fmt_secs(secs: float) -> str:
 
 #: The phases a run passes through, named for what the headline says while the
 #: run is in each. A run is in exactly one of them at a time.
-_PHASE_PREPARE = "prepare"
 _PHASE_GROUP = "group"
 _PHASE_GROUPED = "grouped"
 _PHASE_CHECK_TRACKING = "check_tracking"
@@ -120,8 +120,8 @@ def _counted(verb: str, done: int, total: int, noun: str = "wells") -> str:
 class AnalyzeProgressMixin:
     """Progress-event rendering for ``AnalyzeTab``.
 
-    Expects the host to provide ``_dashboard``, ``_log_line``, ``_well_total``
-    / ``_well_done`` / ``_well_repeats``, and ``_pipeline_started_at``.
+    Expects the host to provide ``_dashboard``, ``_log_line``, ``_running``, ``_runner`` and ``_run_progress``
+    (:class:`analyze.domain.run_progress.RunProgress`), made in the host's ``__init__``.
     """
 
     #: How often the log repeats what the run is waiting for while a scheduler
@@ -145,6 +145,11 @@ class AnalyzeProgressMixin:
     #: ``analysed``: a skip names why nothing was computed, and the one
     #: completion recorded as failed is a well with no image groups.
     _JOURNAL_REASONS = {"skipped": "already up to date", "failed": "no image groups found"}
+
+    #: The redraw timers of the silent-stream check, the scheduler wait and the ETA, each made when first needed.
+    _silence_timer: QTimer | None = None
+    _sched_timer: QTimer | None = None
+    _eta_timer: QTimer | None = None
 
     def _now(self) -> float:
         """The clock the ETA and the queue wait are counted on. A host that is told of events later than they happened
@@ -173,14 +178,11 @@ class AnalyzeProgressMixin:
         a pipeline where a remote one is preparing an upload — so it is recorded
         here rather than re-derived per phase.
         """
-        self._run_remote = bool(remote)
-        self._run_phase = _PHASE_PREPARE
-        self._run_ended = False
-        self._sched_early = False
-        self._sched_granted_job = ""
+        # A new object, so nothing of the last run is left. The Ready count alone is carried: ``_on_run_done``
+        # falls back to it for a run that reports no finished well and announces no wells of its own.
+        self._run_progress = RunProgress(remote=bool(remote), zipper_done=self._run_progress.zipper_done)
         self._render_headline()
-        self._silence_warned_at = None
-        if self._run_remote:
+        if self._run_progress.remote:
             self._arm_stream_watch()
 
     # ── a remote stream gone silent (tracker C1) ────────────────────────────
@@ -200,7 +202,7 @@ class AnalyzeProgressMixin:
     _SILENCE_CHECK_MS = 30_000
 
     def _arm_stream_watch(self) -> None:
-        timer = getattr(self, "_silence_timer", None)
+        timer = self._silence_timer
         if timer is None:
             timer = QTimer(self)
             timer.setInterval(self._SILENCE_CHECK_MS)
@@ -213,14 +215,14 @@ class AnalyzeProgressMixin:
         """Warn, once per silence (and again every threshold after), when a
         remote run outside a queue wait has said nothing for too long."""
         runner = self._runner
-        if not getattr(self, "_running", False):
-            timer = getattr(self, "_silence_timer", None)
+        if not self._running:
+            timer = self._silence_timer
             if timer is not None:
                 timer.stop()
             return
-        # Read with a default: `RunWindow` stands in a runner that has no stream to be silent.
+        # Read with a default: a stand-in runner may have no stream to be silent.
         age = getattr(runner, "seconds_since_output", None)
-        if age is None or getattr(self, "_sched_since", None) is not None:
+        if age is None or self._run_progress.sched_since is not None:
             return
         if getattr(runner, "waiting_for_granted_node", False):
             # A wait for the granted node is a queue wait too, and nothing is launched until it ends, so the host
@@ -228,19 +230,19 @@ class AnalyzeProgressMixin:
             return
         if age < self._SILENCE_WARN_S:
             # Talking again: retract the warning if it is still what is shown.
-            if getattr(self, "_silence_warned_at", None) is not None:
-                self._silence_warned_at = None
-                if getattr(self, "_silence_status", "") == self._dashboard.status_text():
+            if self._run_progress.silence_warned_at is not None:
+                self._run_progress.silence_warned_at = None
+                if self._run_progress.silence_status == self._dashboard.status_text():
                     self._dashboard.set_status("")
             return
-        warned = getattr(self, "_silence_warned_at", None)
+        warned = self._run_progress.silence_warned_at
         if warned is not None and age - warned < self._SILENCE_WARN_S:
             return
-        self._silence_warned_at = age
+        self._run_progress.silence_warned_at = age
         host = getattr(runner, "remote_name", "") or "the remote host"
         last = getattr(runner, "last_output_line", "") or "(nothing yet)"
-        self._silence_status = f"No output from {host} for {_fmt_secs(age)} — checking it is still running…"
-        self._dashboard.set_status(self._silence_status)
+        self._run_progress.silence_status = f"No output from {host} for {_fmt_secs(age)} — checking it is still running…"
+        self._dashboard.set_status(self._run_progress.silence_status)
         self._log_line(
             f"[warn] No output from {host} for {_fmt_secs(age)}; the last line was: {last}\n"
             f"[warn] That is not by itself a failure — one long step can be quiet — so the app is "
@@ -260,18 +262,18 @@ class AnalyzeProgressMixin:
         Failures and cancels record an outcome the dashboard can be asked for,
         so they need no latch of their own.
         """
-        self._run_ended = True
+        self._run_progress.ended = True
 
     def _set_run_phase(self, phase: str) -> None:
         """Move the run into *phase* and repaint the headline from it."""
-        self._run_phase = phase
+        self._run_progress.phase = phase
         self._render_headline()
 
     def _refused_by_the_tracking_check(self) -> bool:
         """Whether the run that has just ended got no further than the local tracking check and was not stopped by
         the person: the runner announced the check and never that it passed. Read from the phase, not from the words of
         the refusal."""
-        return (getattr(self, "_run_phase", None) == _PHASE_CHECK_TRACKING and not self._run_ok
+        return (self._run_progress.phase == _PHASE_CHECK_TRACKING and not self._run_progress.ok
                 and not self._runner.was_stopped)
 
     def _set_compute_phase(self) -> None:
@@ -282,7 +284,7 @@ class AnalyzeProgressMixin:
         and a headline reading "Processing 40 / 40 wells  (100%)" throughout
         named the one thing the run had finished doing.
         """
-        total, done = int(self._well_total), int(self._well_done)
+        total, done = int(self._run_progress.well_total), int(self._run_progress.well_done)
         self._set_run_phase(_PHASE_FINALIZE if 0 < total <= done
                             else _PHASE_PROCESS)
 
@@ -302,7 +304,7 @@ class AnalyzeProgressMixin:
         ended and the comparison would then be against something nobody could
         see.
         """
-        if getattr(self, "_run_ended", False) or self._dashboard.outcome():
+        if self._run_progress.ended or self._dashboard.outcome():
             return
         text = self._phase_headline()
         if text and text != self._dashboard.headline_text():
@@ -310,11 +312,11 @@ class AnalyzeProgressMixin:
 
     def _phase_headline(self) -> str:
         """The sentence for the phase the run is in; ``""`` if it has none."""
-        phase = getattr(self, "_run_phase", _PHASE_PREPARE)
+        phase = self._run_progress.phase
         if phase == _PHASE_PREPARE:
             return "Preparing…"
         if phase == _PHASE_GROUP:
-            return _counted("Reading", int(getattr(self, "_zipper_done", 0)),
+            return _counted("Reading", int(self._run_progress.zipper_done),
                             self._dashboard.overall_maximum())
         if phase == _PHASE_CHECK_TRACKING:
             return "Checking local tracking…"
@@ -324,7 +326,7 @@ class AnalyzeProgressMixin:
             # upload it is preparing rather than a pipeline that will not start
             # until the scheduler says so.
             return ("Ready — preparing the upload…"
-                    if getattr(self, "_run_remote", False)
+                    if self._run_progress.remote
                     else "Ready — starting the pipeline…")
         if phase == _PHASE_UPLOAD:
             done, total = self._dashboard.stage_progress("upload")
@@ -337,11 +339,11 @@ class AnalyzeProgressMixin:
         if phase == _PHASE_LAUNCH:
             return "Starting the pipeline on the remote…"
         if phase == _PHASE_PROCESS:
-            total, done = int(self._well_total), int(self._well_done)
+            total, done = int(self._run_progress.well_total), int(self._run_progress.well_done)
             return _counted("Processing",
                             min(done, total) if total > 0 else done, total)
         if phase == _PHASE_FINALIZE:
-            return f"Processed {int(self._well_done)} well(s) — finalizing…"
+            return f"Processed {int(self._run_progress.well_done)} well(s) — finalizing…"
         return ""
 
     def _partial_note(self) -> str:
@@ -407,12 +409,12 @@ class AnalyzeProgressMixin:
         machine is doing. ``early-ended`` is that job given back unused.
         """
         if state in ("waiting-early", "handed", "early-ended") or (
-                getattr(self, "_sched_early", False) and state != "granted"):
+                self._run_progress.sched_early and state != "granted"):
             self._on_early_scheduler(state, job_id, launcher)
             return
-        if state == "granted" and getattr(self, "_sched_early", False):
+        if state == "granted" and self._run_progress.sched_early:
             self._stop_scheduler_timer()
-            self._sched_granted_job = job_id or "?"
+            self._run_progress.sched_granted_job = job_id or "?"
             self._set_scheduler_status(
                 f"Allocation granted{f' — job {job_id}' if job_id else ''}; "
                 f"the node waits while this machine prepares the run…")
@@ -429,22 +431,20 @@ class AnalyzeProgressMixin:
         # exactly what never arrives during a queue wait.
         self._dashboard.set_transfer(None)
         self._set_run_phase(_PHASE_QUEUED)
-        if getattr(self, "_sched_since", None) is None:
-            self._sched_since = self._now()
-            self._sched_breadcrumb_at = self._sched_since
+        self._run_progress.start_wait(self._now())
         # "allocated" is Slurm picking a node that may still have to boot. The
         # wait goes on — the boot can fail and the wrapper then asks again — so
         # the clock keeps counting from the first request.
-        self._sched_booting = state == "allocated"
+        self._run_progress.sched_booting = state == "allocated"
         # "queued" carries the job id, "waiting" the launcher; each arrives in
         # its own line, so keep whichever we have rather than overwriting one
         # with the other's blank.
         if job_id:
-            self._sched_job = job_id
+            self._run_progress.sched_job = job_id
         if launcher:
-            self._sched_launcher = launcher
+            self._run_progress.sched_launcher = launcher
         self._render_scheduler()
-        timer = getattr(self, "_sched_timer", None)
+        timer = self._sched_timer
         if timer is None:
             timer = QTimer(self)
             timer.setInterval(1000)
@@ -457,32 +457,30 @@ class AnalyzeProgressMixin:
         """The job queued before staging: count its wait without changing the run's phase (see
         :meth:`_on_scheduler`), and move the run into the scheduler's phases once it is handed the run."""
         if state == "early-ended":
-            self._sched_early = False
-            self._sched_granted_job = ""
+            self._run_progress.sched_early = False
+            self._run_progress.sched_granted_job = ""
             self._stop_scheduler_timer()
             self._clear_scheduler_status()
             return
         if state == "handed":
-            self._sched_early = False
-            granted, self._sched_granted_job = getattr(self, "_sched_granted_job", ""), ""
+            self._run_progress.sched_early = False
+            granted, self._run_progress.sched_granted_job = self._run_progress.sched_granted_job, ""
             if granted:
                 self._on_scheduler("granted", "" if granted == "?" else granted, "")
             else:
                 # Still waiting — and if Slurm had picked the node and was booting it, still booting.
-                self._on_scheduler("allocated" if getattr(self, "_sched_booting", False) else "waiting", "", "")
+                self._on_scheduler("allocated" if self._run_progress.sched_booting else "waiting", "", "")
             return
         # "waiting-early", or a request the job's own launcher repeated while it waits (a node that failed to boot).
-        self._sched_early = True
-        self._sched_booting = state == "allocated"
-        if getattr(self, "_sched_since", None) is None:
-            self._sched_since = self._now()
-            self._sched_breadcrumb_at = self._sched_since
+        self._run_progress.sched_early = True
+        self._run_progress.sched_booting = state == "allocated"
+        self._run_progress.start_wait(self._now())
         if job_id:
-            self._sched_job = job_id
+            self._run_progress.sched_job = job_id
         if launcher:
-            self._sched_launcher = launcher
+            self._run_progress.sched_launcher = launcher
         self._render_scheduler()
-        timer = getattr(self, "_sched_timer", None)
+        timer = self._sched_timer
         if timer is None:
             timer = QTimer(self)
             timer.setInterval(1000)
@@ -493,20 +491,20 @@ class AnalyzeProgressMixin:
 
     def _render_scheduler(self) -> None:
         """Write the live wait to the status line; breadcrumb it periodically."""
-        since = getattr(self, "_sched_since", None)
+        since = self._run_progress.sched_since
         if since is None:
             return
         waited = self._now() - since
-        job = getattr(self, "_sched_job", "")
-        what = ("Node allocated, waiting for it to boot" if getattr(self, "_sched_booting", False)
+        job = self._run_progress.sched_job
+        what = ("Node allocated, waiting for it to boot" if self._run_progress.sched_booting
                 else "Waiting for the scheduler")
         self._set_scheduler_status(
             f"{what} — {_fmt_secs(waited)}"
             f"{f' (job {job})' if job else ''}")
-        last = getattr(self, "_sched_breadcrumb_at", since)
+        last = self._run_progress.sched_breadcrumb_at
         if waited > 0 and self._now() - last >= self._SCHED_BREADCRUMB_S:
-            self._sched_breadcrumb_at = self._now()
-            launcher = getattr(self, "_sched_launcher", "")
+            self._run_progress.sched_breadcrumb_at = self._now()
+            launcher = self._run_progress.sched_launcher
             # The request goes in the breadcrumb because an unsatisfiable one —
             # a partition that does not exist, a --gres the cluster cannot
             # honour, a --time past the queue's limit — is the usual reason a
@@ -528,51 +526,48 @@ class AnalyzeProgressMixin:
         retracted when the wait ends without stomping a line somebody else put
         there in the meantime.
         """
-        self._sched_status_owned = True
+        self._run_progress.sched_status_owned = True
         self._dashboard.set_status(text)
 
     def _clear_scheduler_status(self) -> None:
         """Drop the scheduler message once, if it is still the one on screen."""
-        if getattr(self, "_sched_status_owned", False):
-            self._sched_status_owned = False
+        if self._run_progress.sched_status_owned:
+            self._run_progress.sched_status_owned = False
             self._dashboard.set_status("")
 
     def _stop_scheduler_timer(self) -> None:
-        timer = getattr(self, "_sched_timer", None)
+        timer = self._sched_timer
         if timer is not None and timer.isActive():
             timer.stop()
-        self._sched_since = None
-        self._sched_job = ""
-        self._sched_launcher = ""
-        self._sched_booting = False
+        self._run_progress.stop_wait()
 
     def _update_eta(self, done: int, total: int) -> None:
         # Remember the latest progress snapshot so the tick timer can
         # re-render the ETA against live ``_time.monotonic()`` between
         # well_done events.
-        self._eta_done = int(done)
-        self._eta_total = int(total)
+        self._run_progress.eta_done = int(done)
+        self._run_progress.eta_total = int(total)
         # Lock in a deadline at this event using the cumulative per-well
         # wall-clock rate. The tick timer between events just renders
         # ``deadline - now`` — never recomputing from elapsed, which would
         # make the displayed remaining grow while waiting for the next
         # well to complete.
-        started = getattr(self, "_pipeline_started_at", None)
+        started = self._run_progress.pipeline_started_at
         if (
             started is not None
-            and self._eta_done > 0
-            and self._eta_total > 0
-            and self._eta_done < self._eta_total
+            and self._run_progress.eta_done > 0
+            and self._run_progress.eta_total > 0
+            and self._run_progress.eta_done < self._run_progress.eta_total
         ):
             elapsed = self._now() - started
             if elapsed > 0.0:
-                per_well_rate = elapsed / self._eta_done
-                remaining_wells = self._eta_total - self._eta_done
-                self._eta_deadline = self._now() + remaining_wells * per_well_rate
+                per_well_rate = elapsed / self._run_progress.eta_done
+                remaining_wells = self._run_progress.eta_total - self._run_progress.eta_done
+                self._run_progress.eta_deadline = self._now() + remaining_wells * per_well_rate
         self._render_eta()
         # Start the 1-Hz tick timer the first time we get usable progress
         # so the label counts down even when no new well_done arrives.
-        timer = getattr(self, "_eta_timer", None)
+        timer = self._eta_timer
         if timer is None:
             timer = QTimer(self)
             timer.setInterval(1000)
@@ -582,9 +577,9 @@ class AnalyzeProgressMixin:
             timer.start()
 
     def _render_eta(self) -> None:
-        started = getattr(self, "_pipeline_started_at", None)
-        done = int(getattr(self, "_eta_done", 0))
-        total = int(getattr(self, "_eta_total", 0))
+        started = self._run_progress.pipeline_started_at
+        done = int(self._run_progress.eta_done)
+        total = int(self._run_progress.eta_total)
         if started is None:
             self._dashboard.set_eta("")
             return
@@ -596,7 +591,7 @@ class AnalyzeProgressMixin:
             # while the progress bar sits at 100%.
             self._dashboard.set_eta("Finalizing…")
             return
-        deadline = getattr(self, "_eta_deadline", None)
+        deadline = self._run_progress.eta_deadline
         if deadline is None:
             # Pipeline is running but no well has completed yet — show a
             # placeholder so the user sees the timer is alive.
@@ -606,12 +601,12 @@ class AnalyzeProgressMixin:
         self._dashboard.set_eta(f"ETA {_fmt_secs(remaining)}")
 
     def _stop_eta_timer(self) -> None:
-        timer = getattr(self, "_eta_timer", None)
+        timer = self._eta_timer
         if timer is not None and timer.isActive():
             timer.stop()
-        self._eta_done = 0
-        self._eta_total = 0
-        self._eta_deadline = None
+        self._run_progress.eta_done = 0
+        self._run_progress.eta_total = 0
+        self._run_progress.eta_deadline = None
         # Called at the phase boundaries and at the end of a run. Nothing is
         # queued at any of them, and a scheduler clock still ticking after the
         # run finished would be the same false "still waiting" this change
@@ -638,16 +633,16 @@ class AnalyzeProgressMixin:
         """
         if kind == "zipper_start":
             n = payload or 96
-            self._zipper_done = 0
+            self._run_progress.zipper_done = 0
             self._dashboard.set_total(n)
             self._dashboard.set_overall_range(n)
             self._dashboard.set_overall(0)
             self._dashboard.set_active_stage("group")
             self._set_run_phase(_PHASE_GROUP)
         elif kind == "zipper_well":
-            self._zipper_done = int(getattr(self, "_zipper_done", 0)) + 1
-            self._dashboard.set_overall(self._zipper_done)
-            self._update_eta(self._zipper_done,
+            self._run_progress.zipper_done = int(self._run_progress.zipper_done) + 1
+            self._dashboard.set_overall(self._run_progress.zipper_done)
+            self._update_eta(self._run_progress.zipper_done,
                              self._dashboard.overall_maximum() or 96)
             self._dashboard.set_active_stage("group")
             if payload:
@@ -656,14 +651,14 @@ class AnalyzeProgressMixin:
         elif kind == "zipper_done":
             self._dashboard.set_overall_range(100)
             self._dashboard.set_overall(0)
-            self._well_total = 0
-            self._well_done = 0
+            self._run_progress.well_total = 0
+            self._run_progress.well_done = 0
             self._set_run_phase(_PHASE_GROUPED)
             self._stop_eta_timer()
             self._dashboard.set_eta("ETA")
             # Reset the per-phase clock so the pipeline-phase ETA isn't biased
             # by the (typically short) grouping phase.
-            self._pipeline_started_at = self._now()
+            self._run_progress.pipeline_started_at = self._now()
         elif kind == "stage_total":
             count = event_of(StageTotal, payload)
             self._dashboard.set_stage_total(str(count.stage), int(count.total))
@@ -755,8 +750,8 @@ class AnalyzeProgressMixin:
         # zero, so a re-announcement corrects the denominator without
         # rewinding the bar.
         total = int(event.total)
-        self._well_total = total
-        done = min(self._well_done, total)
+        self._run_progress.well_total = total
+        done = min(self._run_progress.well_done, total)
         self._dashboard.set_total(total)
         self._dashboard.set_overall_range(total)
         self._dashboard.set_overall(done)
@@ -764,14 +759,14 @@ class AnalyzeProgressMixin:
 
     def _show_well_done(self, event: WellDone) -> None:
         total = event.total
-        self._well_done = int(event.done)
-        self._dashboard.set_overall(self._well_done)
-        self._update_eta(self._well_done, total)
+        self._run_progress.well_done = int(event.done)
+        self._dashboard.set_overall(self._run_progress.well_done)
+        self._update_eta(self._run_progress.well_done, total)
         self._set_compute_phase()
         # The auto-threshold pass runs *after* the last well — show
         # an explicit finalizing state so the user doesn't see the
         # progress bar pinned at 100% with nothing happening.
-        if total > 0 and self._well_done >= total:
+        if total > 0 and self._run_progress.well_done >= total:
             self._dashboard.set_status("Finalizing…")
 
     def _show_well_repeat(self, event: WellRepeat) -> None:
@@ -780,11 +775,11 @@ class AnalyzeProgressMixin:
         # means the well was processed (or skipped) a second time and that
         # is worth knowing — on a batched remote run it points at an input
         # zip that outlived its batch.
-        self._well_repeats += 1
+        self._run_progress.well_repeats += 1
         self._log_line(
             f"[warn] {event.well} reported completion more than once — "
             f"counted once. The well was processed or skipped again "
-            f"(repeat {self._well_repeats} this run).\n",
+            f"(repeat {self._run_progress.well_repeats} this run).\n",
             "WARNING",
         )
 

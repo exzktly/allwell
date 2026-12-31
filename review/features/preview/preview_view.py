@@ -11,7 +11,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 from review.core.lazy import lazy as _lazy
 # Lazy so the preview picker imports without Image Browser present (keeps it deletable).
-update_preview = _lazy("review.features.image_browser.review_image.renderer", "update_preview")
+update_preview = _lazy("review.features.image_browser.review_image.display_view", "update_preview")
 
 
 def build_preview_picker(win, parent: QWidget) -> None:

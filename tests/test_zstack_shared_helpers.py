@@ -124,14 +124,14 @@ def test_every_reader_agrees_with_dataset_z(tmp_path, name):
     from pipeline.zstack_record import recorded_plane_kept, recorded_planes_differ
     from review.data.dataset_dims import source_planes
     from review.features.nanowell.collect import _z_record_and_kept
-    from services.input_resolution_service import _record_z
+    from services.input_resolution_service import _dataset_record, _z_of_record
 
     timepoints, kept, differs, depth = CASES[name]
     root = _dataset(tmp_path, timepoints)
     assert recorded_plane_kept(root / "in") == kept
     assert recorded_planes_differ(root / "in") is differs
     assert _z_record_and_kept(root)[1] == kept
-    planes_kept, planes_subset = _record_z(root / "in")[4:]
+    planes_kept, planes_subset = _z_of_record(*_dataset_record(root / "in"))[4:]
     assert planes_kept == kept and planes_subset is (kept is not None or differs)
     assert source_planes(_ctx(root))[0] == kept
     if timepoints != ({},):
@@ -476,12 +476,12 @@ def _viewers(monkeypatch):
     from review.data import frame_load
     from review.data.image_repository import ImageRepository
     from review.features.image_browser.playground import zbar_view as playground
-    from review.features.image_browser.review_image import renderer
+    from review.features.image_browser.review_image import display_view
     from review.features.smfish import controller as smfish
 
     ref = object()
     monkeypatch.setattr(ImageRepository, "page_count", staticmethod(lambda _ref: _CUT_FILE_DEPTH))
-    monkeypatch.setattr(renderer, "resolve_ref_by_fov_tp", lambda *_a, **_k: ref, raising=False)
+    monkeypatch.setattr(display_view, "resolve_ref_by_fov_tp", lambda *_a, **_k: ref, raising=False)
     monkeypatch.setattr("review.data.image_resolver.resolve_ref_by_fov_tp", lambda *_a, **_k: ref)
     monkeypatch.setattr(frame_load, "load_well_channel", lambda *_a, **_k: {"member": ref})
     monkeypatch.setattr(frame_load, "match_image_ref", lambda *_a, **_k: (ref, ""))
@@ -490,7 +490,7 @@ def _viewers(monkeypatch):
     def segmentation(ctx):
         ctx.state.channel.active_image_channel = "gfp"
         ctx.state.preview.fluor = {}
-        zf = renderer.z_frame(ctx, well="A01", fov_raw="1", tp_raw="24h")
+        zf = display_view.z_frame(ctx, well="A01", fov_raw="1", tp_raw="24h")
         return zf.measured_index, zf.numbers, zf.total
 
     def smfish_field(ctx):
@@ -2040,7 +2040,7 @@ FIRST_IMAGE_WALK_EXEMPT = {
         "against the record's depth"),
     "review/features/image_browser/review_image/_side_views_page.py::_fields_for_channel": (
         "counts the planes of the one member the shown frame resolves to in another channel (the 3-D view's Channel choice), "
-        "the question the Z bar asks of the page's own channel in renderer's ZFrame; the first-image probe answers for a "
+        "the question the Z bar asks of the page's own channel in display_view's ZFrame; the first-image probe answers for a "
         "different member (the plate's first image) and would give the wrong depth for a ragged plate"),
     "review/data/dataset_dims.py::_first_image_depth": (
         "the fallback of the probe itself: a dataset with no input archive has no run to agree with, so the first image "
@@ -2135,12 +2135,12 @@ def test_field_chip_of_a_cut_file_names_the_acquisitions_plane(_cut):
 
 
 def test_the_segmentation_chip_of_a_cut_file_names_the_acquisitions_plane(_cut):
-    from review.features.image_browser.review_image import renderer
+    from review.features.image_browser.review_image import display_view
     from widgets.status_chip import StatusChip
 
     ctx, expected = _cut
     chip = ctx.widgets.register("_review_image_z_chip", StatusChip(""))
-    renderer.update_z_chip(ctx, renderer.z_frame(ctx, well="A01", fov_raw="1", tp_raw="24h"), well="A01", fov_raw="1",
+    display_view.update_z_chip(ctx, display_view.z_frame(ctx, well="A01", fov_raw="1", tp_raw="24h"), well="A01", fov_raw="1",
                            tp_raw="24h")
     assert chip.text() == expected
 
@@ -2212,14 +2212,14 @@ def test_the_nanowells_chip_of_a_cut_file_names_the_acquisitions_plane(_cut):
 def test_a_whole_volume_run_draws_no_chip_instead_of_raising(_cut):
     """``chip_text`` raises ``NotImplementedError`` for a volume run; ``update_chip`` and the Scatter popup caught only
     ``ValueError``, so both would have raised the day a volume run was written."""
-    from review.features.image_browser.review_image import renderer
+    from review.features.image_browser.review_image import display_view
     from review.features.scatter.cell_viewer_view import measured_chips
     from widgets.status_chip import StatusChip
 
     ctx, _expected = _cut
     ctx.state.dataset.pipeline_info["z"] = {"handling": "volume", "planes_total": 5}
     chip = ctx.widgets.register("_review_image_z_chip", StatusChip("stale"))
-    renderer.update_z_chip(ctx, SimpleNamespace(record=None, phase=False, numbers=None, total=None, depth=5),
+    display_view.update_z_chip(ctx, SimpleNamespace(record=None, phase=False, numbers=None, total=None, depth=5),
                            well="A01", fov_raw="1", tp_raw="24h")
     assert chip.text() == ""
     assert measured_chips(ctx, SimpleNamespace(well="A01", fov="1", tp="24h", nucleus_id=1), ["GFP"]) == {"GFP": ""}

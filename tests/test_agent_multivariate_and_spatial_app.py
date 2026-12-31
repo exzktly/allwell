@@ -18,6 +18,7 @@ from agent.protocol import DrawMultivariate, DrawPlot, DrawSpatial, Group, ListS
 from tests import _planted_cells as planted
 from tests._agent_worker import AgentProcess
 from tests.test_agent_draw_plot_app import _assert_same, _files, _let_saves_run_out, _live
+from review.core.selection_controller import sel_add
 
 GROUPS = [Group("drug", ["B02", "B01"]), Group("control", ["A02", "A01"])]
 AT = 24.0
@@ -62,7 +63,7 @@ def test_a_persons_pages_are_as_they_were_and_too_much_is_refused(viewer_app, tm
     refused(multivariate, "The dataset has no group or selected well; name groups.", groups=[])
 
     # A page a person has used: its own choices, saved, with a figure on it, and another page in front.
-    ctx.window._sel_add(name="kept", wells=["A01"], replicates=None, source="user", make_current=True)
+    sel_add(ctx, name="kept", wells=["A01"], replicates=None, source="user", make_current=True)
     ctx.window._notebook.setCurrentByName("Multivariate")
     from review.features.multivariate import controller as mv
 
@@ -192,7 +193,7 @@ def test_with_nothing_asked_for_the_figure_is_the_pages_own(viewer_app, tmp_path
     viewer_app._load_path(data)
     notebook = ctx.window._notebook
     for name, wells in (("drug", ["B02", "B01"]), ("control", ["A02", "A01"])):
-        ctx.window._sel_add(name=name, wells=wells, replicates=None, source="user", make_current=True)
+        sel_add(ctx, name=name, wells=wells, replicates=None, source="user", make_current=True)
     notebook.setCurrentByName("Multivariate")
     mv.mv_set_features(ctx, ["shape_eccentricity", "gfp_mean_intensity", "shape_area"])
     mv.mv_set_mode(ctx, "clustering")

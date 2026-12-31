@@ -65,9 +65,6 @@ class TokenPicker(MultiSelectButton):
         self._rebuild()
 
     # ── API ──────────────────────────────────────────────────────────────
-    def source_keys(self) -> list:
-        return list(self._keys)
-
     def subset(self) -> tuple | None:
         """``()`` for every item, ``None`` for none, else the keys ticked."""
         return self._subset

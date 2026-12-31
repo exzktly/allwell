@@ -31,7 +31,7 @@ from review.data.curation import apply_curation_to_cache
 from review.features.image_browser.review_image.collect import (
     collect_region_delete_targets,
 )
-from review.features.image_browser.review_image.renderer import (
+from review.features.image_browser.review_image.display_view import (
     refresh_review_image_ctx, render_review_image_display,
 )
 

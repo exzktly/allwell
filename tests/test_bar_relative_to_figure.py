@@ -14,7 +14,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import pytest  # noqa: E402
 
-from review.features.barplot import renderer as r  # noqa: E402
+from review.features.barplot import _grouped_bars, _per_cell_draw  # noqa: E402
 from tests.test_bar_relative_to import _app, _on  # noqa: E402
 
 
@@ -26,7 +26,7 @@ def _draw(ctx, *, show_significance=False):
     ctx.state.plot.show_significance = show_significance
     status: list[str] = []
     ctx.notify = SimpleNamespace(set_status=lambda m, *a, **k: status.append(m))
-    r.draw_grouped_bar_mode(ctx, ax_mean=ax_mean, ax_frac=ax_frac, ax_n=ax_n,
+    _grouped_bars.draw_grouped_bar_mode(ctx, ax_mean=ax_mean, ax_frac=ax_frac, ax_n=ax_n,
                             active_rsets=[], target_ts=[0.0], tp_str="0",
                             threshold=0.0, band_lbl="SEM", use_sem=True)
     return fig, ax_mean, ax_frac, ax_n
@@ -86,7 +86,7 @@ def test_a_per_cell_mode_says_it_is_not_applied():
     bar = _on(ctx, ids)
     bar.rel_applied = True               # left over from the last bar redraw
     fig, ax = plt.subplots()
-    r._decline_relative_for_cells(ctx, ax)
+    _per_cell_draw.decline_relative_for_cells(ctx, ax)
     assert bar.rel_applied is False
     assert any("not applied" in t and "draws each column's cells" in t for t in _texts(ax))
     plt.close(fig)

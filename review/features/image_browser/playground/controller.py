@@ -36,7 +36,7 @@ from review.data.frame_load import (
     load_frame_array as _load_array,
     load_mask_array as _load_mask_array,
 )
-from review.features.image_browser.playground.renderer import (
+from review.features.image_browser.playground.canvas_view import (
     build_playground_rgb, render_playground_display, show_canvas_message,
 )
 # The sweep reaches its worker and its window through the *modules* rather than

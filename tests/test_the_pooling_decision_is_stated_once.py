@@ -26,6 +26,10 @@ from review.core.group_by_controller import (
     GROUPING_READOUTS, grouping_summary, refresh_grouping_readouts,
 )
 from review.domain import sample_variables as sv
+from review.core.dataset_state import DatasetState
+from review.core.plot_state import PlotState
+from review.core.selection_state import SelectionState
+from tests._real_state import app_state, real, viewer_ctx
 
 
 class _Registry:
@@ -56,14 +60,14 @@ def _ctx(*, wells=("A01", "A02", "A03", "A04"), variables=(), assignments=None,
          group_by="", selections=(), selected=()):
     vset = sv.VariableSet(variables=tuple(variables),
                           assignments=dict(assignments or {}))
-    return SimpleNamespace(
+    return viewer_ctx(
         widgets=_Registry(),
-        state=SimpleNamespace(
-            dataset=SimpleNamespace(well_paths={w: f"/{w}.csv" for w in wells}),
-            selection=SimpleNamespace(selections=[dict(s) for s in selections],
+        state=app_state(
+            dataset=real(DatasetState, well_paths={w: f"/{w}.csv" for w in wells}),
+            selection=real(SelectionState, selections=[dict(s) for s in selections],
                                       selected_wells=set(selected),
                                       variables=vset),
-            plot=SimpleNamespace(group_by_variable=group_by,
+            plot=real(PlotState, group_by_variable=group_by,
                                  bar_pool_replicates=True,
                                  line_order_rsets=[], line_order_wells=[]),
         ),

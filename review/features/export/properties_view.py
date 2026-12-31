@@ -41,7 +41,7 @@ from widgets.rc_lock import rc_overrides as locked_rc
 from review.core.lazy import lazy as _lazy
 # Lazy so the Export Style sidebar imports without barplot / scatter present
 # (keeps those features deletable); resolves on first call.
-redraw_bars = _lazy("review.features.barplot.renderer", "redraw_bars")
+redraw_bars = _lazy("review.features.barplot.controller", "redraw_bars")
 redraw_scatter_agg_orchestrate = _lazy("review.features.scatter.controller", "redraw_scatter_agg_orchestrate")
 redraw_scatter_orchestrate = _lazy("review.features.scatter.controller", "redraw_scatter_orchestrate")
 redraw_distribution = _lazy("review.features.distribution.controller", "redraw_distribution")
@@ -1213,15 +1213,6 @@ class ExportStyleSidebar(QWidget):
             apply_export_style_to_current(self._app._ctx, self._fig, self._canvas)
         except Exception:
             swallowed()  # was: pass (silent except)
-
-    def _close_dock(self) -> None:
-        """Close the inspector, which is where this panel is shown."""
-        from review.core import inspector_service
-        ctx = getattr(self._app, "_ctx", None)
-        if ctx is not None:
-            inspector_service.close(ctx)
-        else:
-            self.hide()
 
     def _open_section(self, section) -> None:
         """A section's header is a row: pressing it shows the section's rows

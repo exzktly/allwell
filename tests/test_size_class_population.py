@@ -406,17 +406,6 @@ def _ratio_shell(shell, qtbot):
     return col
 
 
-def test_the_pooled_bar_counts_one_class_over_the_other_across_the_wells(shell, qtbot):
-    """Bar Plots' Aggregate-FOV path pools every selected well's cells. At 24h A01 holds 2 Large : 3 Small and A02 3 : 1,
-    so the pooled ratio is 5 / 4 — not the mean of the well ratios (1.83) nor the mean of the 1s and 0s (0.56)."""
-    from review.features.barplot.collect import collect_bar_items_fov_pooled
-
-    _ratio_shell(shell, qtbot)
-    shell.state.selection.selected_wells = {"A01", "A02"}
-    items, _label = collect_bar_items_fov_pooled(shell, [24.0], threshold=-1.0)
-    assert len(items) == 1 and items[0].mean == pytest.approx(5 / 4)
-
-
 def test_the_line_graph_has_a_ratio_line_and_its_cdf_panel_says_why_it_has_no_curve(shell, qtbot):
     from review.data.data_loading import _all_fluor_values_filtered
     from review.domain.size_classes import class_ratio_not_per_cell
@@ -445,7 +434,7 @@ def test_violin_and_beeswarm_say_the_ratio_has_no_cells_and_all_points_keeps_the
     from matplotlib.figure import Figure
 
     from review.domain.size_classes import class_ratio_column
-    from review.features.barplot.renderer import _class_ratio_has_no_cells
+    from review.features.barplot._per_cell_draw import _class_ratio_has_no_cells
 
     ax = Figure().add_subplot(111)
     ctx = SimpleNamespace(state=SimpleNamespace(channel=SimpleNamespace(active_val_col=class_ratio_column(RATIO_RULE)),

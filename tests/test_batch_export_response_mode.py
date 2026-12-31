@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import csv
 
-from types import SimpleNamespace
 
 
 import matplotlib  # noqa: E402
@@ -40,6 +39,12 @@ from review.features.response.response_compute import (  # noqa: E402
 )
 from review.domain.batch_models import BarGroup  # noqa: E402
 from widgets.form_grid import FormGrid  # noqa: E402
+from review.core.cell_gating_state import CellGatingState
+from review.core.channel_state import ChannelState
+from review.core.dataset_state import DatasetState
+from review.core.plot_state import PlotState
+from review.core.selection_state import SelectionState
+from tests._real_state import app_state, real, viewer_ctx
 
 
 class _PanelStub:
@@ -54,12 +59,12 @@ class _PanelStub:
     _mode_key = ResponseBatchExportPanel._mode_key
 
     def __init__(self):
-        self._ctx = SimpleNamespace(
-            state=SimpleNamespace(
-                plot=SimpleNamespace(), selection=SimpleNamespace(variables=None),
-                channel=SimpleNamespace(active_channel="gfp", ratio_index={}),
-                cell_gating=SimpleNamespace(use_scatter_thresh=False, scatter_gates=[], thresh_choices=None,
-                                            selected_gate=None, thresh_frac_on={"gfp": 5.0})))
+        self._ctx = viewer_ctx(
+            state=app_state(
+                plot=real(PlotState), selection=real(SelectionState, variables=None),
+                channel=real(ChannelState, active_channel="gfp", ratio_index={}),
+                cell_gating=real(CellGatingState, use_scatter_thresh=False, scatter_gates=[], thresh_choices=None,
+                                            thresh_frac_on={"gfp": 5.0})))
 
     def _export_val_col_for(self, _attr):
         return "gfp_mean_intensity"
@@ -139,16 +144,16 @@ def _channel_row_stub(cls):
     stub._fc_control_render = "self"
     stub._fc_vs_control_on = False
     stub._fc_vs_t0_on = False
-    stub._ctx = SimpleNamespace(
-        state=SimpleNamespace(
-            channel=SimpleNamespace(
+    stub._ctx = viewer_ctx(
+        state=app_state(
+            channel=real(ChannelState,
                 active_channel="gfp", active_metric="mean_intensity",
                 active_val_col="gfp_mean_intensity",
                 fluor_channels=["gfp"], ratio_metrics=[],
                 smfish_channels=set(), label_to_channel_key={}),
-            plot=SimpleNamespace(fc_control=None, fc_control_map={}),
-            selection=SimpleNamespace(selections=[]),
-            dataset=SimpleNamespace(well_paths={}),
+            plot=real(PlotState, fc_control=None, fc_control_map={}),
+            selection=real(SelectionState, selections=[]),
+            dataset=real(DatasetState, well_paths={}),
         ),
     )
     # The Plot form's controls are bound to the panel's state through its binder, as in the real panel.

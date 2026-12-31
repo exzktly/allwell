@@ -29,7 +29,7 @@ import base64, io, sys
 import allwell_agent as A
 def looked_at(worker, params):
     from PIL import Image
-    from review.features.image_browser.review_image.renderer import refresh_review_image_ctx, update_preview_ctx
+    from review.features.image_browser.review_image.display_view import refresh_review_image_ctx, update_preview_ctx
     ctx = worker.app._ctx
     view = ctx.state.image_view
     before = [dict(view.lut_by_channel), view.z_view.kind, ctx.state.preview.selected_well]

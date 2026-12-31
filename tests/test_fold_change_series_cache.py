@@ -53,28 +53,20 @@ def test_stats_at_matches_control_stats_at_for_bar():
                 ctx, label, t, **kw)
 
 
-def test_frac_at_matches_control_frac_at_for_bar():
+def test_frac_at_matches_the_control_s_fraction_series():
     ctx = getattr(_app(), "_ctx", None) or _app()
     cache, kw = _cache(ctx)
     for t in (0.0, 1.0, 2.0):
-        assert cache.frac_at("CTRL", t) == _fc.control_frac_at_for_bar(
-            ctx, "CTRL", t, **kw)
+        assert cache.frac_at("CTRL", t) == _fc._series_at(
+            _fc.member_frac_series(ctx, "CTRL", **kw), t)
 
 
-def test_n_at_matches_control_n_at_for_bar():
+def test_n_at_matches_the_control_s_count_series():
     ctx = getattr(_app(), "_ctx", None) or _app()
     cache, kw = _cache(ctx)
     for t in (0.0, 1.0, 2.0):
-        assert cache.n_at("CTRL", t) == _fc.control_n_at_for_bar(
-            ctx, "CTRL", t, **kw)
-
-
-def test_mean_at_matches_control_mean_at_for_bar():
-    ctx = getattr(_app(), "_ctx", None) or _app()
-    cache, kw = _cache(ctx)
-    for t in (0.0, 1.0, 2.0):
-        assert cache.mean_at("CTRL", t) == _fc.control_mean_at_for_bar(
-            ctx, "CTRL", t, **kw)
+        assert cache.n_at("CTRL", t) == _fc._series_at(
+            _fc.member_n_series(ctx, "CTRL", **kw), t)
 
 
 # ── the "not sampled here" answer must survive memoisation ───────────────────
@@ -85,7 +77,6 @@ def test_a_timepoint_the_control_does_not_have_is_none_not_zero():
     ctx = getattr(_app(), "_ctx", None) or _app()
     cache, _ = _cache(ctx)
     assert cache.stats_at("CTRL", 99.0) is None
-    assert cache.mean_at("CTRL", 99.0) is None
 
 
 def test_an_unknown_label_is_none_every_time():
@@ -115,14 +106,6 @@ def test_each_quantity_and_label_builds_once():
             cache.n_at(label, t)
     # 2 labels x 3 quantities, independent of the 3 timepoints.
     assert cache.builds == 6
-
-
-def test_mean_at_shares_the_stats_memo():
-    ctx = getattr(_app(), "_ctx", None) or _app()
-    cache, _ = _cache(ctx)
-    cache.stats_at("CTRL", 0.0)
-    cache.mean_at("CTRL", 1.0)
-    assert cache.builds == 1
 
 
 # ── the collector-level count, which is the number that regressed ────────────

@@ -25,7 +25,6 @@ REVIEW_IMAGE_LOAD_DEBUG: bool = False
 REVIEW_IMAGE_CHANNEL_SWITCH_DEBUG: bool = False
 
 # Movie Montage tab debug switches
-MOVIE_MONTAGE_DEBUG: bool = False
 MOVIE_MONTAGE_LOAD_DEBUG: bool = False
 
 # Cell Gating tab debug switch (covers GatingWorker progress/start/finish logs).
@@ -43,7 +42,6 @@ FLAG_NAMES: tuple[str, ...] = (
     "REVIEW_IMAGE_DEBUG",
     "REVIEW_IMAGE_LOAD_DEBUG",
     "REVIEW_IMAGE_CHANNEL_SWITCH_DEBUG",
-    "MOVIE_MONTAGE_DEBUG",
     "MOVIE_MONTAGE_LOAD_DEBUG",
     "CELL_GATING_DEBUG",
 )
@@ -67,11 +65,6 @@ def review_image_load_debug_enabled() -> bool:
 def review_image_channel_switch_debug_enabled() -> bool:
     """Return whether focused Review Image channel-switch tracing is enabled."""
     return REVIEW_IMAGE_CHANNEL_SWITCH_DEBUG
-
-
-def movie_montage_debug_enabled() -> bool:
-    """Return whether Movie Montage tab debug output is enabled."""
-    return REVIEW_TAB_DEBUG or MOVIE_MONTAGE_DEBUG
 
 
 def movie_montage_load_debug_enabled() -> bool:

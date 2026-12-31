@@ -28,6 +28,7 @@ from review.features.image_browser.image_table import facet_view as F
 from review.features.image_browser.image_table import renderer as R
 from tests._real_state import real, runtime_with  # noqa: E402
 from review.features.image_browser.image_table.state import ImageTableState  # noqa: E402
+from tests._real_state import app_state, viewer_ctx
 
 CELL_W = 2.6
 CELL_H = 2.6
@@ -40,7 +41,7 @@ def _cell(well, chan, tp, fov="1"):
 def _plan_ctx(row_dims, col_dims, well_labels=None):
     st = real(ImageTableState, row_dims=row_dims, col_dims=col_dims)
     ds = real(DatasetState, well_labels=dict(well_labels or {}))
-    return SimpleNamespace(state=SimpleNamespace(image_table=st, dataset=ds))
+    return viewer_ctx(state=app_state(image_table=st, dataset=ds))
 
 
 def _nested_cells():
@@ -198,9 +199,9 @@ def _export_ctx(cells, row_dims, col_dims, well_labels=None):
 
     st = ImageTableState()
     st.row_dims, st.col_dims = row_dims, col_dims
-    return SimpleNamespace(
+    return viewer_ctx(
         window=None,
-        state=SimpleNamespace(
+        state=app_state(
             image_table=st,
             dataset=DatasetState(well_labels=dict(well_labels or {})),     # the real state, so a field a reader adds is there
             # _build_export_figure now also warms the parallel prefetch

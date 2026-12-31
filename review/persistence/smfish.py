@@ -51,7 +51,7 @@ def clear_thresholds(ctx) -> bool:
     the reload doesn't write them straight back. Returns ``True`` when a block
     was actually removed. Pipeline-owned keys in the sidecar are untouched.
     """
-    data_dir = getattr(ctx.state.dataset, "data_dir", None)
+    data_dir = ctx.state.dataset.data_dir
     ctx.runtime.smfish.thresholds_saved = {}
     if not data_dir:
         return False
@@ -89,7 +89,7 @@ def save_threshold(ctx, channel: str, threshold: float) -> None:
     Silent no-op when no data directory is loaded or the channel
     string is empty.
     """
-    data_dir = getattr(ctx.state.dataset, "data_dir", None)
+    data_dir = ctx.state.dataset.data_dir
     if not data_dir:
         _logger.info(
             "smFISH save_threshold: no data_dir loaded, skipping persistence",
@@ -148,7 +148,7 @@ def load_from_pipeline_info(ctx) -> bool:
     value into the spinbox. Returns True when any value was applied to
     the UI.
     """
-    data_dir = getattr(ctx.state.dataset, "data_dir", None)
+    data_dir = ctx.state.dataset.data_dir
     if not data_dir:
         return False
     block = _read_block(Path(data_dir))

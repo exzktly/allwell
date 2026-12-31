@@ -80,11 +80,6 @@ def empirical_p(observed: float, null) -> float:
     return float((1 + np.sum(null >= observed)) / (null.size + 1))
 
 
-def loo_null(controls: list[Well], statistic) -> dict[str, float]:
-    """Each control well's *statistic* (``statistic(well, pool) -> float``) against its leave-one-out pool."""
-    return {w.key: statistic(w, pool([o for o in controls if o.key != w.key])) for w in controls}
-
-
 @dataclass
 class Permutation:
     """A permutation test's result. ``p`` is NaN with ``reason`` set when it could not be computed."""

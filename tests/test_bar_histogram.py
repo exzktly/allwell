@@ -18,7 +18,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 
 from review.data import data_loading as dl  # noqa: E402
 from review.domain.fold_change import CellScaleSpec  # noqa: E402
-from review.features.barplot import renderer  # noqa: E402
+from review.features.barplot import _per_cell_draw as per_cell  # noqa: E402
 from review.features.barplot.renderer import HISTOGRAM_GID, HISTOGRAM_NOTE_GID  # noqa: E402
 
 pytest.importorskip("pyarrow.parquet")
@@ -64,7 +64,7 @@ def _ctx(tmp_path, wells: dict, val: str):
 
 def _draw(ctx, wells, *, threshold=0.0, **kw):
     fig, (ax_mean, ax_frac) = plt.subplots(2, 1)
-    renderer.draw_histogram(ctx, ax_mean, ax_frac, wells=list(wells), colors=["#4488cc", "#cc8844"],
+    per_cell.draw_histogram(ctx, ax_mean, ax_frac, wells=list(wells), colors=["#4488cc", "#cc8844"],
                             xlabels=list(wells), target_t=6.0, tp_str="6", threshold=threshold, **kw)
     return fig, ax_mean
 
@@ -166,7 +166,7 @@ def test_every_per_cell_site_names_the_histogram(tmp_path):
     ctx = _ctx(tmp_path, {"A01": A}, "gfp_mean_intensity")
     pcm.set_flags(ctx.state.bar, pcm.HISTOGRAM)
     assert pcm.per_cell_mode(ctx.state.bar) == "histogram"
-    assert renderer._per_cell_mode_name(ctx) == "Display ▾ Show: Histogram"
+    assert per_cell.per_cell_mode_name(ctx) == "Display ▾ Show: Histogram"
     scope = cell_scope(ctx, timepoints=(6.0,))
     assert "histogram overlay is drawing them" in str(scope)
 
@@ -193,7 +193,7 @@ def test_a_violin_column_of_identical_values_is_drawn_as_its_dots(tmp_path):
     ctx = _ctx(tmp_path, {"A01": B, "A02": [2.0, 2.0, 2.0, 2.0]}, "gfp_mean_intensity")
     fig, (ax_mean, ax_frac) = plt.subplots(2, 1)
     try:
-        renderer.draw_violin(ctx, ax_mean, ax_frac, wells=["A01", "A02"], colors=["#4488cc", "#cc8844"],
+        per_cell.draw_violin(ctx, ax_mean, ax_frac, wells=["A01", "A02"], colors=["#4488cc", "#cc8844"],
                              xlabels=["A01", "A02"], target_t=6.0, tp_str="6", threshold=0.0)
         assert _dots(ax_mean, 1.0) == [2.0, 2.0, 2.0, 2.0]
         assert len(ax_mean.collections) >= 2                    # A01's violin fill and A02's dots

@@ -13,7 +13,7 @@ from __future__ import annotations
 
 # Re-exported for the smFISH worker — the implementation is in the data layer.
 from review.data.zip_members import read_member_bytes  # noqa: F401
-# Acyclic: preview_view imports review_image.renderer (not preview.controller),
+# Acyclic: preview_view imports review_image.display_view (not preview.controller),
 # so this can sit at module scope rather than being deferred inside the shim.
 from review.features.preview.preview_view import (
     refresh_preview_picker as _refresh_preview_picker_view,

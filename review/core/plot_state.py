@@ -43,8 +43,8 @@ def error_bar_settings(ctx) -> tuple[str, float, bool]:
     if ctx is None or not hasattr(ctx, "state"):
         return ("sem", 1.0, True)
     plot = ctx.state.plot
-    err_kind = str(getattr(plot, "bar_err_kind", "sem") or "sem")
-    show_mode = str(getattr(plot, "bar_show_mode", "mean_spread") or "mean_spread")
+    err_kind = str(plot.bar_err_kind or "sem")
+    show_mode = str(plot.bar_show_mode or "mean_spread")
     draw_err = (show_mode != "mean") and (err_kind != "none")
     ci_scale = 1.96 if err_kind == "ci95" else 1.0
     return (err_kind, ci_scale, draw_err)
@@ -208,7 +208,7 @@ class PlotState:
     # edge, less overlaps, more leaves a gap), or 0.0 for Auto. Auto is each
     # plot's own layout: the Bar plot's Beeswarm / All points dots stretch to
     # fill their column, the Nanowells Distribution view's sit edge to edge.
-    # Read by ``barplot.renderer.swarm_pitch`` and
+    # Read by ``barplot._per_cell_draw.swarm_pitch`` and
     # ``nanowell.controller.swarm_spacing_of``, so the Batch Export figures of
     # both draw at the same spacing. A preference, so a new dataset keeps it.
     swarm_spacing: float = 0.0

@@ -1193,7 +1193,7 @@ signals, and a one-second clock. The texts are 5.5.
   and run the check again, so the state stays true. A failed self-test on the
   tested versions leaves tracking available.
 - The primary button's state and reasons follow 5.5. "A local run is going"
-  is the form's `_running` without `_run_remote`: the run that is going, not the
+  is the form's `_running` without `_run_progress.remote`: the run that is going, not the
   present choice under *Run on*. The clock runs while the dialog is open and
   refreshes the rule, because the queue can start or end a run meanwhile.
 - After success the box on the form becomes available. It is not ticked.

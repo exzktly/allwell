@@ -12,7 +12,6 @@ from widgets.range_page import RangePage
 from core.weak_slot import weak_ctx_slot
 
 
-from PySide6.QtGui import QColor
 from widgets.color_mark import ColorButton
 from ui import theme
 import weakref
@@ -235,11 +234,6 @@ def cell_browser_refresh(ctx) -> None:
         chips[tok] = cb
     ctx.runtime.cell_browser.channel_chips = chips
     cell_browser_refresh_lut_rows(ctx)
-
-
-def _paint_cb_swatch(btn, rgb) -> None:
-    """Show *rgb* on the channel's swatch, a ``widgets.color_mark.ColorButton`` that paints its fill."""
-    btn.setColor(QColor(*rgb))
 
 
 def _cb_pick_color(ctx, channel: str, index: int, swatch_btn) -> None:

@@ -7,7 +7,7 @@ through ``controller.set_size_classes`` — saved, and the Nanowells page and th
 re-projection of every verdict layer a gate edit needs.
 
 Shown on every dataset. Every dataset uses it to colour the outlines: the Segmentation view outlines each kept
-cell in its class's colour (``review_image.renderer``). On a nanowell dataset it also counts each nanowell's kept cells
+cell in its class's colour (``review_image.display_view``). On a nanowell dataset it also counts each nanowell's kept cells
 per class (the Nanowells page's size metrics) and colours the cells on the nanowell crops. The title and the sentence
 under the rows say which of these applies, so a plain dataset is never promised per-nanowell counts.
 

@@ -152,7 +152,7 @@ def test_a_metric_missing_from_one_field_is_absent_not_zero():
     assert m.value is None and m.z is None and m.flagged is False
     assert "not recorded" in m.declined
     # And it does not drag the rest of the plate down with it.
-    assert verdicts[("A01", 4, "0h")].scored_metrics
+    assert any(x.z is not None for x in verdicts[("A01", 4, "0h")].verdicts)
 
 
 def test_a_dataset_with_no_records_says_so_rather_than_reporting_none_flagged():

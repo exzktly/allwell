@@ -30,8 +30,6 @@ from review.features.nanowell.renderer import (
     GRID_TYPE_SCALE, _ink, _inks, _is_publication, _prepare_axes, stamp_height_in,
 )
 
-#: Crops drawn at most per figure; the rest are counted in its title.
-MAX_CROPS = 48
 _TITLE_PT = theme.PlotType.small
 _REPORT_PT = 6.5
 #: The smallest text of the page: the app's own floor for a figure's text, under which the PDF report cannot keep it readable.
@@ -77,14 +75,6 @@ def _ecdf(values: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
 def _title(ax, text: str, size: float = _TITLE_PT) -> None:
     _ink(ax.set_title(text, fontsize=size, color=_inks(ax)[1]))
-
-
-def _new_axes(fig, n: int):
-    fig.clear()
-    axes = fig.subplots(1, max(1, n), squeeze=False)[0]
-    for ax in axes:
-        _prepare_axes(ax, GRID_TYPE_SCALE)
-    return axes
 
 
 def _strata(unit) -> list:
@@ -158,24 +148,6 @@ def _stratum_name(stratum: str) -> str:
 def _cut_x(unit, stratum, log_axis: bool) -> float:
     """The cutoff of *stratum* on the panel's x, as the original value (``unit.sign`` times the analysed one)."""
     return _x(unit.sign * unit.thresholds[stratum], log_axis) if stratum in unit.thresholds else math.nan
-
-
-def draw_ecdf_stratum(ax, unit, stratum: str, value_label: str, log_axis: bool) -> None:
-    """One stratum's pooled control ECDF against its pooled treatment ECDF, the threshold marked."""
-    _ground, ink, muted = _inks(ax)
-    treated_colour = _well_colour(unit.treated[0].key) if unit.treated else ink
-    for group, colour, gid, label in ((unit.controls, muted, "rare-ecdf-control", "control"),
-                                      (unit.treated, treated_colour, "rare-ecdf-treatment", unit.treatment)):
-        xy = _pooled(group, stratum, log_axis, unit.sign)
-        if xy is not None:
-            ax.step(*xy, where="post", color=colour, label=label, linewidth=1.2)[0].set_gid(f"{gid}:{stratum}")
-    if np.isfinite(_cut_x(unit, stratum, log_axis)):
-        ax.axvline(_cut_x(unit, stratum, log_axis), color=ink, linestyle="--", linewidth=1).set_gid(
-            f"rare-threshold:{stratum}")
-    _fold_ticks(ax, log_axis, value_label)
-    _title(ax, _stratum_name(stratum))
-    ax.set_xlabel(_x_label(value_label, log_axis))
-    ax.set_ylim(0, 1.01)
 
 
 def _ecdf_colours(unit, stratum, strata, i, publication, muted):
@@ -306,63 +278,6 @@ def _label_strata(ax, unit, strata, log_axis: bool, publication: bool, *, cutoff
                          gid="rare-cutoff-label"))
 
 
-#: Points a dot's count label takes above the dot: its 6 pt offset and one line of its type, with leading.
-_P_LABEL_PT = 6 + _SMALL_PT * 1.4
-
-
-def _headroom(ax, labelled) -> None:
-    """Raise *ax*'s top so the p label over each of the *labelled* y values stays inside the axes rather than running
-    into the panel's title. The room is in points, so it is taken as a share of the axes' own height: a margin in data
-    units left a short phone panel's label above it."""
-    tops = [v for v in labelled if np.isfinite(v)]
-    axes_in = ax.get_position().height * ax.figure.get_figheight()
-    if not tops or axes_in <= 0:
-        return
-    share = min(0.6, _P_LABEL_PT / 72 / axes_in)
-    low, high = ax.get_ylim()
-    need = (max(tops) - share * low) / (1 - share)
-    if need > high:
-        ax.set_ylim(low, need)
-
-
-def draw_exceedance(ax, unit) -> None:
-    """Each well's share of nanowells past the cutoff, labelled with its count (``4/60``); control wells (each
-    scored leave-one-out) as the band chance gives, treatment wells in their plate colours with an ink outline, so
-    a dark plate colour still shows on the dark card. Each treatment well's own p is in Details: with three control
-    wells its floor is 0.25, and drawn beside a group p of 0.0007 it read as a contradiction."""
-    _ground, ink, muted = _inks(ax)
-    counts = unit.primary.counts
-    controls = [c for c in counts if not c.treated]
-    treated = [c for c in counts if c.treated]
-    ctrl_rates = np.array([c.rate for c in controls], dtype=float) * 100
-    if ctrl_rates.size and np.isfinite(ctrl_rates).any():
-        ax.axhspan(np.nanmin(ctrl_rates), np.nanmax(ctrl_rates), color=muted, alpha=0.15).set_gid("rare-null-band")
-        ax.axhline(np.nanmean(ctrl_rates), color=muted, linestyle=":", linewidth=1).set_gid("rare-null-mean")
-    from widgets.plot_card import plot_tokens
-
-    xs = np.arange(len(counts))
-    ax.scatter(xs[:len(controls)], ctrl_rates, color=muted, zorder=3, gid="rare-exceed-control")
-    for x, c in zip(xs, controls):
-        _ink(ax.annotate(f"{c.k}/{c.n}", (x, c.rate * 100), textcoords="offset points", xytext=(0, 6), ha="center",
-                         fontsize=_SMALL_PT, color=muted, gid="rare-exceed-count"), muted=True)
-    outline = {mode: plot_tokens(mode)[1] for mode in ("screen", "publication")}
-    for i, c in enumerate(treated):
-        x, colour = len(controls) + i, _well_colour(c.key)
-        dot = ax.scatter([x], [c.rate * 100], color=colour, edgecolors=outline[
-            "publication" if _is_publication(ax) else "screen"], linewidths=0.8, zorder=4,
-            gid=f"rare-exceed-treated:{c.key}")
-        _paired(dot, ((colour, outline["screen"]), (colour, outline["publication"])))   # (faces, edges) per ground
-        _ink(ax.annotate(f"{c.k}/{c.n}", (x, c.rate * 100), textcoords="offset points", xytext=(0, 6), ha="center",
-                         fontsize=_SMALL_PT, color=ink, gid="rare-exceed-count"))
-    ax.set_xticks(xs, [c.key.split(":", 1)[-1] for c in controls + treated], rotation=60,
-                  fontsize=_SMALL_PT)
-    ax.set_ylabel("% of the well's nanowells")
-    rates = [c.rate * 100 for c in counts if np.isfinite(c.rate)]
-    ax.set_ylim(0, max(1.0, max(rates, default=0) * 1.05))       # a share is never negative, and an all-zero plate
-    _headroom(ax, rates)                                           # keeps its dots on the floor, not mid-panel
-    _title(ax, "Exceedance test: share of each well's nanowells past the cutoff")
-
-
 def draw_hc(ax, unit, *, heading: bool = True) -> None:
     """The HC curve over each well's nanowells, most extreme first: control wells (leave-one-out) in the secondary
     ink, treatment wells in their plate colours, a dot at each curve's peak. A treatment well with no curve (HC
@@ -398,25 +313,6 @@ def draw_hc(ax, unit, *, heading: bool = True) -> None:
         named = ", ".join(missing) if len(missing) <= 3 else f"{len(missing)} of {len(unit.treated)} wells"
         lines = [sub, *([f"no HC score: {named}"] if missing else [])]
     _title(ax, "\n".join(lines))
-
-
-def render_ecdf(fig, unit, value_label: str, *, log_axis: bool = True) -> None:
-    """Per loading stratum, one panel each."""
-    strata = _strata(unit)
-    axes = _new_axes(fig, len(strata))
-    for ax, s in zip(axes, strata):
-        draw_ecdf_stratum(ax, unit, s, value_label, log_axis)
-    axes[0].set_ylabel("cumulative fraction")
-    _ink(fig.suptitle(f"{unit.label}: ECDF by loading stratum, threshold = {unit.primary.percentile:g}th "
-                      "percentile of control", fontsize=_TITLE_PT, color=_inks(axes[0])[1]))
-
-
-def render_exceedance(fig, unit) -> None:
-    draw_exceedance(_new_axes(fig, 1)[0], unit)
-
-
-def render_hc(fig, unit) -> None:
-    draw_hc(_new_axes(fig, 1)[0], unit)
 
 
 def _wrapped(fig, lines, width_frac: float, pt: float = None, indent: str = "   ", *, bold: bool = False) -> list[str]:
@@ -905,39 +801,3 @@ def needs_relayout(fig) -> bool:
     if needed_height(fig) is None or laid is None:
         return False
     return laid != (round(fig.get_figwidth(), 2), round(fig.get_figheight(), 2))
-
-
-def render_crops(fig, responders, load, *, max_crops: int = MAX_CROPS) -> None:
-    """Every flagged nanowell's crop, up to *max_crops*, for review by eye.
-
-    *load* is ``load(path) -> 2-D array | None``. A row with no path, or whose crop cannot be read, is drawn as a
-    named placeholder rather than left out, so a missing image is never mistaken for a nanowell not flagged."""
-    fig.clear()
-    rows = responders.head(max_crops) if len(responders) else responders
-    n = len(rows)
-    if n == 0:
-        ax = fig.add_subplot(111)
-        ax.axis("off")
-        _ink(ax.text(0.5, 0.5, "No nanowell was flagged", ha="center", va="center", color=_inks(ax)[1],
-                     gid="rare-crops-none"))
-        return
-    cols = int(math.ceil(math.sqrt(n * 1.5)))
-    grid = fig.subplots(int(math.ceil(n / cols)), cols, squeeze=False)
-    for ax in grid.flat:
-        ax.axis("off")
-    for ax, (_i, row) in zip(grid.flat, rows.iterrows()):
-        image = load(row["crop_path"]) if row["crop_path"] else None
-        why = "flag: " + " + ".join(t for t, on in (("> T", row["above_threshold"]), ("HC", row["hc_candidate"]))
-                                    if on)
-        title = f"{row['well_key']} #{row['nanowell_id']}\nFC {row['fc']:.3g} (N0={row['n0']:g}) {why}"
-        if image is None:
-            _ink(ax.text(0.5, 0.5, "no crop path" if not row["crop_path"] else "crop unreadable", ha="center",
-                         va="center", fontsize=_TITLE_PT * 0.8, color=_inks(ax)[2],
-                         gid=f"rare-crop-missing:{row['well_key']}:{row['nanowell_id']}"), muted=True)
-        else:
-            ax.imshow(image, cmap="gray", gid=f"rare-crop:{row['well_key']}:{row['nanowell_id']}")
-        _title(ax, title, _SMALL_PT)
-    more = len(responders) - n
-    _ink(fig.suptitle(f"Flagged nanowells for manual review ({len(responders)} flagged"
-                      + (f"; {more} more not drawn" if more > 0 else "") + ")", fontsize=_TITLE_PT,
-                      color=_inks(grid.flat[0])[1]))

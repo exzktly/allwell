@@ -104,7 +104,10 @@ def _opts_as_pinfo_keys(opts: dict) -> dict:
 
 
 class AnalyzeJobEditMixin:
-    """Mixed into ``AnalyzeTab``; every method binds to that instance."""
+    """Mixed into ``AnalyzeTab``; every method binds to that instance.
+
+    Shared state: the host's ``_form_shared`` (:class:`analyze.domain.form_shared.FormShared`).
+    """
 
     def hydrate_job(self, spec: dict) -> list[str]:
         """Populate the whole form from a queued job's spec.
@@ -197,7 +200,7 @@ class AnalyzeJobEditMixin:
             if widget is not None and key in opts and not opts[key]:
                 widget.setText("")
         if "scratch_dir" in opts:
-            self._scratch_user_set = bool(opts["scratch_dir"])
+            self._form_shared.scratch_user_set = bool(opts["scratch_dir"])
 
         # ``allow_low_disk`` is the one option ``_apply_pipeline_info``
         # deliberately declines to restore: a sidecar is a description of some

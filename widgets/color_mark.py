@@ -115,10 +115,6 @@ class ColorMark(QWidget):
             return QColor(self._color)
         return QColor(self._ink) if self._ink is not None else ink_on(self._color)
 
-    def setInk(self, ink) -> None:  # noqa: N802 — Qt naming
-        self._ink = QColor(ink) if ink else None
-        self.update()
-
     def shape(self) -> str:
         return self._shape
 

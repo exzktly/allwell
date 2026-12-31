@@ -29,7 +29,7 @@ from tests.test_colour_and_split_by_variable import _nested_ctx  # noqa: E402
 
 
 def _drawn(ctx, timepoints, fig=None):
-    from review.features.barplot.renderer import draw_grouped_bar_mode
+    from review.features.barplot._grouped_bars import draw_grouped_bar_mode
 
     ctx.widgets = SimpleNamespace(get_or_none=lambda _name: None)
     if fig is None:

@@ -165,7 +165,7 @@ def _leftovers(folder: Path) -> list[str]:
 
 
 def test_cho_becomes_two_fields_of_every_timepoint_with_the_source_planes(work):
-    dest = dd.prepare_cho(_cho_zip(work), work / "cho", il_apply.convert_to_new_destination)
+    dest = dd.prepare_ctc("cho", _cho_zip(work), work / "cho", il_apply.convert_to_new_destination)
     with zipfile.ZipFile(dest / "in" / "A01.zip") as zf:
         names = sorted(zf.namelist())
     assert names == sorted(f"ctc_nuc_A01_{f}_t{t:03d}.tif" for f in ("f0", "f1") for t in range(KEPT))
@@ -198,7 +198,7 @@ def test_a_2d_challenge_sample_becomes_two_fields_of_every_frame_with_its_pixel_
 
 
 def test_cho_record_states_the_scale_as_the_app_reads_it(work):
-    dest = dd.prepare_cho(_cho_zip(work), work / "cho", il_apply.convert_to_new_destination)
+    dest = dd.prepare_ctc("cho", _cho_zip(work), work / "cho", il_apply.convert_to_new_destination)
     record = ar.read_record(dest)
     assert ar.validate_against_archives(dest, record).issues == ()
     assert record["source_files"] == ["Fluo-N3DH-CHO.zip"]
@@ -211,7 +211,7 @@ def test_cho_record_states_the_scale_as_the_app_reads_it(work):
 
 
 def test_a_flat_stack_gets_a_pixel_size_and_no_z_step(work):
-    dest = dd.prepare_cho(_cho_zip(work, depth=1), work / "cho", il_apply.convert_to_new_destination)
+    dest = dd.prepare_ctc("cho", _cho_zip(work, depth=1), work / "cho", il_apply.convert_to_new_destination)
     meta = ar.read_record(dest)["timepoints"]["t000"]
     assert (meta["z_planes"], meta["z_import"], meta["z_step_um"]) == (1, None, None)
     assert meta["pixel_size_um"] == {"x": 0.202, "y": 0.202}
@@ -260,7 +260,7 @@ def test_stamp_scale_refuses_a_folder_with_no_images(work):
 
 
 #: sample id -> (the fake archive, the prepare step)
-SAMPLES = {"cho": (_cho_zip, dd.prepare_cho),
+SAMPLES = {"cho": (_cho_zip, lambda *a, **k: dd.prepare_ctc("cho", *a, **k)),
            "hela": (_hela_zip, lambda *a, **k: dd.prepare_ctc("hela", *a, **k)),
            "gowt1": (_gowt1_zip, lambda *a, **k: dd.prepare_ctc("gowt1", *a, **k)),
            "bbbc050": (_bbbc_zip, dd.prepare_bbbc050)}
@@ -373,7 +373,7 @@ def test_a_failed_conversion_leaves_no_dataset(work, existing):
         raise RuntimeError("boom")
 
     with pytest.raises(RuntimeError, match="boom"):
-        dd.prepare_cho(_cho_zip(work), dest, broken)
+        dd.prepare_ctc("cho", _cho_zip(work), dest, broken)
     assert dest.exists() is existing and (not existing or list(dest.iterdir()) == [])
     assert _leftovers(work) == []
 
@@ -387,7 +387,7 @@ def test_a_failure_cleans_up_when_the_dataset_sits_directly_in_the_home_folder(w
         raise RuntimeError("boom")
 
     with pytest.raises(RuntimeError):
-        dd.prepare_cho(archive, work / "d", broken)
+        dd.prepare_ctc("cho", archive, work / "d", broken)
     assert not (work / "d").exists() and _leftovers(work) == []
 
 
@@ -407,7 +407,7 @@ def test_a_cancel_raises_cancelled_and_leaves_nothing(work, where):
         return ""
 
     with pytest.raises(dd.PrepareCancelled):
-        dd.prepare_cho(_cho_zip(work), work / "d", converter, cancelled=lambda: state["cancel"])
+        dd.prepare_ctc("cho", _cho_zip(work), work / "d", converter, cancelled=lambda: state["cancel"])
     assert told == {"extract": [], "convert": [True], "after": ["after"]}[where]
     assert not (work / "d").exists() and _leftovers(work) == []
 
@@ -422,14 +422,14 @@ def test_a_destination_that_holds_something_is_refused_and_untouched(work, kind)
         mine = dest
     mine.write_text("mine")
     with pytest.raises(FileExistsError):
-        dd.prepare_cho(_cho_zip(work), dest, il_apply.convert_to_new_destination)
+        dd.prepare_ctc("cho", _cho_zip(work), dest, il_apply.convert_to_new_destination)
     assert mine.read_text() == "mine"
 
 
 def test_an_archive_short_of_a_timepoint_is_refused_before_converting(work):
     calls = []
     with pytest.raises(dd.PrepareError, match="t008"):
-        dd.prepare_cho(_cho_zip(work, frames=8), work / "d", lambda *a, **k: calls.append(a))
+        dd.prepare_ctc("cho", _cho_zip(work, frames=8), work / "d", lambda *a, **k: calls.append(a))
     assert calls == [] and not (work / "d").exists()
 
 
@@ -473,7 +473,7 @@ def test_the_catalogue_names_each_sample_once_with_its_terms():
 
 
 def test_every_tile_names_the_archive_it_came_from(work):
-    dest = dd.prepare_cho(_cho_zip(work), work / "cho", il_apply.convert_to_new_destination)
+    dest = dd.prepare_ctc("cho", _cho_zip(work), work / "cho", il_apply.convert_to_new_destination)
     tiles = ar.read_record(dest)["tiles"]
     assert len(tiles) == 2 * KEPT and {tile["source_file"] for tile in tiles} == {"Fluo-N3DH-CHO.zip"}
 
@@ -490,7 +490,7 @@ def test_a_failure_removes_a_link_the_converter_made_without_following_it(work):
         raise RuntimeError("boom")
 
     with pytest.raises(RuntimeError):
-        dd.prepare_cho(_cho_zip(work), work / "d", broken)
+        dd.prepare_ctc("cho", _cho_zip(work), work / "d", broken)
     assert not (work / "d").exists() and (outside / "keep.txt").read_text() == "mine"
 
 
@@ -527,7 +527,7 @@ def test_a_prepare_removes_only_the_source_folders_of_prepares_that_ended(work):
     foreign = _holder(work, "away0001", f"{_ended_pid()}@not-{host}")
     unowned = _holder(work, "none0001", None)
     other = _holder(work, "x", f"{_ended_pid()}@{host}")              # not a name this module makes
-    dd.prepare_cho(_cho_zip(work), work / "cho", il_apply.convert_to_new_destination)
+    dd.prepare_ctc("cho", _cho_zip(work), work / "cho", il_apply.convert_to_new_destination)
     assert not dead.exists()
     assert all(p.exists() for p in (live, foreign, unowned, other))
     assert _leftovers(work) == sorted(p.name for p in (live, foreign, unowned, other))
@@ -543,7 +543,7 @@ def test_a_running_prepare_names_itself_and_a_sweep_beside_it_keeps_its_files(wo
         seen["kept"] = sorted(p.name for p in Path(source).iterdir())
         return il_apply.convert_to_new_destination(source, dest_root, **kwargs)
 
-    dd.prepare_cho(_cho_zip(work), work / "cho", converter)
+    dd.prepare_ctc("cho", _cho_zip(work), work / "cho", converter)
     assert (seen["owner"], seen["swept"], len(seen["kept"])) == (str(os.getpid()), [], 2 * KEPT)
     assert _leftovers(work) == []
 

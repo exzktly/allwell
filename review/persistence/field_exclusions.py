@@ -57,7 +57,7 @@ def from_records(raw) -> dict:
 
 
 def save_to_data_dir(ctx) -> None:
-    exclusions = getattr(ctx.state.dataset, "field_exclusions", None) or {}
+    exclusions = ctx.state.dataset.field_exclusions or {}
     _doc.set_section(ctx, SECTION, to_records(exclusions) or None)
 
 

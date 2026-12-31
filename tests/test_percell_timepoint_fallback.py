@@ -26,7 +26,7 @@ import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
 from review.core.cell_gating_state import CellGatingState  # noqa: E402
-from review.features.barplot import renderer  # noqa: E402
+from review.features.barplot import _per_cell_draw as per_cell  # noqa: E402
 from review.core.channel_state import ChannelState  # noqa: E402
 from review.core.dataset_state import DatasetState  # noqa: E402
 from review.core.plot_state import PlotState  # noqa: E402
@@ -67,7 +67,7 @@ def _mean_panel_artists(monkeypatch, draw_name, *, parsed_column: bool) -> int:
     fig, (ax_mean, ax_frac) = plt.subplots(2, 1)
     try:
         kw = {"draw_violin": {"bw": 0.5}, "draw_histogram": {"bins": 10}}.get(draw_name, {})
-        getattr(renderer, draw_name)(
+        getattr(per_cell, draw_name)(
             _ctx(), ax_mean, ax_frac, wells=["A01"], colors=["#4488cc"],
             xlabels=["A01"], target_t=6.0, tp_str="6", threshold=0.0, **kw)
         return len(ax_mean.collections) + len(ax_mean.lines)
@@ -108,8 +108,8 @@ def test_the_two_renderers_share_one_timepoint_reader():
 
     # The violin and the histogram read their cells in one shared pass, ``_draw_column_shapes``.
     for name in ("_draw_column_shapes", "draw_beeswarm"):
-        src = inspect.getsource(getattr(renderer, name))
-        assert calls(getattr(renderer, name), "column_cells"), f"{name} filters its cells itself again"
+        src = inspect.getsource(getattr(per_cell, name))
+        assert calls(getattr(per_cell, name), "column_cells"), f"{name} filters its cells itself again"
         assert "timepoint_hours" not in src.replace("_timepoint_hours", ""), (
             f"{name} names the parsed column directly"
         )

@@ -22,6 +22,9 @@ from review.data.focus_gate import (
     plate_focus_counts,
 )
 from review.domain.qc_params import QCParams
+from review.core.dataset_state import DatasetState
+from review.core.qc_state import QcState
+from tests._real_state import app_state, real, viewer_ctx
 
 
 def _frame(values, n_extra_cols: bool = True):
@@ -151,12 +154,8 @@ class _Ctx:
     QC parameters."""
 
     def __init__(self, cache, params=None):
-        self.state = type("S", (), {})()
-        self.state.dataset = type("D", (), {})()
-        self.state.dataset.cache = cache
-        self.state.dataset.well_paths = dict.fromkeys(cache)
-        self.state.qc = type("Q", (), {})()
-        self.state.qc.params = params
+        self.state = app_state(dataset=real(DatasetState, cache=cache, well_paths=dict.fromkeys(cache)),
+                               qc=real(QcState, params=params))
 
 
 def test_the_plate_counts_sum_every_cached_well():
@@ -449,7 +448,7 @@ def _live_ctx(cache, params, pipeline_info=None):
     st.dataset.fov_integrity = {k: True for k in cache}
     st.qc.params = params
     app = SimpleNamespace(_app_state=st)
-    return SimpleNamespace(state=st, app=app, widgets=WidgetRegistry(app),
+    return viewer_ctx(state=st, app=app, widgets=WidgetRegistry(app),
                            persistence=None, runtime=AppRuntime())
 
 
@@ -834,14 +833,13 @@ def test_the_gate_does_not_filter_its_own_evidence_by_its_own_verdict():
 def test_the_well_curve_is_drawn_over_the_analysed_cells():
     """A user choosing a cut off this plot must see the population the cut
     will actually meet, not one padded with debris."""
-    from types import SimpleNamespace
 
     from review.data.focus_gate import well_focus_distribution
 
     df = _frame_with_debris(kept=[0.30, 0.31], debris=[0.01, 0.01, 0.01])
-    ctx = SimpleNamespace(state=SimpleNamespace(
-        dataset=SimpleNamespace(cache={"A01": df}, well_paths={"A01": None}, pipeline_info={}),
-        qc=SimpleNamespace(params=_params(focus_min=0.10))))
+    ctx = viewer_ctx(state=app_state(
+        dataset=real(DatasetState, cache={"A01": df}, well_paths={"A01": None}, pipeline_info={}),
+        qc=real(QcState, params=_params(focus_min=0.10))))
     dist = well_focus_distribution(ctx, "A01")
     assert dist.values == (0.30, 0.31), dist.values
 

@@ -138,7 +138,10 @@ def _plural(n: int, noun: str) -> str:
 
 
 class AnalyzeBackgroundMapMixin:
-    """The Background-well pairing control, its editor, and their validation."""
+    """The Background-well pairing control, its editor, and their validation.
+
+    Shared state: the host's ``_form_shared`` (:class:`analyze.domain.form_shared.FormShared`).
+    """
 
     #: ``{blank: [wells it corrects]}``, canonical and ordered. The single copy;
     #: every widget below is drawn from it.
@@ -385,7 +388,7 @@ class AnalyzeBackgroundMapMixin:
         """
         from services.input_resolution_service import iter_all_well_tokens
 
-        raw = getattr(self, "_preflight_input", "") or self._form_state.input_dir.strip()
+        raw = self._form_shared.preflight_input or self._form_state.input_dir.strip()
         if not raw:
             return list(_ALL_WELLS)
         wells: list[str] = []

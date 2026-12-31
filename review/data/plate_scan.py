@@ -50,8 +50,8 @@ def per_well(ctx, kind: str, label: str, params: Hashable, compute: Callable, *,
     *columns*: the columns *compute* reads, for a narrow read (module docstring);
     ``None`` reads the whole frame through ``get_rows``.
     """
-    store = getattr(ctx.state, "stats_cache", None)
-    version = getattr(ctx.state.dataset, "rows_version", None)
+    store = ctx.state.stats_cache
+    version = ctx.state.dataset.rows_version
     if version is None:
         # A context too thin to say when its rows changed: compute, don't guess.
         store = None
@@ -77,8 +77,8 @@ def per_well(ctx, kind: str, label: str, params: Hashable, compute: Callable, *,
 
 def remembered(ctx, kind: str, label: str, params: Hashable) -> bool:
     """Whether :func:`per_well` would answer for *label* from its memo, reading nothing."""
-    store = getattr(ctx.state, "stats_cache", None)
-    version = getattr(ctx.state.dataset, "rows_version", None)
+    store = ctx.state.stats_cache
+    version = ctx.state.dataset.rows_version
     if store is None or version is None:
         return False
     return ("plate_scan", kind, label, params, version) in store.cache

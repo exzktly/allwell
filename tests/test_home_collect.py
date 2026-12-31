@@ -12,7 +12,6 @@ end — it would be perverse for the page reporting that record to reintroduce i
 
 from __future__ import annotations
 
-import types
 from pathlib import Path
 
 import pytest
@@ -23,6 +22,7 @@ from review.core.selection_state import SelectionState  # noqa: E402
 from tests._real_state import real  # noqa: E402
 from review.core.qc_state import QcState  # noqa: E402
 from review.core.channel_state import ChannelState  # noqa: E402
+from tests._real_state import app_state, viewer_ctx
 
 WELLS = ("A01", "A02", "A03", "A04", "A05")
 
@@ -65,7 +65,7 @@ def _ctx(run_check=None, *, info=None, wells=WELLS, data_dir="/data/plate7",
     if run_check is not None:
         pipeline_info["run_check"] = run_check
     from pathlib import Path
-    return types.SimpleNamespace(state=types.SimpleNamespace(
+    return viewer_ctx(state=app_state(
         dataset=real(DatasetState,
             data_dir=Path(data_dir) if data_dir else None,
             pipeline_info=pipeline_info,
@@ -543,7 +543,7 @@ def test_measured_on_comes_from_the_record_read_when_the_dataset_opened(tmp_path
     """Home reads the record from the loaded state (``DatasetState.begin_load`` read it), not from the folder."""
     state = _opened_dataset(tmp_path)
     assert state.acquisition_record is not None
-    ctx = types.SimpleNamespace(state=types.SimpleNamespace(
+    ctx = viewer_ctx(state=app_state(
         dataset=state, selection=real(SelectionState, selections=[], plot_groups=[], notes_text=""),
         qc=QcState(), channel=ChannelState()))
 
@@ -576,7 +576,7 @@ def test_the_plot_note_s_measured_on_line_reads_the_loaded_record_and_opens_no_f
     from review.core.z_note import measured_on_line
 
     state = _opened_dataset(tmp_path)
-    ctx = types.SimpleNamespace(state=types.SimpleNamespace(dataset=state))
+    ctx = viewer_ctx(state=app_state(dataset=state))
 
     def _no(*a, **kw):
         raise AssertionError("the plot note must not read the dataset")

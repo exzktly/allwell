@@ -55,15 +55,17 @@ class _XRoom(Artist):
     """Keeps the x limits wide enough for the outline round any branch, whatever the axes' width turns out to be.
 
     Drawn before the ticks and the data, when the layout has given the axes its place, so a resize with no redraw is covered
-    too. It only ever replaces limits it set itself: typed limits stay."""
+    too. It only ever replaces limits it set itself, the last ones or earlier ones (the toolbar's Home brings back those of
+    another width): typed limits stay."""
 
     def __init__(self, limits: tuple, ends: tuple):
         super().__init__()
-        self._limits, self._ends, self._set = limits, ends, None
+        self._limits, self._ends = limits, ends
+        self._own: set[tuple] = set()
 
     def fit(self) -> None:
         ax = self.axes
-        if self._set is not None and ax.get_xlim() != self._set:
+        if self._own and ax.get_xlim() not in self._own:
             return
         low, high = self._limits
         first, last, marked, mark_pt, line = self._ends
@@ -76,7 +78,7 @@ class _XRoom(Artist):
             if marked is not None:
                 hi = max(hi, marked + (mark_pt + _edge_pt(line)) * per_pt)
         ax.set_xlim(lo, hi)
-        self._set = ax.get_xlim()
+        self._own.add(ax.get_xlim())
 
     def draw(self, renderer) -> None:
         self.fit()

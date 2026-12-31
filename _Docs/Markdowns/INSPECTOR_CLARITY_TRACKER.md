@@ -74,7 +74,7 @@ States: `open`, `building`, `review`, `done` (with evidence), `held` (waits for 
 | T26 | On a phone and in Split View, *Observations* is a boxed button that reads only *Cells ›* | `observation_band.py`, `widgets/control_band_form.py` | T4 | done | Commits `731fcfc`, `160adf8`, `54243c3` and the merge after them: `tests/test_observations_row_in_the_data_list.py` and `tests/test_a_list_row_in_the_form_gives_its_value_the_room.py`. It also carries what the page tour found: Scatter Plot's *Axes* value was cut on the unfolded phone while the column beside it stood empty |
 | T27 | Six older fold-change faults on Bar Plots, Line Graphs, violins, beeswarms and histograms | `domain/fold_change.py`, `barplot/collect.py`, `lineplot/controller.py`, `export/service.py`, `batch_export/bar_panel.py` | T24 | in progress | |
 | T28 | Batch Export draws violins, beeswarms and histograms as raw intensities with fold change on | `batch_export/` | T27 | open | |
-| T29 | Lineage marks the focused track with two lines that read as two more tracks | tracking `renderer.py` | — | in progress | |
+| T29 | Lineage marks the focused track with two lines that read as two more tracks | tracking `renderer.py` | — | done | Commits `bdab3d2`, `1ee8d16` and the merge after them: `tests/test_tracking_lineage_outline.py`, which measures the closed outline in pixels at desk and phone widths, in both views and after a resize |
 | T21 | Reconcile: every finding against the tree, the page tour, the documents | documents | T3, T7, T10, T12, T13, T14, T18, T22, T23, T24, T25, T26, T27, T28, T29 | open | |
 
 ## Running the rows in parallel

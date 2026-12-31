@@ -309,3 +309,17 @@ def test_a_figure_with_no_end_marks_keeps_room_for_the_outline_and_none_for_a_ma
     assert edge + casing.get_linewidths()[0] / 2 * fig.dpi / 72 <= fig.axes[0].get_window_extent().x1
     marked = _draw(3, width=3.4, long=15, field=field, families=families)[0].axes[0].get_xlim()[1]
     assert fig.axes[0].get_xlim()[1] < marked - 0.5
+
+
+def test_the_automatic_limits_of_another_width_are_fitted_again():
+    """The toolbar's Home puts back the limits of the width the figure had when it was first drawn."""
+    fig, _layout_ = _draw(3, width=9.0, long=15)
+    ax = fig.axes[0]
+    wide = ax.get_xlim()
+    fig.set_size_inches(3.9, 6.4)
+    fig.canvas.draw()
+    narrow = ax.get_xlim()
+    assert narrow != wide, "the fixture's widths need no different room"
+    ax.set_xlim(*wide)
+    fig.canvas.draw()
+    assert ax.get_xlim() == narrow

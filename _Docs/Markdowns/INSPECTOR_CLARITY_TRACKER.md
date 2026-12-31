@@ -70,7 +70,8 @@ States: `open`, `building`, `review`, `done` (with evidence), `held` (waits for 
 | T23 | Bar figures are divided by the wrong baseline in two cases | `barplot/collect.py`, `batch_export/bar_panel.py` | T22 | done | Commits `598a5d1`, `22c1da0`, `530292e`: `tests/test_bar_figures_divide_by_the_chosen_baseline.py`; the user accepted the third case (control subtracted, ratio to a baseline where the sample reads zero) on 31 December |
 | T24 | Line Graphs stops with an error when the control has no positive cells, and other older fold-change faults are not measured | `domain/fold_change.py`, `lineplot/controller.py` | T23 | done | Commit `3946e35`: `tests/test_an_ungrouped_well_whose_control_has_no_on_cell.py`, 9 cases, all failing without the fix; no number moved in 4,096 combinations of settings. The six measurements, reproduced by the review, are in T21, step 5, and wait for the user |
 | T25 | After a mask is corrected in the track editor, Segmentation's outlines lack some pixels | `tests/test_tracking_editor_app.py` | T15 | done | Commit `088182d`. Nothing is wrong on screen: the 16 pixels are the outline of the track in focus, which Segmentation rings in yellow since `6378cb4` made the track and the cell in focus one. The test asserts the ring now, and fails when the correction, the ring or the shared focus is broken |
-| T21 | Reconcile: every finding against the tree, the page tour, the documents | documents | T3, T7, T10, T12, T13, T14, T18, T22, T23, T24, T25 | open | |
+| T26 | On a phone and in Split View, *Observations* is a boxed button that reads only *Cells ›* | `observation_band.py`, `widgets/control_band_form.py` | T21's pictures | in progress | |
+| T21 | Reconcile: every finding against the tree, the page tour, the documents | documents | T3, T7, T10, T12, T13, T14, T18, T22, T23, T24, T25, T26 | open | |
 
 ## Running the rows in parallel
 
@@ -132,6 +133,7 @@ names a row's branch once it is there. Until then the row's work is only in the 
 | T23 | `.claude/worktrees/t23`, `inspector-t23` | `wip/inspector-t23-handoff` |
 | T24 | `.claude/worktrees/t24`, `inspector-t24` | `wip/inspector-t24-handoff` |
 | T25 | `.claude/worktrees/t25`, `inspector-t25` | `wip/inspector-t25-handoff` |
+| T26 | `.claude/worktrees/t26`, `inspector-t26` | `wip/inspector-t26-handoff` |
 | T2 | `.claude/worktrees/t2`, `inspector-t2` (from T1's unmerged head) | `wip/inspector-t2-handoff` |
 | T3 | `.claude/worktrees/t3`, `inspector-t3` (from T2's unmerged head) | `wip/inspector-t3-handoff` |
 | T15 | `.claude/worktrees/t15`, `inspector-t15` (with T3's unmerged head) | `wip/inspector-t15-handoff` |
@@ -632,6 +634,21 @@ test fail with `git log` on the files concerned and a run on both sides of it in
 correction does not reach the page, prove that by breaking it, and say in the commit which change made the old assertion wrong. If two readings are defensible, stop and report both.
 
 **Done when.** Both cases pass, the later parts of the same test pass too (it has never got past this line lately), and the report names the cause, the commit and what a person would have seen.
+
+### T26 — The Observations row in the Data tab's list
+
+**Problem.** Found on 2026-12-31 in T21's page pictures. On a nanowell dataset the Plotting pages have an *Observations* setting (cells, or nanowells). At a desk its button stands at the right end of the
+Plotting tab row. On a phone, and in Split View, it goes back to a slot in the page's band (`register_page_tab_trailing` and `place_page_tab_trailing` in `review/core/app_shell_view.py`; the slot is made
+in `build_observation_controls`, `review/core/observation_band.py`). When the band is read as the Data tab's list (`widgets/control_band_form.BandForm`), the rows around it have a name at the left, a
+value and **›**; this one is a boxed button with only its value, *Cells ›*, in the middle, so nothing says what it sets. The likely cause, to be confirmed: the form looks at the band item itself for the
+`bandPanel` property (`BandForm`, `summary_of`), and this item is a plain widget with the button inside it.
+
+**Build.** In the form the row reads *Observations*, then *Cells ›* or *Nanowells ›*, drawn and pressed like *Fold change*. The button moves between the tab row and the slot while the app runs (phone layout
+turned on or off, Split View opened or closed, also with the inspector open), so each place must look right after every move, and the desk's tab row must look as it does today. Prefer a general rule in
+the form (an item whose only control is a panel row's button is that row) to a special case for this setting.
+
+**Done when.** Tests through the real builder check the row's name, its value and that a press on the name opens its page, on a phone and in Split View, and that the button is back in the tab row, unchanged,
+afterwards; also after the value changes, and on a page where the setting is hidden (a standard plate). README and ARCHITECTURE say it if what they say now is wrong.
 
 ### T21 — Reconcile and close
 

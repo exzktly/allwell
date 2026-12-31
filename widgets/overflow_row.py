@@ -417,6 +417,7 @@ class OverflowRow(QWidget):
                     break
                 for other in unit:
                     shown.remove(other)
+        before = [(it.widget.isHidden(), it.widget.text() if it.short else '') for it in wanted]
         self._toggling = True
         try:
             for it in wanted:
@@ -434,7 +435,8 @@ class OverflowRow(QWidget):
         finally:
             self._toggling = False
         self.more.setVisible(len(shown) < len(wanted))
-        self._lay_out_if_hidden()
+        if before != [(it.widget.isHidden(), it.widget.text() if it.short else '') for it in wanted]:
+            self._lay_out_if_hidden()
 
     def _lead_width(self) -> int:
         """The width the leading widget needs on one line. A word-wrapping label's size hint is narrower than its

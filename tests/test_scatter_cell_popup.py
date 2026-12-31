@@ -76,6 +76,8 @@ def test_a_cell_missing_from_its_mask_is_a_sentence_not_an_empty_frame(qtbot, pl
 
 
 def test_brightness_follows_the_shared_window_and_typing_writes_it(qtbot, plate_ctx):
+    from PySide6.QtCore import Qt
+
     from review.data.cell_crop import display_window
 
     viewer = _open(qtbot, plate_ctx, "A01", 2)
@@ -86,14 +88,26 @@ def test_brightness_follows_the_shared_window_and_typing_writes_it(qtbot, plate_
     assert viewer._lut_max_edit.text() == f"{auto[1]:.1f}"
     assert viewer._window_note.text().startswith("Brightness: automatic for this cell")
 
-    viewer._lut_min_edit.setText("0")
-    viewer._lut_max_edit.setText("2000")
-    viewer._on_lut_typed()
-    assert plate_ctx.state.image_view.get_lut(channel) == (0.0, 2000.0)
+    # Through the boxes and the button themselves: each one's connection is what is under test.
+    def type_into(box, text):
+        box.selectAll()
+        qtbot.keyClicks(box, text)
+        qtbot.keyClick(box, Qt.Key_Return)
+
+    low = viewer._lut_min_edit.text()
+    type_into(viewer._lut_max_edit, "2000")
+    assert plate_ctx.state.image_view.get_lut(channel) == (float(low), 2000.0)
+    type_into(viewer._lut_min_edit, "7")
+    assert plate_ctx.state.image_view.get_lut(channel) == (7.0, 2000.0)
     assert viewer._window_note.text().startswith(f"Brightness: the shared {channel} window")
 
-    viewer._auto_lut()
+    qtbot.mouseClick(viewer._auto_btn, Qt.LeftButton)
     assert plate_ctx.state.image_view.get_lut(channel) is None
+
+    before = viewer._request
+    viewer._source_dropdown.setCurrentIndex(1)                 # Corrected: the cell is read again
+    assert viewer._request == before + 1
+    qtbot.waitUntil(lambda: viewer._img_label.text() != "Loading…", timeout=10000)
 
 
 def test_a_load_that_finishes_after_another_click_is_dropped(qtbot, plate_ctx, monkeypatch):
@@ -381,15 +395,31 @@ def _outside(viewer) -> list[str]:
     return found
 
 
+def _outside_shown(viewer) -> list[str]:
+    """The action buttons on show that are not wholly inside the viewer."""
+    from PySide6.QtCore import QPoint, QRect
+
+    return [b.text() for b in (viewer._show_in_seg_btn, viewer._show_track_btn) if b.isVisibleTo(viewer)
+            and not viewer.rect().contains(QRect(b.mapTo(viewer, QPoint(0, 0)), b.size()))]
+
+
+def _picture_height(viewer):
+    """The height the picture's box has: the crop's own shape at the box's width, from 120 to 300 px."""
+    rows, cols = viewer._crops.crops[viewer._channel_dropdown.currentText()].shape
+    return max(120, min(300, round(viewer._img_label.width() * rows / cols)))
+
+
 def _picture_fits(viewer):
     """The pixmap lies inside its label and fills one side of it, so it was scaled to the label as it is now, and it keeps
     the shape of the cell's crop."""
-    label, pm = viewer._img_label, viewer._img_label.pixmap()
-    assert not pm.isNull()
-    assert pm.width() <= label.width() and pm.height() <= label.height(), (pm.size(), label.size())
-    assert pm.width() == label.width() or pm.height() == label.height(), (pm.size(), label.size())
+    label = viewer._img_label
+    assert not label.pixmap().isNull()
+    pm = label.pixmap().deviceIndependentSize()
+    assert pm.width() <= label.width() and pm.height() <= label.height(), (pm, label.size())
+    assert abs(pm.width() - label.width()) <= 1 or abs(pm.height() - label.height()) <= 1, (pm, label.size())
     rows, cols = viewer._crops.crops[viewer._channel_dropdown.currentText()].shape
-    assert abs(pm.width() - pm.height() * cols / rows) <= 1, (pm.size(), (cols, rows))
+    off = min(abs(pm.width() - pm.height() * cols / rows), abs(pm.height() - pm.width() * rows / cols))
+    assert off <= 1, (pm, (cols, rows))
 
 
 def test_every_part_of_the_viewer_is_inside_it_at_each_inspector_width_and_back(page):
@@ -403,8 +433,8 @@ def test_every_part_of_the_viewer_is_inside_it_at_each_inspector_width_and_back(
         assert not _outside(viewer), (width, _outside(viewer))
         _picture_fits(viewer)
         assert viewer._img_label.alignment() == Qt.AlignCenter
-        # As tall as it is wide up to 300 px, so a narrow inspector keeps the brightness close under the picture.
-        assert viewer._img_label.height() == min(viewer._img_label.width(), 300), (width, viewer._img_label.size())
+        # As tall as the crop is at this width, so a narrow inspector keeps the brightness close under the picture.
+        assert viewer._img_label.height() == _picture_height(viewer), (width, viewer._img_label.size())
         # The slider has a line of its own, at full width, and each caption keeps to its control's line.
         assert viewer._lut_slider.width() == viewer._img_label.width()
         fields = (viewer._channel_dropdown, viewer._source_dropdown, viewer._lut_min_edit, viewer._lut_max_edit)
@@ -450,28 +480,160 @@ def test_long_names_and_another_cell_do_not_widen_the_viewer(page, qtbot, qapp):
     assert second is viewer and viewer._title_label.text().endswith("#1")
     assert not _outside(viewer), _outside(viewer)
     _picture_fits(viewer)
-    assert viewer._img_label.height() == viewer._img_label.width()
+    assert viewer._img_label.height() == _picture_height(viewer)
 
 
-def test_tab_takes_the_viewers_controls_in_the_order_they_are_seen(page):
-    from PySide6.QtCore import Qt
+def _actions(viewer):
+    return [viewer._show_in_seg_btn, viewer._show_track_btn]
 
-    _ctx, viewer, set_width = page
-    set_width(280)
-    order = [viewer._channel_dropdown, viewer._source_dropdown, viewer._lut_slider, viewer._lut_min_edit,
-             viewer._lut_max_edit, viewer._auto_btn, viewer._show_in_seg_btn]
+
+def _tab_follows_sight(viewer) -> list[str]:
+    """Walk the focus chain from the channel list and return the names it passes, having checked that they are every
+    control on show, taken from the top line down and along each line."""
+    from PySide6.QtCore import QPoint, Qt
+
+    controls = {"channel": viewer._channel_dropdown, "source": viewer._source_dropdown, "slider": viewer._lut_slider,
+                "min": viewer._lut_min_edit, "max": viewer._lut_max_edit, "auto": viewer._auto_btn,
+                "segmentation": viewer._show_in_seg_btn, "track": viewer._show_track_btn}
+    names = {w: n for n, w in controls.items()}
     reached, w = [], viewer._channel_dropdown
-    for _ in range(200):
-        if w in order:
-            reached.append(w)
+    for _ in range(300):
+        if w in names:
+            reached.append(names[w])
         w = w.nextInFocusChain()
         if w is viewer._channel_dropdown:
             break
-    assert reached == order
-    assert all(w.focusPolicy() & Qt.TabFocus for w in order)
-    seen = [(w.mapTo(viewer, w.rect().topLeft()).y(), w.mapTo(viewer, w.rect().topLeft()).x()) for w in order]
-    for (y0, x0), (y1, x1) in zip(seen, seen[1:]):
-        assert y1 > y0 + 4 or (abs(y1 - y0) <= 4 and x1 > x0), seen
+    assert sorted(reached) == sorted(controls) and all(c.isVisibleTo(viewer) for c in controls.values()), reached
+    assert all(c.focusPolicy() & Qt.TabFocus for c in controls.values())
+    at = [controls[n].mapTo(viewer, QPoint(0, 0)) for n in reached]
+    for a, b in zip(at, at[1:]):
+        assert b.y() > a.y() + 4 or (abs(b.y() - a.y()) <= 4 and b.x() > a.x()), (reached, [p.toTuple() for p in at])
+    return reached
+
+
+def test_tab_takes_the_viewers_controls_in_the_order_they_are_seen(page, qapp):
+    _ctx, viewer, set_width = page
+    viewer._jump_row.set_offered(viewer._show_track_btn, True)
+    set_width(280)
+    _settle(qapp)
+    assert _tab_follows_sight(viewer)[-2:] == ["segmentation", "track"]
+    # A label too long to share its line with the ⋯ takes a line under Show track: Tab goes with it, and back again.
+    usual = viewer._show_in_seg_btn.text()
+    viewer._show_in_seg_btn.setText(usual + " and outline it")
+    viewer._jump_row.fit()                                     # a new label alone asks the row for nothing
+    _settle(qapp)
+    assert viewer._show_in_seg_btn.y() > viewer._show_track_btn.y()
+    assert _tab_follows_sight(viewer)[-2:] == ["track", "segmentation"]
+    viewer._show_in_seg_btn.setText(usual)
+    viewer._jump_row.fit()
+    set_width(640)
+    _settle(qapp)
+    assert _tab_follows_sight(viewer)[-2:] == ["segmentation", "track"]
+
+
+def test_show_track_is_in_sight_at_the_narrowest_inspector_beside_its_scroll_bar(page, qapp):
+    from PySide6.QtWidgets import QScrollArea
+
+    _ctx, viewer, set_width = page
+    viewer.window().resize(1400, 420)
+    _settle(qapp)
+    set_width(280)
+    viewer._jump_row.set_offered(viewer._show_track_btn, True)
+    _settle(qapp)
+    area = viewer.parentWidget()
+    while not isinstance(area, QScrollArea):
+        area = area.parentWidget()
+    assert area.verticalScrollBar().isVisible()
+    assert viewer._show_track_btn.isVisibleTo(viewer) and viewer._show_in_seg_btn.isVisibleTo(viewer)
+    assert viewer._jump_row.hidden_items() == [] and not _outside(viewer), _outside(viewer)
+    # No side margin of the viewer's own: the tab's is the one margin.
+    assert viewer._img_label.x() == 0 and viewer._img_label.width() == viewer.width()
+
+
+def test_with_no_picture_there_is_no_brightness_to_read_or_set(qtbot, plate_ctx):
+    viewer = _open(qtbot, plate_ctx, "A01", 2)
+    boxes = (viewer._lut_min_edit, viewer._lut_max_edit, viewer._auto_btn, viewer._lut_slider)
+    assert all(w.isEnabledTo(viewer) for w in boxes) and viewer._lut_max_edit.text()
+
+    viewer._show_problem("The cell could not be loaded: the archive is unreadable.")
+    assert viewer._window_note.text() == "Brightness: no image to read."
+    assert viewer._lut_min_edit.text() == "" and viewer._lut_max_edit.text() == ""
+    assert not any(w.isEnabledTo(viewer) for w in boxes)
+
+    viewer.reload()                                            # while it loads: nothing to set, and no verdict yet
+    assert viewer._img_label.text() == "Loading…" and viewer._window_note.text() == ""
+    assert not any(w.isEnabledTo(viewer) for w in boxes)
+    qtbot.waitUntil(lambda: viewer._img_label.text() != "Loading…", timeout=10000)
+    assert all(w.isEnabledTo(viewer) for w in boxes) and viewer._lut_max_edit.text()
+
+
+def _show_crop(viewer, qapp, rows, cols):
+    """The viewer showing a checkerboard crop of this shape."""
+    import numpy as np
+
+    from review.data.cell_crop import CellCrops
+
+    crop = (np.indices((rows, cols)).sum(axis=0) % 2) * 1000.0
+    viewer._on_loaded(CellCrops(crops={"dapi": crop}))
+    _settle(qapp)
+
+
+@pytest.mark.parametrize("shape", [(60, 60), (40, 60), (90, 30), (3, 200)], ids=["square", "wide", "tall", "sliver"])
+def test_the_pictures_box_takes_the_crops_shape(page, qapp, shape):
+    _ctx, viewer, set_width = page
+    set_width(360)
+    _show_crop(viewer, qapp, *shape)
+    label = viewer._img_label
+    assert label.height() == _picture_height(viewer), (label.size(), shape)
+    assert label.height() == {"(60, 60)": 300, "(40, 60)": round(label.width() * 40 / 60), "(90, 30)": 300,
+                              "(3, 200)": 120}[str(shape)]
+    _picture_fits(viewer)
+    assert viewer._lut_slider.y() < label.geometry().bottom() + 80
+
+
+@pytest.mark.parametrize("window_h", (420, 600, 640, 900))
+def test_every_width_from_the_narrowest_up_and_back_settles(page, qapp, window_h):
+    """A height that follows the width must not chase the tab's scroll bar: at each width the box is what that width
+    gives, it was laid out a few times at most, and it stays so."""
+    from PySide6.QtCore import QEvent, QObject
+
+    _ctx, viewer, set_width = page
+    viewer.window().resize(1400, window_h)
+    _show_crop(viewer, qapp, 50, 60)
+
+    class _Count(QObject):
+        n = 0
+
+        def eventFilter(self, obj, event):
+            self.n += event.type() == QEvent.Resize
+            return False
+
+    count = _Count()
+    viewer._img_label.installEventFilter(count)
+    for width in [*range(280, 401), *range(399, 279, -1)]:
+        count.n = 0
+        set_width(width)
+        assert count.n <= 4, (width, count.n)
+        assert viewer._img_label.height() == _picture_height(viewer), (width, viewer._img_label.size())
+        count.n = 0
+        _settle(qapp)
+        assert count.n == 0, width
+
+
+def test_the_picture_is_drawn_at_the_screens_resolution_and_smoothly(page, qapp):
+    _ctx, viewer, set_width = page
+    label = viewer._img_label
+    label.devicePixelRatioF = lambda: 2.0                       # a high-density screen
+    set_width(360)
+    _show_crop(viewer, qapp, 40, 40)
+    picture = label.pixmap()
+    assert picture.devicePixelRatio() == 2.0
+    assert picture.width() == 2 * picture.deviceIndependentSize().width() == 2 * min(label.width(), label.height())
+    _picture_fits(viewer)
+    # Smoothly: between the checkerboard's two greys there are others, where nearest-pixel scaling keeps only the two.
+    image = picture.toImage()
+    greys = {image.pixelColor(x, image.height() // 2).red() for x in range(image.width())}
+    assert len(greys) > 2, greys
 
 
 @pytest.mark.parametrize("held", ("upright", "sideways", "duo"))
@@ -516,6 +678,14 @@ def test_on_a_phone_the_viewer_fits_the_controls_sheet_and_the_desk_again(held, 
                 assert sheet.holder.isAncestorOf(viewer) and viewer.width() <= sheet_size[0]
                 assert not _outside(viewer), _outside(viewer)
                 _picture_fits(viewer)
+                viewer._jump_row.set_offered(viewer._show_track_btn, True)
+                _settle(qapp)
+                assert not _outside_shown(viewer), _outside_shown(viewer)
+                seen = [b for b in _actions(viewer) if b.isVisibleTo(viewer)]
+                assert viewer._show_in_seg_btn in seen
+                if len(seen) == 2:
+                    _tab_follows_sight(viewer)
+                viewer._jump_row.set_offered(viewer._show_track_btn, False)
                 assert not [a for a in sheet.holder.findChildren(QAbstractScrollArea)
                             if a.isVisibleTo(sheet.holder) and a.horizontalScrollBar().maximum() > 0]
                 # A field at the touch type still shows its number, which a desk-pixel ceiling would cut.

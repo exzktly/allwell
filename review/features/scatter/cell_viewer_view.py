@@ -1,7 +1,6 @@
 """The Scatter tab's single-cell viewer: the cell a clicked point stands for.
 
-A slide-out in the Scatter tab's right dock (shared with the Properties
-sidebar, one panel at a time). It shows one channel of the cell at a time with
+The inspector's Detail tab on the Scatter Plot (:class:`ScatterCellViewer`). It shows one channel of the cell at a time with
 the cell's boundary drawn over it.
 
 **One image path.** The cell is addressed by its well, field, timepoint and
@@ -23,7 +22,8 @@ it, so a brighter-looking cell is never mistaken for brighter data.
 nothing here may hold the viewer wider than its column (280 px at the narrowest):
 the brightness slider has a line of its own, every caption and its control is one
 pair in a flow that wraps, and the picture takes the width it is given, its
-pixmap rescaled to it (:class:`_Picture`).
+pixmap rescaled to it (:class:`_Picture`). The viewer keeps no side margin of
+its own: the inspector's tab has one.
 
 **Off the GUI thread.** Loading reads up to one field per channel from the
 well's archives. It runs through ``core.worker_bridge.run_off_thread``, and a
@@ -36,7 +36,7 @@ import logging
 from dataclasses import dataclass
 
 import numpy as np
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import (
     QComboBox,
@@ -59,7 +59,7 @@ from widgets.range_slider import RangeSlider
 _logger = logging.getLogger(__name__)
 
 # Pixel geometry for this module's controls, named once (ARCHITECTURE §8).
-#: The picture's smallest side, and the tallest it grows as the viewer widens.
+#: The least side of the picture's box, and the tallest it grows as the viewer widens.
 _IMG_MIN_PX = 120
 _IMG_MAX_PX = 300
 
@@ -146,12 +146,13 @@ def measured_chips(ctx, address, channels: list[str], cache: dict | None = None)
 
 
 class _Picture(QLabel):
-    """The cell's picture, or the sentence in its place: as wide as the viewer makes it and as tall as that width, from
-    :data:`_IMG_MIN_PX` to :data:`_IMG_MAX_PX`.
+    """The cell's picture, or the sentence in its place: as wide as the viewer makes it, and as tall as the cell's crop is
+    at that width, no taller than :data:`_IMG_MAX_PX` and no shorter than :data:`_IMG_MIN_PX`, so a long, thin crop does
+    not hold a tall empty box above the brightness slider. A sentence has a square's height, or more if it wraps to more.
 
     A label asks for at least its pixmap's size, so a picture scaled for a wide inspector held the viewer that wide
     once the inspector was narrowed. The minimum size set here replaces that, and the picture is rescaled from the cell's
-    own pixels each time the label's size changes."""
+    own pixels, at the screen's own resolution, each time the label's size changes."""
 
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
@@ -161,12 +162,16 @@ class _Picture(QLabel):
         self.setMinimumSize(_IMG_MIN_PX, _IMG_MIN_PX)
 
     def heightForWidth(self, width: int) -> int:  # noqa: N802 — Qt naming
-        # A sentence may wrap to more lines than the square holds; a picture asks for none.
-        return max(min(width, _IMG_MAX_PX), super().heightForWidth(width))
+        # The crop's own shape, never the scaled pixmap's: the height then follows from the width alone.
+        full = self._full
+        shaped = width if full.isNull() else max(_IMG_MIN_PX, round(width * full.height() / full.width()))
+        # A sentence may wrap to more lines than that holds; a picture asks for none.
+        return max(min(shaped, _IMG_MAX_PX), super().heightForWidth(width))
 
     def show_picture(self, picture: QPixmap) -> None:
         self._full = picture
         self._fit()
+        self.updateGeometry()          # another crop may have another shape
 
     def show_message(self, text: str) -> None:
         self._full = QPixmap()
@@ -178,11 +183,14 @@ class _Picture(QLabel):
 
     def _fit(self) -> None:
         if not self._full.isNull():
-            self.setPixmap(self._full.scaled(self.contentsRect().size(), Qt.KeepAspectRatio, Qt.SmoothTransformation))
+            ratio = self.devicePixelRatioF()
+            picture = self._full.scaled(self.contentsRect().size() * ratio, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+            picture.setDevicePixelRatio(ratio)
+            self.setPixmap(picture)
 
 
 class ScatterCellViewer(QWidget):
-    """The slide-out: header, channel and source, the image, its brightness."""
+    """The Detail tab's content: title, channel and source, the picture, its brightness, the ways on from the cell."""
 
     def __init__(self, parent, ctx) -> None:
         super().__init__(parent)
@@ -207,7 +215,7 @@ class ScatterCellViewer(QWidget):
 
     def _build_ui(self) -> None:
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(theme.Spacing.sm, theme.Spacing.xs, theme.Spacing.sm, theme.Spacing.sm)
+        layout.setContentsMargins(0, theme.Spacing.xs, 0, theme.Spacing.sm)
 
         self._title_label = QLabel("Cell", self)
         self._title_label.setProperty("textRole", "sectionHeading")
@@ -308,6 +316,17 @@ class ScatterCellViewer(QWidget):
             jump.set_offered(self._inspect_btn, False)
         layout.addWidget(jump)
         self._jump_row = jump
+        # The row moves *Show in Segmentation* under the others where it has to: Tab follows where each button is.
+        self._jump_buttons = [b for b in (self._show_in_seg_btn, self._show_track_btn, self._inspect_btn) if b is not None]
+        for button in self._jump_buttons:
+            button.installEventFilter(self)
+
+    def eventFilter(self, obj, event) -> bool:  # noqa: N802 — Qt naming
+        if event.type() == QEvent.Move:
+            seen = sorted((b for b in self._jump_buttons if not b.isHidden()), key=lambda b: (b.y(), b.x()))
+            for first, then in zip(seen, seen[1:]):
+                QWidget.setTabOrder(first, then)
+        return super().eventFilter(obj, event)
 
     def _show_in_segmentation(self) -> None:
         a = self.address
@@ -391,8 +410,7 @@ class ScatterCellViewer(QWidget):
         request = self._request
         self._crops = None
         self._chips = {}
-        self._img_label.show_message("Loading…")
-        self._window_note.setText("")
+        self._show_no_picture("Loading…", "")
         address, ctx = self.address, self.ctx
         channels = popup_channels(ctx)
         use_tophat = self._source_dropdown.currentData() == "corrected"
@@ -439,8 +457,20 @@ class ScatterCellViewer(QWidget):
         self._display_current_image()
 
     def _show_problem(self, text: str) -> None:
+        self._show_no_picture(text, "Brightness: no image to read.")
+
+    def _show_no_picture(self, text: str, note: str) -> None:
+        """*text* in the picture's place, *note* under it, and no brightness to read or set."""
         self._img_label.show_message(text)
-        self._window_note.setText("")
+        self._window_note.setText(note)
+        self._lut_min_edit.clear()
+        self._lut_max_edit.clear()
+        self._lut_slider.setExtent(None, None)
+        self._set_window_enabled(False)
+
+    def _set_window_enabled(self, on: bool) -> None:
+        for widget in (self._lut_min_edit, self._lut_max_edit, self._auto_btn):
+            widget.setEnabled(on)
 
     # ── drawing ─────────────────────────────────────────────────────────────
 
@@ -454,6 +484,7 @@ class ScatterCellViewer(QWidget):
             return
         crop = crops.crops[channel]
         window, rule = display_window(crop, self._shared_window(channel))
+        self._set_window_enabled(True)
         if self._preview_window is not None:          # a handle is being dragged: show what letting go would share
             window = self._preview_window
         self._lut_min_edit.setText(f"{window[0]:.1f}")

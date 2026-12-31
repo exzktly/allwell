@@ -28224,7 +28224,8 @@ per-field checkpoints, resume). The path, in order:
   `plane_indices` is the acquisition index of every page (`load_volume`'s `Z_INDICES`, the considered planes with the member's own
   record applied; `read_plane_indices` reads it back), and `z_step_um` in its metadata is the **effective** spacing between those
   planes (`VolumeScale.z_um`, the stored step times the stride), not the acquisition record's stored-plane spacing. The overlay
-  stays one PNG (`pipeline.io.save_volume_overlay`): the maximum projection of the raw nuclear stack, with the union of each cell's
+  stays one PNG (`pipeline.io.save_volume_overlay`): the maximum projection of the nuclear stack as the correction step returns it (flat-fielded when asked, not
+  background-subtracted), with the union of each cell's
   footprint boundary (`pipeline.zstack_cells.cell_footprints`, found per cell on a crop padded by one pixel) in red, so two cells
   whose footprints overlap both keep their outline. The `z` block's `outputs` is `"stacks"` (`zstack_record.OUTPUTS_STACKS`), and every volume well expects its archive like any
   other: the completeness record, Validate and the fetch check read a missing `<well>_out.zip` as a loss. The overlay's grey,
@@ -28335,7 +28336,7 @@ accounting and quality measurement answer different questions. A well's record
 states `measured_of` as the number of FOV-groups the well **has**, not the
 number that produced a measurement, so a well that failed or aborted part way
 is visibly partial in the artifact. The per-FOV checkpoint carries a group's
-quality in the same file as its records (`_FOV_CHECKPOINT_SCHEMA` 3; a
+quality in the same file as its records (`_FOV_CHECKPOINT_SCHEMA` 4; a
 checkpoint of an earlier version is refused rather than misread), so a resumed well is
 measured as completely as one that ran straight through. Nanowell timepoint checkpoints
 (`nanowell_task.TimepointCheckpoints`) share the schema, so one of an earlier version is
@@ -28365,15 +28366,30 @@ does a combined `empty_well` run for a channel whose background step is disabled
 The segmentation channel is corrected twice: as the copy cells are segmented from, which `qc_region_area`, `qc_edge_focus`
 and the field record's background level are also read from (`--no_tophat_nir` disables it), and as its entry in
 `fluor_tokens`, the copy that is saved and whose intensities are measured (`--no_tophat_fluor`). The second alone decides
-that disabled step's `flatfield` record; a disabled first copy has a kind of its own, `segmentation_input`, whose sentence
-says the outlines, and so every channel's per-cell values, can differ although the saved image is corrected. The
+that disabled step's `flatfield` record; a disabled first copy has a kind of its own, `segmentation_uncorrected`, whose sentence
+says it was neither background-subtracted nor flat-field corrected, and that the outlines, and so every channel's per-cell
+values, can differ although the saved image is corrected. A combined run whose field is missing for a frame segmentation
+reads beside that channel records `segmentation_input` (below). The
 step that does so calls `pipeline.correction_shortfall.note(kind, channel)`, which warns once per channel and correction
 per process,
 and `correction_shortfall.recording` around `process_image_group` puts `uncorrected: {kind: [channel]}` in that field's
 record, so it travels through checkpoints, incremental merges and remote fetches with the rest. `block_of` totals it as
 the block's `uncorrected: {kind: {channel: field frames}}`. The key is absent when everything was applied, or when a
 well was measured by a build that did not record it (an `--incremental` run cannot re-measure a prior well). `summarize`
-says it in one sentence per kind and channel (`NOT CORRECTED:`, or `SEGMENTATION INPUT:` for that kind), and the run log carries that line as a warning.
+says it in one sentence per kind and channel (`NOT CORRECTED:`, or `SEGMENTATION INPUT:` for the two segmentation kinds),
+and the run log carries that line as a warning.
+
+**The frames segmentation reads are flat-fielded in every mode that asks for a flat-field.** `_correct_image_group`
+returns the flat-fielded, not background-subtracted frames: the seeded watershed reads its cytoplasm from them, Cellpose
+its nuclei channel, and the overlay PNG is drawn on the nuclear one. In combined `empty_well` mode the background step
+divides by the field itself, so it reads the unmodified raw frames and the two sets are separate. Which returned channels
+segmentation reads is `correction_shortfall.segmentation_reads(method, cytoplasm_token, cellpose_nuclei_channel)`, passed
+in as `segmented_tokens` by `process_image_group` and `process_volume_group`; only for those is a missing field recorded
+as `segmentation_input`. A combined run states `qc_options.segmentation_frames_flatfielded` in the sidecar, and nothing
+reads it. It is left out while results that may have been segmented from raw frames can remain
+(`correction_shortfall.claim_flatfielded_input`): an `--only_wells` or `--incremental` run over a sidecar without it, or
+a re-run without `--force` over a combined one without it. A remote fetch applies the same rule to what this computer
+keeps (`remote_fetch_sidecar.restore_prior_blocks`).
 
 **On the Review side the subsystem reports, and only filters when asked.**
 `review/data/field_quality_cache.py` projects the verdicts onto the row cache

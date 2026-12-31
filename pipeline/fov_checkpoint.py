@@ -44,7 +44,7 @@ log = logging.getLogger(__name__)
 #: so a resume that accepted it would report that field as fully corrected.
 #: Nanowell timepoint checkpoints (``pipeline.nanowell_task``) share this schema,
 #: so one written under version 2 is measured again once too.
-_FOV_CHECKPOINT_SCHEMA = 3
+_FOV_CHECKPOINT_SCHEMA = 4
 
 
 def _json_safe(records: list[dict]) -> list[dict]:

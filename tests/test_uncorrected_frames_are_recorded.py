@@ -63,10 +63,10 @@ def _group(tmp_path, flatfields, backgrounds, *, fov, flatfield_mode="empty_well
 _BOTH = {"dapi": {_POOLED_TP: _FIELD}, "gfp": {_POOLED_TP: _FIELD}}
 _MEASURED = "Field quality: 4 field(s) measured across 1 well(s)."
 _SEGMENTATION_SENTENCE = (
-    " SEGMENTATION INPUT: segmentation used an image of DAPI that was not flat-field corrected, on 4 field frame(s). Cell "
-    "outlines, and so cell counts, areas and every channel's per-cell values, can differ from a corrected run; region area "
-    "and focus are read from that image. The saved image of DAPI is corrected unless DAPI is also named in a NOT CORRECTED "
-    "sentence.")
+    " SEGMENTATION INPUT: segmentation used an image of DAPI that was neither background-subtracted nor flat-field "
+    "corrected, on 4 field frame(s). Cell outlines, and so cell counts, areas and every channel's per-cell values, can differ "
+    "from a corrected run; region area and focus are read from that image. The saved image of DAPI is corrected unless DAPI "
+    "is also named in a NOT CORRECTED sentence.")
 
 
 def _channel_sentence(channel):
@@ -232,11 +232,12 @@ def test_a_disabled_segmentation_copy_is_not_reported_as_an_uncorrected_channel(
     """The quantified copy of DAPI was corrected, and it is the one saved and whose intensities are measured."""
     with caplog.at_level(logging.WARNING, logger="process_microscopy"):
         block = _combined_block(tmp_path, nuclear_tophat=False)
-    assert block.get("uncorrected") == {"segmentation_input": {"DAPI": 4}}
+    assert block.get("uncorrected") == {"segmentation_uncorrected": {"DAPI": 4}}
     assert summarize(block) == _MEASURED + _SEGMENTATION_SENTENCE
     warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
     assert len(warnings) == 1 and warnings[0].startswith("Segmentation input (DAPI):"), warnings
     assert "the frame is NOT flat-field corrected" not in warnings[0], warnings
+    assert "was neither background-subtracted nor flat-field corrected" in warnings[0], warnings
     assert "every channel's per-cell values, can differ" in warnings[0], warnings
     assert "region area and focus are read from that image" in warnings[0], warnings
 
@@ -249,14 +250,14 @@ def test_disabled_quantified_copies_are_reported_as_uncorrected_channels(tmp_pat
 
 def test_both_copies_disabled_are_both_reported(tmp_path):
     block = _combined_block(tmp_path, nuclear_tophat=False, dapi_tophat=False, gfp_tophat=False)
-    assert block.get("uncorrected") == {"flatfield": {"DAPI": 4, "GFP": 4}, "segmentation_input": {"DAPI": 4}}
+    assert block.get("uncorrected") == {"flatfield": {"DAPI": 4, "GFP": 4}, "segmentation_uncorrected": {"DAPI": 4}}
     assert summarize(block) == _MEASURED + _channel_sentence("DAPI") + _channel_sentence("GFP") + _SEGMENTATION_SENTENCE
 
 
 def test_a_segmentation_channel_that_is_not_quantified_is_saved_uncorrected_and_says_so(tmp_path):
     """With no quantified copy, the image saved for DAPI is the one given to segmentation."""
     block = _combined_block(tmp_path, nuclear_tophat=False, quantify_nuclear=False)
-    assert block.get("uncorrected") == {"flatfield": {"DAPI": 4}, "segmentation_input": {"DAPI": 4}}
+    assert block.get("uncorrected") == {"flatfield": {"DAPI": 4}, "segmentation_uncorrected": {"DAPI": 4}}
 
 
 @pytest.mark.parametrize("quantify_nuclear", [True, False])
@@ -348,7 +349,7 @@ def test_a_run_reports_the_saved_image_and_the_segmentation_input_separately(tmp
     quantified, other, _, _ = _run_plate(plate, tmp_path / "quantified", "--no_tophat_fluor")
 
     assert clean is None
-    assert segmentation == {"segmentation_input": {"DAPI": 6}}
+    assert segmentation == {"segmentation_uncorrected": {"DAPI": 6}}
     assert quantified == {"flatfield": {"DAPI": 6, "GFP": 6}}
     assert len(reference) == 12 and reference.keys() == same.keys() == other.keys()
     assert all(np.array_equal(reference[name], same[name]) for name in reference)
@@ -414,5 +415,5 @@ def test_a_resumed_field_still_counts_in_the_total(tmp_path, caplog):
         assert failed == []
         return collect_field_quality(out)["uncorrected"], caplog.text.count("resumed from checkpoint")
 
-    assert measure(groups[:2]) == ({"segmentation_input": {"DAPI": 2}}, 0)
-    assert measure(groups) == ({"segmentation_input": {"DAPI": 3}}, 2)
+    assert measure(groups[:2]) == ({"segmentation_uncorrected": {"DAPI": 2}}, 0)
+    assert measure(groups) == ({"segmentation_uncorrected": {"DAPI": 3}}, 2)

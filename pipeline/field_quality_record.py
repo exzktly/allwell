@@ -262,18 +262,27 @@ _CORRECTION_NAMES = {correction_shortfall.FLATFIELD: "flat-field correction",
                      correction_shortfall.BACKGROUND: "background subtraction"}
 
 
+_SEGMENTATION_DIFFERS = ("Cell outlines, and so cell counts, areas and every channel's per-cell values, can differ from a "
+                         "corrected run")
+
+
+def _shortfall_sentence(kind: str, channel: str, frames: int) -> str:
+    on = f"on {frames:,} field frame(s)"
+    if kind == correction_shortfall.SEGMENTATION_INPUT:
+        return (f" SEGMENTATION INPUT: segmentation used an image of {channel} that was not flat-field corrected, {on}. "
+                f"{_SEGMENTATION_DIFFERS}.")
+    if kind == correction_shortfall.SEGMENTATION_UNCORRECTED:
+        return (f" SEGMENTATION INPUT: segmentation used an image of {channel} that was neither background-subtracted nor "
+                f"flat-field corrected, {on}. {_SEGMENTATION_DIFFERS}; region area and focus are read from that image. The "
+                f"saved image of {channel} is corrected unless {channel} is also named in a NOT CORRECTED sentence.")
+    return f" NOT CORRECTED: {_CORRECTION_NAMES.get(kind, kind)} was requested and not applied to {channel} {on}."
+
+
 def _uncorrected_sentence(block: dict) -> str:
     """One sentence per correction and channel the run asked for and did not apply, else ``""``."""
-    return "".join(
-        f" SEGMENTATION INPUT: segmentation used an image of {channel} that was not flat-field corrected, on "
-        f"{frames:,} field frame(s). Cell outlines, and so cell counts, areas and every channel's per-cell values, can "
-        f"differ from a corrected run; region area and focus are read from that image. The saved image of {channel} is "
-        f"corrected unless {channel} is also named in a NOT CORRECTED sentence."
-        if kind == correction_shortfall.SEGMENTATION_INPUT else
-        f" NOT CORRECTED: {_CORRECTION_NAMES.get(kind, kind)} was requested and not applied to {channel} on "
-        f"{frames:,} field frame(s)."
-        for kind, channels in sorted((block.get("uncorrected") or {}).items())
-        for channel, frames in sorted(channels.items()))
+    return "".join(_shortfall_sentence(kind, channel, frames)
+                   for kind, channels in sorted((block.get("uncorrected") or {}).items())
+                   for channel, frames in sorted(channels.items()))
 
 
 def summarize(block: dict | None) -> str:

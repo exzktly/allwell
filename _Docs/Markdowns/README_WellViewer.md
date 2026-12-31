@@ -1856,6 +1856,18 @@ background **tracks the illumination** — true for media autofluorescence under
 uneven excitation — and then recovers the underlying signal while mapping the
 empty well itself to ~0.
 
+That formula makes the images that are saved and measured. Segmentation also
+reads some frames that are not saved (the seeded watershed's cytoplasm channel,
+Cellpose's nuclei channel), and these, like the overlay picture, are the raw
+frames divided by `B / mean(B)`, as in a run with only the flat-field set to
+`empty_well`. `pipeline_info.json` records this as
+`qc_options.segmentation_frames_flatfielded`. An earlier version of the app
+gave segmentation those frames without the flat-field in this mode, so running
+an older combined-mode plate again with the seeded watershed, or with a Cellpose
+nuclei channel, can give different cell outlines and therefore different
+per-cell values. Wells that are already finished are kept as they are unless you
+choose **Redo it**, and while any are kept the record is left out.
+
 #### Background well
 
 Any `empty_well` choice (flat-field and/or background) reads its reference images
@@ -1875,6 +1887,9 @@ binning or crop), that channel's images are left as they were. The run log warns
 in each worker process, appends a `NOT CORRECTED:` sentence naming the channel and the number of field frames to the
 `Field quality: …` line (which begins `FIELD QUALITY PARTIAL:` when some wells were only partly measured), and records
 the same in `pipeline_info.json`, under `field_quality` → `uncorrected` → `flatfield` or `background`.
+With both corrections from blank wells, a channel that segmentation reads besides the segmentation channel (the seeded
+watershed's cytoplasm channel, Cellpose's nuclei channel) and that got no flat-field is named in a
+`SEGMENTATION INPUT:` sentence too, and recorded under `uncorrected` → `segmentation_input`.
 
 With both corrections from blank wells they are one step, so an image whose background step is disabled gets neither.
 The segmentation channel is corrected twice: once for the image cells are segmented from, and once for the image that is
@@ -1885,7 +1900,8 @@ clear it, choose a method that shows it (**Top-hat**, for example), untick it, a
 
 When only the segmentation channel's setting is on, the saved image is still corrected, and the channel is named as
 `NOT CORRECTED` only if the blank had no usable frame of it. The line says `SEGMENTATION INPUT:`, with the channel and
-the number of field frames, and the record is under `uncorrected` → `segmentation_input`. The run's numbers can still
+the number of field frames, says the image was neither background-subtracted nor flat-field corrected, and the record is
+under `uncorrected` → `segmentation_uncorrected`. The run's numbers can still
 differ from those of a corrected run. Cells were outlined from an uncorrected image, so cell counts, areas and every
 channel's per-cell values can change, and the region area and focus columns are read from that uncorrected image.
 

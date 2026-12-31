@@ -169,7 +169,8 @@ def test_load_returns_none_on_schema_mismatch(tmp_path):
 
 def test_what_was_left_uncorrected_survives_the_round_trip(tmp_path):
     """A resumed field is not measured again, so its checkpoint is the only place this is still written."""
-    uncorrected = {"flatfield": ["DAPI", "GFP"], "background": ["GFP"], "segmentation_input": ["DAPI"]}
+    uncorrected = {"flatfield": ["DAPI", "GFP"], "background": ["GFP"], "segmentation_input": ["GFP"],
+                   "segmentation_uncorrected": ["DAPI"]}
     _save_fov_checkpoint(tmp_path, "F001", [{"x": 1}], quality={"fov": "F001", "uncorrected": uncorrected})
     loaded = _load_fov_checkpoint(tmp_path, "F001")
     assert loaded is not None

@@ -208,8 +208,8 @@ def write_processed_images(
     run over ``--z_range_index 2:8`` or ``--z_step_every 2`` says which pages it holds) and *z_step_um*, which is the
     **effective** spacing between those planes (``VolumeScale.z_um``): the stack holds only the measured planes, so it is
     the stored step times the stride, not the acquisition record's stored-plane spacing. The overlay stays one PNG, the
-    maximum projection of the raw nuclear stack with each cell's footprint outlined
-    (:func:`pipeline.io.save_volume_overlay`). The seeded-watershed intermediates are written when given: a volume group's
+    maximum projection of the nuclear stack before background subtraction (flat-fielded when asked) with each cell's
+    footprint outlined (:func:`pipeline.io.save_volume_overlay`). The seeded-watershed intermediates are written when given: a volume group's
     segmenter returns the labels alone, so for it there are none. A 2-D group's bytes and path are unchanged.
     """
     volume = np.ndim(labels) == 3

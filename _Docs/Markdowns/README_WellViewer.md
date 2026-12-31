@@ -1884,10 +1884,10 @@ one that was ticked under another background method, or that came with the setti
 clear it, choose a method that shows it (**Top-hat**, for example), untick it, and choose **From blank well(s)** again.
 
 When only the segmentation channel's setting is on, the saved image is still corrected, and the channel is named as
-`NOT CORRECTED` only if the blank had no usable frame of it. The line says `SEGMENTATION INPUT:`, with the channel and the number of field frames, and the
-record is under `uncorrected` → `segmentation_input`. The run's numbers can still differ from those of a corrected run.
-Cells were outlined from an uncorrected image, so cell counts, areas and every channel's per-cell values can change, and
-the region area and focus columns are read from that uncorrected image.
+`NOT CORRECTED` only if the blank had no usable frame of it. The line says `SEGMENTATION INPUT:`, with the channel and
+the number of field frames, and the record is under `uncorrected` → `segmentation_input`. The run's numbers can still
+differ from those of a corrected run. Cells were outlined from an uncorrected image, so cell counts, areas and every
+channel's per-cell values can change, and the region area and focus columns are read from that uncorrected image.
 
 Multiple blank wells are **pooled** (their frames combined before the per-pixel
 median) for a cleaner, less noisy estimate. Each blank is read from its own

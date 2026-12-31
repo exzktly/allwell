@@ -31880,11 +31880,14 @@ single-control mode), names both when there are two, and collapses to
 not happen.
 
 The baseline in the suffix is `fold_change.baseline_words`: the chosen timepoint when some well has rows at it
-(`offered_baseline_tp`), else *first timepoint*, and after the timepoint `; first timepoint for k of n` when k of the
-n members drawn on that panel were taken against their first measured one; when k is n the timepoint is not named.
-Titles carry the count and axis labels do not (`count=False`; `ResponseData.normalised_label`), because a longer label
-is cut at the figure's edge. Response Curves says *first ticked timepoint*, since it resolves baselines among the
-timepoints it draws. In a run whose labels hold no number, `measured_timepoints_cache` holds the positions
+(`offered_baseline_tp`), else *first timepoint*. `baseline_fallbacks` compares that with the timepoint each drawn
+member's baseline was resolved at (with none chosen, the run's first measured timepoint) and returns a
+`BaselineFallbacks`. A member taken against another one is counted under it: `; first timepoint for k of n`, or
+`; 24 h for k of n` for a later timepoint, which is what a member with no value at the first gets. A timepoint no drawn
+member used is not named, and when all used one other timepoint it is named alone. Titles carry the counts and axis
+labels do not (`count=False`; `ResponseData.normalised_label`), because a longer label is cut at the figure's edge.
+Response Curves says *first ticked timepoint* and passes the first ticked one as `first`, since it resolves baselines
+among the timepoints it draws. In a run whose labels hold no number, `measured_timepoints_cache` holds the positions
 `data_loading.resolved_timepoints` draws them at. The count reads the timepoint each
 baseline was resolved at while the panel's values were computed (`BarItem.baseline_ts`, `LineSeries.baseline_ts`,
 `CellScaleSpec.baseline_t`, the sink of the Response normaliser; `normalize_pts(baseline_sink=…)` fills them), so

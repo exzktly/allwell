@@ -1310,18 +1310,34 @@ def offered_baseline_tp(ctx) -> float | None:
     return stored if any(f"{t:.4g}" == label for t in ctx.state.dataset.measured_timepoints_cache) else None
 
 
-def baseline_fallbacks(ctx, used) -> tuple[int, int]:
-    """``(k, n)``: of the *n* members drawn against a baseline, the *k* whose baseline was not the chosen timepoint.
+class BaselineFallbacks(NamedTuple):
+    """What :func:`baseline_fallbacks` counted: of the *drawn* members, the *fell* whose baseline was not the one the
+    words name, and *others*, ``(timepoint, members)`` for each timepoint taken instead (``None``: the first)."""
+    fell: int = 0
+    drawn: int = 0
+    others: tuple = ()
+
+
+def baseline_fallbacks(ctx, used, *, first: float | None = None) -> BaselineFallbacks:
+    """Which of the members drawn against a baseline took another timepoint than the words name: the chosen one, or
+    with none chosen *first*.
 
     *used* is ``(member, timepoint)`` for each drawn value, the timepoint its baseline was taken at (``None``: no
-    baseline). It comes from what the drawing resolved; nothing is computed again. ``(0, n)`` with no timepoint
-    chosen."""
+    baseline). It comes from what the drawing resolved; nothing is computed again. *first* is the first timepoint of
+    the run; Response Curves, which resolves baselines among the timepoints it draws, passes the first of those."""
+    if first is None:
+        first = min(ctx.state.dataset.measured_timepoints_cache, default=None)
     chosen = offered_baseline_tp(ctx)
-    fell: dict = {}
-    for member, base_t in used:
-        if base_t is not None:
-            fell[member] = chosen is not None and not tp_close(base_t, chosen)     # one baseline per member on a panel
-    return sum(fell.values()), len(fell)
+    named = first if chosen is None else chosen
+    taken = {member: base_t for member, base_t in used if base_t is not None}     # one baseline per member on a panel
+    others: dict = {}
+    for base_t in taken.values():
+        if named is None or tp_close(base_t, named):
+            continue
+        key = None if first is not None and tp_close(base_t, first) else float(base_t)
+        others[key] = others.get(key, 0) + 1
+    ordered = sorted(others.items(), key=lambda kv: (kv[0] is not None, kv[0] or 0.0))
+    return BaselineFallbacks(sum(others.values()), len(taken), tuple(ordered))
 
 
 def bar_baselines_used(items, panel: int):
@@ -1340,30 +1356,39 @@ def line_baselines_used(series_list, panel: int, *, per_fov: bool):
             yield series.key, series.baseline_ts[panel]
 
 
-def baseline_words(ctx, fallback: tuple[int, int] | None = None, *, scope: str = "", count: bool = True) -> str:
+def baseline_words(ctx, fallback: BaselineFallbacks | None = None, *, scope: str = "", count: bool = True) -> str:
     """What a figure says the baseline is: the chosen timepoint, or ``first timepoint``; with *fallback*
-    (:func:`baseline_fallbacks`), how many of the drawn members were taken against their first timepoint instead.
-    When all of them were, the chosen timepoint is not named at all. *count* is ``False`` for an axis label, which has
-    no room for the count. Response Curves resolves baselines among the timepoints it draws, so its *scope* says
-    ``first ticked timepoint``, and a chosen timepoint that is not ticked counts every member.
+    (:func:`baseline_fallbacks`), the timepoints the drawn members were in fact taken against, and how many of them.
+    A timepoint that no drawn member used is not named. *count* is ``False`` for an axis label, which has no room for
+    the counts. Response Curves resolves baselines among the timepoints it draws, so its *scope* says
+    ``first ticked timepoint``.
 
-    The hour goes through the app-wide time correction (Properties → Time), because the words are appended to a figure
+    An hour goes through the app-wide time correction (Properties → Time), because the words are appended to a figure
     title that names its own timepoints corrected. No marker: the figures that carry them state the correction once
     elsewhere."""
     from review.domain.time_rescale import format_scaled, rescale_for
 
     first = "first ticked timepoint" if scope == "response" else "first timepoint"
-    tp = offered_baseline_tp(ctx)
-    fell, drawn = fallback or (0, 0)
-    if tp is None or (fell and fell == drawn):
-        return first
-    words = timepoint_label(format_scaled(tp, rescale_for(ctx.state.plot)))
-    if fell and count:
-        words += f"; {first} for {fell} of {drawn}"
-    return words
+
+    def said(tp: float | None) -> str:
+        return first if tp is None else timepoint_label(format_scaled(tp, rescale_for(ctx.state.plot)))
+
+    fell, drawn, others = fallback or BaselineFallbacks()
+    named = said(offered_baseline_tp(ctx))
+    if not fell:
+        return named
+    kept = drawn - fell
+    instead = [(said(tp), k) for tp, k in others]
+    if not kept and len(instead) == 1:
+        return instead[0][0]
+    head = [named] if kept else []
+    if not count:
+        return named if kept else " / ".join(words for words, _k in instead)
+    return "; ".join(head + [f"{words} for {k} of {drawn}" for words, k in instead])
 
 
-def fold_change_suffix_for(ctx, scope: str = "", *, fallback: tuple[int, int] | None = None, count: bool = True) -> str:
+def fold_change_suffix_for(ctx, scope: str = "", *, fallback: BaselineFallbacks | None = None,
+                           count: bool = True) -> str:
     """``fold_change_suffix`` built from the live fold-change state.
 
     *scope* (``"bar"`` / ``"line"``) is what lets the control half count the

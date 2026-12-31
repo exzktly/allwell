@@ -314,3 +314,72 @@ def test_line_graphs_fraction_and_events_snap_a_residue_too():
     out = fc.normalize_pts([point], control_stats={0.0: (1.0, 0.0)}, control_frac_stats={0.0: (0.3, 0.0)},
                            control_n_stats={0.0: (0.3, 0.0)}, normalize_frac_n=True, op_ctrl="subtract")[0]
     assert (out[3], out[4]) == (0.0, 0.0)
+
+
+# ── 4. A title names the timepoint that was used ──────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("chosen, fell, count, want", [
+    ("", [], True, "first timepoint"),
+    ("", [(24.0, 3)], True, "24 h"),
+    ("", [(24.0, 1)], True, "first timepoint; 24 h for 1 of 3"),
+    ("", [(24.0, 1)], False, "first timepoint"),
+    ("", [(24.0, 2), (48.0, 1)], True, "24 h for 2 of 3; 48 h for 1 of 3"),
+    ("", [(24.0, 2), (48.0, 1)], False, "24 h / 48 h"),
+    ("24", [], True, "24 h"),
+    ("48", [(None, 1)], True, "48 h; first timepoint for 1 of 3"),
+    ("48", [(None, 3)], True, "first timepoint"),
+    ("48", [(24.0, 3)], True, "24 h"),
+    ("48", [(24.0, 1)], True, "48 h; 24 h for 1 of 3"),
+    ("48", [(24.0, 1)], False, "48 h"),
+    ("48", [(None, 1), (24.0, 1)], True, "48 h; first timepoint for 1 of 3; 24 h for 1 of 3"),
+    ("48", [(None, 2), (24.0, 1)], True, "first timepoint for 2 of 3; 24 h for 1 of 3"),
+])
+def test_the_words_for_the_baselines_used(shell, chosen, fell, count, want):
+    ctx, _plate_dir, _group = shell(_moving_control, fc_vs_t0_on=True, fc_baseline_tp=chosen)
+    named = float(chosen) if chosen else 0.0
+    used = [(f"w{k}-{i}", 0.0 if tp is None else tp) for k, (tp, n) in enumerate(fell) for i in range(n)]
+    used += [(f"kept{i}", named) for i in range(3 - len(used))] + [("unbased", None)]
+    counted = fc.baseline_fallbacks(ctx, used + used)        # a member drawn at two timepoints counts once
+    assert counted.drawn == 3 and counted.fell == sum(n for _tp, n in fell)
+    assert fc.baseline_words(ctx, counted, count=count) == want
+    named = f"{chosen} h" if chosen else "first timepoint"
+    assert fc.baseline_words(ctx, fc.baseline_fallbacks(ctx, [("unbased", None)]), count=count) == named
+
+
+def _off_at_the_start(well, t, fov, cell):
+    """B01 has no ON cell at 0 h, so its first measured timepoint is 24 h."""
+    return 10 if well == "B01" and t == 0 else _moving_control(well, t, fov, cell)
+
+
+def _redrawn(qtbot, plate, tab, wells):
+    """``(title, axis label)`` of *tab*'s value panel, drawn by the page itself with *vs first timepoint* on."""
+    from review.features.barplot.renderer import redraw_bars
+    from tests._minimal_shell import build_page
+
+    name = {"bar": "Bar Plots", "line": "Line Graphs"}[tab]
+    ctx = build_page(qtbot, name, plate)[0]
+    ctx.state.cell_gating.thresh_frac_on["gfp"] = CUT
+    ctx.state.selection.selected_wells = set(wells)
+    ctx.state.plot.fc_vs_t0_on = True
+    if tab == "bar":
+        ctx.runtime.barplot.current_keys = lambda: ordered_bar_keys(ctx)
+        ctx.runtime.barplot.well_display_label = lambda well: well
+        ctx.state.bar.tp_selections = {"48": True}
+        redraw_bars(ctx)
+        ax = ctx.widgets.get_or_none("_ax_bar_mean")
+    else:
+        from review.core.plot_orchestrator import redraw_app
+
+        redraw_app(ctx)
+        ax = ctx.widgets.get_or_none("_line_ax_mean")
+    return ax.get_title(), ax.get_ylabel()
+
+
+@pytest.mark.parametrize("wells, heading", [(("A02", "B01"), "first timepoint; 24 h for 1 of 2"), (("B01",), "24 h")],
+                         ids=["one-of-two", "all"])
+@pytest.mark.parametrize("tab", ["bar", "line"])
+def test_the_pages_title_names_the_later_timepoint_a_well_was_taken_against(qtbot, tmp_path, tab, wells, heading):
+    title, label = _redrawn(qtbot, _plate(tmp_path / "p", _off_at_the_start), tab, wells)
+    assert f"(fold change vs {heading} (ratio))" in " ".join(title.split()), title
+    assert f"(fold change vs {'first timepoint' if len(wells) > 1 else '24 h'} (ratio))" in " ".join(label.split())

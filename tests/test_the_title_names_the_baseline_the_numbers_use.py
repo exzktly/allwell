@@ -230,9 +230,11 @@ def test_a_baseline_response_does_not_draw_is_its_first_ticked_timepoint(page):
     _against(ctx, "0")
     values, title, words = _drawn(ctx, "Response Curves")
     assert values["ctl", 48.0] == pytest.approx(plain["ctl", 48.0] / plain["ctl", 24.0])
-    assert title.count("vs first ticked timepoint (ratio)") == 2, title
-    assert "0 h;" not in title and " of " not in title.split("fold change")[1], title
-    assert words.rstrip(")") == "fold change vs first ticked timepoint (ratio"
+    # ``low`` and ``high`` have nothing at 24 h either, so theirs is 48 h, and the title says which.
+    assert title.count("vs first ticked timepoint for 1 of 3; 48 h for 2 of 3 (ratio)") == 1, title
+    assert "vs first ticked timepoint / 48 h (ratio)" in title, title
+    assert "0 h;" not in title
+    assert words.rstrip(")") == "fold change vs first ticked timepoint for 1 of 3; 48 h for 2 of 3 (ratio"
 
 
 @pytest.mark.parametrize("tab", TABS)

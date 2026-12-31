@@ -5972,6 +5972,12 @@ is divided by 0. Then:
 - when every plotted member lacks it, titles and axis labels read `vs first timepoint` and name no timepoint;
 - when every plotted member has it, they name the timepoint alone.
 
+A member's first measured timepoint is not always the first one: a well with no ON cell at 0 h has no value there, so
+it is taken against the next timepoint it has one at, with or without a timepoint chosen. The titles name that
+timepoint: `vs first timepoint; 24 h for 1 of 3`, `vs 72 h; 24 h for 2 of 6`, or `vs 24 h` when every plotted member
+was taken against it. An axis label keeps the name without the counts, and reads `vs 24 h / 48 h` when the members
+split between two later timepoints and none used the one asked for.
+
 Bar Plots, Line Graphs, Response Curves, a Batch Export line or response figure and Saved Plots restored from them say
 this the same way, and so does a Batch Export bar figure, whose CSV carries the same numbers. Response Curves takes a
 baseline among the timepoints it draws, so there the words are `first ticked timepoint`, and a chosen timepoint that is not ticked reads

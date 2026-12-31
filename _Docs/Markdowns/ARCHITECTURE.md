@@ -11493,7 +11493,7 @@ a remedy the user cannot see is the same dead end as naming none.
 
 **The earliest error is the cause; everything after it is that cause's
 fallout.** That is one rule with two enforcement points, and they must not
-disagree, because the second is what the first reports. `_run_error` latches the
+disagree, because the second is what the first reports. `RunProgress.error` latches the
 first `("error", …)` event of a run and `_surface_run_failure` is called only
 for that one, so the dashboard headline and the message `runFinished` carries
 are the same string. Inside a single event, `pipeline_runner.exit_message`
@@ -11584,8 +11584,12 @@ form cannot send both, and the pipeline ignored `--incremental` under `--force`
 anyway. Input resolution never changes either flag: it reads the folder and
 returns the pair of directories, and the run mode is exactly what the form sent.
 
-Rendering the run's progress is a third mixin, `analyze.progress.AnalyzeProgressMixin`:
-`_apply_progress_event` turns each `ProgressTracker` event into dashboard state
+Rendering the run's progress is a third mixin, `analyze.progress.AnalyzeProgressMixin`. What it knows of the run is one
+object, `analyze.domain.run_progress.RunProgress` (Qt-free, on the host as `_run_progress`): the counters, the ETA and
+scheduler-wait clocks, the silent-stream warning, the phase and the `ok` / `error` latch. Each host makes one in
+`__init__`, and `_reset_run_phase` replaces it for the next run, carrying only `zipper_done`, which `_on_run_done`
+falls back to; a new field needs no reset line. The redraw timers stay on the mixin. All of it is read and written on
+the UI thread. `_apply_progress_event` turns each `ProgressTracker` event into dashboard state
 (headline, overall bar, per-well plate colour, per-well FOV and transfer dials),
 `_apply_grouping_event` does the same for the Ready stage's four events
 (`zipper_start` / `zipper_well` / `zipper_done` / `stage_total`) — which, since
@@ -12466,7 +12470,7 @@ The rebuild runs under `blockSignals(True)`, so nothing was emitted and nothing
 was logged; the next Run rsync'd the whole plate to the cluster.
 
 `AnalyzeTab.runFinished(ok: bool, message: str)` is a **positive-latch**
-completion signal: `_poll_log`'s `"done"` branch sets a per-run `_run_ok`
+completion signal: `_poll_log`'s `"done"` branch sets a per-run `RunProgress.ok`
 latch, `"error"` records the first message seen, and the `"finished"` branch
 emits based on that latch — never on "no error was seen", since several of
 `PipelineRunner._run_pipeline_thread`'s early-return paths (stopped before
@@ -20966,7 +20970,7 @@ status line counts from each stage's start. Meanwhile the path and *Browse…* a
 Esc, the window's own close and the dialog's deletion set the run's cancel event and return without waiting: the worker
 ends the child, and whatever it still says is dropped. A failure is said with its hint and the Python is checked again, so
 a failed test on the tested versions leaves tracking available. `tracking_env_controls.test_reason` is why the button is
-off; a run going on this computer (the form's `_running` without `_run_remote`, looked at each second) is the first reason.
+off; a run going on this computer (the form's `_running` without `_run_progress.remote`, looked at each second) is the first reason.
 The title and the foot stay put and the cards scroll between them; the window grows to its cards as far as the screen
 allows. The two text boxes take the fixed-pitch face from the theme's `#MonoBox` rule. The commands box (`_CommandBox`,
 a `QTextEdit`) parts the three commands with a paragraph margin, so what is selected and copied stays the three lines,
@@ -23085,7 +23089,7 @@ reading an exit of 0 as a completion: a suspended run queues
 is never dropped on overflow) instead of `("done", …)`. `AnalyzeTab._poll_log` routes the
 event to `AnalyzeSuspendMixin._on_run_suspended`, which writes a `[Suspended]`
 line with the well tally and puts the dashboard in its amber state, and leaves
-`_run_ok` false. Everything downstream keys on that: `_on_pipeline_complete`
+`RunProgress.ok` false. Everything downstream keys on that: `_on_pipeline_complete`
 (the hand-off of the output folder to Review) is never called, `_on_run_settled`
 keeps the suspend record, and `jobFinished` carries `(False, "", "")`, which is
 how the job queue recognises a suspend. Reading the exit code alone had made a

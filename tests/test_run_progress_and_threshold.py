@@ -188,6 +188,7 @@ def _progress_host(qapp):
     """
     from PySide6.QtWidgets import QWidget
 
+    from analyze.domain.run_progress import RunProgress
     from analyze.progress import AnalyzeProgressMixin
     from analyze.run_dashboard import RunDashboard
 
@@ -196,11 +197,7 @@ def _progress_host(qapp):
             super().__init__()
             self._dashboard = RunDashboard()
             self._dashboard.reset(remote=True, total=2)
-            self._well_total = 2
-            self._well_done = 0
-            self._well_repeats = 0
-            self._pipeline_started_at = None
-            self._zipper_done = 0
+            self._run_progress = RunProgress(well_total=2)
 
         def _log_line(self, *_a, **_k):
             return None
@@ -298,7 +295,7 @@ def test_the_wait_counts_up(qapp):
 
     host = _progress_host(qapp)
     host._apply_progress_event("sched", ("queued", "4812345", ""))
-    host._sched_since = _time.monotonic() - 245
+    host._run_progress.sched_since = _time.monotonic() - 245
     host._render_scheduler()
     assert "4m05s" in host._dashboard._status.text()
 
@@ -312,8 +309,8 @@ def test_a_long_wait_repeats_itself_in_the_log(qapp):
 
     host._apply_progress_event("sched", ("waiting", "", "srun -p nonesuch"))
     host._apply_progress_event("sched", ("queued", "4812345", ""))
-    host._sched_since -= 300
-    host._sched_breadcrumb_at -= 300
+    host._run_progress.sched_since -= 300
+    host._run_progress.sched_breadcrumb_at -= 300
     host._render_scheduler()
 
     assert logged, "a long wait must leave a trace in the log"
@@ -325,7 +322,7 @@ def test_being_granted_stops_the_clock(qapp):
     host = _progress_host(qapp)
     host._apply_progress_event("sched", ("queued", "4812345", ""))
     host._apply_progress_event("sched", ("granted", "4812345", ""))
-    assert host._sched_since is None
+    assert host._run_progress.sched_since is None
     assert "Allocation granted" in host._dashboard._status.text()
 
 
@@ -334,10 +331,10 @@ def test_computing_stops_the_clock_and_retracts_the_message(qapp):
     the queue: the pipeline is demonstrably running, so the wait is over."""
     host = _progress_host(qapp)
     host._apply_progress_event("sched", ("queued", "4812345", ""))
-    assert host._sched_since is not None
+    assert host._run_progress.sched_since is not None
 
     host._apply_progress_event("well_fov", ("A01", 1, 4))
-    assert host._sched_since is None
+    assert host._run_progress.sched_since is None
     assert host._dashboard._status.text() == ""
 
 
@@ -412,10 +409,13 @@ def test_the_journal_records_an_uncomputed_well_as_skipped(tmp_path, monkeypatch
         def __getattr__(self, name):
             return lambda *a, **k: None
 
+    from analyze.domain.run_progress import RunProgress
+
     class _Mixin(analyze.progress.AnalyzeProgressMixin):
         def __init__(self):
             self._runner = _Runner()
             self._dashboard = _Dash()
+            self._run_progress = RunProgress()
 
     # Driven through the handler the run actually calls, with the events the
     # tracker actually produces (CLAUDE.md §7.6): calling ``_journal_well``
@@ -515,10 +515,13 @@ def test_a_full_queue_waits_for_a_well_s_terminal_line_rather_than_dropping_it(t
             last_output_dir = out
             journal_token = token
 
+        from analyze.domain.run_progress import RunProgress
+
         class _Mixin(analyze.progress.AnalyzeProgressMixin):
             def __init__(self):
                 self._runner = _Runner()
                 self._dashboard = _Dash()
+                self._run_progress = RunProgress()
 
         m = _Mixin()
         tracker = ProgressTracker()

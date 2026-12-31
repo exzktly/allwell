@@ -167,7 +167,7 @@ def test_the_finished_job_s_message_carries_what_was_detected(tab, tmp_path):
     tab._input_edit.setText(str(raw))
     tab._auto_detect_cb.setChecked(True)
     tab.start_from_queue(_queue_from_form(tab))
-    tab._run_ok, tab._run_error = True, None
+    tab._run_progress.ok, tab._run_progress.error = True, None
     tab._log_q.put(("finished", None))
     tab._poll_log()
     assert tab.finished[-1][0] is True

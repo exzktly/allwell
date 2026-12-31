@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from PySide6.QtWidgets import QWidget
 
 from agent import jobs
+from analyze.domain.run_progress import RunProgress
 from analyze.progress import AnalyzeProgressMixin
 from ui.job_window import JobWindow
 from analyze.run_dashboard import RunDashboard
@@ -24,11 +25,10 @@ class RunWindow(AnalyzeProgressMixin, JobWindow):
     WORK = "run"
 
     def __init__(self, folder: Path, parent: QWidget | None = None) -> None:
-        # What the page's own state would say. No runner: the journal is the run's own to write, not this window's.
+        # The state the drawing reads, as the page holds it. No runner of its own: the run is another process's.
         self._runner = SimpleNamespace(last_output_dir=None, journal_token=None, was_stopped=False)
         self._running = False
-        self._well_total = self._well_done = self._well_repeats = self._zipper_done = 0
-        self._pipeline_started_at: float | None = None
+        self._run_progress = RunProgress()
         super().__init__(folder, parent)
 
     def make_dashboard(self) -> RunDashboard:

@@ -44,6 +44,7 @@ from analyze.form_state import AnalyzeFormState
 from analyze.channel_rows import AnalyzeChannelRowsMixin
 from analyze.domain.input import AnalyzeInputMixin
 from analyze.domain.run_log import RunLogFile
+from analyze.domain.run_progress import RunProgress
 from analyze.preflight import AnalyzePreflightMixin
 from analyze.progress import AnalyzeProgressMixin
 from analyze.run_spec import AnalyzeRunMixin
@@ -85,7 +86,7 @@ class AnalyzeTab(AnalyzeBackgroundMapMixin, AnalyzeChannelRowsMixin, AnalyzeInpu
 
     # Positive-latch completion signal for a job queue: emitted exactly once
     # per run, as the final statement of _poll_log's "finished" branch. Never
-    # inferred from "no error seen" — see the _run_ok / _run_error latch below.
+    # inferred from "no error seen" — see ``RunProgress.ok`` / ``.error``.
     runFinished = Signal(bool, str)
 
     # QueueableController hook (ok, message, out_dir — "" for none). Kept
@@ -117,20 +118,9 @@ class AnalyzeTab(AnalyzeBackgroundMapMixin, AnalyzeChannelRowsMixin, AnalyzeInpu
         # re-arming its QTimer (audit L2) — AnalyzeTab is a child widget whose
         # own closeEvent never fires.
         self._alive = True
-        # runFinished latch: set by the "done"/"error" branches of _poll_log,
-        # read (and reset) by start_run. Initialised here, not just in
-        # start_run, since _poll_log self-arms below and can drain a
-        # "finished" event before any run has ever started.
-        self._run_ok = False
-        self._run_error: str | None = None
-        self._well_total = 0
-        self._well_done  = 0
-        # Wells that announced completion more than once (batched remote runs
-        # can re-visit a well whose input zip outlived its batch). Counted and
-        # surfaced rather than folded into _well_done, which would let the
-        # headline read 100% with wells still outstanding.
-        self._well_repeats = 0
-        self._zipper_done = 0
+        # What the run being drawn has done, and its outcome latch. Made here, not just at a run's start, since
+        # _poll_log self-arms below and can drain a "finished" event before any run has ever started.
+        self._run_progress = RunProgress()
         self._on_pipeline_complete = on_pipeline_complete
         self._fluor_rows: list[tuple[QLineEdit, QCheckBox, QCheckBox, QPushButton]] = []
         # The form's converted cards as typed state, and the binder keeping its spec-rendered controls on it.
@@ -355,9 +345,6 @@ class AnalyzeTab(AnalyzeBackgroundMapMixin, AnalyzeChannelRowsMixin, AnalyzeInpu
 
     def _set_running_ui_state(self, *, remote=None, tracking: bool = False) -> None:
         self._running = True
-        self._well_total = 0
-        self._well_done  = 0
-        self._well_repeats = 0
         self._progress_tracker.reset()
         self._dashboard.reset(remote=remote is not None, tracking=tracking)
         self._reset_run_phase(remote=remote is not None)
@@ -367,9 +354,8 @@ class AnalyzeTab(AnalyzeBackgroundMapMixin, AnalyzeChannelRowsMixin, AnalyzeInpu
         # and the user has not since made that choice their own.
         self.restore_raw_log()
         self.force_raw_log_open()     # ...and show it for this run: "Show log" hides it only between runs
-        self._eta_deadline = None
         self._dashboard.set_eta("ETA")
-        self._pipeline_started_at = _time.monotonic()
+        self._run_progress.pipeline_started_at = _time.monotonic()
         self._show_run_buttons(running=True)
         self.refresh_resume_banner()      # hidden while a run is going
         self.suspend_preflight()          # ...and so is the pre-run report
@@ -396,24 +382,24 @@ class AnalyzeTab(AnalyzeBackgroundMapMixin, AnalyzeChannelRowsMixin, AnalyzeInpu
         # to be emptied first or the summary lands above the output
         # it summarises.
         self._log_lines(pending)
-        self._run_ok = True
+        self._run_progress.ok = True
         # The headline below is the run's last word; the phase machine stands
         # down so a straggling progress event cannot write over it.
         self._end_run_phase()
-        n = self._well_done or getattr(self, "_zipper_done", 0)
-        missing = max(0, self._well_total - self._well_done)
+        n = self._run_progress.well_done or self._run_progress.zipper_done
+        missing = max(0, self._run_progress.well_total - self._run_progress.well_done)
         if missing:
             # Fewer wells finished than the run announced. Leave the
             # bar short and name the shortfall: a full bar over a
             # partial plate is the one thing this display must never
             # show, because nothing else in the window says so.
-            self._dashboard.set_overall(self._well_done)
+            self._dashboard.set_overall(self._run_progress.well_done)
             self._dashboard.set_headline(
-                f"Complete — {self._well_done} of {self._well_total} "
+                f"Complete — {self._run_progress.well_done} of {self._run_progress.well_total} "
                 f"well(s) processed; {missing} never reported completion{self._partial_note()}")
             self._log_line(
                 f"[warn] Run finished with {missing} of "
-                f"{self._well_total} well(s) never reporting "
+                f"{self._run_progress.well_total} well(s) never reporting "
                 f"completion. Check the log above for FAILED / "
                 f"PARTIAL lines and the output dir's errors/ "
                 f"folder.\n",
@@ -498,8 +484,8 @@ class AnalyzeTab(AnalyzeBackgroundMapMixin, AnalyzeChannelRowsMixin, AnalyzeInpu
                     # latching one and painting another would leave the
                     # dashboard headline naming something other than the
                     # message runFinished carries.
-                    if self._run_error is None:
-                        self._run_error = str(payload)
+                    if self._run_progress.error is None:
+                        self._run_progress.error = str(payload)
                         self._surface_run_failure(str(payload))
                 elif kind == "finished":
                     self._log_lines(pending)
@@ -515,12 +501,12 @@ class AnalyzeTab(AnalyzeBackgroundMapMixin, AnalyzeChannelRowsMixin, AnalyzeInpu
                     # exists, and the pipeline writes that before any image
                     # work, so a run that died seconds in rendered a summary
                     # indistinguishable from a successful plate.
-                    if self._run_ok:
+                    if self._run_progress.ok:
                         self._refresh_last_run_summary()
                     # A directly-connected slot on either signal below may
                     # start the next queued run re-entrantly, so nothing after
                     # jobFinished's emit may touch run state.
-                    ok, message = self._run_ok, (self._run_error or "")
+                    ok, message = self._run_progress.ok, (self._run_progress.error or "")
                     out_dir = str(self._last_output_dir) if ok and self._last_output_dir else ""
                     try:
                         self.runFinished.emit(ok, "" if ok else message)
@@ -536,7 +522,7 @@ class AnalyzeTab(AnalyzeBackgroundMapMixin, AnalyzeChannelRowsMixin, AnalyzeInpu
             swallowed()    # (would freeze the live log/dashboard permanently)
         if pending:
             self._log_lines(pending)
-        if getattr(self, "_alive", True):
+        if self._alive:
             # Straight back round while the queue still holds work — through the
             # event loop, so a click lands between slices rather than after the
             # flood — and at the idle cadence once it is drained.

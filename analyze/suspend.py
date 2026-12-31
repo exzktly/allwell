@@ -180,7 +180,7 @@ class AnalyzeSuspendMixin:
     """Suspend / resume behaviour for ``AnalyzeTab``.
 
     Expects the host to provide ``_runner``, ``_collect_run_spec``,
-    ``_log_line``, ``_form_state``, ``_well_done`` / ``_well_total``,
+    ``_log_line``, ``_form_state``, ``_run_progress``,
     ``start_run``, and ``_suspend_btn`` / ``_resume_banner`` widgets.
     """
 
@@ -262,7 +262,7 @@ class AnalyzeSuspendMixin:
         """
         self._log_lines(pending)
         self._end_run_phase()
-        done, total = int(self._well_done or 0), int(self._well_total or 0)
+        done, total = int(self._run_progress.well_done or 0), int(self._run_progress.well_total or 0)
         with swallow("putting the suspended run on the dashboard"):
             self._dashboard.set_cancelled("suspended; resume to finish")
             if total:
@@ -319,8 +319,8 @@ class AnalyzeSuspendMixin:
             # plate the queue still held — and `_resumable` puts the suspend
             # record *first* for the current folder, so the unfiltered one won.
             queued=bool(self._runner.journal_queued),
-            wells_done=int(getattr(self, "_well_done", 0) or 0),
-            wells_total=int(getattr(self, "_well_total", 0) or 0),
+            wells_done=self._run_progress.well_done,
+            wells_total=self._run_progress.well_total,
         )
         if not save(run):
             self._log_line(
@@ -486,7 +486,7 @@ class AnalyzeSuspendMixin:
         # whatever the input field says by the time they are pressed.
         self._resume_scope = current_output_dir
         offer = self._resumable(current_output_dir)
-        if offer is None or getattr(self, "_running", False):
+        if offer is None or self._running:
             banner.setVisible(False)
             self._note_resume_card("")
             return
@@ -769,7 +769,7 @@ class AnalyzeSuspendMixin:
             self._slurm_indicator.reset()
         try:
             out_dir = self._runner.last_output_dir
-            completed = bool(getattr(self, "_run_ok", False)) and not (
+            completed = self._run_progress.ok and not (
                 self._runner.was_stopped)
             if completed and out_dir is not None:
                 clear(str(out_dir))

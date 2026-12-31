@@ -40,6 +40,7 @@ def test_the_job_indicator_keeps_the_job_the_run_was_handed():
 def _host(qapp):
     from PySide6.QtWidgets import QWidget
 
+    from analyze.domain.run_progress import RunProgress
     from analyze.progress import AnalyzeProgressMixin
     from analyze.run_dashboard import RunDashboard
 
@@ -48,11 +49,7 @@ def _host(qapp):
             super().__init__()
             self._dashboard = RunDashboard()
             self._dashboard.reset(remote=True, total=2)
-            self._well_total = 0
-            self._well_done = 0
-            self._well_repeats = 0
-            self._zipper_done = 0
-            self._pipeline_started_at = None
+            self._run_progress = RunProgress()
 
         def _log_line(self, text, level="INFO"):
             pass

@@ -188,7 +188,7 @@ def test_pressing_suspend_does_not_hand_a_half_finished_plate_to_review(
         "Review load runs in a QTimer callback and took the window down")
     assert "Processing Complete" not in log
     assert "[Suspended]" in log
-    assert tab._run_ok is False
+    assert tab._run_progress.ok is False
     ok, message, out = finished[0]
     assert (ok, message, out) == (False, "", ""), (
         "the queue recognises a suspend by ok=False with no error message; "

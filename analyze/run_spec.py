@@ -139,8 +139,6 @@ class AnalyzeRunMixin(AnalyzeJobEditMixin, AnalyzeRunProblemsMixin):
         for note in (resume_note, tracked_note):
             if note:
                 self._log_line(note, "INFO")
-        self._run_ok = False
-        self._run_error = None
         self._set_running_ui_state(
             remote=remote, tracking=bool(str(spec.opts.get("track") or "").strip()))
         if self._detection_note:
@@ -178,7 +176,7 @@ class AnalyzeRunMixin(AnalyzeJobEditMixin, AnalyzeRunProblemsMixin):
             # banner offering it too let a user resume from the banner while
             # the queue still held the job — the same plate running twice,
             # concurrently, into one output directory.
-            queued=bool(getattr(self, "_starting_from_queue", False)),
+            queued=self._starting_from_queue,
             # The interpreter that links cells on this computer; the runner checks it before anything is written.
             local_track_python=self._local_tracking_python() if remote is None else "",
             on_checked=on_checked,

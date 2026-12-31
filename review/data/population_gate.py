@@ -51,7 +51,7 @@ def _params(ctx):
 
     params = qc_params(ctx)
     if params is None:
-        # getattr: a context too thin to have QC state reads as no rule, as in ``qc_params``.
+        # getattr: written for a caller that passes no context, or a partial one.
         qc = getattr(getattr(ctx, "state", None), "qc", None)
         params = getattr(qc, "params", None)
     return params

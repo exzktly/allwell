@@ -248,7 +248,8 @@ def apply_recipe(ctx, source: DatasetBlocks, keys) -> ApplyResult:
     the same rule the reset runner follows. The caller reloads the dataset.
     """
     result = ApplyResult()
-    pers = ctx.persistence
+    # getattr: written for a caller that passes no context, or a partial one.
+    pers = getattr(ctx, "persistence", None)
     if pers is not None:
         pers.flush_all()
     for key in keys:

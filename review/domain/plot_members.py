@@ -218,6 +218,7 @@ def _response_slice(ctx):
     the accessor, so the tolerance cannot hide a production context that
     quietly stopped answering.
     """
+    # getattr: written for a caller that passes no context, or a partial one.
     getter = getattr(getattr(ctx, "state", None), "feature_slice", None)
     return getter("response") if callable(getter) else None
 

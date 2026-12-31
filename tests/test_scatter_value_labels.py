@@ -61,6 +61,7 @@ from review.features.scatter._annotations import (  # noqa: E402
     note_value_labels_unavailable,
 )
 from review.core.cell_sets_state import CellSetsState  # noqa: E402
+from tests._real_state import app_state, viewer_ctx
 
 
 # ── the text ────────────────────────────────────────────────────────────────
@@ -186,9 +187,9 @@ def _stub_ctx(widgets, *, labels_on: bool, fmt: str = ""):
     plot = PlotState()
     plot.show_value_labels = labels_on
     plot.value_label_format = fmt
-    return types.SimpleNamespace(
+    return viewer_ctx(
         widgets=_Registry(widgets),
-        state=types.SimpleNamespace(
+        state=app_state(
             cell_sets=CellSetsState(),
             plot=plot,
             scatter=ScatterState(),

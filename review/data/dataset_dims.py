@@ -104,7 +104,8 @@ def channel_options(ctx) -> list[str]:
 
 
 def _nanowell_frames_in_build(ctx) -> bool:
-    features = ctx.features
+    # getattr: written for a caller that passes no context, or a partial one.
+    features = getattr(ctx, "features", None)
     return features is not None and features.service("image_table.nanowell_frame") is not None
 
 
@@ -254,7 +255,8 @@ def source_numbering(ctx, depth: int) -> tuple[tuple[int, ...] | None, int | Non
     plane count, ``(None, None)`` when the file's own numbering is the acquisition's. The acquisition record is read once per
     dataset (``ReviewImageState.source_planes``), so the Segmentation frame, its chip and the image table's identity label
     ask the one question the one way."""
-    ri = getattr(ctx.state, "review_image", None)
+    # getattr: written for a caller that passes no context, or a partial one.
+    ri = getattr(getattr(ctx, "state", None), "review_image", None)
     cached = getattr(ri, "source_planes", None)
     if cached is None:
         cached = source_planes(ctx)

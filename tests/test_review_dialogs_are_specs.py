@@ -18,6 +18,8 @@ from tests.test_local_storage import home, populated  # noqa: E402,F401
 from tests.test_response_tab import tab  # noqa: E402,F401
 from tests.test_nanowell_full_montage import montage_page  # noqa: E402,F401
 from tests.test_nanowell_page_array_layers import qc_page  # noqa: E402,F401
+from review.core.dataset_state import DatasetState
+from tests._real_state import app_state, real, viewer_ctx
 
 
 class _Fit:
@@ -167,9 +169,9 @@ def test_quick_replicates_apply_is_the_primary_and_the_settings_reach_runtime_st
             return self._d[name]
 
     groups = SimpleNamespace(pair_dir=None, iter_order=None, rep_size=None)
-    ctx = SimpleNamespace(
+    ctx = viewer_ctx(
         widgets=_Registry(), window=None, runtime=SimpleNamespace(groups=groups),
-        state=SimpleNamespace(selection=SelectionState(), dataset=SimpleNamespace(well_paths={})),
+        state=app_state(selection=SelectionState(), dataset=real(DatasetState, well_paths={})),
         persistence=SimpleNamespace(schedule_save=lambda *_: None), bus=SimpleNamespace(emit=lambda *a, **k: None))
     frame = QWidget()
     qtbot.addWidget(frame)

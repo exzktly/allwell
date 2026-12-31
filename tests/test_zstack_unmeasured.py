@@ -18,6 +18,7 @@ pytest.importorskip("PySide6")
 from review.data import dataset_dims
 from review.domain.z_view import NOT_MEASURED_SUFFIX, ZView, chip_text, is_measured_plane
 from tests.test_zstack_segmentation import _World, _boundary_pixels, _render_ctx, _square_frame
+from tests._real_state import app_state, viewer_ctx
 
 #: The boundary colour the page paints a kept cell's outline in (``ReviewImageState.boundary_color``); no grey pixel equals it.
 BOUNDARY = np.array([255, 64, 64], np.uint8)
@@ -145,7 +146,7 @@ def _loaded_record(data_dir):
 def _ctx(block, data_dir=None):
     dataset = SimpleNamespace(pipeline_info={"z": block} if block else {}, data_dir=data_dir,
                               acquisition_record=_loaded_record(data_dir))
-    return SimpleNamespace(state=SimpleNamespace(dataset=dataset))
+    return viewer_ctx(state=app_state(dataset=dataset))
 
 
 def _write_cut_record(root, kept, total):

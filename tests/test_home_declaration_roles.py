@@ -25,6 +25,8 @@ import pytest
 from PySide6.QtWidgets import QLabel, QWidget
 
 from review.features.home import collect as hc
+from review.core.dataset_state import DatasetState
+from tests._real_state import app_state, real, viewer_ctx
 
 
 class _Registry:
@@ -53,7 +55,7 @@ def _ctx(wells=None, selections=(), labels=None):
     selection = SelectionState()
     selection.selections = [dict(s) for s in selections]
     home = HomeState()
-    return SimpleNamespace(
+    return viewer_ctx(
         widgets=_Registry(),
         window=SimpleNamespace(),
         coordinator=SimpleNamespace(refresh_sidebar_map=lambda: None,
@@ -62,14 +64,14 @@ def _ctx(wells=None, selections=(), labels=None):
                                  get=lambda _n: None,
                                  sub_leaves=lambda _p: ("Sample Map",)),
         runtime=SimpleNamespace(groups=SimpleNamespace(inline_edit_idx=-1)),
-        state=SimpleNamespace(
+        state=app_state(
             # Home's **real** typed slice, not a namespace shaped to whatever
             # the code happens to read: the Sample Map tab records which layer
             # is showing there, and a stub without it answers "Replicates" to every
             # question and passes whatever the code does (§7.8, face one).
             feature_slice=lambda name: home if name == "home" else None,
             selection=selection,
-            dataset=SimpleNamespace(well_paths=wells if wells is not None else _wells(),
+            dataset=real(DatasetState, well_paths=wells if wells is not None else _wells(),
                                     well_labels=dict(labels or {})),
         ),
         persistence=SimpleNamespace(schedule_save=lambda *a, **k: None),

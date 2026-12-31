@@ -194,7 +194,8 @@ def build_pairing_window(ctx, scope: str) -> QWidget | None:
     """Build the editor: a plain widget, kept hidden on the window until the
     inspector shows it as a page. It was a window of its own, opened from a
     combo entry inside a popover; nothing opens over the page now."""
-    parent = ctx.window
+    # getattr: written for a caller that passes no context, or a partial one.
+    parent = getattr(ctx, "window", None)
     win = QWidget(parent)
     win.hide()
 

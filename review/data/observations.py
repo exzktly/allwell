@@ -30,7 +30,8 @@ def is_nanowell_dataset(ctx) -> bool:
 
 def nanowell_views_available(ctx) -> bool:
     """Whether this build has a supplier of nanowell observations (the Nanowells feature)."""
-    features = ctx.features
+    # getattr: written for a caller that passes no context, or a partial one.
+    features = getattr(ctx, "features", None)
     return features is not None and features.service(NANOWELL_SERVICE) is not None
 
 

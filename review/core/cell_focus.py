@@ -26,7 +26,8 @@ def set_focused_cell(ctx, cell: FocusedCell | None) -> None:
     if focus.cell == cell:
         return
     focus.cell = cell
-    bus = ctx.bus
+    # getattr: written for a caller that passes no context, or a partial one.
+    bus = getattr(ctx, "bus", None)
     if bus is not None:
         bus.focused_cell_changed.emit(focus)
 

@@ -251,7 +251,8 @@ def build_z_line(ctx, band) -> QLabel:
         band.add_scope("", label)
     ctx.widgets.register("_plotting_z_line", label)
     # Which wells a figure draws follows the selection and group visibility, so the line does too.
-    bus = ctx.bus
+    # getattr: written for a caller that passes no context, or a partial one.
+    bus = getattr(ctx, "bus", None)
     if bus is not None:
         bus.selection_changed.connect(weak_ctx_slot(ctx, lambda c, *_: refresh_z_line(c)))
     return label

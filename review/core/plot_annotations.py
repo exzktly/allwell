@@ -188,11 +188,12 @@ def value_label_settings(ctx) -> tuple[bool, str]:
     renderer directly — reads as off, so a surface that has not been taught
     about the overlay cannot draw one by accident.
     """
+    # getattr: written for a caller that passes no context, or a partial one.
     plot = getattr(getattr(ctx, "state", None), "plot", None)
     if plot is None:
         return (False, "")
-    return (bool(plot.show_value_labels),
-            str(plot.value_label_format or ""))
+    return (bool(getattr(plot, "show_value_labels", False)),
+            str(getattr(plot, "value_label_format", "") or ""))
 
 
 def annotate_value(ax, x: float, value, spread=None, *, fmt: str = "",

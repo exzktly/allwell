@@ -355,7 +355,8 @@ def _runner(ctx) -> _Runner:
     slot = ctx.runtime.jobs
     runner = slot.runner
     if runner is None:
-        runner = _Runner(ctx.window)
+        # getattr: written for a caller that passes no context, or a partial one.
+        runner = _Runner(getattr(ctx, "window", None))
         slot.runner = runner
         # App-close teardown reaches the runner the way it reaches every other
         # background job: a stopper parked on the runtime slice

@@ -22,6 +22,11 @@ from review.domain import sample_variables as sv
 from review.features.registry import build_feature_registry
 from review.features.response import collect as rcollect
 from review.features.response import controller as rctl
+from review.core.channel_state import ChannelState
+from review.core.dataset_state import DatasetState
+from review.core.plot_state import PlotState
+from review.core.selection_state import SelectionState
+from tests._real_state import app_state, real, viewer_ctx
 
 
 class _Registry:
@@ -86,7 +91,7 @@ def tab(qtbot, monkeypatch):
 
     slices = {"response": ResponseState()}
     statuses = []
-    ctx = SimpleNamespace(
+    ctx = viewer_ctx(
         # ``_response_fig`` too: ``figure_pref_key`` looks the figure up by its
         # registry name, and without it the prefs get an unstable key and warn.
         widgets=_Registry(_response_ax=ax,
@@ -94,9 +99,9 @@ def tab(qtbot, monkeypatch):
                           _response_tp_button=tp_button,
                           _response_series_btn=series_btn),
         notify=SimpleNamespace(set_status=statuses.append),
-        state=SimpleNamespace(
-            dataset=SimpleNamespace(well_paths={}),
-            selection=SimpleNamespace(selections=[], selected_wells=set(),
+        state=app_state(
+            dataset=real(DatasetState, well_paths={}),
+            selection=real(SelectionState, selections=[], selected_wells=set(),
                                       variables=sv.VariableSet()),
             # The fold-change fields are the real ``PlotState``'s, spelled out
             # rather than omitted: this tab normalises through the shared path,
@@ -104,7 +109,7 @@ def tab(qtbot, monkeypatch):
             # that works perfectly in the app.
             # ``test_response_stub_matches_plot_state`` is what keeps this list
             # honest as the real state grows.
-            plot=SimpleNamespace(group_by_variable="", bar_pool_replicates=True, use_fov_replicates=False,
+            plot=real(PlotState, group_by_variable="", bar_pool_replicates=True, use_fov_replicates=False,
                                  use_sem=True, focus_timepoint=24.0,
                                  line_order_rsets=[], line_order_wells=[],
                                  fc_vs_control_on=False, fc_control=None,
@@ -122,7 +127,7 @@ def tab(qtbot, monkeypatch):
             # refresh raise on a plate that works perfectly in the app —
             # ``test_response_stub_matches_plot_state``'s lesson, one slice
             # over.
-            channel=SimpleNamespace(active_val_col="gfp_mean_intensity",
+            channel=real(ChannelState, active_val_col="gfp_mean_intensity",
                                     active_channel="gfp",
                                     active_metric="mean_intensity",
                                     # A real label -> key map, because the

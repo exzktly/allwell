@@ -163,7 +163,9 @@ def missing_frame_note(ctx, chan: str) -> str:
     folder did not come with it — and "(no image)" would send the user looking
     in ``out/`` for a frame that was never meant to be there.
     """
-    info = ctx.state.dataset.pipeline_info
+    # getattr: written for a caller that passes no context, or a partial one.
+    info = getattr(getattr(getattr(ctx, "state", None), "dataset", None),
+                   "pipeline_info", None)
     phase = phase_channel(info)
     if phase and base_channel(chan).strip().lower() == phase:
         return "(phase input not found — needs in/)"
@@ -660,7 +662,8 @@ def read_for_field(ctx, z_view: ZView, well: str, chan_lower: str, tp, fov) -> Z
     """The :class:`ZRead` to decode this field with: ``None`` for page 0 (so a 2-D dataset's cache keys are
     unchanged), a read, or ``False`` when a best-focus field has no recorded plane. A whole-volume run or a
     malformed ``z`` block raises (``NotImplementedError`` / ``ValueError``) from :func:`resolve`."""
-    info = ctx.state.dataset.pipeline_info or {}
+    # getattr: written for a caller that passes no context, or a partial one.
+    info = getattr(getattr(getattr(ctx, "state", None), "dataset", None), "pipeline_info", None) or {}
     z_block = info.get("z") or {"handling": None}
     phase = chan_lower == phase_channel(info)
     record = (field_record(ctx, well, fov, tp)
@@ -714,7 +717,8 @@ def reference_array(ctx, ref, *, chan_lower: str, blank: bool) -> np.ndarray | N
     from review.data.dataset_dims import source_planes
     from review.data.image_repository import ImageRepository
 
-    info = ctx.state.dataset.pipeline_info or {}
+    # getattr: written for a caller that passes no context, or a partial one.
+    info = getattr(getattr(getattr(ctx, "state", None), "dataset", None), "pipeline_info", None) or {}
     z_block = info.get("z") or {"handling": None}
     if z_block.get("handling") is None:
         return ImageRepository.array(ref, greyscale=True)
@@ -771,7 +775,8 @@ def resolve_frame(ctx, *, well: str, fov, tp, chan_lower: str, depth: int, phase
 
     Raises ``ValueError`` / ``NotImplementedError`` for a ``z`` block the decode door refuses
     (``review.domain.z_view.resolve``)."""
-    info = ctx.state.dataset.pipeline_info or {}
+    # getattr: written for a caller that passes no context, or a partial one.
+    info = getattr(getattr(getattr(ctx, "state", None), "dataset", None), "pipeline_info", None) or {}
     z_block = info.get("z") or {"handling": None}
     handling = z_block.get("handling")
     if phase is None:
@@ -842,7 +847,8 @@ def dataset_has_z(ctx) -> bool:
     Image Table's labels and tooltips), so a dataset of 2-D images costs them nothing."""
     from review.data.dataset_dims import dataset_offers_z_bar
 
-    info = ctx.state.dataset.pipeline_info or {}
+    # getattr: written for a caller that passes no context, or a partial one.
+    info = getattr(getattr(getattr(ctx, "state", None), "dataset", None), "pipeline_info", None) or {}
     block = info.get("z") or {}
     return bool(block.get("handling") or block.get("page0_wells") or dataset_offers_z_bar(ctx))
 
@@ -875,13 +881,14 @@ def dataset_depth(ctx, z_block: dict | None = None) -> int:
     global _depth_memo
     from review.data import dataset_dims
 
-    dataset = ctx.state.dataset
-    info = dataset.pipeline_info
+    # getattr: written for a caller that passes no context, or a partial one.
+    dataset = getattr(getattr(ctx, "state", None), "dataset", None)
+    info = getattr(dataset, "pipeline_info", None)
     block = z_block if z_block is not None else ((info or {}).get("z") or {"handling": None})
     if block.get("handling") is not None:
         pages = block.get("planes_total")
         return int(pages) if isinstance(pages, int) and not isinstance(pages, bool) and pages > 0 else 0
-    folder = dataset.data_dir
+    folder = getattr(dataset, "data_dir", None)
     if _depth_memo is None or _depth_memo[0] is not info or _depth_memo[1] != folder:
         try:
             _depth_memo = (info, folder, len(dataset_dims.plane_options(ctx)) or 1)
@@ -894,8 +901,9 @@ def dataset_depth(ctx, z_block: dict | None = None) -> int:
 def _say_once(ctx, reason: str) -> None:
     """Log *reason* once per loaded dataset: a block the viewers draw no words for is refused on every frame step, and the log
     needs it once, but a second dataset with the same defect is a second thing to say."""
-    dataset = ctx.state.dataset
-    key = (str(dataset.data_dir), reason)
+    # getattr: written for a caller that passes no context, or a partial one.
+    dataset = getattr(getattr(ctx, "state", None), "dataset", None)
+    key = (str(getattr(dataset, "data_dir", None)), reason)
     if key not in _said:
         _said.add(key)
         logger.warning("Z words not drawn: %s", reason)
@@ -904,7 +912,8 @@ def _say_once(ctx, reason: str) -> None:
 def _field_words(ctx, view: ZView, make, *, well: str, fov, tp, channel: str, depth: int | None, frame) -> str:
     """The shared front half of :func:`field_chip` and :func:`field_label`: the dataset's ``z`` block, the field's frame
     (record, phase, the numbering of a cut member) and its depth, handed to *make*; ``""`` for a block the decode door refuses."""
-    info = ctx.state.dataset.pipeline_info or {}
+    # getattr: written for a caller that passes no context, or a partial one.
+    info = getattr(getattr(getattr(ctx, "state", None), "dataset", None), "pipeline_info", None) or {}
     z_block = info.get("z")
     try:
         if depth is None:
@@ -977,7 +986,8 @@ def _load_nanowell_frame(ctx, cache: dict, well: str, token: str, tp: str,
 
     key = _frame_key(well, token, tp, z_view)
     if key not in cache or _nanowell_images.is_metric_map(token):
-        features = ctx.features
+        # getattr: written for a caller that passes no context, or a partial one.
+        features = getattr(ctx, "features", None)
         frame = None if features is None else ctx.features.query(
             "image_table.nanowell_frame", ctx, well, tp, token, view=z_view, default=None)
         if frame is None and _nanowell_images.montage_channel(token) == "":

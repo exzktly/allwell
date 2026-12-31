@@ -31,6 +31,10 @@ from PySide6.QtWidgets import QComboBox, QTableWidget
 
 from review.core import fold_change_pairing_view as V
 from review.domain.fold_change_pairing import ControlOutcome
+from review.core.dataset_state import DatasetState
+from review.core.plot_state import PlotState
+from review.core.selection_state import SelectionState
+from tests._real_state import app_state, real, viewer_ctx
 
 pytestmark = pytest.mark.qt
 
@@ -71,12 +75,12 @@ def editor(qtbot, monkeypatch):
     monkeypatch.setattr(V, "pairing_rows", _rows)
     monkeypatch.setattr(V, "unused_rows", lambda _c, _s: [])
 
-    ctx = types.SimpleNamespace(
+    ctx = viewer_ctx(
         window=None,
-        state=types.SimpleNamespace(
-            plot=types.SimpleNamespace(fc_control_map={}, fc_control_mode="per_sample"),
-            selection=types.SimpleNamespace(selections=[], selected_wells=set()),
-            dataset=types.SimpleNamespace(well_paths={}),
+        state=app_state(
+            plot=real(PlotState, fc_control_map={}, fc_control_mode="per_sample"),
+            selection=real(SelectionState, selections=[], selected_wells=set()),
+            dataset=real(DatasetState, well_paths={}),
         ),
         widgets=types.SimpleNamespace(get_or_none=lambda _n: None),
         runtime=types.SimpleNamespace(

@@ -262,8 +262,9 @@ def _reset_bar_ylim_edits(ctx) -> None:
     no-op when nothing is stored yet."""
     from review.core.plot_style import drop_axis_limits
 
-    export_prefs = ctx.state.export_prefs
-    axis_prefs = export_prefs.axis_prefs
+    # getattr: written for a caller that passes no context, or a partial one.
+    export_prefs = getattr(getattr(ctx, "state", None), "export_prefs", None)
+    axis_prefs = getattr(export_prefs, "axis_prefs", None)
     if not isinstance(axis_prefs, dict):
         return
     drop_axis_limits(axis_prefs.get("bar"))

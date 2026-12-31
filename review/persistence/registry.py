@@ -46,7 +46,8 @@ def say_not_saved(ctx, name: str, detail: str) -> str:
         f"stays in memory for this session and will be lost when it ends. "
         f"See the log."
     )
-    notify = ctx.notify
+    # getattr: written for a caller that passes no context, or a partial one.
+    notify = getattr(ctx, "notify", None)
     fn = getattr(notify, "set_status", None)
     if callable(fn):
         fn(msg)

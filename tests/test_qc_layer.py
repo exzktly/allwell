@@ -16,6 +16,8 @@ pd = pytest.importorskip("pandas")
 from review.data.data_loading import df_included_mask
 from review.features.qc.params import QCParams, compute_qc_pass
 from review.features.qc import controller as qc
+from review.core.dataset_state import DatasetState
+from tests._real_state import app_state, real, viewer_ctx
 
 
 def _df(area, solidity=None, included=None):
@@ -118,11 +120,11 @@ def test_df_included_mask_qc_only_when_included_absent():
 def _fake_app(cache, pipeline_info=None, params=None):
     from review.core.qc_state import QcState
     app = SimpleNamespace()
-    app._app_state = SimpleNamespace(
-        dataset=SimpleNamespace(cache=cache, well_paths=dict.fromkeys(cache), pipeline_info=pipeline_info),
+    app._app_state = app_state(
+        dataset=real(DatasetState, cache=cache, well_paths=dict.fromkeys(cache), pipeline_info=pipeline_info),
         qc=QcState(params=params))
     # The QC projectors take ``ctx`` (R1); a minimal ctx over the same state.
-    app._ctx = SimpleNamespace(state=app._app_state, app=app)
+    app._ctx = viewer_ctx(state=app._app_state, app=app)
     return app
 
 
@@ -193,15 +195,15 @@ def test_qc_gate_row_exposes_circularity_inputs(qtbot):
 
     from review.core.qc_state import QcState
     app = SimpleNamespace()
-    app._app_state = SimpleNamespace(
-        dataset=SimpleNamespace(data_dir=None, cache={}, well_paths={}, pipeline_info={}),
+    app._app_state = app_state(
+        dataset=real(DatasetState, data_dir=None, cache={}, well_paths={}, pipeline_info={}),
         qc=QcState(params=QCParams(enabled=True, min_circularity=0.5, max_circularity=0.95)))
     # qc_gate_refresh_widgets reads the params through get_qc_params(ctx); the
     # builder registers its widget handles through ctx.widgets (which also stamp
     # ``app._qc_gate_widgets`` for the legacy reader below), and stamps its
     # refresh callback on ctx.runtime.qc for the Gating reset scope to fire.
     from review.core.widget_registry import WidgetRegistry
-    app._ctx = SimpleNamespace(
+    app._ctx = viewer_ctx(
         state=app._app_state, app=app, widgets=WidgetRegistry(app),
         runtime=SimpleNamespace(qc=SimpleNamespace(refresh_widgets_cb=None)))
 
@@ -237,10 +239,10 @@ def test_qc_gate_row_gives_each_quantity_its_own_row(qtbot):
     from review.features.qc.tab_view import build_qc_gate_controls
 
     app = SimpleNamespace()
-    app._app_state = SimpleNamespace(
-        dataset=SimpleNamespace(data_dir=None, cache={}, well_paths={}, pipeline_info={}),
+    app._app_state = app_state(
+        dataset=real(DatasetState, data_dir=None, cache={}, well_paths={}, pipeline_info={}),
         qc=QcState(params=QCParams(enabled=True)))
-    app._ctx = SimpleNamespace(
+    app._ctx = viewer_ctx(
         state=app._app_state, app=app, widgets=WidgetRegistry(app),
         runtime=SimpleNamespace(qc=SimpleNamespace(refresh_widgets_cb=None)))
 

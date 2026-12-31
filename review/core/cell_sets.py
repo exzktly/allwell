@@ -85,7 +85,8 @@ BROWSED = "shown in Cell Browser"
 
 def _changed(ctx) -> None:
     """Save, and refresh the widgets that list the sets."""
-    persistence = ctx.persistence
+    # getattr: written for a caller that passes no context, or a partial one.
+    persistence = getattr(ctx, "persistence", None)
     if persistence is not None:
         persistence.schedule_save("cell_sets")
     _refresh(ctx)
@@ -93,7 +94,8 @@ def _changed(ctx) -> None:
 
 def _refresh(ctx) -> None:
     """Refresh every widget under ``REFRESH_KEYS`` this build has built."""
-    widgets = ctx.widgets
+    # getattr: written for a caller that passes no context, or a partial one.
+    widgets = getattr(ctx, "widgets", None)
     for key in REFRESH_KEYS:
         refresh = getattr(widgets.get_or_none(key) if widgets is not None else None, "refresh", None)
         if callable(refresh):
@@ -182,7 +184,8 @@ def set_highlighted(ctx, name: str | None) -> None:
     st.highlight = name
     _changed(ctx)
     ctx.bus.plot_options_changed.emit(ctx.state.plot)
-    notify = ctx.notify
+    # getattr: written for a caller that passes no context, or a partial one.
+    notify = getattr(ctx, "notify", None)
     if name and notify is not None:
         notify.set_status(f"Highlighting “{name}” on the per-cell Scatter.")
 
@@ -194,7 +197,8 @@ def set_browsing(ctx, name: str | None) -> None:
     what is on a page now, not a choice the dataset keeps. A context with no
     saved-cell store (a build or a stub without one) records nothing.
     """
-    st = ctx.state.cell_sets
+    # getattr: written for a caller that passes no context, or a partial one.
+    st = getattr(getattr(ctx, "state", None), "cell_sets", None)
     if st is None:
         return
     name = name if name and find(ctx, name) is not None else None

@@ -122,8 +122,9 @@ def report_released_wells(ctx) -> str:
     the rewrite (``qc.controller.finish_qc_recompute``, ``qc.controller.set_size_classes``); returns the message, or
     ``""`` when nothing was dropped.
     """
-    dataset = ctx.state.dataset
-    take = dataset.take_released_wells
+    # getattr: written for a caller that passes no context, or a partial one.
+    dataset = getattr(getattr(ctx, "state", None), "dataset", None)
+    take = getattr(dataset, "take_released_wells", None)
     wells = take() if callable(take) else []
     if not wells:
         return ""
@@ -132,7 +133,7 @@ def report_released_wells(ctx) -> str:
         "and are read back under the size classes now shown when next drawn. Every plot uses those classes; drawing "
         "is slower until the wells are back. Closing other programs leaves more room."
     )
-    notify = ctx.notify
+    notify = getattr(ctx, "notify", None)
     if notify is None:
         return msg
     fn = getattr(notify, "set_status", None)
@@ -181,7 +182,8 @@ def report_verdict_failures(ctx, *, layer: str, column: str,
         f"{layer} rule at all — every one of their cells counts — while the "
         "controls still show the settings you set. See the log for the reason."
     )
-    notify = ctx.notify
+    # getattr: written for a caller that passes no context, or a partial one.
+    notify = getattr(ctx, "notify", None)
     if notify is None:
         return msg
     fn = getattr(notify, "set_status", None)

@@ -281,7 +281,7 @@ def _grouping_variable(ctx) -> str:
     group and no plot changed.
     """
     from review.domain.plot_members import variable_grouping_in_force
-    # getattr: a context with no state groups by no variable.
+    # getattr: written for a caller that passes no context, or a partial one.
     if getattr(ctx, "state", None) is None or not variable_grouping_in_force(ctx):
         return ""
     return str(ctx.state.plot.group_by_variable or "")
@@ -370,7 +370,8 @@ def _rep_mirror_tabs(ctx) -> frozenset[str]:
     Falls back to :data:`PLOTTING_TABS` when there is no registry to ask, which
     is the behaviour every headless caller and stub-window test had before.
     """
-    features = ctx.features
+    # getattr: written for a caller that passes no context, or a partial one.
+    features = getattr(ctx, "features", None)
     sub_leaves = getattr(features, "sub_leaves", None)
     leaves = frozenset(sub_leaves("Plotting") or ()) if callable(sub_leaves) else frozenset()
     return (leaves or PLOTTING_TABS) | _EXTRA_REP_MIRROR_TABS
@@ -608,7 +609,8 @@ def _toggle_group_deferred(ctx, sid) -> None:
     hiding = not bool(s.get("hidden"))
     sel_set_hidden(ctx, sid, hiding, light=True)
     schedule_plate_rebuild(ctx, invalidate=True)
-    notify = ctx.notify
+    # getattr: written for a caller that passes no context, or a partial one.
+    notify = getattr(ctx, "notify", None)
     if notify is not None:
         notify.toast(group_toggle_message(str(s.get("name") or "The group"), list(s.get("wells") or []), hiding))
 

@@ -43,6 +43,7 @@ from review.core.dataset_state import DatasetState  # noqa: E402
 from review.core.image_view_state import ImageViewState  # noqa: E402
 from review.core.qc_state import QcState  # noqa: E402
 from tests._real_state import real, runtime_with  # noqa: E402
+from tests._real_state import app_state, viewer_ctx
 
 
 # ── a status label that records what it was told ─────────────────────────────
@@ -76,7 +77,7 @@ def _render_ctx(*, fluor=None, binary=False):
     still exercised.
     """
     status = _Status()
-    state = SimpleNamespace(
+    state = app_state(
         preview=SimpleNamespace(
             fluor=ScanResult() if fluor is None else fluor,
             overlay=ScanResult(), mask=ScanResult(), tophat_fluor=ScanResult(),
@@ -103,7 +104,7 @@ def _render_ctx(*, fluor=None, binary=False):
     )
     runtime = SimpleNamespace(review_image=SimpleNamespace(
         label=None, canvas=None, base_rgb=None, scale=None, color_swatches={}))
-    ctx = SimpleNamespace(
+    ctx = viewer_ctx(
         state=state, runtime=runtime,
         widgets=_Widgets(_review_image_status=status),
         window=SimpleNamespace(),
@@ -207,8 +208,8 @@ def test_a_well_whose_scan_read_nothing_says_so_instead_of_the_previous_well(
         _preview_well_lbl=_Label(), _review_image_well_lbl=_Label(),
         _review_image_fov_menu=_Combo(), _review_image_tp_menu=_Combo(),
     )
-    ctx = SimpleNamespace(
-        state=SimpleNamespace(
+    ctx = viewer_ctx(
+        state=app_state(
             preview=SimpleNamespace(fluor={}, overlay={}, mask={},
                                     tophat_fluor={}, selected_well=None,
                                     update_in_progress=False),
@@ -231,7 +232,7 @@ def test_a_well_whose_scan_read_nothing_says_so_instead_of_the_previous_well(
 
 
 def _loader_ctx(data_dir):
-    return SimpleNamespace(state=SimpleNamespace(dataset=real(DatasetState,
+    return viewer_ctx(state=app_state(dataset=real(DatasetState,
         data_dir=data_dir, in_dir=None, pipeline_info={}, fov_tp_extractor=None)))
 
 
@@ -297,7 +298,7 @@ def test_the_image_table_reader_names_the_wells_and_the_reason():
         (("A01", "dapi", "raw"), "scanning A01.zip failed: Bad CRC-32"),
         (("B02", "gfp", "raw"), "scanning B02.zip failed: truncated"),
     })
-    ctx = SimpleNamespace(state=SimpleNamespace(image_table=st))
+    ctx = viewer_ctx(state=app_state(image_table=st))
     wells, reasons = partial_scan_report(ctx)
     assert wells == ["A01", "B02"]
     assert len(reasons) == 2
@@ -364,8 +365,8 @@ class _Notify:
 
 def _verdict_ctx(cache):
     notify = _Notify()
-    ctx = SimpleNamespace(
-        state=SimpleNamespace(
+    ctx = viewer_ctx(
+        state=app_state(
             dataset=real(DatasetState,
                 cache=cache, crop_region=None, crop_scope_wells=None,
                 crop_scope_fovs=None, crop_scope_tps=None, pipeline_info={},

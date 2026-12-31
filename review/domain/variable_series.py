@@ -298,8 +298,9 @@ def _values(ctx, scope: str, variable_id: str, wells_by_key) -> dict:
 
     if wells_by_key is None:
         return member_variable_values(ctx, scope, variable_id)
+    # getattr: written for a caller that passes no context, or a partial one.
     return variable_values_for(
-        ctx.state.selection
+        getattr(getattr(ctx, "state", None), "selection", None)
         and ctx.state.selection.variables, variable_id, wells_by_key)
 
 

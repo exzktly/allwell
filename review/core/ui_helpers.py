@@ -1273,7 +1273,8 @@ def _commit_notes_text(ctx, text: str) -> None:
     if text == (ctx.state.selection.notes_text or ""):
         return
     ctx.state.selection.notes_text = text
-    persistence = ctx.persistence
+    # getattr: written for a caller that passes no context, or a partial one.
+    persistence = getattr(ctx, "persistence", None)
     schedule = getattr(persistence, "schedule_save", None)
     if callable(schedule):
         schedule("notes")

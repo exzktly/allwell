@@ -85,7 +85,8 @@ def _plot_subtabs(ctx) -> tuple[str, ...]:
     unit test with a stub window), which is the behaviour every caller had
     before and is right for every leaf that existed when it was written.
     """
-    features = ctx.features
+    # getattr: written for a caller that passes no context, or a partial one.
+    features = getattr(ctx, "features", None)
     sub_leaves = getattr(features, "sub_leaves", None)
     if callable(sub_leaves):
         with swallow("view_state: reading the Plotting leaves from the registry"):

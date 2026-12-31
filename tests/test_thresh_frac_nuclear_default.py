@@ -24,6 +24,10 @@ import pytest
 from review.core.channel_state_controller import get_thresh_frac_on
 from review.domain.gating_state import build_gating_block, default_thresh_frac_on
 from review.domain.viewer_state import read_pipeline_info
+from review.core.cell_gating_state import CellGatingState
+from review.core.channel_state import ChannelState
+from review.core.dataset_state import DatasetState
+from tests._real_state import app_state, real, viewer_ctx
 
 NUCLEAR = "rfp"
 READOUT = "gfp"
@@ -31,9 +35,9 @@ READOUT = "gfp"
 
 def _ctx(*, saved=None, seg_token=NUCLEAR, active_channel=READOUT):
     """A minimal ctx carrying only what the threshold leaves read."""
-    return SimpleNamespace(
-        state=SimpleNamespace(
-            channel=SimpleNamespace(
+    return viewer_ctx(
+        state=app_state(
+            channel=real(ChannelState,
                 active_channel=active_channel,
                 active_image_channel="",
                 active_metric="mean_intensity",
@@ -41,10 +45,9 @@ def _ctx(*, saved=None, seg_token=NUCLEAR, active_channel=READOUT):
                 smfish_channels=set(),
                 fluor_channels=[READOUT, NUCLEAR],
                 seg_channel_token=seg_token,
-                threshold=50.0,
-            ),
-            cell_gating=SimpleNamespace(thresh_frac_on=dict(saved or {}), fluor_gates={}),
-            dataset=SimpleNamespace(pipeline_info={}),
+                ),
+            cell_gating=real(CellGatingState, thresh_frac_on=dict(saved or {}), fluor_gates={}),
+            dataset=real(DatasetState, pipeline_info={}),
         ),
     )
 

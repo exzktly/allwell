@@ -28,7 +28,8 @@ _SAID: set[str] = set()
 
 
 def _out_dir(ctx) -> Path | None:
-    data_dir = ctx.state.dataset.data_dir
+    # getattr: written for a caller that passes no context, or a partial one.
+    data_dir = getattr(getattr(getattr(ctx, "state", None), "dataset", None), "data_dir", None)
     return Path(data_dir) if data_dir else None
 
 

@@ -85,8 +85,8 @@ def _drop_image_table_frames(ctx) -> int:
 
     from review.data.volume_mask import PROJECTION_CACHE_KEY
 
-    # getattr: the Image Browser feature may be disabled, and its slice absent.
-    cache = getattr(getattr(ctx.state, "image_table", None), "image_cache", None)
+    # getattr: written for a caller that passes no context, or a partial one.
+    cache = getattr(getattr(getattr(ctx, "state", None), "image_table", None), "image_cache", None)
     if not isinstance(cache, dict):
         return 0
     freed = 0

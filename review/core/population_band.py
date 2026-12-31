@@ -29,9 +29,10 @@ def qc_params(ctx) -> QCParams | None:
     parameters are not yet seeded reads its saved choice; ``None`` in a build without the QC layer or on a context
     with no QC state — every reader of the size classes then sees no rule, so a footer or a channel list never fails
     a plot over it."""
+    # getattr: written for a caller that passes no context, or a partial one.
     if getattr(getattr(ctx, "state", None), "qc", None) is None:
         return None
-    features = ctx.features
+    features = getattr(ctx, "features", None)
     return features.query("qc.get_params", ctx, default=None) if features is not None else None
 
 

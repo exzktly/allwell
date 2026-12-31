@@ -30,7 +30,8 @@ CELLS_ONLY_TEXT = "Observations: cells — no nanowell view for this plot"
 
 def leaf_observations(ctx, title: str) -> tuple[str, ...]:
     """What the Plotting leaf *title* declares it can draw (its registry descriptor), cells when undeclared."""
-    features = ctx.features
+    # getattr: written for a caller that passes no context, or a partial one.
+    features = getattr(ctx, "features", None)
     descriptor = features.get(title) if features is not None else None
     return tuple(getattr(descriptor, "observations", (CELLS,)) or (CELLS,))
 
@@ -80,7 +81,8 @@ def build_observation_controls(ctx, band) -> None:
     slot_lay.setContentsMargins(0, 0, 0, 0)
     slot_lay.addWidget(row)
     group = band.add_scope("", slot)
-    window = ctx.window
+    # getattr: written for a caller that passes no context, or a partial one.
+    window = getattr(ctx, "window", None)
     if window is not None and hasattr(window, "_page_tabs_host"):
         from review.core.app_shell_view import register_page_tab_trailing
 

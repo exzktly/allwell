@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import copy
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -55,6 +54,7 @@ from review.core.channel_state import ChannelState  # noqa: E402
 from review.core.dataset_state import DatasetState  # noqa: E402
 from review.core.selection_state import SelectionState  # noqa: E402
 from tests._real_state import real, runtime_with  # noqa: E402
+from tests._real_state import app_state, viewer_ctx
 
 _LINE_PANELS = (Panel("mean", "Value"), Panel("frac", "Fraction"),
                 Panel("n", "N"), Panel("cdf", "CDF"))
@@ -435,9 +435,9 @@ def _cell_ctx(frames):
     predicate consults: a stub without it would have the guard raise on every
     call, and a guard that raises is not a guard that refuses.
     """
-    return SimpleNamespace(
+    return viewer_ctx(
         runtime=runtime_with(cell_gating={"worker": None}),
-        state=SimpleNamespace(
+        state=app_state(
             dataset=real(DatasetState,
                 well_paths={w: f"/tmp/{w}" for w in frames},
                 rows_version=1, data_dir="/tmp/ds", crop_region=None),
@@ -567,8 +567,8 @@ class _ScopeStub:
 
 def _scope_ctx():
     """Enough ctx for ``scope_from_ctx`` and the bar tab's own reads."""
-    return SimpleNamespace(
-        state=SimpleNamespace(
+    return viewer_ctx(
+        state=app_state(
             channel=real(ChannelState, active_val_col="gfp_mean_intensity",
                                     ratio_index={}, fluor_channels=[],
                                     ratio_metrics=[], label_to_channel_key={},
@@ -617,8 +617,8 @@ class _SaveStub:
         self._spool = None
         self._run_axes = spec
         self._profile_overrides = {}
-        self._ctx = SimpleNamespace(
-            state=SimpleNamespace(
+        self._ctx = viewer_ctx(
+            state=app_state(
                 export_prefs=ExportPrefsState(),
                 channel=real(ChannelState, active_val_col="gfp_mean_intensity"),
             ),
@@ -689,8 +689,8 @@ class _RowsStub:
         self._fc_control = None
         self._fc_control_map = {}
         self._run_notes = []
-        self._ctx = SimpleNamespace(
-            state=SimpleNamespace(
+        self._ctx = viewer_ctx(
+            state=app_state(
                 channel=real(ChannelState, active_val_col="gfp_mean_intensity"),
                 selection=real(SelectionState, selections=[], selected_wells=set(),
                                           current_selection_id=None),

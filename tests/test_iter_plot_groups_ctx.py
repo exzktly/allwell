@@ -15,21 +15,24 @@ from types import SimpleNamespace
 import pandas as pd
 
 from review.data.data_loading import iter_plot_groups
+from review.core.dataset_state import DatasetState
+from review.core.selection_state import SelectionState
+from tests._real_state import app_state, real, viewer_ctx
 
 
 def _ctx(selections, selected=(), solo=()):
     # A01,A02,A03,B01,B02,B03 — cache carries a distinct x per well (its index).
     wp = {f"{r}{c:02d}": f"/p/{r}{c:02d}.csv" for r in "AB" for c in range(1, 4)}
     cache = {w: pd.DataFrame({"x": [float(i)]}) for i, w in enumerate(wp)}
-    state = SimpleNamespace(
-        dataset=SimpleNamespace(well_paths=wp, cache=cache),
-        selection=SimpleNamespace(
+    state = app_state(
+        dataset=real(DatasetState, well_paths=wp, cache=cache),
+        selection=real(SelectionState,
             selections=list(selections),
             selected_wells=set(selected),
             active_solo_wells=set(solo),
         ),
     )
-    return SimpleNamespace(state=state, app=SimpleNamespace(_app_state=state))
+    return viewer_ctx(state=state, app=SimpleNamespace(_app_state=state))
 
 
 def _tuples(ctx, **kw):

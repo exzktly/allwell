@@ -16,10 +16,13 @@ being latent the day someone adds a fifth layer.
 """
 from __future__ import annotations
 
-from types import SimpleNamespace
 
 import pandas as pd
 import pytest
+
+from review.core.dataset_state import DatasetState
+from tests._real_state import real
+from tests._real_state import app_state, viewer_ctx
 
 
 @pytest.fixture
@@ -27,8 +30,8 @@ def one_well(tmp_path):
     csv = tmp_path / "A01.csv"
     pd.DataFrame({"nucleus_id": [1, 2, 3], "area_px": [100, 110, 120]}).to_csv(
         csv, index=False)
-    ctx = SimpleNamespace(state=SimpleNamespace(dataset=SimpleNamespace(
-        cache={}, well_paths={}, data_dir=str(tmp_path), pipeline_info={})))
+    ctx = viewer_ctx(state=app_state(dataset=real(
+        DatasetState, cache={}, well_paths={}, data_dir=str(tmp_path), pipeline_info={})))
     return ctx, csv
 
 

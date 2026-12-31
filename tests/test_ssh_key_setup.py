@@ -295,12 +295,12 @@ def test_windows_paths_are_double_quoted(tmp_path, monkeypatch):
 
 
 def test_build_copy_command_quotes_pathological_alias(tmp_path, monkeypatch):
-    """An alias with spaces or shell metacharacters must be escaped."""
+    """An alias with shell metacharacters, and a key in a folder with a space, are one shell argument each."""
     monkeypatch.setattr("services.ssh_key_setup.shutil.which", lambda _: "/usr/bin/ssh-copy-id")
-    key = tmp_path / "key"
-    cmd = build_copy_command("weird user@host with spaces", key)
-    # The alias is quoted as one shell argument.
-    assert "'weird user@host with spaces'" in cmd
+    key = tmp_path / "my keys" / "key"
+    assert build_copy_command("weird;$(user)@host", key) == f"ssh-copy-id -i '{key}.pub' 'weird;$(user)@host'"
+    monkeypatch.setattr("services.ssh_key_setup.shutil.which", lambda _: None)       # and no .pub file to read
+    assert build_copy_command("host", key).startswith(f"cat '{key}.pub' | ssh host ")
 
 
 # ── probe_ssh_connection (v5.2.2) ────────────────────────────────────────────

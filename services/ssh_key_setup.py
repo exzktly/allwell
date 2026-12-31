@@ -260,7 +260,7 @@ def build_copy_command(ssh_alias: str, key_path: Path) -> str:
     We never execute the command ourselves, so the user's password stays out
     of AllWell's process.
 
-    Raises ``AliasRefused`` for an alias ssh would read as an option.
+    Raises ``AliasRefused`` for an alias :func:`services.remote_config.alias_refusal` refuses.
     """
     require_alias(ssh_alias)
     key_path = key_path.expanduser()

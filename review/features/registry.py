@@ -739,6 +739,13 @@ def _svc_cell_gating_refresh_included_count():
     return cell_gating_refresh_included_count
 
 
+def _svc_cell_gating_apply_persisted_state():
+    from review.features.home.cell_gating.controller import (
+        cell_gating_apply_persisted_state,
+    )
+    return cell_gating_apply_persisted_state
+
+
 def _svc_cell_gating_start_worker():
     from review.features.home.cell_gating.controller import (
         cell_gating_start_gating_worker,
@@ -1751,6 +1758,8 @@ def _features() -> list[FeatureDescriptor]:
                                   _svc_cell_gating_build_subtab,
                               "cell_gating.refresh_included_count":
                                   _svc_cell_gating_refresh_included_count,
+                              "cell_gating.apply_persisted_state":
+                                  _svc_cell_gating_apply_persisted_state,
                               "cell_gating.start_worker":
                                   _svc_cell_gating_start_worker,
                               # The QC layer's size classes are shaded on the cell-area curve; an edit of them

@@ -120,8 +120,8 @@ def what_a_value_is(ctx, tab: str) -> dict:
 
 def _capture_gating_block(ctx) -> dict:
     """The non-default gating block (gate values + scatter-gate config) for the
-    live ``ctx.state.cell_gating`` slice — mirrors ``cell_gating.save_to_pipeline_info``, plus whether a channel with no
-    cutoff was cut at its starting one, which a sidecar has no use for (``cell_gating.restore_gating_block``)."""
+    live ``ctx.state.cell_gating`` slice — mirrors ``cell_gating_controller.save_to_pipeline_info``, plus whether a channel with no
+    cutoff was cut at its starting one, which a sidecar has no use for (``cell_gating_controller.restore_gating_block``)."""
     from review.domain.gating_state import build_gating_block, count_cutoff_values
 
     cg = ctx.state.cell_gating

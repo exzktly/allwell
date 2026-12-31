@@ -199,7 +199,7 @@ def _recalculate_threshold(ctx) -> None:
             _desc.on_channel_changed(ctx)
 
     # Hydrate persisted gating params from pipeline_info.json.
-    from review.persistence.cell_gating import load_from_pipeline_info
+    from review.core.cell_gating_controller import load_from_pipeline_info
     load_from_pipeline_info(ctx)
     # getattr: a context need not carry this runtime namespace (Tracking's agent page has only ``export``).
     cell_gating_rt = getattr(getattr(ctx, "runtime", None), "cell_gating", None)

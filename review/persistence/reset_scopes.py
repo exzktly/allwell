@@ -172,9 +172,9 @@ def _clear_gating(ctx) -> None:
     all", which is not a state this dataset was ever in.
     """
     from review.persistence import _doc
-    from review.persistence import cell_gating as _cg
+    from review.core import cell_gating_controller
 
-    removed = _cg.clear_from_pipeline_info(ctx)
+    removed = cell_gating_controller.clear_from_pipeline_info(ctx)
 
     ctx.state.qc.params = None
     try:

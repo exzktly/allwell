@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 from review.data.data_loading import df_included_mask
 from review.features.saved_plots.controller import _LiveState, _restore_thresholds
-from review.persistence.cell_gating import OWN_GATES_KEPT, save_to_pipeline_info
+from review.core.cell_gating_controller import OWN_GATES_KEPT, save_to_pipeline_info
 from tests.test_unused_gates_change_no_number import GATE, WELLS, _opened
 
 #: The dataset's: one gate the plot also has, one of its own, and one the plot has by that name with other edges.

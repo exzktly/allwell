@@ -126,7 +126,7 @@ def _other(bank):
 
 @pytest.mark.parametrize("bank", BANKS)
 def test_a_restored_block_puts_its_cutoff_back_in_the_box_and_drops_one_it_does_not_carry(volume_gating, bank):
-    from review.persistence.cell_gating import restore_gating_block
+    from review.core.cell_gating_controller import restore_gating_block
 
     ctx, _data_dir = volume_gating
     cg = ctx.state.cell_gating

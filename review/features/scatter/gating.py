@@ -29,7 +29,7 @@ from review.domain.gates import in_gate as _in_gate, norm_gate as _norm_gate
 from review.features.scatter.collect import timepoint_color_map
 from review.domain.time_rescale import OFF, rescale_for
 from review.features.scatter._hours import hours
-from review.persistence.cell_gating import save_to_pipeline_info
+from review.core.cell_gating_controller import save_to_pipeline_info
 
 
 # ── density ──────────────────────────────────────────────────────────────────

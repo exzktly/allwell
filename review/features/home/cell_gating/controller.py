@@ -2276,7 +2276,7 @@ def _cell_gating_persist_params(ctx) -> bool:
     Returns True when the save was **refused** because the sidecar's block changed under Review: the slice then holds
     the saved values again, and a caller must not go on to apply the edit it was saving (re-gating, redrawing).
     """
-    from review.persistence.cell_gating import save_to_pipeline_info
+    from review.core.cell_gating_controller import save_to_pipeline_info
     try:
         return bool(save_to_pipeline_info(ctx))
     except Exception:

@@ -142,12 +142,12 @@ def test_the_block_carries_the_selection_only_when_set():
 
 
 def test_the_block_round_trips_onto_the_slice_and_a_restore_clears_it():
-    from review.persistence.cell_gating import _write_gating_block_to_slice
+    from review.persistence.cell_gating import write_gating_block_to_slice
 
     cg = CellGatingState()
-    assert _write_gating_block_to_slice(cg, {"fov_selection": ["1", "3"]}) is True
+    assert write_gating_block_to_slice(cg, {"fov_selection": ["1", "3"]}) is True
     assert cg.fov_selection == {"1", "3"}
-    _write_gating_block_to_slice(cg, {"fluor_gates": {"gfp": 5.0}})
+    write_gating_block_to_slice(cg, {"fluor_gates": {"gfp": 5.0}})
     assert cg.fov_selection is None, "a block without a selection means every field"
 
 
@@ -296,7 +296,7 @@ def test_the_fov_list_is_read_once_per_dataset(tmp_path, monkeypatch):
 def _restore_ctx(tmp_path, monkeypatch, selection):
     """A context for the persistence restore path, with the tab-building step
     stubbed (it needs a built Cell Gating tab) and every feature call recorded."""
-    from review.persistence import cell_gating as pcg
+    from review.core import cell_gating_controller as pcg
 
     monkeypatch.setattr(pcg, "_mirror_gating_to_widgets", lambda *_a, **_k: True)
     ctx = _ctx(tmp_path, selection=selection)
@@ -309,7 +309,7 @@ def _restore_ctx(tmp_path, monkeypatch, selection):
 def test_restoring_a_different_selection_re_reads_the_cdfs(tmp_path, monkeypatch):
     """The CDFs are drawn from the first kept field. A saved-plot restore that
     changed the selection left them showing the previous one's field."""
-    from review.persistence.cell_gating import restore_gating_block
+    from review.core.cell_gating_controller import restore_gating_block
 
     ctx, calls = _restore_ctx(tmp_path, monkeypatch, {"3"})
     restore_gating_block(ctx, {})
@@ -321,11 +321,11 @@ def test_restoring_a_different_selection_re_reads_the_cdfs(tmp_path, monkeypatch
 def test_restoring_the_same_selection_re_projects_nothing(tmp_path, monkeypatch):
     """A block whose selection is the live one — which is every dataset load
     without a selection — threw away every memoised statistic for nothing."""
-    from review.core import selection_controller
-    from review.persistence.cell_gating import apply_gating_block, restore_gating_block
+    from review.core import cell_gating_controller
+    from review.core.cell_gating_controller import apply_gating_block, restore_gating_block
 
     invalidated = []
-    monkeypatch.setattr(selection_controller, "invalidate_stats_cache",
+    monkeypatch.setattr(cell_gating_controller, "invalidate_stats_cache",
                         lambda *_a, **_k: invalidated.append(1))
     ctx, calls = _restore_ctx(tmp_path, monkeypatch, {"3"})
     ctx.state.stats_cache = SimpleNamespace()

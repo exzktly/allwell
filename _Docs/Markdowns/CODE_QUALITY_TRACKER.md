@@ -96,7 +96,8 @@ These are decisions of the user. A worker follows them and does not reopen them.
 59 files that this work also changes. A trial merge at `b79e7b804` conflicts in ten: `ARCHITECTURE.md`,
 `fold_change_controls_view.py`, `fold_change_specs.py`, `group_by_controller.py`, `inspector_service.py`,
 `domain/fold_change.py`, `response/controller.py`, `scatter/cell_viewer_view.py`, `tests/test_guards_bite.py` and
-`tests/test_response_tab.py`; C4 adds `barplot/renderer.py`. One break is not a conflict: row D2 removed
+`tests/test_response_tab.py`; C4 adds `barplot/renderer.py`. A second
+trial at `760764859` (that branch at `cb29814e6`) conflicts in fifteen. One break is not a conflict: row D2 removed
 `CollapsibleSection.contentLayout`, which that branch now calls in `review/features/tracking/_viewer_sections.py` and
 `viewer_view.py`, so the merge must put it back.
 
@@ -484,9 +485,9 @@ failure, a test that parsed a source file for itself, was corrected and passes.
 
 | Batch | Branch and head | Rows accepted by review | Rows not yet accepted | Whole selection on the head |
 |---|---|---|---|---|
-| `a18` | `claude/quality-a18` `51bf9d372`, with `c4` merged in | none yet | A18 and A36, rejected once: after a failed load, edits of sections other than curation still replace the saved ones; the fix waits for a builder slot | none |
+| `a18` | `claude/quality-a18` `51bf9d372`, with `c4` merged in | none yet | A18 and A36, rejected once: after a failed load, edits of sections other than curation still replace the saved ones; in the fix round | none |
 | `c17` | `claude/quality-c17`, on top of `a18` | none yet | C17, being built | none |
-| `a22` | `claude/quality-a22`, on top of the integration branch | none yet | A22 and A28, being built | none |
+| `a22` | `claude/quality-a22` `68077e027`, on top of `ec81de571` | none yet | A22 and A28 built and in their first review | none |
 
 ## Extra sessions
 

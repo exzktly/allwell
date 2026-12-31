@@ -281,6 +281,7 @@ def _grouping_variable(ctx) -> str:
     group and no plot changed.
     """
     from review.domain.plot_members import variable_grouping_in_force
+    # getattr: a context with no state groups by no variable.
     if getattr(ctx, "state", None) is None or not variable_grouping_in_force(ctx):
         return ""
     return str(ctx.state.plot.group_by_variable or "")
@@ -303,7 +304,7 @@ def _set_values_hidden(ctx, value_ids, *, target=None, deferred=False) -> None:
     ids = {v for v in value_ids if v}
     if not ids:
         return
-    hidden = set(getattr(ctx.state.plot, "group_by_hidden_values", None) or ())
+    hidden = set(ctx.state.plot.group_by_hidden_values or ())
     if target is None:
         target = any(v not in hidden for v in ids)
     new = (hidden | ids) if target else (hidden - ids)
@@ -325,7 +326,7 @@ def _toggle_value_of_well(ctx, well_id: str) -> None:
             return
     # Not drawn under this grouping at all, so there is nothing to toggle — and
     # a click that silently does nothing is the bug this path exists to fix.
-    vset = getattr(ctx.state.selection, "variables", None)
+    vset = ctx.state.selection.variables
     variable = vset.by_id(ctx.state.plot.group_by_variable) if vset else None
     name = variable.name if variable is not None else "the Group by variable"
     ctx.notify.set_status(
@@ -369,7 +370,7 @@ def _rep_mirror_tabs(ctx) -> frozenset[str]:
     Falls back to :data:`PLOTTING_TABS` when there is no registry to ask, which
     is the behaviour every headless caller and stub-window test had before.
     """
-    features = getattr(ctx, "features", None)
+    features = ctx.features
     sub_leaves = getattr(features, "sub_leaves", None)
     leaves = frozenset(sub_leaves("Plotting") or ()) if callable(sub_leaves) else frozenset()
     return (leaves or PLOTTING_TABS) | _EXTRA_REP_MIRROR_TABS
@@ -547,7 +548,7 @@ def on_sidebar_plate_corner_toggled(ctx, select_all_target: bool) -> None:
     app = ctx.window  # transitional bridge (A3)
     sels = app._app_state.selection.selections
     if _grouping_variable(ctx):
-        hidden = set(getattr(ctx.state.plot, "group_by_hidden_values", None) or ())
+        hidden = set(ctx.state.plot.group_by_hidden_values or ())
         any_visible = any(r.value_id not in hidden for r in _value_sets(ctx))
         select_none(ctx) if any_visible else select_all(ctx)
         return
@@ -607,7 +608,7 @@ def _toggle_group_deferred(ctx, sid) -> None:
     hiding = not bool(s.get("hidden"))
     sel_set_hidden(ctx, sid, hiding, light=True)
     schedule_plate_rebuild(ctx, invalidate=True)
-    notify = getattr(ctx, "notify", None)
+    notify = ctx.notify
     if notify is not None:
         notify.toast(group_toggle_message(str(s.get("name") or "The group"), list(s.get("wells") or []), hiding))
 
@@ -955,7 +956,7 @@ def import_selections_from_json(ctx) -> None:
     import json
     from PySide6.QtWidgets import QFileDialog, QMessageBox
 
-    data_dir = getattr(ctx.state.dataset, "data_dir", None)
+    data_dir = ctx.state.dataset.data_dir
     path, _ = QFileDialog.getOpenFileName(
         ctx.window, "Import groups", str(data_dir) if data_dir else "",
         "JSON (*.json);;All files (*)",
@@ -1110,7 +1111,7 @@ def _plate_colors(ctx, rep_mode: bool, grouping: str) -> dict[str, object]:
     if grouping:
         # One colour per value, muted when hidden, so the plate is the legend
         # of what a click will toggle.
-        hidden = set(getattr(ctx.state.plot, "group_by_hidden_values", None) or ())
+        hidden = set(ctx.state.plot.group_by_hidden_values or ())
         for rset in _value_sets(ctx):
             full_c = color_for_replicate_set(rset, app._app_state.selection.selections)
             shade = app._mute_color(full_c) if rset.value_id in hidden else full_c

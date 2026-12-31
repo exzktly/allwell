@@ -85,7 +85,7 @@ BROWSED = "shown in Cell Browser"
 
 def _changed(ctx) -> None:
     """Save, and refresh the widgets that list the sets."""
-    persistence = getattr(ctx, "persistence", None)
+    persistence = ctx.persistence
     if persistence is not None:
         persistence.schedule_save("cell_sets")
     _refresh(ctx)
@@ -93,7 +93,7 @@ def _changed(ctx) -> None:
 
 def _refresh(ctx) -> None:
     """Refresh every widget under ``REFRESH_KEYS`` this build has built."""
-    widgets = getattr(ctx, "widgets", None)
+    widgets = ctx.widgets
     for key in REFRESH_KEYS:
         refresh = getattr(widgets.get_or_none(key) if widgets is not None else None, "refresh", None)
         if callable(refresh):
@@ -182,7 +182,7 @@ def set_highlighted(ctx, name: str | None) -> None:
     st.highlight = name
     _changed(ctx)
     ctx.bus.plot_options_changed.emit(ctx.state.plot)
-    notify = getattr(ctx, "notify", None)
+    notify = ctx.notify
     if name and notify is not None:
         notify.set_status(f"Highlighting “{name}” on the per-cell Scatter.")
 
@@ -194,7 +194,7 @@ def set_browsing(ctx, name: str | None) -> None:
     what is on a page now, not a choice the dataset keeps. A context with no
     saved-cell store (a build or a stub without one) records nothing.
     """
-    st = getattr(getattr(ctx, "state", None), "cell_sets", None)
+    st = ctx.state.cell_sets
     if st is None:
         return
     name = name if name and find(ctx, name) is not None else None
@@ -210,7 +210,7 @@ def in_force(ctx) -> dict[str, tuple[str, ...]]:
     An empty dict means no saved set changes a number or what any page shows.
     A slot naming a set that no longer exists counts for nothing.
     """
-    st = getattr(ctx.state, "cell_sets", None)
+    st = ctx.state.cell_sets
     if st is None:
         return {}
     slots = ((st.exclude, EXCLUDED), (st.highlight, HIGHLIGHTED), (st.browsing, BROWSED))
@@ -223,13 +223,13 @@ def in_force(ctx) -> dict[str, tuple[str, ...]]:
 
 
 def highlighted_set(ctx) -> CellSet | None:
-    st = getattr(ctx.state, "cell_sets", None)
+    st = ctx.state.cell_sets
     return find(ctx, st.highlight) if st is not None and st.highlight else None
 
 
 def excluded_cells(ctx) -> frozenset:
     """The usable cells of the excluded set, or an empty set."""
-    st = getattr(ctx.state, "cell_sets", None)
+    st = ctx.state.cell_sets
     if st is None or not st.exclude:
         return frozenset()
     s = find(ctx, st.exclude)

@@ -33,14 +33,15 @@ _logger = logging.getLogger("review")
 
 def wells_not_held(ctx, wells: Iterable[str]) -> list[str]:
     """The wells of *wells* the row cache does not hold: the ones a draw over them would read from disk."""
-    cache = getattr(ctx.state.dataset, "cache", None)
-    paths = getattr(ctx.state.dataset, "well_paths", None) or {}
+    cache = ctx.state.dataset.cache
+    paths = ctx.state.dataset.well_paths or {}
     if cache is None:
         return []
     return [w for w in dict.fromkeys(wells) if w in paths and cache.get(w) is None]
 
 
 def _jobs(ctx) -> dict | None:
+    # getattr: a context need not carry this runtime namespace (Tracking's agent page has only ``export``).
     runtime = getattr(getattr(ctx, "runtime", None), "reads", None)
     if runtime is None:
         return None
@@ -80,11 +81,11 @@ def start(ctx, key: str, compute: Callable[[], object], *, on_done: Callable[[ob
     if jobs is None:
         return False
     generation = jobs.get(key, (0, None))[0] + 1
-    data_dir = getattr(ctx.state.dataset, "data_dir", None)
+    data_dir = ctx.state.dataset.data_dir
 
     def current() -> bool:
         return (jobs.get(key, (0, None))[0] == generation
-                and getattr(ctx.state.dataset, "data_dir", None) == data_dir)
+                and ctx.state.dataset.data_dir == data_dir)
 
     def done(result) -> None:
         if not current():

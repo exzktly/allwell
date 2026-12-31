@@ -65,7 +65,7 @@ def show_redraw_failed(ctx, titles: Iterable[str], exc: BaseException) -> int:
 
 
 def _tab_frames(ctx) -> dict:
-    widgets = getattr(ctx, "widgets", None)
+    widgets = ctx.widgets
     get = getattr(widgets, "get_or_none", None)
     frames = get("_tab_frames") if callable(get) else None
     return frames if isinstance(frames, dict) else {}

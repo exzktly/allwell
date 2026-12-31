@@ -68,6 +68,7 @@ def busy(ctx) -> bool:
     from review.core import plot_hold
     if plot_hold.held_for(ctx):
         return True
+    # getattr: a context need not carry this runtime namespace (Tracking's agent page has only ``export``).
     worker = getattr(getattr(getattr(ctx, "runtime", None), "cell_gating", None), "worker", None)
     return worker is not None and worker.isRunning()
 
@@ -84,7 +85,8 @@ def _drop_image_table_frames(ctx) -> int:
 
     from review.data.volume_mask import PROJECTION_CACHE_KEY
 
-    cache = getattr(getattr(getattr(ctx, "state", None), "image_table", None), "image_cache", None)
+    # getattr: the Image Browser feature may be disabled, and its slice absent.
+    cache = getattr(getattr(ctx.state, "image_table", None), "image_cache", None)
     if not isinstance(cache, dict):
         return 0
     freed = 0
@@ -116,7 +118,7 @@ def release_idle_memory(ctx) -> int:
     with swallow("idle release: populations"):
         freed += state.stats_cache.populations.trim()
     with swallow("idle release: decoded images"):
-        freed += (getattr(state, "images", None) or ImageRepository).release_decoded()
+        freed += (state.images or ImageRepository).release_decoded()
     with swallow("idle release: image table frames"):
         freed += _drop_image_table_frames(ctx)
     with swallow("idle release: edited label stacks"):

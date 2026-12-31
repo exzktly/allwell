@@ -31,7 +31,7 @@ def qc_params(ctx) -> QCParams | None:
     a plot over it."""
     if getattr(getattr(ctx, "state", None), "qc", None) is None:
         return None
-    features = getattr(ctx, "features", None)
+    features = ctx.features
     return features.query("qc.get_params", ctx, default=None) if features is not None else None
 
 
@@ -69,7 +69,7 @@ def population_line(ctx) -> str:
             f"{', '.join(others)} and cells in neither class left out)")
     from review.data.population_gate import unclassable_wells
 
-    wells = getattr(getattr(ctx.state, "selection", None), "selected_wells", None) or ()
+    wells = ctx.state.selection.selected_wells or ()
     missing = unclassable_wells(ctx, sorted(wells))
     if missing:
         line += (f" · {len(missing)} well(s) have no cell-area column, so none of their cells could be classed "

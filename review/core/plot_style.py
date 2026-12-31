@@ -1087,7 +1087,7 @@ def regate_properties(ctx, fig) -> None:
     """
     from core.safe import swallow
 
-    widgets = getattr(ctx, "widgets", None)
+    widgets = ctx.widgets
     if widgets is None:
         return
     for panel in list((widgets.get_or_none("_export_style_sidebars") or {}).values()):

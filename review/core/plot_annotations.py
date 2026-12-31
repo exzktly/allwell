@@ -191,8 +191,8 @@ def value_label_settings(ctx) -> tuple[bool, str]:
     plot = getattr(getattr(ctx, "state", None), "plot", None)
     if plot is None:
         return (False, "")
-    return (bool(getattr(plot, "show_value_labels", False)),
-            str(getattr(plot, "value_label_format", "") or ""))
+    return (bool(plot.show_value_labels),
+            str(plot.value_label_format or ""))
 
 
 def annotate_value(ax, x: float, value, spread=None, *, fmt: str = "",

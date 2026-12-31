@@ -194,7 +194,7 @@ def build_pairing_window(ctx, scope: str) -> QWidget | None:
     """Build the editor: a plain widget, kept hidden on the window until the
     inspector shows it as a page. It was a window of its own, opened from a
     combo entry inside a popover; nothing opens over the page now."""
-    parent = getattr(ctx, "window", None)
+    parent = ctx.window
     win = QWidget(parent)
     win.hide()
 
@@ -246,7 +246,7 @@ def build_pairing_window(ctx, scope: str) -> QWidget | None:
         set_fold_change_state(ctx, control_map=mapping, initiating_scope="")
 
     def _current_map() -> dict:
-        return dict(getattr(ctx.state.plot, "fc_control_map", {}) or {})
+        return dict(ctx.state.plot.fc_control_map or {})
 
     # True only while a row's combo signal is being handled. The state write
     # stays synchronous — callers, and the tests that pin them, are entitled to

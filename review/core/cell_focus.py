@@ -16,7 +16,7 @@ def _norm(fov: str, tp: str) -> tuple[str, str]:
 
 
 def focused_cell(ctx) -> FocusedCell | None:
-    focus = getattr(ctx.state, "focus", None)
+    focus = ctx.state.focus
     return None if focus is None else focus.cell
 
 
@@ -26,7 +26,7 @@ def set_focused_cell(ctx, cell: FocusedCell | None) -> None:
     if focus.cell == cell:
         return
     focus.cell = cell
-    bus = getattr(ctx, "bus", None)
+    bus = ctx.bus
     if bus is not None:
         bus.focused_cell_changed.emit(focus)
 

@@ -128,7 +128,7 @@ def on_tab_change(ctx, _e=None) -> None:
     if not tab:
         return
     # A status line another tab wrote describes what is no longer on screen; the new tab writes its own.
-    notify = getattr(ctx, "notify", None)
+    notify = ctx.notify
     if notify is not None and hasattr(notify, "clear_unless_owned_by"):
         notify.clear_unless_owned_by(tab)
     # The inspector serves one page: what it borrowed from the last one goes

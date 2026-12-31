@@ -30,7 +30,7 @@ CELLS_ONLY_TEXT = "Observations: cells — no nanowell view for this plot"
 
 def leaf_observations(ctx, title: str) -> tuple[str, ...]:
     """What the Plotting leaf *title* declares it can draw (its registry descriptor), cells when undeclared."""
-    features = getattr(ctx, "features", None)
+    features = ctx.features
     descriptor = features.get(title) if features is not None else None
     return tuple(getattr(descriptor, "observations", (CELLS,)) or (CELLS,))
 
@@ -39,7 +39,7 @@ def effective_observations(ctx, title: str) -> str:
     """What the leaf *title* draws now: the toggle's choice when this dataset, build and leaf all allow it."""
     from review.data.observations import available_observations
 
-    chosen = getattr(ctx.state.plot, "observations", CELLS)
+    chosen = ctx.state.plot.observations
     if chosen == NANOWELLS and NANOWELLS in available_observations(ctx) and NANOWELLS in leaf_observations(ctx, title):
         return NANOWELLS
     return CELLS
@@ -67,7 +67,7 @@ def build_observation_controls(ctx, band) -> None:
 
     row = make_mode_row(
         ctx, band, OBSERVATIONS, tooltip="What a point or a bar is drawn from: cells, or nanowells",
-        summary=lambda: OBSERVATION_LABELS[getattr(ctx.state.plot, "observations", CELLS)])
+        summary=lambda: OBSERVATION_LABELS[ctx.state.plot.observations])
     ctx.widgets.register("_plotting_observations_btn", row)
     # Its home is a slot first on the band; at the desk it shows at the right end of the Plotting tab row instead,
     # being a mode of every Plotting page rather than one page's choice — which is what lets a page with nanowells
@@ -80,7 +80,7 @@ def build_observation_controls(ctx, band) -> None:
     slot_lay.setContentsMargins(0, 0, 0, 0)
     slot_lay.addWidget(row)
     group = band.add_scope("", slot)
-    window = getattr(ctx, "window", None)
+    window = ctx.window
     if window is not None and hasattr(window, "_page_tabs_host"):
         from review.core.app_shell_view import register_page_tab_trailing
 
@@ -106,7 +106,7 @@ def build_observation_controls(ctx, band) -> None:
 
     def _on_metric(_idx: int) -> None:
         key = metric.currentData()
-        if key and key != getattr(ctx.state.plot, "nanowell_metric", ""):
+        if key and key != ctx.state.plot.nanowell_metric:
             ctx.state.plot.nanowell_metric = key
             from review.core.plot_orchestrator import redraw_every_scope
 
@@ -120,7 +120,7 @@ def build_observation_controls(ctx, band) -> None:
 
 def set_observations(ctx, observations: str) -> None:
     """Record the choice and redraw every plot, so each leaf draws what it now means."""
-    if observations not in (CELLS, NANOWELLS) or getattr(ctx.state.plot, "observations", CELLS) == observations:
+    if observations not in (CELLS, NANOWELLS) or ctx.state.plot.observations == observations:
         return
     ctx.state.plot.observations = observations
     refresh_current(ctx)                      # the band's controls follow the choice before anything redraws
@@ -240,7 +240,7 @@ def stamp_cells_footer(ctx, fig, wells=None) -> str:
     lines = [population] if population else []
     if is_nanowell_dataset(ctx):
         if wells is None:
-            wells = getattr(getattr(ctx.state, "selection", None), "selected_wells", None) or ()
+            wells = ctx.state.selection.selected_wells or ()
         lines.append(pooled_cells_line(occupied_nanowells_by_well(ctx, wells),
                                        nanowell_views=nanowell_views_available(ctx)))
     line = "\n".join(lines)
@@ -267,7 +267,7 @@ def nanowell_table_for(ctx, wells):
 def chosen_metric(ctx, table) -> str:
     """The band's nanowell metric, defaulting to the cell count when unset or not in *table*."""
     keys = [m.key for m in table.metrics] if table is not None else []
-    key = getattr(ctx.state.plot, "nanowell_metric", "") or ""
+    key = ctx.state.plot.nanowell_metric or ""
     if key in keys:
         return key
     return "n" if "n" in keys else (keys[0] if keys else "")

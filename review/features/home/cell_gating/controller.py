@@ -160,7 +160,7 @@ class GatingWorker(QThread):
     cache and emits ``finished_ok``.
 
     The cancellation flag is checked between wells, and again as each thing is written: once
-    :meth:`cancel` has returned, the pass writes no gating column and no gate configuration.
+    :meth:`cancel` has returned, the pass writes no column of any frame and no gate configuration.
     """
 
     progress = Signal(int, int)  # (current, total)
@@ -172,7 +172,8 @@ class GatingWorker(QThread):
         self._ctx = ctx
         self._cancelled = False
         #: Held across "not cancelled" and the write that follows it, and by :meth:`cancel`, so a cancel cannot fall
-        #: between the two. Held for column assignments only, never for the gating itself.
+        #: between the two. Held for taking a well's frame and for assigning its columns, never for the gating or for
+        #: matching rows to the hand exclusions.
         self._writing = threading.Lock()
         #: The nanowell rows a gate on a nanowell metric reads, set by whoever starts the pass, on the GUI thread:
         #: the Nanowells feature computes them and its memo is not for a worker (``nanowell_values_for``).
@@ -187,8 +188,8 @@ class GatingWorker(QThread):
         self.error = ""
         #: Set when :meth:`run` is over, however it ended.
         self.over = threading.Event()
-        #: The :attr:`over` of the pass this one replaces. A cancelled pass can still be inside a well, or re-asserting
-        #: curation on the cached frames, so this one writes nothing until it has ended.
+        #: The :attr:`over` of the pass this one replaces. A cancelled pass can still be computing inside a well, so this
+        #: one writes nothing until it has ended.
         self.after: threading.Event | None = None
 
     def cancel(self) -> None:
@@ -237,6 +238,8 @@ class GatingWorker(QThread):
         included = apply_fluor_gating(gated, **config)
 
         def commit() -> None:
+            if df.empty:
+                return      # nothing was gated, and assigning a column back would change its type
             for column in GATING_COLUMNS:
                 if column in gated.columns:
                     df[column] = gated[column].to_numpy()
@@ -339,7 +342,7 @@ class GatingWorker(QThread):
             # so per-cell curation in the Segmentation tab is not clobbered by
             # threshold-based recomputes.
             try:
-                apply_curation_to_cache(self._ctx)
+                apply_curation_to_cache(self._ctx, guarded=self._write_unless_cancelled)
             except Exception:
                 swallowed()  # was: pass (silent except)
             # CRITICAL: Only invalidate stats cache, NOT _refresh_review_csv_rows.

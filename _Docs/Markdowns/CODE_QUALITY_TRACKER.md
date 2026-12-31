@@ -234,7 +234,7 @@ merged: it is absent from the integration branch.
 | A24 | A gating pass run on the UI thread does not wait for the pass it cancels | A23 | review | Reproduced: with the old pass held in the first, a middle or the last well, that well ended with the old gates' verdict. `GatingWorker` now checks for a cancel and writes under one lock that `cancel` takes. `tests/test_a_gating_pass_on_the_ui_thread_outranks_the_one_it_cancels.py`. |
 | A25 | Quitting while a gating pass is still inside a well aborts the process | A23 | review | Reproduced through `allwell.main()`: exit code -6 with a pass held in a well. Quitting now waits at most 5 s in all for kept threads after the window has gone, then flushes the log and ends with the event loop's exit code without destroying a thread (`core/worker_bridge.py::exit_past_running_threads`); an ordinary quit waits for nothing. `tests/test_quitting_with_a_pass_still_running_ends_cleanly.py`; the review measured 5.6 s and exit codes 0 and 7 through the real `main`. The Datasets workers are row A28. |
 | A26 | A refused save is announced on the very reopen that repairs it, or over another dataset | A19 | open | Reproduced by the A19 review at `c7f05a2e2`: nothing is lost, but the notice tells the user to do what they have just done, or says "this dataset" of the one they left. |
-| A27 | A cancelled gating pass writes the previous dataset's hand exclusions onto the next one | A24 | open | Reproduced by the A24 review at `10c231bf8` and identically at `08c770df5`: with dataset X's finishing pass held in its last step and dataset Y opened, Y's A02 went from 0 to 5 cells with `Curation_Pass == 0`, and a new pass leaves them. |
+| A27 | A cancelled gating pass writes the previous dataset's hand exclusions onto the next one | A24 | review | Reproduced before the fix: with X's pass held in its last step and Y opened and re-gated, Y's A02 had 5 cells with `Curation_Pass == 0` (expected 0); with the exclusions cleared during the step, A02 and B02 each kept 5. The step now takes and writes each well's frame under the pass's lock and reads each override after taking the frame; on two 3,000,000-row wells with 400,000 exclusions the longest hold was 11.1 ms of a 16.2 s step. `tests/test_a_cancelled_gating_pass_writes_no_curation.py`, `tests/test_quitting_with_a_pass_still_running_ends_cleanly.py`. Data checked: 2026-12-31, two synthetic datasets with the same well names, five cells excluded by hand in each of the first one's two wells and none in the second. |
 | A28 | Closing the window while a Datasets tool runs can abort the process | A25 | open | Read, not run: `ToolController.shutdown` waits 2 s, then logs that a crash may follow; the desk layout asks for no confirmation. |
 | A29 | Three remote defects the A11 review confirmed: several rsync sources on rsync 2.6.9, a Delete that does nothing, a `~user` folder | A11 | open | First: run with rsync 2.6.9, `box:a/1 box:a/2` prints the usage text and exits 1. Second: run for dotted keys (returns False, file unchanged), read for an inline table. Third: read only. |
 | A30 | A gating pass changes widgets from its worker thread | A27 | open | Confirmed by the A27 review: in one ordinary pass through the real `allwell.main`, the worker thread made 81 `setEnabled`, 156 `setProperty`, 84 `setToolTip`, 8 `update`, 2 `QLabel.setText`, 1 `setVisible` and 6 combo-box calls. No fault was seen in that run. |
@@ -398,13 +398,15 @@ passed, 48 skipped and 4 failed (one a time limit, one a word, two tests that th
 `a-gating` (A24, A25), accepted on its first review at `10c231bf8`: the whole selection passed at `4efc95930`.
 `a21` (A21, C23), accepted at `d94e15326` after one rejection: at `17db7d986`, which holds `a-gating`, the resumed
 selection passed.
+`a-gating-2` (A27), accepted on its first review at `a3fa035e9`: the resumed selection at `9abf2eb07`
+gave 16,144 passed and 2 failed (this file's format, and a new helper with the name of a test's own), both fixed at
+`18585ad16`.
 
 | Batch | Branch and head | Rows accepted by review | Rows not yet accepted | Whole selection on the head |
 |---|---|---|---|---|
 | `a11` | `claude/quality-a11` `1b00a991c` | A11, accepted on its second review; its follow-ups are item 4 of row A29 and item 11 of row C24 | none | to be run once `a-gating-2` has merged |
 | `a-curation` | `claude/quality-a-curation` | none | A26 and A20's reporting half: being built; A18: being reproduced, its change waits for the user | to be run on the accepted head |
 | `b1a` | `claude/quality-b1a` | none | B1a: being built | to be run on the accepted head |
-| `a-gating-2` | `claude/quality-a-gating-2` `a3fa035e9` | A27, accepted on its first review; its follow-ups are in row A30 | none | to be run once `a21` has merged |
 
 ## Extra sessions
 

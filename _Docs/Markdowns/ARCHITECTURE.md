@@ -1123,7 +1123,13 @@ the inspector (its `bandPanel` property is `"row"`; a timepoint picker, a scope
 control, carries it on its face button and is drawn the same way), each a row like any other
 with its title in the label column and the button drawn as the design's list row
 beside it — no button face, its value at the right in the secondary ink, then ›
-(`widgets/list_row`), the whole row, label included, pressing it. A band
+(`widgets/list_row`), the whole row, label included, pressing it. An item that
+is a plain widget holding nothing but a panel row's button is that button's row
+(`control_band_form._HeldRow`): the button is dressed as it arrives and undressed
+as it leaves, because a page may move it while the form stands. The Plotting
+pages' *Observations* does: at the desk it stands at the right end of the tab
+row, and in phone layout and Split View in a slot of the band
+(`app_shell_view.place_page_tab_trailing`). A band
 **group** — fields a page keeps together, each a `LabelledField` labelled above
 it (`render_band`) — is stacked one field to a line, each label set beside its
 field in the label column (`BandForm._seat_group`, `LabelledField.setLabelBeside`)

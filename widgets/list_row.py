@@ -139,9 +139,11 @@ class _RowRing(QWidget):
         button.setProperty(_ROW_RINGED, True)
 
     def release(self) -> None:
-        """Let go of the button, which outlives the row; the row and this go with their host."""
+        """Let go of the button, which outlives the row, and go: the button may also leave a row that stays, and its
+        focus, lost as it moves, has given the row's margins back."""
         self._button.removeEventFilter(self)
         self._button.setProperty(_ROW_RINGED, None)
+        self.deleteLater()
 
     def eventFilter(self, obj, ev) -> bool:  # noqa: N802 - Qt naming
         if obj is self._button and ev.type() in (QEvent.FocusIn, QEvent.FocusOut):

@@ -7663,7 +7663,8 @@ In a narrow window a row wraps onto a second line of its own rather than mixing 
 
 A nanowell dataset also opens in every other Review tab, which read it like this:
 
-- **Observations: Cells | Nanowells** is the first control on the Plotting row. *Cells* plots the cells, pooled per
+- **Observations: Cells | Nanowells** stands at the right end of the Plotting tab row; on a phone and in Split View
+  it is the *Observations* row of the page's controls list. *Cells* plots the cells, pooled per
   well as on any plate; every figure then ends with "Observations: cells · pooled from N occupied nanowells per
   well" (only nanowells holding a cell have cell rows, so N counts those). *Nanowells* plots the nanowell metrics —
   cell count, confluence, cell fluorescence, nanowell fluorescence, their fold changes, growth rate and **Occupied** (holds

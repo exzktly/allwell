@@ -1091,21 +1091,21 @@ def member_first_tp_n_resolved(
 def parse_fc_op_ctrl(ctx) -> str:
     """Return the user's chosen vs-control operator (``"ratio"`` or
     ``"subtract"``)."""
-    op = getattr(ctx.state.plot, "fc_op_ctrl", "ratio") or "ratio"
+    op = ctx.state.plot.fc_op_ctrl or "ratio"
     return op if op in ("ratio", "subtract") else "ratio"
 
 
 def parse_fc_op_t0(ctx) -> str:
     """Return the user's chosen vs-baseline-tp operator (``"ratio"`` or
     ``"subtract"``)."""
-    op = getattr(ctx.state.plot, "fc_op_t0", "ratio") or "ratio"
+    op = ctx.state.plot.fc_op_t0 or "ratio"
     return op if op in ("ratio", "subtract") else "ratio"
 
 
 def parse_fc_order(ctx) -> str:
     """Return the user's chosen FC application order (``"ctrl_first"`` or
     ``"t0_first"``). Defaults to ``"ctrl_first"`` for back-compat."""
-    order = getattr(ctx.state.plot, "fc_order", "ctrl_first") or "ctrl_first"
+    order = ctx.state.plot.fc_order or "ctrl_first"
     return order if order in ("ctrl_first", "t0_first") else "ctrl_first"
 
 
@@ -1117,7 +1117,7 @@ def parse_baseline_tp(ctx) -> float | None:
     "earliest available point" via an empty value (which ``normalize_pts``
     handles as the original ``vs t0`` semantics).
     """
-    raw = getattr(ctx.state.plot, "fc_baseline_tp", "") or ""
+    raw = ctx.state.plot.fc_baseline_tp or ""
     raw = str(raw).strip()
     if not raw:
         return None
@@ -1227,25 +1227,25 @@ def fold_change_suffix_for(ctx, scope: str = "") -> str:
         timepoint_label(format_scaled(base_tp, rescale_for(plot)))
         if base_tp is not None else "first timepoint")
     controls = None
-    if scope and bool(getattr(plot, "fc_vs_control_on", False)) \
-            and str(getattr(plot, "fc_control_mode", "single")) == "per_member":
+    if scope and bool(plot.fc_vs_control_on) \
+            and str(plot.fc_control_mode) == "per_member":
         from review.domain import plot_members as _members
         from review.domain.fold_change_pairing import build_per_member_controls
         controls = build_per_member_controls(
             ctx, _members.plotted_member_keys(ctx, scope),
-            dict(getattr(plot, "fc_control_map", {}) or {}),
+            dict(plot.fc_control_map or {}),
             member_wells=_members.member_wells(ctx, scope),
             member_rsets=_members.member_replicate_sets(ctx),
-            render=str(getattr(plot, "fc_control_render", "self") or "self"),
+            render=str(plot.fc_control_render or "self"),
         )
     return fold_change_suffix(
-        bool(getattr(plot, "fc_vs_control_on", False)),
-        bool(getattr(plot, "fc_vs_t0_on", False)),
+        bool(plot.fc_vs_control_on),
+        bool(plot.fc_vs_t0_on),
         # The plain token: the combo's disambiguation suffix is chrome and
         # must never reach a figure title.
         (plot.fc_control.display_name if plot.fc_control is not None else ""),
-        op_ctrl=str(getattr(plot, "fc_op_ctrl", "ratio") or "ratio"),
-        op_t0=str(getattr(plot, "fc_op_t0", "ratio") or "ratio"),
+        op_ctrl=str(plot.fc_op_ctrl or "ratio"),
+        op_t0=str(plot.fc_op_t0 or "ratio"),
         baseline_label=baseline_label,
         controls=controls,
     )

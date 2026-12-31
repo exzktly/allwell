@@ -605,5 +605,7 @@ For the coordinator, not a worker. Check each finding against the running app an
    the bars with both axes on (`build_cell_scaling`, read and not measured).
    T23's review confirmed the first two on a plate of its own and added: titles say `first timepoint` when the control rules it out and a later one was used (on Line Graphs too); with a single replicate at the
    baseline the bars' spread includes the control's error and Line Graphs' does not; and a well with no rows at a timepoint has 0 events on the Bar tab where the export leaves it empty.
+   Its second review added: a divisor that is only rounding error away from zero (a sample equal to its control at the baseline, subtracted, about 1e-15) is not refused, on bars or on Line Graphs, and
+   draws a meaningless number (0.5 with a spread of 5.4e14); the place is `_apply_axis` and `_scale_pt`, for both together.
    `test_nanowell_page_app.py::test_group_by_and_colour_by_are_one_setting_on_the_page_and_the_plotting_band` fails now and then with and without T1 (a legend label wraps); make it steady.
 6. Delete this file in the pull request that closes the last row, and say so in its description.

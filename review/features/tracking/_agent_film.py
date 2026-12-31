@@ -119,8 +119,8 @@ def _shown(ctx, page: ap.AskedPage, film: _Film, params: TrackImages) -> dict:
     channel = params.channel or film._channel_name()
     names = {c.lower(): c for c in popup_channels(page)}
     channel = names[need(channel.lower(), list(names), "channel")]
-    for box, text in ((film._channel, channel), (film._source, params.stage.capitalize())):
-        box.setCurrentText(text)
+    film._channel.setCurrentIndex(film._channel.findData(channel))     # the list reads in capitals; its data is the name
+    film._source.setCurrentText(params.stage.capitalize())
     # The frames without their images first: which there are says which to read.
     film.wanted = set()
     film.set_track(params.track.well, params.track.track_id)

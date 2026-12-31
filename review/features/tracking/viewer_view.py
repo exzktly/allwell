@@ -51,6 +51,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.worker_bridge import run_off_thread
+from review.core.image_channel_combo import IMAGE_CHANNEL_TIP, fill_image_channels, image_channel
 from review.core.z_bar_view import ZBar, build_bar, sync_measured_entry, sync_phone_show
 from review.data.cell_crop import normalise, outline
 from review.data.volume_mask import is_volume
@@ -105,8 +106,8 @@ OPEN_3D_TIP = "Switch Segmentation to this frame's field, then open it in a wind
 _PLACE = control.card("Track viewer")
 # The viewer's own inputs are built by the one control builder (``build_control``); it keeps no page state, so they
 # are never bound (``bind`` is only the spec's required name) and the viewer reads and writes them directly.
-_CHANNEL = control.ControlSpec(id="tracking.viewer.channel", bind="viewer.channel", kind=control.CHOICE, label="Channel", place=_PLACE, options=[])
-_SOURCE = control.ControlSpec(id="tracking.viewer.source", bind="viewer.source", kind=control.CHOICE, label="Source", place=_PLACE, options=[])
+_CHANNEL = control.ControlSpec(id="tracking.viewer.channel", bind="viewer.channel", kind=control.CHOICE, label="Image channel", place=_PLACE, options=[])
+_SOURCE = control.ControlSpec(id="tracking.viewer.source", bind="viewer.source", kind=control.CHOICE, label="Image source", place=_PLACE, options=[])
 _LOW = control.ControlSpec(id="tracking.viewer.low", bind="viewer.low", kind=control.TEXT, label="Display minimum", place=_PLACE)
 _HIGH = control.ControlSpec(id="tracking.viewer.high", bind="viewer.high", kind=control.TEXT, label="Display maximum", place=_PLACE)
 SOURCES = ("Raw", "Corrected")
@@ -518,16 +519,17 @@ class TrackViewer(QWidget):
         self._facts.setProperty("textRole", "help")
         self._sections["facts"] = self._facts
 
-        # Channel and Source are two pairs in a flow, so that a sheet narrower than both (the unfolded Duo's, 374 px)
+        # Image channel and Image source are two pairs in a flow, so that a sheet narrower than both (the unfolded Duo's, 374 px)
         # puts the second pair on a second line instead of scrolling the whole sheet sideways.
         combos = QWidget(self)
         crow = FlowLayout(combos, 0, theme.Spacing.sm, theme.Spacing.xs)
-        channel_pair, channel_row = self._pair("Channel", combos)
+        channel_pair, channel_row = self._pair("Image channel", combos)
         self._channel, _ = build_control(_CHANNEL, channel_pair)
+        self._channel.setToolTip(IMAGE_CHANNEL_TIP)
         self._channel.currentIndexChanged.connect(self._on_choice)
         channel_row.addWidget(self._channel)
         crow.addWidget(channel_pair)
-        source_pair, source_row = self._pair("Source", combos)
+        source_pair, source_row = self._pair("Image source", combos)
         self._source, _ = build_control(_SOURCE, source_pair)
         for name in SOURCES:
             self._source.addItem(name, name)
@@ -1300,25 +1302,17 @@ class TrackViewer(QWidget):
     # ── channel, source and brightness ──────────────────────────────────────────────────────────────────────
 
     def _refresh_channels(self) -> None:
-        """The Channel list, keeping the choice made here when it is still offered and else the page's own."""
+        """The *Image channel* list, keeping the choice made here when it is still offered and else the page's own."""
         offered = popup_channels(self.ctx)
-        keep = self._channel.currentText()
-        if [self._channel.itemText(i) for i in range(self._channel.count())] == offered and keep:
+        keep = image_channel(self._channel)
+        if [self._channel.itemData(i) for i in range(self._channel.count())] == offered and keep:
             return
-
         want = keep if keep in offered else next(
-            (c for c in offered if c.lower() == chosen(self.ctx).channel.lower()), offered[0] if offered else "")
-        blocked = self._channel.blockSignals(True)
-        try:
-            self._channel.clear()
-            self._channel.addItems(offered)
-            if want:
-                self._channel.setCurrentText(want)
-        finally:
-            self._channel.blockSignals(blocked)
+            (c for c in offered if c.lower() == chosen(self.ctx).channel.lower()), "")
+        fill_image_channels(self._channel, offered, want)
 
     def _on_choice(self, *_args) -> None:
-        """Channel or Source changed: what was loading is abandoned and the track's frames are read again."""
+        """Image channel or Image source changed: what was loading is abandoned and the track's frames are read again."""
         if not self._frames:
             return
         self._bump()
@@ -1393,7 +1387,7 @@ class TrackViewer(QWidget):
     # ── loading ─────────────────────────────────────────────────────────────────────────────────────────────
 
     def _channel_name(self) -> str:
-        return self._channel.currentText()
+        return image_channel(self._channel)
 
     def _source_name(self) -> str:
         return str(self._source.currentData() or "Raw")

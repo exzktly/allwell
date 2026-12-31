@@ -48,6 +48,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from review.core.image_channel_combo import IMAGE_CHANNEL_TIP, fill_image_channels, image_channel
 from review.data.cell_crop import display_window, grey_with_outline, popup_channels, window_sentence
 from review.data.data_loading import get_rows
 from ui import theme
@@ -189,7 +190,7 @@ class _Picture(QLabel):
 
 
 class ScatterCellViewer(QWidget):
-    """The Detail tab's content: title, channel and source, the picture, its brightness, the ways on from the cell."""
+    """The Detail tab's content: title, image channel and source, the picture, its brightness, the ways on from the cell."""
 
     def __init__(self, parent, ctx) -> None:
         super().__init__(parent)
@@ -226,14 +227,15 @@ class ScatterCellViewer(QWidget):
         # The widgets are built in the order they are seen, which is the order Tab takes them.
         combos = QWidget(self)
         ctrl = FlowLayout(combos, 0, theme.Spacing.sm, theme.Spacing.xs)
-        channel_pair, channel_row = self._pair("Channel", combos)
+        channel_pair, channel_row = self._pair("Image channel", combos)
         self._channel_dropdown = QComboBox(channel_pair)
+        self._channel_dropdown.setToolTip(IMAGE_CHANNEL_TIP)
         self._channel_dropdown.currentIndexChanged.connect(self._display_current_image)
         # A long channel name gives way in a narrow inspector rather than holding the viewer wide.
         self._channel_dropdown.setMinimumWidth(theme.Metrics.num_field_w)
         channel_row.addWidget(self._channel_dropdown)
         ctrl.addWidget(channel_pair)
-        source_pair, source_row = self._pair("Source", combos)
+        source_pair, source_row = self._pair("Image source", combos)
         self._source_dropdown = QComboBox(source_pair)
         self._source_dropdown.addItem("Raw", "raw")
         self._source_dropdown.addItem("Corrected", "corrected")
@@ -442,15 +444,7 @@ class ScatterCellViewer(QWidget):
         if crops.problem:
             self._show_problem(crops.problem)
             return
-        current = self._channel_dropdown.currentText()
-        blocked = self._channel_dropdown.blockSignals(True)
-        try:
-            self._channel_dropdown.clear()
-            self._channel_dropdown.addItems(list(crops.crops))
-            if current in crops.crops:
-                self._channel_dropdown.setCurrentText(current)
-        finally:
-            self._channel_dropdown.blockSignals(blocked)
+        fill_image_channels(self._channel_dropdown, list(crops.crops), image_channel(self._channel_dropdown))
         if not crops.crops:
             reasons = [r.rstrip(".")[:1].lower() + r.rstrip(".")[1:] for r in crops.missing.values()]
             self._show_problem("No channel could be shown — " + "; ".join(reasons) + ".")
@@ -480,7 +474,7 @@ class ScatterCellViewer(QWidget):
 
     def _display_current_image(self, *_args) -> None:
         crops = self._crops
-        channel = self._channel_dropdown.currentText()
+        channel = image_channel(self._channel_dropdown)
         if crops is None or crops.problem or channel not in crops.crops:
             return
         crop = crops.crops[channel]
@@ -510,7 +504,7 @@ class ScatterCellViewer(QWidget):
 
     def _on_lut_typed(self) -> None:
         """A typed window becomes the channel's shared one."""
-        channel = self._channel_dropdown.currentText()
+        channel = image_channel(self._channel_dropdown)
         try:
             lo, hi = float(self._lut_min_edit.text()), float(self._lut_max_edit.text())
         except ValueError:
@@ -530,14 +524,14 @@ class ScatterCellViewer(QWidget):
     def _on_lut_dropped(self, lo: float, hi: float) -> None:
         """Letting go of a handle shares the window, exactly as typing it does."""
         self._preview_window = None
-        channel = self._channel_dropdown.currentText()
+        channel = image_channel(self._channel_dropdown)
         if channel and hi > lo:
             self.ctx.state.image_view.set_lut(channel, lo, hi)
         self._display_current_image()
 
     def _auto_lut(self) -> None:
         """Forget the channel's shared window; each crop stretches to itself."""
-        channel = self._channel_dropdown.currentText()
+        channel = image_channel(self._channel_dropdown)
         if channel:
             self.ctx.state.image_view.lut_by_channel.pop(channel.strip().lower(), None)
         self._display_current_image()

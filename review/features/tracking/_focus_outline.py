@@ -64,8 +64,8 @@ def add_outline(ax, box, *, half: float, width: float, mark_half: float, line: f
 
 
 class _Box(HandlerBase):
-    """Draws a legend's sample as a box, as one line: the theme pairing repaints a figure legend's lines (a patch would
-    be filled by ``set_color``), and a marker is drawn by a second artist that the pairing does not reach."""
+    """Draws a legend's sample as a box, as one line: the theme pairing repaints a figure legend's lines, and not its
+    patches, which ``set_color`` would also fill."""
 
     def create_artists(self, legend, orig_handle, xdescent, ydescent, width, height, fontsize, trans):
         left, low = -xdescent, -ydescent

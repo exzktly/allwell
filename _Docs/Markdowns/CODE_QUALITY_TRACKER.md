@@ -238,6 +238,7 @@ merged: it is absent from the integration branch.
 | A28 | Closing the window while a Datasets tool runs can abort the process | A25 | open | Read, not run: `ToolController.shutdown` waits 2 s, then logs that a crash may follow; the desk layout asks for no confirmation. |
 | A29 | Three remote defects the A11 review confirmed: several rsync sources on rsync 2.6.9, a Delete that does nothing, a `~user` folder | A11 | open | First: run with rsync 2.6.9, `box:a/1 box:a/2` prints the usage text and exits 1. Second: run for dotted keys (returns False, file unchanged), read for an inline table. Third: read only. |
 | A30 | A gating pass changes widgets from its worker thread | A27 | open | Confirmed by the A27 review: in one ordinary pass through the real `allwell.main`, the worker thread made 81 `setEnabled`, 156 `setProperty`, 84 `setToolTip`, 8 `update`, 2 `QLabel.setText`, 1 `setVisible` and 6 combo-box calls. No fault was seen in that run. |
+| A31 | A batched remote nanowell run writes a cutoff of 0 for the wrong channel | B1a | open | Confirmed by the B1a review on a real nanowell output, the same at `4ea2dfad6` and `9fcebd00b`: the batched run's local pass writes `{'nir': 0.0}` and warns that the archives gave no usable image pairs; a single-shot run says a nanowell run keeps no segmentation image and writes `{'phase': 0.0}`. |
 | B1a | `getattr` with a default on declared fields: `pipeline`, `process_microscopy.py`, `services`, `analyze` | A1, A5 | open |  |
 | B1b | `getattr` with a default on declared fields: `review` outside `features` | A2 | open |  |
 | B1c | `getattr` with a default on declared fields: `review/features` |  | review | PARTIAL. `getattr_with_default`: 3041 to 2452 app-wide, 1396 to 807 in `review/features` (589 converted). The 807 left, by reason: 612 untyped receiver, 55 computed name, 49 `ctx` may be `None`, 47 field not declared on the class, 31 `data` may be `None`, 9 feature slice (absent when its feature is disabled), 3 facade may be `None`, 1 not on `AppState`; they carry no per-site comment. A reviewer's sample of 30 untyped sites suggests about 490 of the 612 could be typed in a later round. Test stand-ins carry the fields the real classes declare, and `tests/_real_state.py` refuses a name a class does not declare. |
@@ -314,6 +315,7 @@ they depend on, or a row in the same files, is still being built.
 | 2 | `a-gating-2` | A27, then A28 | `review/features/home/cell_gating/controller.py`, `review/data/curation.py`; for A28 `datasets/core/tool_controller.py` and the close path in `allwell.py`; it starts when `a-gating` has merged |
 | 2 | `a29` | A29 | `services/remote_fetch_tracks.py`, `services/remote_config.py`, the Remotes dialogs; it starts when `a11` has merged |
 | 2 | `a30` | A30 | `review/features/home/cell_gating/controller.py`, `review/data/curation.py`, the callers of `invalidate_stats_cache`; it starts when `a-gating-2` has merged |
+| 2 | `a31` | A31 | `services/remote_process.py`; it starts when `b1a` has merged |
 | 2 | `a21` | A21, C23 | `widgets/plot_card.py` (`_dispatch_saved_png`), `review/features/saved_plots/controller.py`, `review/features/tracking/editor_header_compute.py`, `editor_tools_view.py`; it starts when `c-tools` has merged |
 | 2 | `a22` | A22 | `agent/protocol.py`, `analyze/agent_run.py`, the *Run on* lines of `analyze/tab.py`, `scripts/allwell_remote.py`, `scripts/ssh_command_line_probe.py`, the scheduler's "job closed" line; it starts when `a-remote` has merged |
 | 2 | `c24` | C24 | Test files only: `tests/test_stop_signals_are_declared_object.py`, `tests/test_a_failed_copy_is_typed.py`, `tests/test_agent_tool_defaults.py`, `tests/test_progress_events.py`, `tests/test_run_wells.py`; it starts when `c-tools` has merged |
@@ -406,7 +408,7 @@ gave 16,144 passed and 2 failed (this file's format, and a new helper with the n
 |---|---|---|---|---|
 | `a11` | `claude/quality-a11` `dd8d2d889` | A11, accepted on its second review; its follow-ups are item 4 of row A29 and item 11 of row C24 | none | running on the head, which holds the integration branch |
 | `a-curation` | `claude/quality-a-curation` | none | A26 and A20's reporting half: being built; A18: being reproduced, its change waits for the user | to be run on the accepted head |
-| `b1a` | `claude/quality-b1a` `9fcebd00b` | none | B1a: built, PARTIAL (159 calls converted), under its first review | to be run on the accepted head |
+| `b1a` | `claude/quality-b1a` | B1a (PARTIAL: 159 calls converted), accepted on its first review at `9fcebd00b` | none | to be run once `a11` has merged |
 | `d` | `claude/quality-d` | none | D1, D2: being built, taken out of `c-datasets` | to be run on the accepted head |
 
 ## Extra sessions
@@ -1198,6 +1200,33 @@ sorted or extended in place.
 controls show the state the pass left.
 
 **Done when** no worker thread in `review/` calls a widget, and the test fails if one of the calls is moved back.
+
+### A31 — the last threshold pass of a batched remote nanowell run
+
+**Where.** `services/remote_process.py::_auto_threshold_args_from_argv` builds the settings of the pass that runs on
+this computer after the last batch. It leaves out `nanowell_format`, so the pass does not know that it reads a nanowell
+run, and it skips what `nanowell_options_from_args` does (the nuclear token becomes the phase token, and the method is
+pinned).
+
+**What is wrong.** The pass opens every archive, warns that no threshold could be estimated, and writes a cutoff of 0
+for the form's nuclear channel. The same run in one shot says why no cutoff is estimated and writes the phase channel.
+Read, not run: when that nuclear channel is also one of the plate's fluorescence channels, a cutoff of 0 counts every
+cell with a positive intensity as ON.
+
+**Reproduce first**: the real function on a nanowell output with the arguments the form sends, against the single-shot
+pass, and then the case read above, up to the ON count that Review shows.
+
+**Change.** Build the settings with the pipeline's own parser (`run_options_from_argv`, with `no_auto_threshold` forced
+to `False`) instead of by hand, so that no flag can be left out. Look for other settings built by hand from an argument
+list.
+
+**Also here.** No test runs `run_local_auto_threshold` on the settings a batched run gives it. The comment that says
+"Read through `getattr`" at `services/remote_process.py` (~895) is corrected on batch `b1a`.
+
+**Test.** `run_local_auto_threshold` on a small well-plate output and on a small nanowell output: the same
+`thresh_frac_on` and the same log lines as the single-shot pass.
+
+**Done when** the two passes agree on both kinds of run.
 
 ### B1a, B1b, B1c — `getattr` with a default on objects whose fields are declared
 

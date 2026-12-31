@@ -1,4 +1,9 @@
-"""The ``subprocess`` keywords every process the agent half starts is started with.
+"""The ``subprocess`` keywords of the processes the agent half starts and leaves to run: the worker, a job, a run's
+window, the approval window and the server an installation starts again.
+
+A process the caller waits for is not detached, so that ending the caller ends it too; on Windows it only has its
+console window hidden (``installing.quietly``), and ``check.run`` kills its child's whole tree through
+``services.subprocess_kill``.
 
 Standard library only: the MCP server and its installer run before anything else is installed, and
 ``services.subprocess_kill``, which has the same pair, would import the whole of ``services`` with it.

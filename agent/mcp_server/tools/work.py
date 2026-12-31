@@ -156,7 +156,7 @@ def add(kit: Kit) -> None:
         gap: Annotated[str | None, Field(description=(
             "The time from dataset 1's last timepoint to dataset 2's first, like 24h, 90m or 1d 6h. Leave it out unless the "
             "person said it."))] = None,
-        in_place: AddInPlace = False, after_jobs: AfterJobs = [],
+        in_place: AddInPlace = protocol.PlanConcatenate.in_place, after_jobs: AfterJobs = [],
     ) -> Annotated[CallToolResult, Answer]:
         """Work out joining dataset 2 after dataset 1 in time: the same plate, imaged again later. Writes no dataset.
 
@@ -180,7 +180,7 @@ def add(kit: Kit) -> None:
             "Only for a dataset that is not analysed, when the answer asks for it: what each part of a file name is, like "
             "experiment:channel:well:fov:timepoint."))] = None,
         filename_separator: Annotated[str | None, Field(description="With filename_schema: what parts them. Left out: _")] = None,
-        in_place: CutInPlace = False, after_jobs: AfterJobs = [],
+        in_place: CutInPlace = protocol.PlanSubset.in_place, after_jobs: AfterJobs = [],
     ) -> Annotated[CallToolResult, Answer]:
         """Work out copying part of a dataset, by wells, timepoints, fields, channels or Z planes, into a new one. Writes no
         dataset.
@@ -292,7 +292,7 @@ def add(kit: Kit) -> None:
     @tool
     async def list_run_settings(
         path: DatasetFolder = None, after_job: AfterJob = None, settings: Analyse = RunSettings(), run_on: RunOn = None,
-        replace: Replace = False,
+        replace: Replace = protocol.ListRunSettings.replace,
         group: Annotated[str | None, Field(description="One group of settings, to get each one's value, default, choices, "
                                                        "range and help. Leave out to get every group's names.")] = None,
     ) -> Annotated[CallToolResult, Answer]:
@@ -307,8 +307,9 @@ def add(kit: Kit) -> None:
 
     @tool
     async def plan_run(path: DatasetFolder = None, after_job: AfterJob = None, settings: Analyse = RunSettings(),
-                       run_on: RunOn = None, replace: Replace = False,
-                       rerun_for_anchors: ForAnchors = False, keep_node: KeepNode = None) -> Annotated[CallToolResult, Answer]:
+                       run_on: RunOn = None, replace: Replace = protocol.PlanRun.replace,
+                       rerun_for_anchors: ForAnchors = protocol.PlanRun.rerun_for_anchors,
+                       keep_node: KeepNode = None) -> Annotated[CallToolResult, Answer]:
         """Work out what analysing a plate would do. Writes nothing in the dataset.
 
         The answer lists the wells, timepoints and channels found; every setting in force under "said",
@@ -327,7 +328,8 @@ def add(kit: Kit) -> None:
 
     async def ask_about_the_run(ctx: Context, plan_id: str, path: str | None, after_job: str | None,
                                 settings: RunSettings, run_on: str | None, replace: bool,
-                                rerun_for_anchors: bool = False, keep_node: bool | None = None) -> Elicit[RunApproval]:
+                                rerun_for_anchors: bool = protocol.StartRun.rerun_for_anchors,
+                                keep_node: bool | None = None) -> Elicit[RunApproval]:
         must_be_able_to_ask(ctx, "run it in All-Well themselves, on the Analyze page")
         plan = await ask_of_run("start_run", plan_id=plan_id, path=path, after_job=after_job, run_on=run_on,
                                 settings=settings.model_dump(), replace=replace, rerun_for_anchors=rerun_for_anchors, keep_node=keep_node,

@@ -45,7 +45,7 @@ States: `open`, `building`, `review`, `done` (with evidence), `held` (waits for 
 |---|---|---|---|---|---|
 | T0 | The Lineage list said "Of the focused track" with nothing focused, and went out of sight with the Data tab | `review/features/tracking/` | — | done | Commit `e364168`: `tests/test_tracking_lineage.py::test_the_row_stays_on_screen_while_the_track_viewer_has_the_inspector` and `::test_the_lineage_control_lists_the_lineages_and_shows_the_one_drawn` |
 | T1 | Detail is emptied by visiting another page while its thing is still picked | `inspector_service.py`, tracking `controller.py`, nanowell `tab_view.py`, `cell_viewer_view.py` | — | building | |
-| T2 | An empty Detail tab gives a wrong reason and no help | `inspector_service.py`, `band_fixed_actions.py`, `cell_inspector/controller.py`, `viewer_view.py`, and the tab builders of Tracking, Scatter Plot and Nanowells | T1 | review | |
+| T2 | An empty Detail tab gives a wrong reason and no help | `inspector_service.py`, `band_fixed_actions.py`, `cell_inspector/controller.py`, `viewer_view.py`, and the tab builders of Tracking, Scatter Plot and Nanowells | T1 | building | |
 | T3 | Nothing says that Data is about the whole figure and Detail about one thing | `widgets/inspector.py`, `inspector_service.py` | T2 | open | |
 | T4 | Scatter Plot's Detail is wider than the inspector and is cut off | `cell_viewer_view.py` | T1 | review | |
 | T5 | "Channel" means the measured channel in Data and the picture's in Detail | `cell_viewer_view.py`, `viewer_view.py` | T2, T4 | open | |
@@ -220,9 +220,10 @@ untrue on Tracking, Scatter Plot and Nanowells, where a click fills it, and Deta
 1. `inspector_service.set_detail_hint(leaf, text)`: a page declares what fills its Detail tab. Each feature calls it from the
    module that builds its page, so a build without the feature declares nothing. Use the page's name as `current_leaf`
    returns it. The texts:
-   - Tracking: `No track selected. Click a line, branch, cell or table row to see its images.`
-   - Scatter Plot: `No cell selected. Click a point to see its cell.`
-   - Nanowells: `No nanowell selected. Click one on the array to see its cells.`
+   - Tracking: `No track selected. Click a line, branch, point, cell or table row to see its images.`
+   - Scatter Plot: `Click a point to see its cell.` (a cell focused on another page can be ringed here, so it does not say none is selected)
+   - Nanowells: `No nanowell selected. Click one on Distribution, Array or Extremes to see its cells.`
+   A hint is offered only while the page draws something that can be clicked.
 2. On a page with a hint and nothing picked, Detail is enabled and shows the hint: a word-wrapped `QLabel` with
    `textRole` = `help`, made by the service. `clear_detail` puts it back.
 3. The hint is not a pick. Add `picked_detail(ctx)`, which returns the Detail widget or `None` when that is the hint, and use it
@@ -465,7 +466,8 @@ whole-volume runs have a cell inspector (`can_inspect` in `review/features/cell_
    empty background, changing field, timepoint or well clears it. On a whole-volume run nothing changes.
 3. *Show in Segmentation* is not offered there, since the user is already on it.
 4. Declare the hint (T2) for Segmentation: `No cell selected. Click a cell to see it here.` On a whole-volume run use the text that matches how its inspector is opened
-   (a right-click: `inspect_on_right_click` in `_navigate.py`).
+   (a right-click: `inspect_on_right_click` in `_navigate.py`). Do the same for Cell Browser, whose *Inspect cell* fills Detail on a whole-volume run
+   while its greyed tooltip says nothing opens there.
 5. Reading the cell's images stays off the UI thread, as the class already does it.
 
 **Done when.** A real mouse click on the picture fills Detail with that nucleus, a second click on another replaces it, a slow load that finishes after the second click is

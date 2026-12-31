@@ -386,9 +386,10 @@ passed, 48 skipped and 1 failed: an exemption in `tests/test_track_feature_remov
 | Batch | Branch and head | Rows accepted by review | Rows not yet accepted | Whole selection on the head |
 |---|---|---|---|---|
 | `a-review` | `claude/quality-a-review-r5` `c7f05a2e2` | A2, A8, A10 | A19 (a refused save was said in the log only) and A23 are fixed and in review | to be run on the accepted head |
-| `a17` | `claude/quality-a17-r3` `d33878aa6` | none | A17: the image fix is confirmed; the folder-wide key is replaced by a field in each well's own record, in review | to be run on the accepted head |
+| `a17` | `claude/quality-a17-r3` `bdfe1291d` | A17, accepted after three rejections | none | queued on the head |
 | `a12` | `claude/quality-a12` `699ec0d55` | A12, accepted at `1323e3e59` after one rejection; the head adds the reviewer's wording | none | running on the head |
 | `a11` | `claude/quality-a11` | none | A11: being built | to be run on the accepted head |
+| `a21` | `claude/quality-a21` | none | A21, C23: being built | to be run on the accepted head |
 
 ## Extra sessions
 

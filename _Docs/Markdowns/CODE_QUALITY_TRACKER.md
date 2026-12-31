@@ -395,7 +395,8 @@ passed, 48 skipped and 4 failed (one a time limit, one a word, two tests that th
 | Batch | Branch and head | Rows accepted by review | Rows not yet accepted | Whole selection on the head |
 |---|---|---|---|---|
 | `a11` | `claude/quality-a11` | none | A11: being built | to be run on the accepted head |
-| `a21` | `claude/quality-a21` `177d23907` | none | A21 (a full-app test's stub still returns a string) and C23 (its list of remaining sites is incomplete, a corrupt queue file is untested); fix queued | to be run on the accepted head |
+| `a21` | `claude/quality-a21` `d94e15326` | A21, C23, accepted on their second review; two test gaps it named are items 9 and 10 of row C24 | none | to be run once `a-gating`, which it is merged on top of, has finished |
+| `b1a` | `claude/quality-b1a` | none | B1a: being built | to be run on the accepted head |
 | `a-gating` | `claude/quality-a-gating` `4efc95930` | A24, A25, accepted on their first review at `10c231bf8`; its follow-ups are rows A27 and A28 | none | running on the head, which holds the integration branch |
 
 ## Extra sessions
@@ -1630,7 +1631,14 @@ Each item is a mutation or an evasion a reviewer saw survive. Close each with a 
    `test_the_saved_gates_are_applied_before_the_open_is_answered`, whose last assertion meets an extra `metrics` key in
    the nanowells reply. Run both on `origin/main` first, say what each is meant to hold, and fix the side that is wrong.
 
-**Done when** each of the eight has a test (or, for 7, a true sentence; for 8, a passing one for the right reason) and the Evidence names the mutation each
+9. `test_a_refused_redo_is_said_and_leaves_the_save_chip_as_it_was` (`tests/test_tracking_editor_header.py`) starts from
+   a neutral chip, so clearing `_refused` on a refused Redo passes. Refuse an edit before that Redo.
+10. `review/features/nanowell/identity_compute.py` (~723) shows a check as skipped only when the pipeline's reason
+   contains "fewer than two" (`pipeline/nanowell_identity.py`, ~793). Rewording that reason turns the row into a warning
+   and kills no test. Run the pipeline's own reason through `_tiles_check` in a test. The match itself stays, because
+   existing datasets store the text.
+
+**Done when** each of the ten has a test (or, for 7, a true sentence; for 8, a passing one for the right reason) and the Evidence names the mutation each
 test was seen to fail under.
 
 ### C25 — widgets that keep themselves alive

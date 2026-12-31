@@ -643,7 +643,7 @@ def test_the_flag_clears_when_the_probe_answers(qtbot, monkeypatch):
     assert ard.probe_ssh_async(owner, "hpc", "", lambda *a: None) is True
 
 
-def test_a_refused_probe_takes_nothing_from_the_widget():
+def test_a_refused_probe_takes_nothing_from_the_widget(qapp):
     """The refusal must not claim a control it did not start a probe for.
 
     Each handler disabled its button and set its label *before* calling

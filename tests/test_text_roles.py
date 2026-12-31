@@ -58,7 +58,7 @@ def test_a_number_is_set_in_the_monospace_face(sheet):
     assert label.font().family() == sheet.Typography.family_mono
 
 
-def test_help_wraps():
+def test_help_wraps(qapp):
     assert tr.help_text("A sentence that explains.").wordWrap()
 
 

@@ -99,7 +99,7 @@ def test_paint_event_requests_relayout_when_the_hint_changes(qapp):
         assert mock_update.called
 
 
-def test_painted_text_falls_back_to_the_bare_label_with_no_current_text():
+def test_painted_text_falls_back_to_the_bare_label_with_no_current_text(qapp):
     """Before a caller populates the combo (or an empty dataset leaves it
     with none), currentText() is "" — the box must still read "Timepoint",
     not collapse to a blank sliver now that its width tracks painted content
@@ -111,7 +111,7 @@ def test_painted_text_falls_back_to_the_bare_label_with_no_current_text():
     assert combo.sizeHint().width() > 0
 
 
-def test_painted_text_is_empty_for_an_unlabeled_empty_combo():
+def test_painted_text_is_empty_for_an_unlabeled_empty_combo(qapp):
     combo = LabeledComboBox("")
     assert combo._painted_text() == ""
 

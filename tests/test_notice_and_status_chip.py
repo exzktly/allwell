@@ -79,7 +79,7 @@ def test_a_notice_has_at_most_one_button_and_closes_with_a_symbol(qtbot, sheet):
     host.close()
 
 
-def test_an_unknown_severity_is_refused():
+def test_an_unknown_severity_is_refused(qapp):
     with pytest.raises(ValueError, match="not a severity"):
         Notice("x", severity="warning")
 

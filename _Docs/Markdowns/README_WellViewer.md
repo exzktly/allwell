@@ -6872,7 +6872,7 @@ cells it kept.
   and **Auto** goes back to stretching each cell to itself. The panel fits the
   inspector at any width: the picture is drawn at the width it is given (no
   taller than 300 pixels), and the controls wrap onto further lines rather than
-  being cut off; the line under the image says which
+  being cut off (a button below them that has no room on its line is in that line's **⋯** menu); the line under the image says which
   one you are looking at. A cell that cannot be shown says why where the image
   would be (no segmentation mask for the field, the nucleus is not in it, or
   the plot is out of date and needs redrawing).

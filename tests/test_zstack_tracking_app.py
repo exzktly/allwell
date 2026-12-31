@@ -95,7 +95,9 @@ def test_show_track_from_scatter_opens_the_volume_film_on_its_measured_plane_and
     open_scatter_cell_viewer(ctx, "A01", "", "1", int(rows.index.get_loc(hit.index[0])))
     scatter_viewer = ctx.runtime.scatter.cell_viewer
     qtbot.waitUntil(lambda: scatter_viewer._img_label.text() != "Loading…", timeout=10000)
-    assert scatter_viewer._show_track_btn.isVisibleTo(scatter_viewer)
+    # Offered: on the row, or in its ⋯ menu where the inspector is too narrow for both buttons on one line.
+    btn = scatter_viewer._show_track_btn
+    assert btn.isVisibleTo(scatter_viewer) or btn in scatter_viewer._jump_row.hidden_items()
     scatter_viewer._show_track_btn.click()
     _until(qtbot, lambda: ctx.widgets.get_or_none("_tr_viewer") is not None
            and ctx.widgets.get("_tr_viewer").focused_track() == ("A01", 1), "Show track did not land on track 1 of A01")

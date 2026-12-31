@@ -541,3 +541,19 @@ def test_on_a_phone_the_viewer_fits_the_controls_sheet_and_the_desk_again(held, 
     assert viewer._lut_min_edit.maximumWidth() == theme.desk_ceiling(theme.Metrics.num_field_w)
     assert not _outside(viewer), _outside(viewer)
     _picture_fits(viewer)
+
+
+def test_a_jump_button_the_narrow_inspector_has_no_room_for_is_in_the_rows_menu(page, qapp):
+    """Show track is offered by the page: where it does not fit beside Show in Segmentation it goes into the row's ⋯,
+    where it can still be pressed, and it comes back to the line when there is room."""
+    from PySide6.QtWidgets import QPushButton
+
+    _ctx, viewer, set_width = page
+    other = QPushButton("A second jump button that is too long for this line")
+    viewer._jump_row.add(other)
+    set_width(280)
+    assert viewer._jump_row.hidden_items() == [other]
+    assert viewer._show_in_seg_btn.isVisibleTo(viewer) and viewer._jump_row.more.isVisibleTo(viewer)
+    assert not _outside(viewer), _outside(viewer)
+    set_width(640)
+    assert viewer._jump_row.hidden_items() == [] and other.isVisibleTo(viewer)

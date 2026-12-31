@@ -80,7 +80,7 @@ def read_pipeline_info(
 
     try:
         data = json.loads(info_path.read_text())
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, ValueError) as exc:
         logger.warning("Could not read pipeline_info.json (%s): %s — using legacy regex", info_path, exc)
         return None, [], set(), {}
     if not isinstance(data, dict):

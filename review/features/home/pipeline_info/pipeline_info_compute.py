@@ -25,7 +25,7 @@ def raw_pipeline_info(ctx) -> dict:
                     data = json.loads(cand.read_text())
                     if isinstance(data, dict):
                         return data
-            except (OSError, json.JSONDecodeError):
+            except (OSError, ValueError):
                 pass
     return dict(getattr(ds, "pipeline_info", {}) or {}) if ds is not None else {}
 

@@ -174,7 +174,7 @@ def _absorb_legacy_sidecar(ctx) -> dict | None:
         return None
     try:
         inner = (json.loads(legacy.read_text()) or {}).get("qc_params")
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, ValueError) as exc:
         _logger.warning("Legacy %s unreadable during migration: %s", legacy, exc)
         return None
     if not isinstance(inner, dict):

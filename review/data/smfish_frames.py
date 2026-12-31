@@ -57,7 +57,7 @@ def saved_thresholds(out_dir: Path) -> dict[str, float]:
         return {}
     try:
         data = json.loads(info_path.read_text())
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, ValueError) as exc:
         logger.warning("Could not read %s: %s", info_path, exc)
         return {}
     block = data.get(SMFISH_THRESHOLDS_KEY) if isinstance(data, dict) else None

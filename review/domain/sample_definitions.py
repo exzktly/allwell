@@ -230,7 +230,7 @@ def read_sample_definitions(out_dir: Path) -> dict[str, Any] | None:
         return None
     try:
         data = json.loads(info_path.read_text())
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, ValueError) as exc:
         _logger.warning("Could not read %s: %s", info_path, exc)
         return None
     if not isinstance(data, dict):

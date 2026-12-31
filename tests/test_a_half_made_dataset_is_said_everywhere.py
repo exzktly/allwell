@@ -118,7 +118,7 @@ def test_a_load_ends_with_it(tmp_path, monkeypatch):
     from review.core import idle_memory
     from review.core import load_controller as loads
 
-    for other in ("_report_incomplete_wells", "_report_unusable_fov_labels", "_report_persistence_doc_state"):
+    for other in ("_report_incomplete_wells", "_report_unusable_fov_labels"):
         monkeypatch.setattr(loads, other, lambda _ctx: None)
     monkeypatch.setattr(idle_memory, "install", lambda _ctx: None)
     said = []

@@ -16,6 +16,7 @@ import logging
 import time
 from contextlib import contextmanager
 from pathlib import Path
+from typing import NamedTuple
 
 from PySide6.QtWidgets import QMessageBox
 from domain.unfinished_dataset import unfinished_note
@@ -34,7 +35,8 @@ from review.data.curation import apply_curation_to_cache
 from review.data.field_exclusions import apply_field_exclusions_to_cache
 from review.domain.dataset_name import dataset_display_name
 from review.domain.gating_state import CUTOFF_BANKS
-from review.persistence.view_state import report_restore_gaps, restore_gap_text
+from review.persistence import _doc
+from review.persistence.view_state import say_gaps
 
 
 # ── "Opening dataset…" responsiveness guard ─────────────────────────────────
@@ -405,6 +407,7 @@ def _reset_curation_state(ctx) -> None:
     ``DatasetState.begin_load`` and :func:`_reset_gating_state`.
     """
     ctx.state.qc.params = None
+    ctx.state.qc.focus_cut_reset_from = None
     saved = ctx.state.cell_sets
     saved.sets, saved.stale, saved.exclude = [], {}, None
     saved.highlight = saved.missing_highlight = saved.browsing = None
@@ -470,47 +473,58 @@ def _report_incomplete_wells(ctx) -> None:
         logging.getLogger("review").warning(
             "%s. Wells: %s", msg, "; ".join(f"{w}: {_unaddressed(w)}" for w in unaddressed[:6]))
         messages.append(msg)
-    # One toast holding every line: toasts are placed bottom-right without stacking, so two would cover each other.
+    # One toast holding both lines, as the load's other toasts join it (``NotificationService.one_toast``).
     ctx.notify.toast("\n".join(messages), kind="warn", msec=9000)
     ctx.notify.set_status("; ".join(messages) + (" — see the log." if incomplete else ""))
 
 
-def _report_persistence_doc_state(ctx) -> None:
-    """Say out loud when this dataset's saved state could not be read.
+class _Gap(NamedTuple):
+    """One thing the dataset has saved that this load did not bring back, and the wells it is missing for when it came
+    back for the others."""
 
-    Two ways ``persistence.json`` fails to come back, and both of them leave
-    Review looking exactly like a plate nobody has ever configured: every
-    ratio, layout, group, note, curation mark and QC parameter simply absent.
-    Silence there is the worst possible answer, because the natural next move
-    is to define all of it again — and the writes that follow either go into a
-    file the app has already decided not to touch, or over the top of the one
-    copy of the work.
+    what: str
+    wells: tuple[str, ...] = ()
 
-    - *degraded*: the file did not parse. ``_doc.write`` sets it aside as
-      ``persistence.unreadable-N.json`` on the next save rather than
-      overwriting it, so the work is recoverable by hand.
-    - *foreign*: the file carries another build's ``schema_version``. It is
-      perfectly legible, just not by this build, so it is left exactly where it
-      is and this session writes nothing to it — an edit made now is lost when
-      the window closes.
+    def text(self, shown: int | None) -> str:
+        """In words, naming at most *shown* wells (``None``: every one)."""
+        if not self.wells:
+            return self.what
+        more = "…" if shown is not None and len(self.wells) > shown else ""
+        return f"{self.what} for {', '.join(self.wells[:shown])}{more}"
 
-    Said once per load, in the status line, a toast and the log, the same way
-    an incomplete run is announced.
+
+def _load_gap_text(gaps: list[_Gap], *, shown: int | None = 6) -> str:
+    """The one line that says what a load did not bring back; ``""`` when nothing is missing."""
+    if not gaps:
+        return ""
+    return f"Loaded with {len(gaps)} item(s) missing: {'; '.join(gap.text(shown) for gap in gaps)}"
+
+
+#: What ``persistence.json`` holds, as the load's report names it.
+_IN_THE_DOC = ("field exclusions, triage decisions, QC thresholds, crop region, ratios, plot groups, layouts and the "
+               "saved view")
+
+
+def _persistence_doc_gaps(ctx) -> list[_Gap]:
+    """``persistence.json`` as one missing item, when none of it can be read.
+
+    Its sections then all look absent to their loaders, exactly like a plate nobody has ever configured, and the natural
+    next move is to define all of it again. *Degraded*: the file cannot be parsed, and ``_doc.write`` sets it aside on
+    the next save. *Foreign*: another build's ``schema_version``, so this session writes nothing to it and an edit made
+    now is lost when the window closes.
+
+    Asked before any section is loaded: a loader that writes (absorbing a legacy ``qc_params.json``) sets the
+    unreadable file aside and clears the flag.
     """
+    _doc.read(ctx.state)
     ds = ctx.state.dataset
-    if getattr(ds, "persistence_doc_foreign", False):
-        msg = ("This dataset's saved state was written by a different version "
-               "of All-Well — it is being left untouched, so changes made now "
-               "will not be saved")
-    elif getattr(ds, "persistence_doc_degraded", False):
-        msg = ("This dataset's saved state could not be read — Review has "
-               "started from defaults, and the unreadable file will be kept "
-               "beside the new one")
-    else:
-        return
-    logging.getLogger("review").warning("%s.", msg)
-    ctx.notify.set_status(msg + " — see the log.")
-    ctx.notify.toast(msg, kind="warn", msec=12000)
+    if ds.persistence_doc_foreign:
+        return [_Gap(f"everything in persistence.json ({_IN_THE_DOC}), which was written by a different version of "
+                     "All-Well and is left untouched, so changes to these made now will not be saved")]
+    if ds.persistence_doc_degraded:
+        return [_Gap(f"everything in persistence.json ({_IN_THE_DOC}), which could not be read and will be kept beside "
+                     "a new one")]
+    return []
 
 
 def _report_unfinished_dataset(ctx) -> None:
@@ -629,6 +643,7 @@ def _load_directory_held(ctx, d: Path, label=None) -> None:
     # An export running on its worker thread stops, and has reported, before any of the outgoing dataset's state is
     # touched: it must not commit, or file Saved Plots records, for a dataset that is no longer the open one.
     stop_runtime_callable(ctx.runtime, "batch_export", "stop_run")
+    _stop_the_outgoing_gating_pass(ctx)
     # Save the outgoing dataset's state before swapping data dirs, so reopening
     # it later restores what the user left — and so that no debounced write is
     # still queued when the data directory changes underneath it. A pending
@@ -734,11 +749,14 @@ def _load_directory_held(ctx, d: Path, label=None) -> None:
         # the CSV count is finished while much of the work is still ahead. Each
         # phase names itself, and counts the wells it reads from disk.
         from review.core.load_progress import LoadProgress
-        with LoadProgress(ctx, n) as progress:
-            display, gating_started, gaps = _restore_loaded_dataset(ctx, app, d, label, progress)
-        _say_loaded(ctx, app, n, display, gating_started)
-        # After the load's last status line, which would otherwise replace it.
-        report_restore_gaps(ctx, gaps)
+        # Everything the load has to say in a toast goes in one: two would cover each other.
+        with ctx.notify.one_toast():
+            with LoadProgress(ctx, n) as progress:
+                display, gating_started, gaps = _restore_loaded_dataset(ctx, app, d, label, progress)
+            _say_loaded(ctx, app, n, display, gating_started)
+            if gaps:
+                # After the load's last status line, which would otherwise replace it.
+                say_gaps(ctx, _load_gap_text(gaps), logged=_load_gap_text(gaps, shown=None))
     except Exception:
         # The status line must not go on naming a phase that will never end.
         logging.getLogger("review").exception("Loading %s failed", d)
@@ -747,29 +765,49 @@ def _load_directory_held(ctx, d: Path, label=None) -> None:
         raise
 
 
+def _stop_the_outgoing_gating_pass(ctx) -> None:
+    """Cancel the pass of the dataset being closed, before anything it reads or writes is the new one's.
+
+    It names the wells it was started on and reads each frame, and records its gates, through the live state: left
+    running, it would gate the arriving dataset's wells by the closed one's gates. Its queued signals are dropped too
+    (``cell_gating.controller._while_in_charge``), so its status lines do not replace this load's."""
+    worker = ctx.runtime.cell_gating.worker
+    if worker is not None:
+        worker.cancel()
+        worker.wait(50)          # a courtesy to the thread; the flag is what stops it
+
+
 @contextmanager
-def _saved_layer(name: str, unread: list[str]):
+def _saved_layer(name: str, unread: list[_Gap]):
     """Keep one saved layer's failure from costing the others, and record that it did not come back."""
     try:
         yield
     except Exception:
-        unread.append(name)
+        unread.append(_Gap(name))
         logging.getLogger("review").warning("loading %s failed", name, exc_info=True)
 
 
-def _read_layer(persistence, domain: str, name: str, unread: list[str]) -> None:
-    """Load *domain*; record *name* when what is saved for it is there and cannot be read (its loader says ``False``)."""
-    if persistence.load(domain) is False:
-        unread.append(name)
+def _read_layer(persistence, domain: str, name: str, unread: list[_Gap]) -> None:
+    """Load *domain*; record *name* when what is saved for it is there and cannot be read (its loader says ``False``), or
+    the part of it that cannot (its loader names it)."""
+    said = persistence.load(domain)
+    if said is False or isinstance(said, str):
+        unread.append(_Gap(said or name))
 
 
-def _load_curation_layers(ctx, app) -> list[str]:
+def _note_wells(name: str, failed: list[str] | None, unread: list[_Gap]) -> None:
+    """Record the wells a layer could not be applied to."""
+    if failed:
+        unread.append(_Gap(name, tuple(sorted(map(str, failed)))))
+
+
+def _load_curation_layers(ctx, app) -> list[_Gap]:
     """Hydrate every saved layer that decides which cells are counted, each on its own.
 
     Returns what did not come back: the layers that could not be read or applied, and the wells a layer could not be
     applied to.
     """
-    unread: list[str] = []
+    unread: list[_Gap] = []
     # Per-cell Segmentation-tab overrides (cell_overrides.json), projected onto row['Included'] before any controller
     # queries cached rows, so all downstream stats honour user curation. Safe no-op when no patch file exists.
     with _saved_layer("cell overrides", unread):
@@ -784,40 +822,39 @@ def _load_curation_layers(ctx, app) -> list[str]:
     # controller reads a row. The projector re-runs on every frame ``get_rows`` loads later.
     with _saved_layer("field exclusions", unread):
         _read_layer(app._persistence, "field_exclusions", "field exclusions", unread)
-        failed = apply_field_exclusions_to_cache(ctx)
-        if failed:
-            unread.append(f"field exclusions for {', '.join(failed)}")
+        _note_wells("field exclusions", apply_field_exclusions_to_cache(ctx), unread)
     with _saved_layer("triage decisions", unread):
         _read_layer(app._persistence, "triage_decisions", "triage decisions", unread)
     # QC-layer thresholds (qc_params.json, else seeded from pipeline_info), with the QC_Pass verdict projected onto any
     # already-cached rows. Safe no-op when neither file exists.
     with _saved_layer("QC thresholds", unread):
         _read_layer(app._persistence, "qc_params", "QC thresholds", unread)
-        # recompute_qc_all (not bare apply_qc_to_cache): project QC_Pass AND invalidate the stats/aggregation cache +
-        # bump override_version, so the post-load redraw reflects the just-hydrated thresholds. Bare apply only writes
-        # the column, leaving any cache built earlier in the load sequence stale.
-        ctx.features.call("qc.recompute_all", ctx)
+        # Both halves of recompute_qc_all (not bare apply_qc_to_cache): project QC_Pass AND invalidate the
+        # stats/aggregation cache + bump override_version, so the post-load redraw reflects the just-hydrated thresholds.
+        # Bare apply only writes the column, leaving any cache built earlier in the load sequence stale. The second half
+        # is told of no failed well: this load's own report names them.
+        failed = ctx.features.query("qc.reproject_verdicts", ctx, default=[])
+        ctx.features.call("qc.finish_recompute", ctx, [])
+        _note_wells("QC thresholds", failed, unread)
     # Sync the Cell Gating QC gate row if it has been built.
     with swallow("refresh the QC gate widgets"):
         ctx.features.call("qc.refresh_gate_widgets", app)
     # The crop region and the frames it is scoped to (persistence.json::crop_region), with Crop_Pass projected onto
     # any already-cached rows. Safe no-op when unset.
     with _saved_layer("crop region", unread):
-        if app._persistence.load("crop_region") is False:
-            # A region that was read with an unreadable scope is in force, on every frame: only the scope is missing.
-            unread.append("crop region" if ctx.state.dataset.crop_region is None else "crop frame scope")
-        failed = ctx.features.query("crop.project_cache", ctx, default=[])
-        if failed:
-            unread.append(f"crop region for {', '.join(failed)}")
+        _read_layer(app._persistence, "crop_region", "crop region", unread)
+        _note_wells("crop region", ctx.features.query("crop.project_cache", ctx, default=[]), unread)
     return unread
 
 
-def _restore_loaded_dataset(ctx, app, d: Path, label, progress) -> tuple[str, bool, list[str]]:
+def _restore_loaded_dataset(ctx, app, d: Path, label, progress) -> tuple[str, bool, list[_Gap]]:
     """Everything a load does once its wells are open, each phase named on *progress*.
 
-    Returns the dataset's display name, whether a gating pass was started, and the saved settings that did not come back.
+    Returns the dataset's display name, whether a gating pass was started, and what the dataset has saved that did not
+    come back.
     """
     progress.phase("Restoring saved analysis")
+    gaps = _persistence_doc_gaps(ctx)
     app._rebuild_all_timepoints_cache()
     app._rebuild_all_fovs_cache()
     build_tok_to_label(ctx)
@@ -950,7 +987,7 @@ def _restore_loaded_dataset(ctx, app, d: Path, label, progress) -> tuple[str, bo
     # pipeline_info.json. Running the worker once here (rather than from
     # _recalculate_threshold, which fires on every channel/metric switch)
     # keeps Included flags consistent with the loaded thresholds.
-    gaps = view_gaps + unread
+    gaps += [_Gap(name) for name in view_gaps] + unread
     gating_started = _kick_off_gating_owing(ctx, gaps)
     # Re-sync the smFISH tab so its cached well→zip map, channel list, and
     # extractor reflect the freshly loaded dataset. Without this, a dataset
@@ -1035,9 +1072,6 @@ def _say_loaded(ctx, app, n: int, display: str, gating_started: bool) -> None:
                     + (" — applying cell gating…" if still_gating else ""))
     _report_incomplete_wells(ctx)
     _report_unusable_fov_labels(ctx)
-    # After the hydrators, because the flags are set by the first ``_doc.read``
-    # and the loads above are what trigger it.
-    _report_persistence_doc_state(ctx)
     _report_unfinished_dataset(ctx)
     # The caches this load filled are given back if the app then sits in the
     # background (review/core/idle_memory.py).
@@ -1078,14 +1112,14 @@ def _open_wells(ctx, app, csvs) -> None:
         _opening_set_phase(ctx, f"Loading {i}/{n}: {p.name}", value=i)
 
 
-def _kick_off_gating_owing(ctx, gaps: list[str]) -> bool:
+def _kick_off_gating_owing(ctx, gaps: list[_Gap]) -> bool:
     """Start the load's gating pass, leaving it the message about *gaps* to post when it ends.
 
     The pass writes its own status lines over the load's. The message is left before the pass starts, because a short
     one can end while the load is still going, and is taken back when no pass was started.
     """
     cg = ctx.state.cell_gating
-    cg.load_notice = restore_gap_text(gaps) or None
+    cg.load_notice = _load_gap_text(gaps) or None
     before = getattr(getattr(getattr(ctx, "runtime", None), "cell_gating", None), "worker", None)
     started = _kick_off_gating_after_load(ctx)
     if getattr(getattr(getattr(ctx, "runtime", None), "cell_gating", None), "worker", None) is before:

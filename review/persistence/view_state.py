@@ -786,13 +786,6 @@ def _report_unless_arriving(ctx, failed: list[str], arriving: bool) -> None:
         report_restore_gaps(ctx, failed)
 
 
-def restore_gap_text(failed: list[str]) -> str:
-    """The one line that says which saved settings did not come back; ``""`` when all did."""
-    if not failed:
-        return ""
-    return f"Restored with {len(failed)} setting(s) missing: {', '.join(failed)}"
-
-
 def report_restore_gaps(ctx, failed: list[str]) -> None:
     """Say on the status line, in a toast and in the app log what did not come back.
 
@@ -803,8 +796,13 @@ def report_restore_gaps(ctx, failed: list[str]) -> None:
     """
     if not failed:
         return
-    msg = restore_gap_text(failed)
-    _logger.warning("%s.", msg)
+    msg = f"Restored with {len(failed)} setting(s) missing: {', '.join(failed)}"
+    say_gaps(ctx, msg, logged=msg)
+
+
+def say_gaps(ctx, msg: str, *, logged: str) -> None:
+    """Show *msg* on the status line and in a toast, and write *logged*, which may be longer, to the app log."""
+    _logger.warning("%s.", logged)
     with swallow("view_state: reporting restore gaps"):
         ctx.notify.set_status(msg)
         # About the dataset, not the tab on screen: a tab change must not clear it.

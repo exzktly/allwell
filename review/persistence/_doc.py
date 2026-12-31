@@ -66,9 +66,10 @@ def read(state) -> dict:
         return {}
     if p.exists():
         try:
-            with open(p, "r", encoding="utf-8") as fh:
+            # ``utf-8-sig``: an editor that saves a byte-order mark has not damaged the file.
+            with open(p, "r", encoding="utf-8-sig") as fh:
                 doc = json.load(fh)
-        except (OSError, json.JSONDecodeError) as exc:
+        except (OSError, ValueError) as exc:
             _logger.warning("Failed to read %s: %s", p, exc)
             doc = {}
             state.dataset.persistence_doc_degraded = True
@@ -226,7 +227,7 @@ def _migrate_from_legacy(persistence_path: Path) -> dict:
         try:
             with open(legacy, "r", encoding="utf-8") as fh:
                 doc[section] = json.load(fh)
-        except (OSError, json.JSONDecodeError) as exc:
+        except (OSError, ValueError) as exc:
             _logger.warning("Skipping legacy %s during migration: %s", legacy, exc)
             continue
         migrated.append(legacy)

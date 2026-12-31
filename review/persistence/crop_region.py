@@ -91,8 +91,9 @@ def _load_scope(ctx, scope) -> bool:
     return readable
 
 
-def load_from_data_dir(ctx) -> bool:
-    """Hydrate the crop. ``False`` when the saved region, or its frame scope, is there and cannot be read."""
+def load_from_data_dir(ctx) -> bool | str:
+    """Hydrate the crop. ``False`` when the saved region is there and cannot be read; the name of its scope when only
+    that cannot, and the region is in force on every frame."""
     if not ctx.state.dataset.data_dir:
         return True
     data = _doc.get_section(ctx, _SECTION)
@@ -110,7 +111,7 @@ def load_from_data_dir(ctx) -> bool:
         except (TypeError, ValueError):
             _logger.warning("Ignoring malformed crop_region section: %r", data)
             return False
-        return _load_scope(ctx, scope)
+        return _load_scope(ctx, scope) or "crop frame scope"
     if data is not None:
         _logger.warning("Ignoring malformed crop_region section: %r", data)
         return False

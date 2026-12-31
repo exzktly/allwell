@@ -3640,6 +3640,13 @@ an image-using tab is opened. `pipeline_info.json` is re-read on every open, so
 the viewer always tracks the schema + channel tokens the dataset was built with
 — if you re-run the pipeline with different tokens, just re-open the folder.
 
+### When part of a dataset's saved state cannot be read
+
+A dataset opens even when a file of saved work beside it is damaged. The status line and a notice then say what
+did not come back, for example *Loaded with 2 item(s) missing: saved cells; field exclusions for A01, B02*, and
+the log lists every well when there are more than six. Until you put it right, the plots are drawn without what
+is named, so cells you had excluded may be counted again.
+
 ### Opening a plate larger than memory
 
 Review keeps the measurement rows of the wells it is using in memory, up to a

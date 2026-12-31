@@ -148,7 +148,7 @@ def read_block(data_dir) -> dict | None:
         return None
     try:
         data = json.loads(info_path.read_text())
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, ValueError) as exc:
         _logger.warning("Could not read %s for the variables block: %s",
                         info_path, exc)
         return None

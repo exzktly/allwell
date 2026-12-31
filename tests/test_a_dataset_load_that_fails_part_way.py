@@ -9,6 +9,7 @@ from __future__ import annotations
 import gzip
 import json
 import logging
+import threading
 import zipfile
 from functools import partial
 from types import SimpleNamespace
@@ -18,13 +19,18 @@ import pytest
 
 pytest.importorskip("PySide6")
 
-from review.core import idle_memory, load_controller, selection_controller  # noqa: E402
+from review.core import idle_memory, load_controller, notifications, plot_hold, selection_controller  # noqa: E402
 from review.core.channel_state_controller import set_ratio_metrics  # noqa: E402
 from review.data.data_loading import extract_well_token  # noqa: E402
 from review.data.field_exclusions import EXCLUDED_FIELD_COLUMN  # noqa: E402
+from review.data.smfish_frames import saved_thresholds  # noqa: E402
+from review.domain.gating_state import read_gating_params, read_nuclear_token  # noqa: E402
+from review.domain.sample_definitions import read_sample_definitions  # noqa: E402
+from review.domain.viewer_state import read_pipeline_info  # noqa: E402
 from review.features.crop.region import CENTROID_COL_COL, CENTROID_ROW_COL  # noqa: E402
 from review.features.home.cell_gating import controller  # noqa: E402
-from review.persistence import _doc, view_state  # noqa: E402
+from review.features.home.pipeline_info.pipeline_info_compute import raw_pipeline_info  # noqa: E402
+from review.persistence import _doc, cell_overrides, qc_params, view_state  # noqa: E402
 from review.persistence.registry import build_persistence_registry  # noqa: E402
 from tests._minimal_shell import minimal_shell  # noqa: E402
 from tests.fixtures.mini_dataset import CELLS_PER_TP, build_mini_dataset  # noqa: E402
@@ -36,6 +42,9 @@ class _Bar:
 
     def setVisible(self, on):
         self.visible = bool(on)
+
+    def show(self):
+        self.visible = True
 
     def hide(self):
         self.visible = False
@@ -146,7 +155,7 @@ def test_a_layer_that_cannot_be_read_skips_no_other_layer_and_is_named(shell, tm
 
     missed = [other for other in LAYERS if other not in asked]
     assert not missed, f"after {domain} failed to load, these layers were never read: {missed}"
-    assert said[-1] == f"Restored with 1 setting(s) missing: {LAYERS[domain]}", said[-3:]
+    assert said[-1] == f"Loaded with 1 item(s) missing: {LAYERS[domain]}", said[-3:]
     warned = [r.getMessage() for r in caplog.records
               if r.levelno == logging.WARNING and r.getMessage().startswith("loading ")]
     assert warned == [f"loading {LAYERS[domain]} failed"], warned
@@ -165,7 +174,7 @@ def test_a_layer_that_cannot_be_applied_is_named_and_the_later_ones_are_applied(
     load_controller.load_directory(ctx, _dataset_with_an_excluded_field(tmp_path))
 
     assert _cells_excluded_by_field(ctx) == CELLS_PER_TP, "the excluded field's cells are still counted"
-    assert said[-1] == "Restored with 1 setting(s) missing: cell overrides", said[-3:]
+    assert said[-1] == "Loaded with 1 item(s) missing: cell overrides", said[-3:]
 
 
 def test_every_layer_that_is_read_is_also_applied_to_the_rows(shell, tmp_path):
@@ -278,7 +287,7 @@ def test_an_unreadable_file_is_named_on_screen(shell, tmp_path, case):
 
     load_controller.load_directory(ctx, root)
 
-    assert said[-1] == f"Restored with 1 setting(s) missing: {layer}", said[-3:]
+    assert said[-1] == f"Loaded with 1 item(s) missing: {layer}", said[-3:]
 
 
 def test_two_unreadable_files_are_both_named(shell, tmp_path, monkeypatch):
@@ -290,7 +299,7 @@ def test_two_unreadable_files_are_both_named(shell, tmp_path, monkeypatch):
 
     load_controller.load_directory(ctx, root)
 
-    both = "Restored with 2 setting(s) missing: cell overrides, saved cells"
+    both = "Loaded with 2 item(s) missing: cell overrides; saved cells"
     assert said[-1] == both, said[-3:]
     assert toasts == [both]
 
@@ -307,10 +316,10 @@ def test_a_saved_view_gap_and_a_curation_gap_are_said_in_one_line(shell, tmp_pat
 
     load_controller.load_directory(ctx, root)
 
-    reports = [s for s in said if "setting(s) missing" in s]
+    reports = [s for s in said if "item(s) missing" in s]
     assert len(reports) == 1 and reports[0] == said[-1], reports
-    assert said[-1] == "Restored with 2 setting(s) missing: selected wells, saved cells", said[-1]
-    logged = [r.getMessage() for r in caplog.records if "setting(s) missing" in r.getMessage()]
+    assert said[-1] == "Loaded with 2 item(s) missing: selected wells; saved cells", said[-1]
+    logged = [r.getMessage() for r in caplog.records if "item(s) missing" in r.getMessage()]
     assert logged == [said[-1] + "."], logged
 
 
@@ -320,7 +329,7 @@ def test_a_field_exclusion_that_cannot_be_applied_to_a_well_names_the_well(shell
 
     load_controller.load_directory(ctx, build_mini_dataset(tmp_path / "mini"))
 
-    assert said[-1] == "Restored with 1 setting(s) missing: field exclusions for A01, B02", said[-1]
+    assert said[-1] == "Loaded with 1 item(s) missing: field exclusions for A01, B02", said[-1]
 
 
 def test_a_crop_that_cannot_be_applied_to_a_well_names_the_well(shell, tmp_path, monkeypatch):
@@ -331,7 +340,7 @@ def test_a_crop_that_cannot_be_applied_to_a_well_names_the_well(shell, tmp_path,
 
     load_controller.load_directory(ctx, build_mini_dataset(tmp_path / "mini"))
 
-    assert said[-1] == "Restored with 1 setting(s) missing: crop region for A02", said[-1]
+    assert said[-1] == "Loaded with 1 item(s) missing: crop region for A02", said[-1]
 
 
 def test_a_gate_widget_refresh_that_fails_is_not_called_a_missing_setting(shell, tmp_path, monkeypatch):
@@ -375,7 +384,7 @@ def test_a_layer_that_cannot_be_read_carries_nothing_of_the_last_dataset(shell, 
 
     load_controller.load_directory(ctx, second)
 
-    assert "setting(s) missing" in said[-1], said[-1]
+    assert "item(s) missing" in said[-1], said[-1]
     rows = ctx.state.repo.rows("A01")
     carried = {column: _left_out(rows, column) for column in
                ("Saved_Cells_Pass", "QC_Pass", "Crop_Pass", "Curation_Pass", EXCLUDED_FIELD_COLUMN)}
@@ -404,8 +413,16 @@ def test_a_truncated_well_file_leaves_no_progress_bar_and_a_true_status_line(she
 class _Worker:
     """A gating pass that is still running when the load ends."""
 
+    cancelled = False
+
     def isRunning(self):
         return True
+
+    def cancel(self):
+        self.cancelled = True
+
+    def wait(self, _msec):
+        return False
 
 
 def _start_a_pass(ctx, monkeypatch, *, ends_during_the_load=False):
@@ -447,7 +464,7 @@ def test_the_report_survives_the_gating_pass_the_load_starts(shell, tmp_path, mo
     else:
         controller._cell_gating_on_finished(ctx)
 
-    gap = "Restored with 1 setting(s) missing: saved cells"
+    gap = "Loaded with 1 item(s) missing: saved cells"
     assert said[-1] == (f"Cell gating failed: no memory — {gap}" if failed else gap), said[-3:]
     assert ctx.notify.status_owner is None, "a tab change would clear the only sign"
     controller._cell_gating_on_finished(ctx)
@@ -464,7 +481,7 @@ def test_a_refused_save_and_the_load_report_are_both_kept(shell, tmp_path, monke
     ctx.state.cell_gating.notice_after_pass = "refused"
     controller._cell_gating_on_finished(ctx)
 
-    assert said[-1] == "Restored with 1 setting(s) missing: saved cells — refused", said[-1]
+    assert said[-1] == "Loaded with 1 item(s) missing: saved cells — refused", said[-1]
 
 
 def test_a_gated_load_says_the_plots_are_waiting(shell, tmp_path, monkeypatch):
@@ -490,7 +507,7 @@ def test_no_report_is_left_owing_when_no_later_line_can_replace_it(shell, tmp_pa
 
     load_controller.load_directory(ctx, root)
 
-    assert said[-1] == "Restored with 1 setting(s) missing: saved cells", said[-1]
+    assert said[-1] == "Loaded with 1 item(s) missing: saved cells", said[-1]
     assert ctx.state.cell_gating.load_notice is None
 
 
@@ -507,7 +524,7 @@ def test_two_layers_that_raise_are_both_named(shell, tmp_path, monkeypatch):
 
     load_controller.load_directory(ctx, build_mini_dataset(tmp_path / "mini"))
 
-    assert said[-1] == "Restored with 2 setting(s) missing: cell overrides, triage decisions", said[-1]
+    assert said[-1] == "Loaded with 2 item(s) missing: cell overrides; triage decisions", said[-1]
 
 
 def test_saved_cells_that_are_never_read_leave_nothing_of_the_last_dataset_in_the_state(shell, tmp_path, monkeypatch):
@@ -535,7 +552,7 @@ def test_a_saved_view_that_cannot_be_restored_at_all_is_named(shell, tmp_path, m
 
     load_controller.load_directory(ctx, root)
 
-    assert said[-1] == "Restored with 1 setting(s) missing: saved view", said[-1]
+    assert said[-1] == "Loaded with 1 item(s) missing: saved view", said[-1]
 
 
 def test_a_view_restored_by_hand_still_says_what_did_not_come_back(shell, tmp_path, monkeypatch):
@@ -569,3 +586,431 @@ def test_thresholds_that_are_never_read_leave_none_of_the_last_datasets_in_force
     load_controller.load_directory(ctx, build_mini_dataset(tmp_path / "y"))
 
     assert _left_out(ctx.state.repo.rows("A01"), "QC_Pass") == 0, "Y's cells are filtered by X's thresholds"
+
+
+# ── persistence.json as a whole ──────────────────────────────────────────────
+
+_ALL_OF_THE_DOC = ("everything in persistence.json (field exclusions, triage decisions, QC thresholds, crop region, "
+                   "ratios, plot groups, layouts and the saved view)")
+_UNREAD_DOC = f"{_ALL_OF_THE_DOC}, which could not be read and will be kept beside a new one"
+_FOREIGN_DOC = (f"{_ALL_OF_THE_DOC}, which was written by a different version of All-Well and is left untouched, so "
+                "changes to these made now will not be saved")
+
+#: What a wholly unusable ``persistence.json`` holds, and how the load names it. ``None``: a folder of that name.
+WHOLE_FILE = {
+    "empty": (b"", _UNREAD_DOC),
+    "truncated": (b'{"qc_params": {"min_a', _UNREAD_DOC),
+    "a list": (b"[1]", _UNREAD_DOC),
+    "not UTF-8": (_NOT_UTF8, _UNREAD_DOC),
+    "a folder": (None, _UNREAD_DOC),
+    "permission denied": (b"{}", _UNREAD_DOC),
+    "another version's": (b'{"schema_version": 99}', _FOREIGN_DOC),
+}
+
+
+def _toasts(window) -> list[tuple[str, str, int]]:
+    shown: list[tuple[str, str, int]] = []
+    window._toast = lambda msg, *, kind, msec: shown.append((msg, kind, msec))
+    return shown
+
+
+def _spoil_the_doc(root, monkeypatch, shape: str) -> None:
+    content = WHOLE_FILE[shape][0]
+    path = root / _DOC
+    if content is None:
+        path.mkdir()
+        return
+    path.write_bytes(content)
+    if shape == "permission denied":
+        # A mode would not stop a test run as root.
+        real = open
+
+        def guarded(file, *args, **kwargs):
+            if str(file) == str(path):
+                raise PermissionError(13, "Permission denied", str(path))
+            return real(file, *args, **kwargs)
+
+        monkeypatch.setattr("builtins.open", guarded)
+
+
+@pytest.mark.parametrize("saved_cells_too", [False, True])
+@pytest.mark.parametrize("gated", [False, True])
+@pytest.mark.parametrize("shape", sorted(WHOLE_FILE))
+def test_a_document_that_cannot_be_read_is_in_the_one_report(shell, tmp_path, monkeypatch, shape, gated,
+                                                             saved_cells_too):
+    ctx, window, said = shell
+    toasts = _toasts(window)
+    if gated:
+        _start_a_pass(ctx, monkeypatch)
+        root = _gated(tmp_path, window)
+    else:
+        root = build_mini_dataset(tmp_path / "mini")
+    if saved_cells_too:
+        _write(root, {"cell_sets.json": "[1]"})
+    _spoil_the_doc(root, monkeypatch, shape)
+    named = WHOLE_FILE[shape][1]
+    report = (f"Loaded with 2 item(s) missing: {named}; saved cells" if saved_cells_too
+              else f"Loaded with 1 item(s) missing: {named}")
+
+    load_controller.load_directory(ctx, root)
+
+    assert len(ctx.state.dataset.well_paths) == 4, "the wells did not open"
+    assert said[-1] == report, said[-1]
+    assert toasts == [(report, "warn", 12000)], toasts
+    if gated:
+        controller._cell_gating_on_progress(ctx, 1, 4)
+        controller._cell_gating_on_finished(ctx)
+        assert said[-1] == report, "the pass's own line replaced the report"
+
+
+def test_a_document_with_a_byte_order_mark_is_read(shell, tmp_path):
+    ctx, _window, said = shell
+    root = _dataset_with_an_excluded_field(tmp_path)
+    (root / _DOC).write_bytes(b"\xef\xbb\xbf" + (root / _DOC).read_bytes())
+
+    load_controller.load_directory(ctx, root)
+
+    assert said[-1] == f"Loaded 4 well(s) — {root}", said[-1]
+    assert _cells_excluded_by_field(ctx) == CELLS_PER_TP, "the excluded field's cells are still counted"
+
+
+def test_an_unread_document_is_reported_though_absorbing_an_old_file_replaces_it(shell, tmp_path):
+    """The old ``qc_params.json`` is absorbed by a save, which sets the unreadable document aside mid-load."""
+    ctx, _window, said = shell
+    root = build_mini_dataset(tmp_path / "mini")
+    _write(root, {_DOC: "{", "qc_params.json": {"qc_params": {"enabled": True, "min_area": 1e6}}})
+
+    load_controller.load_directory(ctx, root)
+
+    assert said[-1] == f"Loaded with 1 item(s) missing: {_UNREAD_DOC}", said[-1]
+
+
+def test_a_legacy_sidecar_that_is_not_utf8_is_named_and_the_wells_open(shell, tmp_path):
+    ctx, _window, said = shell
+    root = build_mini_dataset(tmp_path / "mini")
+    _write(root, {"ratios.json": _NOT_UTF8, "qc_params.json": _NOT_UTF8})
+
+    load_controller.load_directory(ctx, root)
+
+    assert said[-1] == "Loaded with 1 item(s) missing: QC thresholds", said[-1]
+
+
+def test_a_run_record_that_is_not_utf8_does_not_stop_the_load(shell, tmp_path):
+    ctx, _window, said = shell
+    root = build_mini_dataset(tmp_path / "mini")
+    _write(root, {"pipeline_info.json": _NOT_UTF8})
+
+    load_controller.load_directory(ctx, root)
+
+    assert said[-1] == f"Loaded 4 well(s) — {root}", said[-1]
+
+
+# ── What is named, and how ───────────────────────────────────────────────────
+
+_NINE = ["B03", "A02", "A01", "A03", "A04", "A05", "A06", "A07", "A08"]
+
+
+def test_a_long_list_of_wells_is_cut_on_screen_and_whole_in_the_log(shell, tmp_path, monkeypatch, caplog):
+    ctx, _window, said = shell
+    monkeypatch.setattr(load_controller, "apply_field_exclusions_to_cache", lambda _ctx: _NINE)
+    root = build_mini_dataset(tmp_path / "mini")
+    _write(root, {"cell_sets.json": "[1]"})
+
+    load_controller.load_directory(ctx, root)
+
+    cut = "saved cells; field exclusions for A01, A02, A03, A04, A05, A06"
+    assert said[-1] == f"Loaded with 2 item(s) missing: {cut}…", said[-1]
+    logged = [r.getMessage() for r in caplog.records if "item(s) missing" in r.getMessage()]
+    assert logged == [f"Loaded with 2 item(s) missing: {cut}, A07, A08, B03."], logged
+
+
+def test_six_wells_are_all_named(shell, tmp_path, monkeypatch):
+    ctx, _window, said = shell
+    monkeypatch.setattr(load_controller, "apply_field_exclusions_to_cache", lambda _ctx: _NINE[1:7])
+
+    load_controller.load_directory(ctx, build_mini_dataset(tmp_path / "mini"))
+
+    assert said[-1].endswith("field exclusions for A01, A02, A03, A04, A05, A06"), said[-1]
+
+
+def test_thresholds_that_cannot_be_applied_to_a_well_join_the_line(shell, tmp_path, monkeypatch):
+    ctx, window, said = shell
+    toasts = _toasts(window)
+    real = ctx.features.query
+    monkeypatch.setattr(ctx.features, "query",
+                        lambda name, *a, **kw: ["A02"] if name == "qc.reproject_verdicts" else real(name, *a, **kw))
+
+    load_controller.load_directory(ctx, build_mini_dataset(tmp_path / "mini"))
+
+    report = "Loaded with 1 item(s) missing: QC thresholds for A02"
+    assert said[-1] == report, said[-1]
+    assert toasts == [(report, "warn", 12000)], "the failed well is said twice"
+
+
+def test_applying_the_thresholds_still_drops_what_was_computed_without_them(shell, tmp_path, monkeypatch):
+    ctx, _window, _said = shell
+    finished = []
+    real = ctx.features.call
+    monkeypatch.setattr(ctx.features, "call", lambda name, *a, **kw: (
+        finished.append(name), real(name, *a, **kw))[1])
+
+    load_controller.load_directory(ctx, build_mini_dataset(tmp_path / "mini"))
+
+    assert "qc.finish_recompute" in finished
+
+
+@pytest.mark.parametrize("key, name", [("highlight", "which saved cells are highlighted"),
+                                       ("exclude", "which saved cells are left out")])
+def test_a_malformed_choice_beside_the_saved_cells_is_named_and_the_sets_are_kept(shell, tmp_path, caplog, key,
+                                                                                  name):
+    ctx, _window, said = shell
+    root = _curated(tmp_path / "x")
+    saved = json.loads((root / "cell_sets.json").read_text())
+    saved.update({"highlight": "drop", key: ["drop"]})
+    _write(root, {"cell_sets.json": saved})
+
+    load_controller.load_directory(ctx, root)
+
+    assert said[-1] == f"Loaded with 1 item(s) missing: {name}", said[-1]
+    assert f"Could not read {name} from {root / 'cell_sets.json'}" in [r.getMessage() for r in caplog.records]
+    state = ctx.state.cell_sets
+    assert [s.name for s in state.sets] == ["drop"]
+    assert (state.exclude, state.highlight) == (("drop", None) if key == "highlight" else (None, "drop"))
+
+
+def test_overrides_that_are_not_utf8_are_answered_rather_than_raised(shell, tmp_path):
+    ctx, _window, _said = shell
+    _write(tmp_path, {"cell_overrides.json": _NOT_UTF8})
+    ctx.state.dataset.data_dir = tmp_path
+
+    assert cell_overrides.load_from_data_dir(ctx) is False
+    assert cell_overrides.load_overrides(tmp_path) == {}
+
+
+def test_old_thresholds_that_are_not_utf8_are_answered_rather_than_raised(shell, tmp_path):
+    ctx, _window, _said = shell
+    _write(tmp_path, {"qc_params.json": _NOT_UTF8})
+    ctx.state.dataset.data_dir = tmp_path
+
+    assert qc_params.load_from_data_dir(ctx) is False
+
+
+@pytest.mark.parametrize("read, nothing", [
+    (read_gating_params, None), (read_nuclear_token, ""), (read_sample_definitions, None), (saved_thresholds, {}),
+    (read_pipeline_info, (None, [], set(), {})),
+    (lambda root: raw_pipeline_info(SimpleNamespace(state=SimpleNamespace(dataset=SimpleNamespace(
+        data_dir=root, pipeline_info={"as": "loaded"})))), {"as": "loaded"}),
+], ids=["gating", "nuclear token", "sample definitions", "smFISH thresholds", "run record", "run record page"])
+def test_a_run_record_that_is_not_utf8_reads_as_absent(tmp_path, read, nothing):
+    _write(tmp_path, {"pipeline_info.json": _NOT_UTF8})
+
+    assert read(tmp_path) == nothing
+
+
+def test_the_focus_cut_dropped_for_the_last_dataset_is_forgotten(shell, tmp_path, monkeypatch):
+    ctx, window, _said = shell
+    load_controller.load_directory(ctx, build_mini_dataset(tmp_path / "x"))
+    ctx.state.qc.focus_cut_reset_from = 0.4
+    _fail_the_load_of(monkeypatch, window._persistence, "qc_params")
+
+    load_controller.load_directory(ctx, build_mini_dataset(tmp_path / "y"))
+
+    assert ctx.state.qc.focus_cut_reset_from is None
+
+
+# ── One toast ────────────────────────────────────────────────────────────────
+
+def test_every_notice_a_load_owes_is_in_its_one_toast(shell, tmp_path, monkeypatch):
+    ctx, window, said = shell
+    toasts = _toasts(window)
+    monkeypatch.setattr(load_controller, "unfinished_note", lambda _d: "the run did not finish")
+    monkeypatch.setattr(load_controller, "_report_incomplete_wells",
+                        lambda c: c.notify.toast("2 wells are incomplete", kind="error", msec=9000))
+    root = build_mini_dataset(tmp_path / "mini" / "out")
+    _write(root, {"cell_sets.json": "[1]"})
+
+    load_controller.load_directory(ctx, root)
+
+    report = "Loaded with 1 item(s) missing: saved cells"
+    assert toasts == [(f"2 wells are incomplete\nthe run did not finish\n{report}", "error", 12000)], toasts
+    assert said[-1] == report, said[-1]
+
+
+def test_the_one_toast_shows_both_notices_and_leaves_the_status_line_alone(shell, monkeypatch):
+    """Through the window's own toast, which writes its message to the status line as well."""
+    from PySide6.QtWidgets import QLabel
+
+    from review.core.ui_helpers import toast
+    from widgets.toast import Toast
+
+    ctx, window, _said = shell
+    window._status_lbl = QLabel("the report", window)
+    window._set_status = window._status_lbl.setText
+    window._toast = partial(toast, ctx)
+    window.resize(1200, 800)
+    window.show()
+
+    with ctx.notify.one_toast():
+        ctx.notify.toast("the first notice", kind="warn", msec=9000)
+        ctx.notify.toast("the second notice", kind="info", msec=12000)
+        assert not window.findChildren(Toast)
+
+    shown = window.findChildren(Toast)
+    assert [t._label.text() for t in shown] == ["the first notice\nthe second notice"]
+    label = shown[0]._label
+    assert label.height() >= 2 * label.fontMetrics().height(), "one of the two lines is cut off"
+    assert window._status_lbl.text() == "the report"
+    ctx.notify.toast("later")
+    assert len(window.findChildren(Toast)) == 2, "a toast after the load was held"
+
+
+def test_a_toast_is_held_no_longer_than_the_load(shell, tmp_path, monkeypatch):
+    ctx, window, _said = shell
+    toasts = _toasts(window)
+    _fail_the_load_of(monkeypatch, window._persistence, "sample_variables")
+
+    with pytest.raises(OSError):
+        load_controller.load_directory(ctx, build_mini_dataset(tmp_path / "mini"))
+
+    ctx.notify.toast("later")
+    assert toasts == [("later", "info", 3500)]
+
+
+def test_a_toast_that_offers_an_action_is_not_held():
+    shown: list[tuple] = []
+    notify = notifications.NotificationService(SimpleNamespace(window=SimpleNamespace(
+        _toast=lambda msg, **kw: shown.append((msg, kw["action"])))))
+    undo = ("Undo", print)
+
+    with notify.one_toast():
+        notify.toast("deleted", action=undo)
+        assert shown == [("deleted", undo)]
+
+
+def test_every_kind_of_toast_can_be_held():
+    window = SimpleNamespace(_toast=lambda *_a, **kw: kinds.append(kw["kind"]))
+    kinds: list[str] = []
+    notify = notifications.NotificationService(SimpleNamespace(window=window))
+    for less, more in zip(notifications._KINDS, notifications._KINDS[1:]):
+        with notify.one_toast():
+            for kind in (less, more, less):
+                notify.toast("a", kind=kind)
+    assert kinds == ["success", "warn", "warning", "error", "danger"]
+
+
+# ── A gating pass of the dataset being closed ────────────────────────────────
+
+class _HeldPass:
+    """Real gating passes, the first of which stops inside its first well until :meth:`go`."""
+
+    def __init__(self, monkeypatch):
+        self.reached, self._go, self.calls = threading.Event(), threading.Event(), 0
+        real = controller.apply_fluor_gating
+
+        def gate(df, **config):
+            self.calls += 1
+            if self.calls == 1:
+                self.reached.set()
+                assert self._go.wait(20)
+            return real(df, **config)
+
+        monkeypatch.setattr(controller, "apply_fluor_gating", gate)
+
+    def go(self):
+        self._go.set()
+
+
+def _two_datasets(tmp_path, window, *, y_gated: bool):
+    """X with a gate no cell passes, and Y with a gate every cell passes or with none."""
+    x, y = build_mini_dataset(tmp_path / "x"), build_mini_dataset(tmp_path / "y")
+    window._cell_gating_fluor_gate_edits = {}
+    slice_ = window._app_state
+
+    def saved_gates():
+        if slice_.dataset.data_dir == x:
+            slice_.cell_gating.fluor_gates.update(GFP=1e9)
+        elif y_gated:
+            slice_.cell_gating.fluor_gates.update(GFP=0.001)
+
+    window._load_gating_from_pipeline_info = saved_gates
+    return x, y
+
+
+@pytest.mark.parametrize("y_gated", [False, True])
+def test_a_pass_still_running_neither_gates_nor_speaks_for_the_next_dataset(shell, tmp_path, monkeypatch, qtbot,
+                                                                            y_gated):
+    ctx, window, said = shell
+    x, y = _two_datasets(tmp_path, window, y_gated=y_gated)
+    _write(y, {"cell_sets.json": "[1]"})
+    held = _HeldPass(monkeypatch)
+    load_controller.load_directory(ctx, x)
+    of_x = ctx.runtime.cell_gating.worker
+    assert held.reached.wait(20)
+
+    load_controller.load_directory(ctx, y)
+    held.go()
+    qtbot.waitUntil(lambda: not of_x.isRunning() and not ctx.runtime.cell_gating.worker.isRunning(), timeout=20000)
+    qtbot.wait(100)
+
+    gated_out = {well: _left_out(ctx.state.repo.rows(well), "Included") for well in ctx.state.dataset.well_paths}
+    assert not any(gated_out.values()), f"cells of Y left out by the gates of X: {gated_out}"
+    applied = ctx.state.cell_gating.applied_gating
+    assert (applied["fluor_gates"]["gfp"] == 0.001) if y_gated else (applied is None), applied
+    assert said[-1] == "Loaded with 1 item(s) missing: saved cells", said[-3:]
+    assert plot_hold.held_for(ctx) == ""
+
+
+def test_a_line_already_sent_by_a_cancelled_pass_is_not_shown(shell, tmp_path, monkeypatch, qtbot):
+    ctx, window, said = shell
+    x, y = _two_datasets(tmp_path, window, y_gated=False)
+    _write(y, {"cell_sets.json": "[1]"})
+    load_controller.load_directory(ctx, x)
+    of_x = ctx.runtime.cell_gating.worker
+    assert of_x.wait(20000), "X's pass is over, and its signals wait for the event loop"
+
+    load_controller.load_directory(ctx, y)
+    qtbot.wait(100)
+
+    assert said[-1] == "Loaded with 1 item(s) missing: saved cells", said[-3:]
+
+
+def test_a_report_owed_by_a_pass_run_at_once_instead_is_said_then(shell, tmp_path, monkeypatch, qtbot):
+    ctx, window, said = shell
+    x, _y = _two_datasets(tmp_path, window, y_gated=False)
+    _write(x, {"cell_sets.json": "[1]"})
+    held = _HeldPass(monkeypatch)
+    load_controller.load_directory(ctx, x)
+    of_x = ctx.runtime.cell_gating.worker
+    assert held.reached.wait(20)
+    said.append("something else")
+
+    controller.cell_gating_recompute_now(ctx)
+
+    assert said[-1] == "Loaded with 1 item(s) missing: saved cells", said[-1]
+    held.go()
+    assert of_x.wait(20000)
+    controller.cell_gating_start_gating_worker(ctx)
+    qtbot.waitUntil(lambda: said[-1] == "Cell gating applied.", timeout=20000)
+
+
+def test_a_report_owed_by_a_pass_that_has_just_ended_is_still_said_last(shell, tmp_path, qtbot):
+    ctx, window, said = shell
+    x, _y = _two_datasets(tmp_path, window, y_gated=False)
+    _write(x, {"cell_sets.json": "[1]"})
+    load_controller.load_directory(ctx, x)
+    assert ctx.runtime.cell_gating.worker.wait(20000), "the pass is over, and its signals wait for the event loop"
+
+    controller.cell_gating_recompute_now(ctx)
+    qtbot.wait(100)
+
+    assert said[-1] == "Loaded with 1 item(s) missing: saved cells", said[-3:]
+
+
+def test_a_pass_run_at_once_says_nothing_of_its_own(shell, tmp_path):
+    ctx, _window, said = shell
+    load_controller.load_directory(ctx, build_mini_dataset(tmp_path / "mini"))
+    before = list(said)
+
+    controller.cell_gating_recompute_now(ctx)
+
+    assert said == before

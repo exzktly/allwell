@@ -30,6 +30,7 @@ from __future__ import annotations
 import copy
 import logging
 import time
+import weakref
 from dataclasses import dataclass
 from functools import partial
 
@@ -181,6 +182,10 @@ class GatingWorker(QThread):
 
     def cancel(self) -> None:
         self._cancelled = True
+
+    @property
+    def cancelled(self) -> bool:
+        return self._cancelled
 
     def run(self) -> None:
         # A raise in _run_inner previously killed the QThread with no signal:
@@ -1186,9 +1191,9 @@ def cell_gating_start_gating_worker(ctx, *, before_start=None) -> GatingWorker:
     worker = GatingWorker(ctx)
     worker.nanowell_values = nanowell_values_for(ctx)
     # The worker is kept on the context, so its connections name the context weakly (``core.weak_slot``).
-    worker.progress.connect(weak_ctx_slot(ctx, _cell_gating_on_progress))
-    worker.finished_ok.connect(weak_ctx_slot(ctx, _cell_gating_on_finished))
-    worker.failed.connect(weak_ctx_slot(ctx, _cell_gating_on_failed))
+    worker.progress.connect(weak_ctx_slot(ctx, _while_in_charge(worker, _cell_gating_on_progress)))
+    worker.finished_ok.connect(weak_ctx_slot(ctx, _while_in_charge(worker, _cell_gating_on_finished)))
+    worker.failed.connect(weak_ctx_slot(ctx, _while_in_charge(worker, _cell_gating_on_failed)))
     ctx.runtime.cell_gating.worker = worker
     bar = ctx.widgets.get_or_none("_progress_bar")
     if bar is not None:
@@ -2044,6 +2049,22 @@ def _cell_gating_source_wells(ctx) -> list[str]:
     return sorted(selected, key=parse_rc)
 
 
+def _while_in_charge(worker, handler):
+    """*handler*, for *worker*'s signals, doing nothing once *worker* has been cancelled.
+
+    A signal it had already sent when it was cancelled is still delivered afterwards, and would write its line over
+    the one of whatever cancelled it: another pass, or a dataset load. The worker is named weakly, since it holds the
+    connection."""
+    ref = weakref.ref(worker)
+
+    def _handle(ctx, *args) -> None:
+        live = ref()
+        if live is not None and not live.cancelled:
+            handler(ctx, *args)
+
+    return _handle
+
+
 def _cell_gating_on_progress(ctx, current: int, total: int) -> None:
     bar = ctx.widgets.get_or_none("_progress_bar")
     if bar is None:
@@ -2095,7 +2116,8 @@ def cell_gating_recompute_now(ctx) -> bool:
 def _recompute_now_on_this_thread(ctx) -> bool:
     """The body of :func:`cell_gating_recompute_now`: cancel, gate, invalidate."""
     prev = ctx.runtime.cell_gating.worker
-    if prev is not None and prev.isRunning():
+    replaced = prev is not None and prev.isRunning()
+    if replaced:
         prev.cancel()
         # A literal, deliberately: ``test_state_lifecycle`` proves this bound is
         # small by reading it out of the syntax tree, and a named constant is an
@@ -2110,6 +2132,10 @@ def _recompute_now_on_this_thread(ctx) -> bool:
     except Exception:
         logger.exception("gating: synchronous recompute failed")
         return False
+    finally:
+        if replaced:
+            # That pass will not end, so what it owed is said now rather than after some later, unrelated one.
+            _post_notice_owed_after_pass(ctx)
     # The same three things ``_cell_gating_on_finished`` does, minus the progress
     # bar it never showed: the pass has rewritten Included / Gate_Pass / Gate_On
     # on every cached frame, so any statistic computed from them is stale.

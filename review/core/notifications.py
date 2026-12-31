@@ -15,6 +15,11 @@ accessor-freeze set shrinks toward ``{"window"}``.
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+
+#: Toast kinds from the least to the most pressing.
+_KINDS = ("info", "success", "warn", "warning", "error", "danger")
+
 
 class NotificationService:
     """Status-bar + toast notifications, held on the context as ``ctx.notify``."""
@@ -24,6 +29,8 @@ class NotificationService:
         #: The centre tab (leaf) that wrote the line now showing, ``None`` when nothing does, and the line it wrote.
         self.status_owner: str | None = None
         self._owned_text: str = ""
+        #: The toasts asked for inside :meth:`one_toast`, as ``(message, kind, msec)``; ``None`` outside it.
+        self._held: list[tuple[str, str, int]] | None = None
 
     def set_status(self, message: str) -> None:
         """Show *message* in the main-window status bar (no-op if unavailable), owned by the tab on screen.
@@ -69,12 +76,34 @@ class NotificationService:
         success, a failure), distinct from the persistent status line. *action*: ``(text, callback)``, one button on
         the toast — an Undo, offered where the action happened; whatever it undoes must have a way back on the page
         too, since the toast is gone in seconds."""
+        if self._held is not None and action is None:
+            self._held.append((message, kind, msec))
+            return
         fn = getattr(self._ctx.window, "_toast", None)
         if callable(fn):
             if action is None:
                 fn(message, kind=kind, msec=msec)
             else:
                 fn(message, kind=kind, msec=msec, action=action)
+
+    @contextmanager
+    def one_toast(self):
+        """Hold the toasts asked for inside, and show them as one when it ends, a line each.
+
+        Every toast is placed at the same corner, so a second one covers the first. The held one takes the most pressing
+        kind and the longest time. The window's toast also writes the status line, so the line on screen is put back."""
+        self._held = []
+        try:
+            yield
+        finally:
+            held, self._held = self._held, None
+            if held:
+                messages, kinds, times = zip(*held)
+                label = getattr(self._ctx.window, "_status_lbl", None)
+                line = label.text() if label is not None else None
+                self.toast("\n".join(messages), kind=max(kinds, key=_KINDS.index), msec=max(times))
+                if line is not None:
+                    self._ctx.window._set_status(line)
 
 
 def report_released_wells(ctx) -> str:

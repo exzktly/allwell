@@ -329,14 +329,14 @@ def test_a_cell_with_a_gap_says_so_on_the_tile_tooltip_and_in_the_popup(tmp_path
     assert thumb.toolTip().endswith("\nZ:center 6/11\n" + GAP_NOTE)
     assert worker.centre_plane_note(w.ctx, w.descriptor(SHAPED), {}) == "", "a cell on its centre plane says nothing"
     viewer = _popup(w.ctx, 1, qtbot, monkeypatch)
-    lines = viewer._window_note.text().split("\n")
+    lines = viewer._brightness.sentence().split("\n")
     assert GAP_NOTE in lines
     assert viewer._crops.crops["gfp"].shape[0] > 0, "and the popup still shows the footprint crop"
 
 
 def test_the_popups_first_line_names_the_centre_plane(world, qtbot, monkeypatch):
     viewer = _popup(world.ctx, SHAPED, qtbot, monkeypatch)
-    lines = viewer._window_note.text().split("\n")
+    lines = viewer._brightness.sentence().split("\n")
     assert lines[0] == "Centre plane 7 of 11 · measured as a whole volume"
     assert GAP_NOTE not in lines
 

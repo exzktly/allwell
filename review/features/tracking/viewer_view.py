@@ -295,7 +295,12 @@ class _FrameLabel(QLabel):
         if least != self._least:
             self._least = least
             self.setMinimumSize(least, least)
-        return 0 if side is None else self.heightForWidth(side)
+        if side is None:
+            return 0
+        height = self.heightForWidth(side)
+        if self._image is None:                  # a sentence in the picture's place takes the lines it needs
+            height = max(height, QLabel.heightForWidth(self, side))
+        return height
 
     def set_image(self, image: QImage, caption: str, bar, tooltip: str = "") -> None:
         self._image, self._caption, self._bar, self._dashed = image, caption, bar, False

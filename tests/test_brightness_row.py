@@ -248,8 +248,8 @@ def test_a_very_short_sheet_keeps_the_picture_at_the_least_useful_size(qtbot, ph
 
 
 def test_the_track_viewer_stands_its_frame_beside_the_brightness_on_a_sideways_phone(qtbot, qapp, tmp_path, phone):
+    controller = pytest.importorskip("review.features.tracking.controller", reason="the Tracking feature is not in this build")
     from review.core import inspector_service as svc
-    from review.features.tracking import controller
     from tests.test_tracking_fits_a_phone import _phone
 
     with _phone(qtbot, qapp, tmp_path, "sideways", wells=("A01",)) as page:

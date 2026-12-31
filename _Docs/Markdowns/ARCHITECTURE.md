@@ -752,13 +752,15 @@ track viewer's pop-out window with Tracking on show puts the viewer back on **De
 and opens the inspector on it (`TrackViewer._popped_back`).
 The Nanowells page redraws its detail at every redraw, so a redraw only fills the tab,
 and two things open the inspector on it. **A click on a nanowell, or *Go to*,** opens it
-at once (`controller.open_detail`), whichever pane Split View was serving: the watcher
+at once (`controller.open_detail`), whichever pane Split View was serving, except a nanowell of
+a well not read, picked in the window's list, which has no detail to open: the watcher
 that moves the focus to a pressed pane runs after the press, and not at all when the
 figure already had the keyboard, so the click serves its own pane. **Scatter's link**
 may have to wait for the well's table: `NanowellState.site_asked` holds the nanowell
 until its detail is drawn, and `controller.settle_ask`, run at every redraw, then opens
 the inspector if Nanowells is the page being served. In every other case it forgets the
-nanowell rather than keep it for later: the page left (come back to or not), the
+nanowell rather than keep it for later: the page left (come back to or not; a minimised
+window is not leaving, turning Split View on is), the
 nanowell or its well deselected or excluded, another nanowell asked for, a dataset
 loaded, or a table that landed with no detail drawn (the nanowell not in it, the QC
 view, a failed read). The table of cases is in `settle_ask`'s docstring. A selection the

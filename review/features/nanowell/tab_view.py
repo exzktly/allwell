@@ -578,14 +578,16 @@ CLEAR_SELECTION_TEXT = "Clear selection"
 
 
 class _Page(QWidget):
-    """The page's own column. Hidden, the page was left: a nanowell still being read for Scatter's link is forgotten."""
+    """The page's own column. Hidden by the application, the page was left: a nanowell still being read for Scatter's
+    link is forgotten. Hidden by the window system (*spontaneous*: the window was minimised), it was not."""
 
     def __init__(self, parent, st) -> None:
         super().__init__(parent)
         self._st = st
 
     def hideEvent(self, event) -> None:  # noqa: N802 - Qt naming
-        self._st.site_asked = None
+        if not event.spontaneous():
+            self._st.site_asked = None
         super().hideEvent(event)
 
 

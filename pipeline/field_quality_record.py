@@ -708,7 +708,7 @@ def merge_fetched_field_quality(info_path, prior_block: dict | None, *,
     # A run that was not incremental measured each well it fetched whole.
     whole = replaced if incremental else set(fetched_wells or ())
     result = _with_notes(block_of(merged), _notes(prior_block) + _notes(fetched), remeasured=whole)
-    if result == fetched:
+    if result["wells"] == fetched_wells and result.get(NOTES_KEY) == fetched.get(NOTES_KEY):
         return False
     info[FIELD_QUALITY_BLOCK] = result
     try:

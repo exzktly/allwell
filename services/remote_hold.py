@@ -556,6 +556,10 @@ def _job_gres(scontrol: dict[str, str]) -> str:
     return ""
 
 
+#: A job's id as ``sbatch`` gives it. It goes into shell text and commands, so nothing else is taken for one.
+_JOB_ID = re.compile("[0-9]+")
+
+
 def parse_state(text: str) -> HoldState:
     """:class:`HoldState` from :func:`state_script`'s output. ``HoldError`` when the job id in the host's record is
     not a number."""
@@ -563,7 +567,7 @@ def parse_state(text: str) -> HoldState:
     job = s.get("job", "")
     if not job:
         return HoldState()
-    if not re.fullmatch("[0-9]+", job):       # the scheduler's id of the hold job; it goes into shell text and commands
+    if not _JOB_ID.fullmatch(job):
         raise HoldError(f"the job id recorded for this host's granted node is not a number: {job!r}. Delete that "
                         "record on the host (the file 'job' in the staging folder's 'holds' folder) if no node is held.")
     sc_text = s.get("scontrol", "")
@@ -858,7 +862,10 @@ class GrantedNode:
                 self.transcript.add(f"{sent}  →  refused")
                 raise HoldError("the scheduler refused the request: "
                                 f"{(submitted.stderr or submitted.stdout or '').strip() or 'no reason given'}")
-            self.job_id = submitted.stdout.strip()
+            answer = submitted.stdout.strip()
+            if not _JOB_ID.fullmatch(answer):          # every later look would refuse it, and the wait would not end
+                raise HoldError(f"the scheduler's answer to the request is not a job id: {answer!r}")
+            self.job_id = answer
             self.transcript.add(f"{sent}  →  job {self.job_id}")
             self._log(f"[remote] granted node: asked the scheduler for a node (job {self.job_id}, "
                       f"time limit {_duration(limit_s)}).\n")

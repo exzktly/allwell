@@ -545,7 +545,7 @@ def test_a_save_changes_nothing_but_the_entry(tmp_path, name, start, stop):
 @pytest.mark.parametrize("name, left", [
     ("good1", _ANNOTATED[:_ANNOTATED.index("[remote.good1]")] + _ANNOTATED[_ANNOTATED.index("# note about bad"):]),
     ("bad", _ANNOTATED[:_ANNOTATED.index('[remote."bad"]')] + _ANNOTATED[_ANNOTATED.index("# note about good2"):]),
-    ("good2", _ANNOTATED[:_ANNOTATED.index('[remote."good2"]')]),
+    ("good2", _ANNOTATED[:_ANNOTATED.index('[remote."good2"]')] + "# a closing note\n"),
 ])
 def test_a_delete_takes_the_entry_and_leaves_the_note_above_the_next(tmp_path, name, left):
     """The note above the deleted entry itself stays too."""

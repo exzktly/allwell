@@ -599,6 +599,7 @@ def test_a_request_no_node_can_ever_take_says_what_it_asked_for_and_what_the_nod
     assert len(args) == 1, "a refusal Slurm will repeat was asked again"
     assert f"{NO_NODE_FITS} in gen — the scheduler command asks for: srun --partition=gen" in out.stdout
     assert "--cpus-per-task=96 --mem=370G" in out.stdout
+    assert "[remote] scheduler: the nodes in gen (how many, CPUs" in out.stdout
     assert "[remote] scheduler:   2 48 380000 dynamic,m8i.24xlarge (null)" in out.stdout
     assert "[remote] scheduler:   1 8 30000 static,t3.2xlarge (null)" in out.stdout
     assert "change the scheduler command in the Remotes dialog" in out.stdout
@@ -685,7 +686,7 @@ def test_a_quote_and_a_command_in_the_scheduler_command_are_said_and_not_run(tmp
 
 def test_a_partition_that_is_not_a_plain_word_is_said_and_not_run(tmp_path):
     made = tmp_path / "made"
-    partition = f'$(touch {made})"'
+    partition = f"$(touch {made})\"it's"
     for name, sinfo, said in (("a", "n01 alloc\nn02 idle~\n", f"no free powered-on node in {partition} — "),
                               ("b", "n01 alloc\n", f"every powered-on node in {partition} is busy"),
                               ("c", "n01 idle\nn02 idle~\n", f"node(s) in {partition} that are powered down")):

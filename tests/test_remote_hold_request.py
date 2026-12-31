@@ -249,6 +249,14 @@ def test_an_option_the_scheduler_refuses_is_shown_in_the_schedulers_words(cluste
         node.request()
 
 
+def test_an_answer_that_is_no_job_id_ends_the_request(cluster, nodes):
+    """Polled, it would be refused at every look, and the wait has no end of its own."""
+    (cluster.fake / "next_id").write_text("welcome", encoding="utf-8")
+    node, _, _ = _node(cluster, nodes, _Script(cluster, []))
+    with pytest.raises(HoldError, match="^the scheduler's answer to the request is not a job id: 'welcome'$"):
+        node.request()
+
+
 def test_a_request_abandoned_while_queued_cancels_the_job_and_leaves_the_release_marker(cluster, nodes):
     """Wrong implementation: leaving the queued job to be granted a node nobody wants."""
     host = RemoteHost(**HOST)

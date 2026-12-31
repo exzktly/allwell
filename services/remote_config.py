@@ -927,12 +927,9 @@ def _header_path(line: str) -> tuple[str, ...] | None:
     except _toml.TOMLDecodeError:
         return None
     names = []
-    while isinstance(table, (dict, list)) and table:
-        if isinstance(table, dict):
-            names.append(next(iter(table)))
-            table = table[names[-1]]
-        else:
-            table = table[0]
+    while isinstance(table, dict) and table:
+        names.append(next(iter(table)))
+        table = table[names[-1]]
     return tuple(names)
 
 
@@ -944,11 +941,11 @@ def _parses(text: str) -> bool:
     return True
 
 
-def _entry_span(lines: list[str], name: str) -> tuple[int, int, int] | None:
-    """``(start, end, next)`` of the ``[remote.<name>]`` entry in the lines of remotes.toml: its header, the line after
-    its last setting, and the next table's header (or the end of the file). ``None`` when it has no such entry.
+def _entry_span(lines: list[str], name: str) -> tuple[int, int] | None:
+    """``(start, end)`` of the ``[remote.<name>]`` entry in the lines of remotes.toml: its header and the line after
+    its last setting. ``None`` when it has no such entry.
 
-    The blank and comment lines between *end* and *next* are not the entry's: they stand above the next header, and a
+    The blank and comment lines from *end* to the next header, or the end of the file, are not the entry's, and a
     writer that takes the entry out or replaces it leaves them. A ``["a"]`` line inside a list that runs over several
     lines reads as a header by itself, so a header only counts where the text above it is whole."""
     whole = _parses("".join(lines))
@@ -956,11 +953,10 @@ def _entry_span(lines: list[str], name: str) -> tuple[int, int, int] | None:
                and (not whole or _parses("".join(lines[:i])))]
     for n, (start, path) in enumerate(headers):
         if path == ("remote", name):
-            following = headers[n + 1][0] if n + 1 < len(headers) else len(lines)
-            end = following
+            end = headers[n + 1][0] if n + 1 < len(headers) else len(lines)
             while end > start + 1 and (not lines[end - 1].strip() or lines[end - 1].lstrip().startswith("#")):
                 end -= 1
-            return start, end, following
+            return start, end
     return None
 
 
@@ -998,7 +994,7 @@ def write_remote(host: RemoteHost, path: Path | None = None) -> bool:
             existing += "\n"
         new_text = existing + block
     else:
-        start, end, _next = span
+        start, end = span
         new_text = "".join(lines[:start]) + block + "".join(lines[end:])
 
     if new_text == existing:
@@ -1022,8 +1018,8 @@ def delete_remote(name: str, path: Path | None = None) -> bool:
     span = _entry_span(lines, name)
     if span is None:
         return False
-    start, end, following = span
-    kept, after = lines[:start], lines[end:] if following < len(lines) else []
+    start, end = span
+    kept, after = lines[:start], lines[end:]
     while after and not after[0].strip() and (not kept or not kept[-1].strip()):
         after = after[1:]
     new_text = "".join([*kept, *after]).rstrip("\n") + "\n"
@@ -1058,7 +1054,7 @@ def update_bandwidth(name: str, mbps: float, path: Path | None = None) -> None:
         # The host isn't in the file — leave it alone rather than appending
         # a half-written section.
         return
-    start, end, _next = span
+    start, end = span
     at = [i for i in range(start + 1, end) if lines[i].strip().startswith("measured_bandwidth_mbps")]
     if at:
         lines[at[0]:at[0] + 1] = [new_line]

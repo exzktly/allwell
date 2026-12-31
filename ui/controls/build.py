@@ -271,6 +271,7 @@ class _FitPlaceholder(QObject):
     again whenever the field's font or style changes, because a phone's type scale is applied after the field is built."""
 
     _EVENTS = (QEvent.Show, QEvent.FontChange, QEvent.StyleChange, QEvent.Polish)
+
     def __init__(self, edit) -> None:
         super().__init__(edit)
         self._edit = edit
@@ -280,8 +281,11 @@ class _FitPlaceholder(QObject):
     def _fit(self) -> None:
         from ui.metrics import text_width
 
-        # The width the style gives a line edit for that text: its frame, padding and text margins included.
-        need = text_width(self._edit, self._edit.placeholderText())
+        # The width the style gives a line edit for that text: its frame, padding and text margins included. In a
+        # band's form the row gives the width (``control_band_form.IN_FORM_PROPERTY``).
+        from widgets.control_band_form import IN_FORM_PROPERTY
+
+        need = 0 if self._edit.property(IN_FORM_PROPERTY) else text_width(self._edit, self._edit.placeholderText())
         if self._edit.minimumWidth() != need:
             self._edit.setMinimumWidth(need)
 

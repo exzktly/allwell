@@ -295,7 +295,7 @@ def _left_clause(left: int, short_text: str) -> str:
 
 
 def lag_note(shortest: int, longest: int, short_wells: int, asked: int, interval_hours: float | None) -> str:
-    """The sentence a displacement curve cut short gains, the lags as the *Longest time gap* box writes them.
+    """The sentence a displacement curve cut short gains, the lags as the *Displacement up to* box writes them.
 
     *shortest* and *longest* are the lags the wells' curves reached and *short_wells* how many wells fall short of the
     longest. "Drawn to a lag of X" is said only when every well reached X; otherwise the longest is the most any well

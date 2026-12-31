@@ -145,11 +145,11 @@ def _shortest_cycle_label(s: TrackingStore) -> str:
 
 
 def _shortest_displacement_label(s: TrackingStore) -> str:
-    return "Shortest track used (h)" if s.interval_hours else "Shortest track used (frames)"
+    return "Shortest for displacement (h)" if s.interval_hours else "Shortest for displacement (frames)"
 
 
 def _longest_lag_label(s: TrackingStore) -> str:
-    return "Longest time gap (h)" if s.interval_hours else "Longest time gap (frames)"
+    return "Displacement up to (h)" if s.interval_hours else "Displacement up to (frames)"
 
 
 def _one_frame(s: TrackingStore) -> float:
@@ -191,7 +191,7 @@ CYCLE_TIP = ("The shortest cell cycle counted. A cycle shorter than this is left
 DISPLACEMENT_TIP = ("The shortest track the displacement is made from. Displacement needs long tracks: the further "
                     "apart two cells of a track are in time, the fewer pairs a short track has. In hours when the "
                     "movie's frame interval is known, in frames when it is not.")
-LAG_TIP = ("The longest time gap (lag) the displacement is drawn to. It is never drawn beyond half the movie, and the "
+LAG_TIP = ("The longest time difference (lag) the displacement is drawn to. It is never drawn beyond half the movie, and the "
            "caption says so when that cuts it short. In hours when the movie's frame interval is known, in frames when "
            "it is not.")
 PANELS_TIP = "One panel for each group, side by side on one y axis, or every group in one panel."

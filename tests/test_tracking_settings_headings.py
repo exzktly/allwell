@@ -18,9 +18,12 @@ from review.core import inspector_service as svc  # noqa: E402
 from review.core.band_fixed_actions import group_of  # noqa: E402
 from review.features.tracking import controller  # noqa: E402
 from review.features.tracking.state import VIEWS  # noqa: E402
-from review.features.tracking.viewer_view import BAND_KEY  # noqa: E402
+from review.features.tracking.viewer_view import BAND_KEY, PHONE_SHOW_KEY  # noqa: E402
 from tests._minimal_shell import build_page  # noqa: E402
 from tests.fixtures.tracked_dataset import build_tracked_dataset  # noqa: E402
+from tests.test_tracking_viewer import _focus  # noqa: E402
+from tests.test_zstack_tracking_film import _open_volume, clean_memo  # noqa: E402, F401
+from ui import theme  # noqa: E402
 from widgets.control_band import ControlBand  # noqa: E402
 from widgets.control_band_form import HEADING_PROPERTY  # noqa: E402
 
@@ -30,8 +33,8 @@ FORM = {
     "cells": ["MEASURE", "Channel"],
     "lineage": ["MEASURE", "Channel", "Property", "Color by"],
     "divisions": ["WHICH TRACKS", "Shortest cycle counted (h)"],
-    "motility": ["WHICH TRACKS", "Shortest track (h)", "DISPLACEMENT", "Shortest track used (h)",
-                 "Longest time gap (h)"],
+    "motility": ["WHICH TRACKS", "Shortest track (h)", "DISPLACEMENT", "Shortest for displacement (h)",
+                 "Displacement up to (h)"],
     "table": ["WHICH TRACKS", "Start", "Fate", "Search"],
 }
 
@@ -88,34 +91,62 @@ def test_each_view_reads_under_its_headings_and_follows_the_view_bar(tracking):
         assert _read(band) == FORM[view], view
 
 
-def test_every_setting_of_the_band_is_filed_under_its_heading(tracking):
-    """A group's last control reads the same on screen with no heading of its own, so each is asked for its own."""
-    ctx, band = tracking
-    expected = {"Measure": ["_tr_channel_cb", "_tr_metric_cb", "_tr_colour_by_seg"],
-                "Which tracks": ["_tr_tracks_cb", "_tr_min_steps_spin", "_tr_min_cycle_steps_spin",
-                                 "_tr_table_start_cb", "_tr_table_fate_cb", "_tr_table_search"],
-                "Axis": ["_tr_x_seg"],
-                "Displacement": ["_tr_msd_min_steps_spin", "_tr_max_lag_steps_spin"]}
-    for title, keys in expected.items():
-        for key in keys:
-            (item,) = [i for i in band.scopeItems() if i.isAncestorOf(ctx.widgets.get(key))]
-            assert item.property(HEADING_PROPERTY) == title, key
+def test_every_setting_of_the_band_is_filed_under_its_heading(qtbot, tmp_path, clean_memo):
+    """Every item the built band holds, the film's *Show* among them, has a heading: one with none reads under
+    whichever heading comes before it. A group's last control looks the same with no heading of its own, so each is
+    asked for its own."""
+    ctx, _ds = _open_volume(qtbot, tmp_path)
+    _focus(qtbot, ctx, "A01", 6, frames=4)                   # the film's Z bar puts its Show item in the band
+    band, reg = ctx.widgets.get(BAND_KEY), ctx.widgets
+    held = ["_tr_channel_cb", "_tr_metric_cb", "_tr_colour_by_seg", "_tr_tracks_cb", "_tr_min_steps_spin",
+            "_tr_min_cycle_steps_spin", "_tr_table_start_cb", "_tr_table_fate_cb", "_tr_table_search", "_tr_x_seg",
+            "_tr_msd_min_steps_spin", "_tr_max_lag_steps_spin"]
+
+    def name(item):
+        if item is reg.get(PHONE_SHOW_KEY):
+            return PHONE_SHOW_KEY
+        (key,) = [k for k in held if item.isAncestorOf(reg.get(k))]
+        return key
+
+    measure, which = "Measure", "Which tracks"
+    assert {name(item): item.property(HEADING_PROPERTY) for item in band.scopeItems()} == {
+        "_tr_channel_cb": measure, "_tr_metric_cb": measure, "_tr_colour_by_seg": measure,
+        "_tr_tracks_cb": which, "_tr_min_steps_spin": which, "_tr_min_cycle_steps_spin": which,
+        "_tr_table_start_cb": which, "_tr_table_fate_cb": which, "_tr_table_search": which,
+        "_tr_x_seg": "Axis", "_tr_msd_min_steps_spin": "Displacement", "_tr_max_lag_steps_spin": "Displacement",
+        PHONE_SHOW_KEY: "Track film"}
 
 
-def test_the_headings_and_rows_fit_the_inspector_at_its_least_width(tracking):
+@pytest.mark.parametrize("view", VIEWS)
+def test_the_form_fits_the_inspector_at_its_least_width(tracking, view):
     ctx, band = tracking
-    _view(ctx, "motility")
+    ctx.window.setStyleSheet(theme.qss())                    # the widths the app's controls have
+    _view(ctx, view)
     _open_data(ctx, band)
     insp = svc.inspector(ctx)
     insp.setFixedWidth(svc.MIN_WIDTH)
     _settle()
     assert insp.width() == svc.MIN_WIDTH
-    box = band.form().section_box("Data")
-    shown = [w for w in box.findChildren(QWidget) if w.parentWidget() is box and w.isVisible()]
-    assert len(shown) == len(FORM["motility"])
+    page = band.form().host
+    assert page.mapTo(insp, page.rect().topLeft()).x() + page.width() <= insp.width()
+    shown = [w for w in page.findChildren(QWidget) if w.isVisible() and w.parentWidget() is not None
+             and w.parentWidget().objectName() in ("ControlSheetSection", "ControlSheetRow")]
+    assert len(shown) > len(FORM[view])
     for widget in shown:
         assert widget.mapTo(insp, widget.rect().topLeft()).x() + widget.width() <= insp.width(), widget
-        assert widget.minimumSizeHint().width() <= widget.width(), widget
+
+
+def test_the_search_field_gets_its_least_width_back_with_the_row(tracking):
+    ctx, band = tracking
+    _view(ctx, "table")
+    search = ctx.widgets.get("_tr_table_search")
+    least = search.minimumWidth()
+    assert least > 100                                       # its placeholder's width, on the band's row
+    _open_data(ctx, band)
+    assert search.minimumWidth() == 0 and search.width() > 0
+    svc.close(ctx)
+    _settle()
+    assert search.minimumWidth() == least
 
 
 def test_the_form_reopened_on_another_view_reads_that_view(tracking):
@@ -163,9 +194,24 @@ def test_a_phone_s_sheet_has_the_same_headings(tracking):
     band.setForm(False)
 
 
-def test_the_longest_time_gap_tooltip_explains_lag(tracking):
+def test_a_phone_sheet_s_own_search_field_takes_the_column_s_width(tracking):
+    """The sheet builds its own field from the spec, which would hold itself to its placeholder's width too."""
+    from PySide6.QtWidgets import QLineEdit
+
+    from ui.controls.sheet import rebuild_for_sheet
+
+    ctx, band = tracking
+    _view(ctx, "table")
+    band.setForm(True, label_width=111, row_height=53, gap=9, rebuild=rebuild_for_sheet)
+    _settle()
+    (field,) = [f for row, _item in band.form().rows("Data") if row.isVisible() for f in row.findChildren(QLineEdit)]
+    assert field is not ctx.widgets.get("_tr_table_search") and field.minimumWidth() == 0
+    band.setForm(False)
+
+
+def test_the_displacement_up_to_tooltip_explains_lag(tracking):
     ctx, _band = tracking
-    assert "The longest time gap (lag) the displacement is drawn to." in ctx.widgets.get(
+    assert "The longest time difference (lag) the displacement is drawn to." in ctx.widgets.get(
         "_tr_max_lag_steps_spin").toolTip()
 
 

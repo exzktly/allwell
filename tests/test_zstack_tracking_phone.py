@@ -20,6 +20,7 @@ from review.features.tracking import controller, viewer_view  # noqa: E402
 from tests.test_tracking_fits_a_phone import _form, _phone, phone_layout_on  # noqa: E402, F401
 from tests.test_zstack_tracking_film import UNEVEN, clean_memo  # noqa: E402, F401
 from tests._screens import pump  # noqa: E402
+from tests.test_tracking_settings_headings import _read  # noqa: E402
 from review.features.tracking._film_load import DASHED, SOLID  # noqa: E402
 
 
@@ -63,6 +64,7 @@ def test_the_controls_sheet_offers_show_for_the_film_and_choosing_max_draws_foot
         with _form(phone) as page:
             pump(qapp, 20, 100)
             assert item.isVisibleTo(page) and item.isEnabled()
+            assert _read(ctx.widgets.get(viewer_view.BAND_KEY))[-2:] == ["TRACK FILM", "Show"]      # under its own heading
             combo = next(c for c in item.findChildren(QComboBox) if c.count() == 4)
             assert combo.currentText() == "One plane"                       # the film opened on a plane
             assert all(v.style == SOLID for v in viewer._loaded.values())

@@ -129,7 +129,7 @@ def test_a_sampled_projection_says_when_the_focused_cell_was_not_drawn():
     ctx = SimpleNamespace(state=SimpleNamespace(focus=FocusState(FocusedCell("A01", "1", "0h", 9))))
     assert ring_focused(ctx, fig) == 0
     notes = [t.get_text() for t in ax.texts if t.get_gid() == NOTE_GID]
-    assert notes == ["The focused cell (A01 · 1 · 0h · #9) is not among the 2 sampled cells of 50."]
+    assert notes == ["The focused cell (A01 · 1 · 0h · cell 9) is not among the 2 sampled cells of 50."]
     ctx.state.focus.cell = FocusedCell("B05", "1", "0h", 9)      # a well this plot does not cover
     ring_focused(ctx, fig)
     assert [t for t in ax.texts if t.get_gid() == NOTE_GID] == []

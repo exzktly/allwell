@@ -50,7 +50,7 @@ def test_the_popup_shows_the_cell_it_was_asked_for(qtbot, plate_ctx):
     from review.data.cell_crop import CELL_PAD_PX
 
     viewer = _open(qtbot, plate_ctx, "A01", 2)
-    assert viewer._title_label.text() == "Cell · A01 · F001 · 0h · #2"
+    assert viewer._title_label.text() == "Cell 2 · A01 · F001 · 0h"
     crops = viewer._crops
     assert not crops.problem
     gfp = crops.crops[next(c for c in crops.crops if c.lower() == "gfp")]
@@ -59,6 +59,12 @@ def test_the_popup_shows_the_cell_it_was_asked_for(qtbot, plate_ctx):
                          min(64, 50 + CELL_PAD_PX) - (30 - CELL_PAD_PX))
     assert gfp.max() == 900.0
     assert not viewer._img_label.pixmap().isNull()
+
+
+def test_the_heading_of_a_cell_without_a_field_or_time_leaves_no_gap():
+    from review.features.scatter.cell_viewer_view import CellAddress
+
+    assert CellAddress("A01", "", "", 7).caption == "Cell 7 · A01"
 
 
 def test_a_point_whose_row_no_longer_holds_its_nucleus_says_so(qtbot, plate_ctx):
@@ -187,13 +193,13 @@ def test_a_picked_cell_is_the_inspector_s_detail_tab_and_picking_another_updates
     insp = svc.inspector(ctx)
     assert svc.is_open(ctx) and insp.currentTab() == "detail"
     assert insp.tabWidget("detail") is first and first.isVisibleTo(window)
-    assert first._title_label.text() == "Cell · A01 · F001 · 0h · #2"
+    assert first._title_label.text() == "Cell 2 · A01 · F001 · 0h"
     assert surf.depth(window) == 0, surf.describe(surf.open_transients(window))
 
     second = _open(qtbot, ctx, "A01", 1)
     assert second is first, "a second viewer was built instead of updating the first"
     assert insp.tabWidget("detail") is first
-    assert first._title_label.text() == "Cell · A01 · F001 · 0h · #1"
+    assert first._title_label.text() == "Cell 1 · A01 · F001 · 0h"
 
     first._close_dock()
     assert insp.tabWidget("detail") is None and not svc.is_open(ctx)
@@ -475,7 +481,7 @@ def test_long_names_and_another_cell_do_not_widen_the_viewer(page, qtbot, qapp):
     long_channel = "mCherry_" + "nucleoporin" * 6
     viewer._on_loaded(CellCrops(crops={long_channel: crop}, outline=viewer._crops.outline,
                                 missing={"gfp": "A01_" + "x" * 120 + ".tif is gone."}))
-    viewer._title_label.setText("Cell · A01 · " + "field_" * 4 + "001 · 04h30m · #2")
+    viewer._title_label.setText("Cell 2 · A01 · " + "field_" * 4 + "001 · 04h30m")
     # A restyle (a change of UI scale or of layout) makes a list measure its names again.
     viewer.window().setStyleSheet(viewer.window().styleSheet() + " ")
     _settle(qapp)
@@ -492,7 +498,7 @@ def test_long_names_and_another_cell_do_not_widen_the_viewer(page, qtbot, qapp):
 
     second = _open(qtbot, ctx, "A01", 1)
     _settle(qapp)
-    assert second is viewer and viewer._title_label.text().endswith("#1")
+    assert second is viewer and viewer._title_label.text().startswith("Cell 1 · ")
     assert not _outside(viewer), _outside(viewer)
     _picture_fits(viewer)
     assert viewer._img_label.height() == _picture_height(viewer)

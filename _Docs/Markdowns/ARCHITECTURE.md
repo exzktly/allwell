@@ -10456,7 +10456,10 @@ from `ReviewApp.__init__`:
 
 **The focused cell (`core/focus_state.py`, `core/cell_focus.py`,
 `core/focus_view.py`).** `FocusState.cell` is a `FocusedCell` — well, field,
-timepoint as the rows spell them, and nucleus id — or `None`. It is set by every
+timepoint as the rows spell them, and nucleus id — or `None`. In displayed text
+`#n` numbers a track (`Track #8`, `Parent #2`) and a cell is written `cell n`
+(`FocusedCell.caption`, the Scatter viewer's heading `Cell 2 · …`), so the two
+numbers one cell carries are told apart. It is set by every
 surface that names one cell: a Scatter point (the cell popup's `show_cell`), a
 Cell Browser tile and the Review CSV's double-click (both through
 `image_browser/review_image/_navigate.show_in_segmentation`), and a nucleus

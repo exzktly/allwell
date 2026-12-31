@@ -237,6 +237,7 @@ merged: it is absent from the integration branch.
 | A27 | A cancelled gating pass writes the previous dataset's hand exclusions onto the next one | A24 | open | Reproduced by the A24 review at `10c231bf8` and identically at `08c770df5`: with dataset X's finishing pass held in its last step and dataset Y opened, Y's A02 went from 0 to 5 cells with `Curation_Pass == 0`, and a new pass leaves them. |
 | A28 | Closing the window while a Datasets tool runs can abort the process | A25 | open | Read, not run: `ToolController.shutdown` waits 2 s, then logs that a crash may follow; the desk layout asks for no confirmation. |
 | A29 | Three remote defects the A11 review confirmed: several rsync sources on rsync 2.6.9, a Delete that does nothing, a `~user` folder | A11 | open | First: run with rsync 2.6.9, `box:a/1 box:a/2` prints the usage text and exits 1. Second: run for dotted keys (returns False, file unchanged), read for an inline table. Third: read only. |
+| A30 | A gating pass changes widgets from its worker thread | A27 | open | Confirmed by the A27 review: in one ordinary pass through the real `allwell.main`, the worker thread made 81 `setEnabled`, 156 `setProperty`, 84 `setToolTip`, 8 `update`, 2 `QLabel.setText`, 1 `setVisible` and 6 combo-box calls. No fault was seen in that run. |
 | B1a | `getattr` with a default on declared fields: `pipeline`, `process_microscopy.py`, `services`, `analyze` | A1, A5 | open |  |
 | B1b | `getattr` with a default on declared fields: `review` outside `features` | A2 | open |  |
 | B1c | `getattr` with a default on declared fields: `review/features` |  | review | PARTIAL. `getattr_with_default`: 3041 to 2452 app-wide, 1396 to 807 in `review/features` (589 converted). The 807 left, by reason: 612 untyped receiver, 55 computed name, 49 `ctx` may be `None`, 47 field not declared on the class, 31 `data` may be `None`, 9 feature slice (absent when its feature is disabled), 3 facade may be `None`, 1 not on `AppState`; they carry no per-site comment. A reviewer's sample of 30 untyped sites suggests about 490 of the 612 could be typed in a later round. Test stand-ins carry the fields the real classes declare, and `tests/_real_state.py` refuses a name a class does not declare. |
@@ -312,6 +313,7 @@ they depend on, or a row in the same files, is still being built.
 | 2 | `a-gating` | A24, A25 | `review/features/home/cell_gating/controller.py`, the quit path in `allwell.py`; it starts when `a-review` has merged |
 | 2 | `a-gating-2` | A27, then A28 | `review/features/home/cell_gating/controller.py`, `review/data/curation.py`; for A28 `datasets/core/tool_controller.py` and the close path in `allwell.py`; it starts when `a-gating` has merged |
 | 2 | `a29` | A29 | `services/remote_fetch_tracks.py`, `services/remote_config.py`, the Remotes dialogs; it starts when `a11` has merged |
+| 2 | `a30` | A30 | `review/features/home/cell_gating/controller.py`, `review/data/curation.py`, the callers of `invalidate_stats_cache`; it starts when `a-gating-2` has merged |
 | 2 | `a21` | A21, C23 | `widgets/plot_card.py` (`_dispatch_saved_png`), `review/features/saved_plots/controller.py`, `review/features/tracking/editor_header_compute.py`, `editor_tools_view.py`; it starts when `c-tools` has merged |
 | 2 | `a22` | A22 | `agent/protocol.py`, `analyze/agent_run.py`, the *Run on* lines of `analyze/tab.py`, `scripts/allwell_remote.py`, `scripts/ssh_command_line_probe.py`, the scheduler's "job closed" line; it starts when `a-remote` has merged |
 | 2 | `c24` | C24 | Test files only: `tests/test_stop_signals_are_declared_object.py`, `tests/test_a_failed_copy_is_typed.py`, `tests/test_agent_tool_defaults.py`, `tests/test_progress_events.py`, `tests/test_run_wells.py`; it starts when `c-tools` has merged |
@@ -400,7 +402,7 @@ passed, 48 skipped and 4 failed (one a time limit, one a word, two tests that th
 | `a11` | `claude/quality-a11` `8f7d2d0b9` | none | A11: rejected once. The re-anchored well's CSV is pulled with a wildcard on purpose (`remote_fetch_nanowells.py:181`), which is now escaped, so a CSV prefix with a space leaves the older numbers in place | to be run on the accepted head |
 | `a21` | `claude/quality-a21` `d94e15326` | A21, C23, accepted on their second review; two test gaps it named are items 9 and 10 of row C24 | none | to be run once `a-gating`, which it is merged on top of, has finished |
 | `b1a` | `claude/quality-b1a` | none | B1a: being built | to be run on the accepted head |
-| `a-gating-2` | `claude/quality-a-gating-2` | none | A27: being built | to be run on the accepted head |
+| `a-gating-2` | `claude/quality-a-gating-2` `a3fa035e9` | A27, accepted on its first review; its follow-ups are in row A30 | none | to be run once `a21` has merged |
 
 ## Extra sessions
 
@@ -1158,6 +1160,34 @@ driven through its Delete button on both forms of entry. 3: the refusal, through
 
 **Done when** each of the three either works or is refused with a sentence that names the remedy. No test starts ssh or
 rsync.
+
+### A30 — a gating pass changes widgets from its worker thread
+
+**Where.** `GatingWorker` in `review/features/home/cell_gating/controller.py` calls `invalidate_stats_cache` on its own
+thread, in the loop's cancelled branch and after the curation step. That reaches `note_group_visibility_changed` ->
+`refresh_fov_btn_state` -> `statistics_specs.refresh_all` -> `binder.refresh()`, and `refresh_z_line`. Six combo-box
+calls (`clear`, `addItem`, `setCurrentIndex`) were also seen on the worker; their caller was not traced.
+
+**What is wrong.** Qt allows widgets to be changed only from the interface thread. The possible results are a crash
+with no Python traceback, or a control left half painted or stale. Neither has been observed.
+
+**Reproduce first**: run one pass through the real application in a child process and record the thread of every call
+to a `QWidget` setter. Trace the combo-box calls the same way.
+
+**Change.** Separate the two halves of `invalidate_stats_cache`: dropping the cached figures, which any thread may do,
+and refreshing the controls, which the interface thread does when the pass reports its end through a queued signal. A
+cancelled pass whose signals are dropped needs no refresh of its own, because the pass that replaced it makes one. Look
+at the other workers in `review/` (auto-threshold, the optimizer, the FOV jobs, QC's re-projection) for the same call.
+
+**Also here.** `review/data/curation.py`'s `write()` writes to the frame it took: a version that fetches the frame again
+passes every test, and marks wrong cells when the cached frame was replaced by one in another row order. Add the test
+the review describes, comparing the excluded cells by key, and one sentence in the docstring that held frames are never
+sorted or extended in place.
+
+**Test.** One pass of each worker with every page built: no `QWidget` setter runs off the interface thread, and the
+controls show the state the pass left.
+
+**Done when** no worker thread in `review/` calls a widget, and the test fails if one of the calls is moved back.
 
 ### B1a, B1b, B1c — `getattr` with a default on objects whose fields are declared
 

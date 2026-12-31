@@ -925,7 +925,10 @@ def draw_lineage(fig, layout, *, well: str, values: dict, timepoints: dict, labe
     boxes = list(layout.branches.values())
     left, right_x = min(b[0] for b in boxes) - layout.step / 2, max(b[1] for b in boxes) + layout.step / 2
     pad = max((right_x - left) * 0.03, 0.5 * layout.step)
-    ax.set_xlim(left - pad, right_x + pad)
+    mark_half = ((MARK_PT if roots is None else FIELD_MARK_PT) + MARK_EDGE_PT) / 2
+    marked = [layout.branches[t][1] for t in layout.leaf_order if t in values and layout.fates.get(t) in END_MARKS]
+    _focus_outline.reserve_room(ax, (left - pad, right_x + pad), first=left, last=right_x,
+                                marked=max(marked, default=None), mark_half=mark_half, line=FOCUS_PT)
     ax.set_ylim(max(b[2] for b in boxes) + 0.7, -0.9)             # the first leaf on top, room for its id above it
     ax.set_yticks([])
     for side in ("left", "right", "top"):

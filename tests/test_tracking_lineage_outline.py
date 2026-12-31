@@ -43,7 +43,7 @@ def _layout(families=1, long=1, fate="present_at_end"):
     return out
 
 
-def _draw(focus, *, field=False, height=6.4, width=9.0, dpi=100, families=1, long=1, fate="present_at_end"):
+def _draw(focus, *, field=False, height=6.4, width=9.0, dpi=100, families=1, long=1, fate="present_at_end", painted=True):
     layouts = _layout(families, long, fate)
     layout = lineage_compute.stack_layouts(layouts) if field else layouts[0]
     values = {}
@@ -55,7 +55,8 @@ def _draw(focus, *, field=False, height=6.4, width=9.0, dpi=100, families=1, lon
     renderer.draw_lineage(fig, layout, well="A01", values=values, timepoints={}, colour=(0.0, 100.0), focus=focus,
                           labels=renderer.LineageLabels("Lineage", "Time (h)", "GFP", ("a caption",)),
                           height_in=height, roots=frozenset(range(1, 5 * families, 5)) if field else None)
-    fig.canvas.draw()
+    if painted:
+        fig.canvas.draw()
     return fig, layout
 
 
@@ -239,3 +240,72 @@ def test_the_page_s_own_figure_after_its_style_pass_has_the_outline_round_the_fo
     assert around[:, 1].max() == pytest.approx(ends[0, 1] + high, abs=0.01)
     assert float(drawn["focus:A01:6"].get_linewidths()[0]) == pytest.approx(2.2)        # the style pass left it
     track_store.clear_memo()
+
+
+def _assert_closed_inside_the_axes(fig, layout, track, field):
+    """All four sides of the outline are drawn where they belong, and no part of its casing is past the axes."""
+    found = _sides(fig, layout, track)
+    x1 = layout.branches[track][1]
+    right = _strip_box(fig, layout, track)[1]
+    past = 0.0                                       # how far a leaf's end mark reaches past the strip, in points
+    if track in layout.leaf_order:
+        mark = (renderer.FIELD_MARK_PT if field else renderer.MARK_PT) + renderer.MARK_EDGE_PT
+        end = fig.axes[0].transData.transform((x1, 0))[0]
+        past = max(0.0, (end - right) * 72 / fig.dpi + mark / 2)
+    for side, got in found.items():
+        want = INSIDE_PT + (past if side == "right" else 0.0)
+        assert got == [pytest.approx(want, abs=1.1)] * len(got), side
+    casing = next(c for c in fig.axes[0].collections if c.get_gid() == "focus-casing")
+    around = fig.axes[0].transData.transform(casing.get_paths()[0].vertices)
+    half = casing.get_linewidths()[0] / 2 * fig.dpi / 72
+    inside = fig.axes[0].get_window_extent()
+    assert around[:, 0].min() - half >= inside.x0 and around[:, 0].max() + half <= inside.x1
+
+
+@pytest.mark.parametrize("field", [False, True], ids=["one-lineage", "all-in-field"])
+@pytest.mark.parametrize("width", [3.9, 3.4])
+@pytest.mark.parametrize("track", [3, 1], ids=["end-leaf", "root"])
+def test_the_outline_stays_closed_on_a_narrow_figure_of_a_long_time_lapse(field, width, track):
+    fig, layout = _draw(track, field=field, width=width, long=15, families=2 if field else 1)
+    _assert_closed_inside_the_axes(fig, layout, track, field)
+
+
+@pytest.mark.parametrize("field", [False, True], ids=["one-lineage", "all-in-field"])
+@pytest.mark.parametrize("track", [3, 1], ids=["end-leaf", "root"])
+def test_the_outline_stays_closed_when_a_wide_figure_is_made_narrow_without_a_redraw(field, track):
+    fig, layout = _draw(track, field=field, width=9.0, long=15, families=2 if field else 1)
+    wide = fig.axes[0].get_xlim()
+    fig.set_size_inches(3.9, 6.4)
+    _assert_closed_inside_the_axes(fig, layout, track, field)
+    fig.set_size_inches(9.0, 6.4)
+    fig.canvas.draw()
+    assert fig.axes[0].get_xlim() == pytest.approx(wide)                   # and widened again, the axis is as it was
+
+
+def test_the_room_is_there_whether_or_not_a_track_is_focused_and_a_wide_figure_keeps_its_axis():
+    narrow = [_draw(focus, width=3.9, long=15)[0].axes[0].get_xlim() for focus in (None, 3, 1)]
+    assert narrow[1] == pytest.approx(narrow[0]) and narrow[2] == pytest.approx(narrow[0])
+    fig, layout = _draw(3, width=9.0, long=15)
+    first = min(b[0] for b in layout.branches.values()) - layout.step / 2
+    last = max(b[1] for b in layout.branches.values()) + layout.step / 2
+    pad = max((last - first) * 0.03, 0.5 * layout.step)
+    assert fig.axes[0].get_xlim() == pytest.approx((first - pad, last + pad))
+
+
+@pytest.mark.parametrize("painted", [False, True], ids=["before-the-first-paint", "after-a-paint"])
+def test_limits_set_by_someone_else_are_left_alone(painted):
+    fig, _layout_ = _draw(3, width=3.9, long=15, painted=painted)          # the style pass types them before a paint
+    fig.axes[0].set_xlim(2.0, 9.0)                                         # what a typed limit does
+    fig.canvas.draw()
+    assert fig.axes[0].get_xlim() == (2.0, 9.0)
+
+
+@pytest.mark.parametrize("field", [False, True], ids=["one-lineage", "all-in-field"])
+def test_a_figure_with_no_end_marks_keeps_room_for_the_outline_and_none_for_a_mark(field):
+    families = 2 if field else 1
+    fig, layout = _draw(3, width=3.4, long=15, field=field, families=families, fate="")
+    casing = next(c for c in fig.axes[0].collections if c.get_gid() == "focus-casing")
+    edge = fig.axes[0].transData.transform(casing.get_paths()[0].vertices)[:, 0].max()
+    assert edge + casing.get_linewidths()[0] / 2 * fig.dpi / 72 <= fig.axes[0].get_window_extent().x1
+    marked = _draw(3, width=3.4, long=15, field=field, families=families)[0].axes[0].get_xlim()[1]
+    assert fig.axes[0].get_xlim()[1] < marked - 0.5

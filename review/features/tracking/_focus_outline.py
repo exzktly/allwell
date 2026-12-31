@@ -8,6 +8,7 @@ time they are asked for, which is after whatever layout, resize or export has mo
 from __future__ import annotations
 
 import numpy as np
+from matplotlib.artist import Artist
 from matplotlib.collections import LineCollection
 from matplotlib.legend_handler import HandlerBase
 from matplotlib.lines import Line2D
@@ -25,7 +26,9 @@ def reach(width_pt: float, line_pt: float) -> float:
 
 
 class _Outline(LineCollection):
-    """One closed box round a branch from ``x_start`` to ``x_end`` (data) at ``y``, ``width`` points high."""
+    """One closed box round a branch from ``x_start`` to ``x_end`` (data) at ``y``, ``width`` points high.
+
+    Its corners are computed at draw time (:meth:`get_paths`), so ``get_segments()`` on it returns ``[]``."""
 
     def __init__(self, x_start: float, x_end: float, y: float, *, width: float, mark: tuple, line: float, **kw):
         self._box = (x_start, x_end, y)
@@ -46,6 +49,51 @@ class _Outline(LineCollection):
                    (left - side, middle + high), (left - side, middle - high)]
         codes = [Path.MOVETO, Path.LINETO, Path.LINETO, Path.LINETO, Path.CLOSEPOLY]
         return [Path(to_pixels.inverted().transform(np.asarray(corners)), codes)]
+
+
+class _XRoom(Artist):
+    """Keeps the x limits wide enough for the outline round any branch, whatever the axes' width turns out to be.
+
+    Drawn before the ticks and the data, when the layout has given the axes its place, so a resize with no redraw is covered
+    too. It only ever replaces limits it set itself: typed limits stay."""
+
+    def __init__(self, limits: tuple, ends: tuple):
+        super().__init__()
+        self._limits, self._ends, self._set = limits, ends, None
+
+    def fit(self) -> None:
+        ax = self.axes
+        if self._set is not None and ax.get_xlim() != self._set:
+            return
+        low, high = self._limits
+        first, last, marked, mark_pt, line = self._ends
+        width_pt = ax.get_window_extent().width * 72 / ax.figure.dpi
+        lo, hi = low, high
+        for _ in range(6):                       # a point is worth more data once the limits are wider: settles fast
+            per_pt = (hi - lo) / width_pt
+            lo = min(low, first - _edge_pt(line) * per_pt)
+            hi = max(high, last + _edge_pt(line) * per_pt)
+            if marked is not None:
+                hi = max(hi, marked + (mark_pt + _edge_pt(line)) * per_pt)
+        ax.set_xlim(lo, hi)
+        self._set = ax.get_xlim()
+
+    def draw(self, renderer) -> None:
+        self.fit()
+
+
+def _edge_pt(line_pt: float) -> float:
+    """How far past what it surrounds the outline's casing reaches sideways, with half a point to spare."""
+    return GAP_PT + line_pt + CASING_PT + 0.5
+
+
+def reserve_room(ax, limits: tuple, *, first: float, last: float, marked: float | None, mark_half: float,
+                 line: float) -> None:
+    """Set the x limits of *ax* to *limits*, widened as far as the outline needs: the strips run from *first* to *last*
+    (data), and *marked* is the last frame that carries an end mark reaching *mark_half* points past it."""
+    room = _XRoom(limits, (first, last, marked, mark_half, line))
+    ax.add_artist(room)
+    room.fit()
 
 
 def add_outline(ax, box, *, half: float, width: float, mark_half: float, line: float, ink: str, casing: str,

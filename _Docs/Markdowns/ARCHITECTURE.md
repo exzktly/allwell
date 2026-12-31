@@ -21742,7 +21742,9 @@ lineage left out and why. The focused branch of either is surrounded by `_focus_
 (`focus:<well>:<track>` and `focus-casing`): a `LineCollection` whose corners are worked out from the axes' transform each time
 they are asked for, a fixed number of points outside the strip (and outside a leaf's end mark), so a resize, a layout engine or
 an export at another resolution leaves it in place. It lies under every strip and mark, so a crowded figure's neighbors are
-never hidden. Its legend sample is one line too (a legend handler draws the box), because the theme pairing repaints a figure
+never hidden. The x limits keep the same fixed room past the first and last frame, focused or not, set
+again at each draw from the axes' width (a wide figure's margin is already larger), and limits typed in Properties are left
+alone. Its legend sample is one line too (a legend handler draws the box), because the theme pairing repaints a figure
 legend's lines. The list of lineages is memoised on the state against the identity of the wells' collections, because one
 redraw asks for it several times.
 

@@ -363,6 +363,11 @@ def nanowell_empty_reason(ctx) -> EmptyReason | None:
         return _empty("No dataset loaded.", "Open a dataset analysed in nanowell mode.")
     if st.view == "qc":
         return None                                      # it reads the plate's records itself and says what it found
+    return _tables_reason(ctx, st)
+
+
+def _tables_reason(ctx, st) -> EmptyReason | None:
+    """Why there is no nanowell of the selected wells to draw, or ``None``, whatever the view."""
     if st.load_error:
         return _empty("This dataset's nanowell tables cannot be read.", st.load_error)
     if st.data is None:
@@ -403,6 +408,19 @@ def _refresh_empty(ctx) -> None:
 
     with swallow("refresh the Nanowells page's empty state"):
         refresh_empty_state_pages(ctx.window)
+    from review.core import inspector_service
+
+    inspector_service.sync_hint(ctx)        # whether there is a nanowell to click may have changed
+
+
+def offers_pick(ctx) -> bool:
+    """Whether there are nanowells to click, for the Detail tab's hint: a selected well's tables are usable, whatever the
+    view (QC draws without them), or are being read."""
+    st = _state(ctx)
+    if st is None or not ctx.state.dataset.data_dir:
+        return False
+    reason = _tables_reason(ctx, st)
+    return reason is None or reason.busy
 
 
 def _page_alive(ctx) -> bool:

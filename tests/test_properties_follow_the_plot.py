@@ -192,7 +192,7 @@ def test_the_nanowells_redraw_stamps_its_view(monkeypatch):
     card = types.SimpleNamespace(isHidden=lambda: True)
     widgets = {"_nw_fig": fig, "_nw_canvas": object(), "_nw_card": card}
     ctx = types.SimpleNamespace(widgets=types.SimpleNamespace(get_or_none=widgets.get))
-    st = types.SimpleNamespace(view="trajectories", loaded_for=None, computing=False)
+    st = types.SimpleNamespace(view="trajectories", loaded_for=None, computing=False, site_asked=None)
     monkeypatch.setattr(NC, "_state", lambda _c: st)
     for name in ("_page_deleted", "unread_wells", "load_queued"):
         monkeypatch.setattr(NC, name, lambda *_a: False)

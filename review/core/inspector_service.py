@@ -18,6 +18,7 @@ Features call the functions below and nothing else: :func:`push` to show a
 sub-option as a page, :func:`open_tab` / :func:`toggle_tab` for the band's
 tab group, :func:`show_detail` for the thing that was picked,
 :func:`clear_detail` / :func:`forget_detail` when it is picked no longer,
+:func:`set_detail_hint` / :func:`sync_hint` for what an empty Detail tab says,
 :func:`close`. None of them asks which layout is on.
 
 **The inspector serves one page at a time.** :func:`sync` is called on every
@@ -31,11 +32,15 @@ pane first (:func:`serve_widget`), so the inspector never shows one pane's
 options under the other pane's name.
 
 **A pick stays with its page.** A page change empties the tabs, so the host remembers, per page, the widget last given to
-:func:`show_detail` (held weakly) and lends it back whenever that page is served and its Detail tab is empty: after a page
+:func:`show_detail` (held weakly) and lends it back whenever that page is served and its Detail tab holds no pick: after a page
 change, and after the inspector (the phone's sheet) was closed. A widget belongs to one page, the last it was given for; one
 whose ``pick_is_current()`` says no is remembered but not lent. :func:`clear_detail` forgets the entry of the page on screen,
 :func:`forget_page` a named page's, :func:`forget_detail` a widget's, and opening another dataset forgets them all and empties
 the tab.
+
+**An empty Detail tab says how to fill it**, on a page that declared a hint (:func:`set_detail_hint`): the service puts a
+line of text there. The hint is not a pick (:func:`picked_detail` answers ``None`` for it): a live pick replaces it, it never
+opens or keeps open an inspector, and a user on the Detail tab when the pick is cleared or the page changes is taken off it.
 
 **Only a click on a page opens the inspector, changes its tab or moves Split View's focus.** An owner that follows a change
 made elsewhere (its page shown again, a collection landing) calls :func:`show_detail` with ``reveal=False``, or
@@ -57,7 +62,7 @@ import weakref
 
 import shiboken6
 from PySide6.QtCore import QObject, QPoint, QTimer
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QLabel, QWidget
 
 from core import phone_layout
 from core import app_settings as _settings
@@ -90,6 +95,31 @@ MIN_WIDTH, MAX_WIDTH = 280, 640
 #: find them (:func:`add_root_finder`).
 RootFinder = Callable[[Any, str], dict]
 _root_finders: list[RootFinder] = []
+
+
+#: ``{page: (text, when)}``: what a page's empty Detail tab says, and ``when(ctx)`` for whether a click on the page as it
+#: stands would fill the tab (``None``: always). Declared by the module that builds the page (:func:`set_detail_hint`).
+_detail_hints: dict[str, tuple[str, Callable[[Any], bool] | None]] = {}
+
+#: The dynamic property that marks the hint's label.
+_HINT_PROPERTY = "detailHint"
+
+
+def set_detail_hint(leaf: str, text: str, *, when: Callable[[Any], bool] | None = None) -> None:
+    """Page *leaf* (the name :func:`current_leaf` returns) says *text* on its Detail tab while nothing is picked there.
+    *when* withholds it while a click on the page would not fill the tab: the page then has no Detail tab to offer. A
+    page whose answer changes calls :func:`sync_hint`."""
+    _detail_hints[leaf] = (text, when)
+
+
+def hint_for(ctx, leaf: str) -> str | None:
+    """What page *leaf*'s empty Detail tab says now; ``None`` when it has nothing to say."""
+    text, when = _detail_hints.get(leaf, (None, None))
+    return text if text is not None and (when is None or when(ctx)) else None
+
+
+def _is_hint(widget: QWidget | None) -> bool:
+    return widget is not None and bool(widget.property(_HINT_PROPERTY))
 
 
 def add_root_finder(fn: RootFinder) -> None:
@@ -152,6 +182,8 @@ class InspectorHost(QObject):
         self.lent_band = None
         #: Re-levels the cap with the lent band whenever the band is resized (``_sync_page_actions``).
         self.relevel = None
+        #: The label an empty Detail tab shows its page's hint in (``_settle_hint``), made on first use.
+        self.hint: QLabel | None = None
         #: ``{page: (weakref of the widget on its Detail tab, fill)}``: what :func:`show_detail` was last given there.
         self.picks: dict[str, tuple[weakref.ref, bool]] = {}
         ctx.bus.dataset_loaded.connect(self._forget_picks)
@@ -164,9 +196,11 @@ class InspectorHost(QObject):
         """Another dataset: nothing picked in the last one is kept, on show or not."""
         self.picks.clear()
         self.inspector.setTabWidget("detail", None)
+        _settle_hint(self._ctx, self)
         _notify(self._ctx)
 
     def _focus_moved(self, *_args) -> None:
+        _follow_pick(self)
         _notify(self._ctx)
 
     def _on_layout(self, _on: bool) -> None:
@@ -295,7 +329,7 @@ def _fill_roots(ctx, h: InspectorHost) -> None:
             if key != "data" or not _on_phone(h):
                 insp.setTabWidget(key, None)
         h.leaf = leaf
-    if insp.tabWidget("detail") is None:
+    if picked_detail(ctx) is None:          # a hint counts as empty
         _lend_pick(h, leaf)               # also on the same page, once the inspector was closed and gave everything back
     insp.setTitle(leaf)
     for finder in list(_root_finders):
@@ -310,6 +344,62 @@ def _fill_roots(ctx, h: InspectorHost) -> None:
             widget, fill, large = (*page, False)[:3] if isinstance(page, tuple) else (page, False, False)
             if widget is not None and insp.tabWidget(key) is None:
                 insp.setTabWidget(key, widget, fill=fill, large=large)
+    _settle_hint(ctx, h)
+
+
+def picked_detail(ctx) -> QWidget | None:
+    """What the Detail tab holds that was picked: ``None`` when it is empty or shows its page's hint."""
+    if not ctx.widgets.has(KEY):
+        return None
+    widget = inspector(ctx).tabWidget("detail")
+    return None if _is_hint(widget) else widget
+
+
+def _is_current(widget: QWidget) -> bool:
+    """Whether *widget* still shows what its page marks (``pick_is_current()``, which a widget may define)."""
+    current = getattr(widget, "pick_is_current", None)
+    return current is None or bool(current())
+
+
+def _settle_hint(ctx, h: InspectorHost) -> None:
+    """Put the served page's hint on an empty Detail tab, and take off one that no longer applies. On a page that declared
+    a hint, a pick its page marks no more counts as empty (it is still remembered)."""
+    shown = h.inspector.tabWidget("detail")
+    if shown is not None and not _is_hint(shown) and (h.leaf not in _detail_hints or _is_current(shown)):
+        return
+    text = hint_for(ctx, h.leaf)          # "" while the inspector is filled from no page: no hint
+    if text is None:
+        h.inspector.setTabWidget("detail", None)
+        return
+    if h.hint is None or not shiboken6.isValid(h.hint):
+        h.hint = QLabel(ctx.window)
+        h.hint.hide()
+        h.hint.setWordWrap(True)
+        h.hint.setProperty("textRole", "help")
+        h.hint.setProperty(_HINT_PROPERTY, True)
+    h.hint.setText(text)
+    h.inspector.setTabWidget("detail", h.hint)
+
+
+def _follow_pick(h: InspectorHost) -> None:
+    """What the served page marks may have changed: a pick marked no more gives way to the hint, and the page's pick that
+    is current again replaces it."""
+    _settle_hint(h._ctx, h)
+    if h.leaf and picked_detail(h._ctx) is None and (is_open(h._ctx) or _is_hint(h.inspector.tabWidget("detail"))):
+        _lend_pick(h, h.leaf)
+
+
+def _usable(insp: Inspector, key: str | None) -> bool:
+    """Whether tab *key* has something of the page's own: a Detail tab holding only the hint has not."""
+    return bool(key) and insp.isTabEnabled(key) and not (key == "detail" and _is_hint(insp.tabWidget(key)))
+
+
+def sync_hint(ctx) -> None:
+    """A page's answer to :func:`set_detail_hint`'s *when* may have changed, what it marks may have, or it declared its
+    hint only now: bring the Detail tab and the tab groups up to date."""
+    if ctx.widgets.has(KEY):
+        _follow_pick(host(ctx))
+    _notify(ctx)
 
 
 def _picked(h: InspectorHost, leaf: str) -> tuple[QWidget | None, bool]:
@@ -319,8 +409,7 @@ def _picked(h: InspectorHost, leaf: str) -> tuple[QWidget | None, bool]:
     widget = ref() if ref is not None else None
     if widget is None or not shiboken6.isValid(widget):
         return None, filled
-    current = getattr(widget, "pick_is_current", None)
-    return (widget if current is None or current() else None), filled
+    return (widget if _is_current(widget) else None), filled
 
 
 def _lend_pick(h: InspectorHost, leaf: str) -> None:
@@ -412,9 +501,9 @@ def sync(ctx) -> None:
     elif h.wanted and not is_open(ctx):
         _open_desk(h)                     # which lends the page's band as the Data tab, the first tab
         h.inspector.showTab(_first_usable(h.inspector))
-    elif was_on and h.inspector.isTabEnabled(was_on):
+    elif _usable(h.inspector, was_on):
         h.inspector.showTab(was_on)
-    elif not h.inspector.isTabEnabled(h.inspector.currentTab() or ""):
+    elif not _usable(h.inspector, h.inspector.currentTab()) and _first_usable(h.inspector):
         h.inspector.showTab(_first_usable(h.inspector))
     _notify(ctx)
 
@@ -427,6 +516,7 @@ def retry(ctx) -> None:
     inspector the user left open opens on this page too, as it does on a page already built."""
     if ctx is None or (not ctx.widgets.has(KEY) and phone_layout.is_on()):
         return
+    sync_hint(ctx)                          # a page built on this visit has declared its hint only now
     h = host(ctx)
     if _on_phone(h) or not h.wanted or is_open(ctx):
         return
@@ -450,6 +540,7 @@ def page_mode_changed(ctx) -> None:
     h = host(ctx)
     insp = h.inspector
     h.picks.pop(current_leaf(ctx), None)          # the pick was the other mode's
+    was_on = insp.currentTab() if is_open(ctx) else None
     # Appearance is the figure's own and Detail the thing picked on it, so both are the mode's and are replaced.
     # The Data tab stays where the user is: the mode is chosen on it (Points), from a row the modes share.
     if not _on_phone(h):
@@ -471,8 +562,10 @@ def page_mode_changed(ctx) -> None:
     _fill_roots(ctx, h)
     if not _on_phone(h):
         _sync_page_actions(h)
-        if is_open(ctx) and insp.depth() == 0 and not insp.isTabEnabled(insp.currentTab() or ""):
-            first = "data" if insp.isTabEnabled("data") else _first_usable(insp)
+        if was_on == "data" and insp.isTabEnabled("data"):
+            insp.showTab("data")          # sending the band home and lending it again moved the user off it
+        elif is_open(ctx) and insp.depth() == 0 and not _usable(insp, insp.currentTab()):
+            first = _first_usable(insp)
             if first is None:
                 _close_desk(h)
             else:
@@ -481,7 +574,8 @@ def page_mode_changed(ctx) -> None:
 
 
 def _first_usable(insp: Inspector) -> str | None:
-    return next((k for k, _t in insp.tabs() if insp.isTabEnabled(k)), None)
+    """The first tab with something of the page's own, or ``None``."""
+    return next((k for k, _t in insp.tabs() if _usable(insp, k)), None)
 
 
 def _data_band(h: InspectorHost) -> ControlBand | None:
@@ -746,19 +840,24 @@ def show_detail(ctx, widget: QWidget, title: str, *, anchor: QWidget | None = No
 
 
 def clear_detail(ctx) -> None:
-    """Nothing is picked any more: the Detail tab empties and is disabled, and the page on screen keeps no pick."""
+    """Nothing is picked any more: the Detail tab empties (to its page's hint, or disabled), and the page on screen
+    keeps no pick."""
     if not ctx.widgets.has(KEY):
         return
     host(ctx).picks.pop(current_leaf(ctx), None)
+    if _is_hint(inspector(ctx).tabWidget("detail")):
+        return                              # nothing was on the tab to clear
     _empty_detail(ctx)
 
 
 def _empty_detail(ctx) -> None:
     insp = inspector(ctx)
     was_on = insp.currentTab() == "detail"
-    insp.setTabWidget("detail", None)
+    insp.setTabWidget("detail", None)      # the inspector moves a user on it to another tab
     if was_on and is_open(ctx) and _first_usable(insp) is None:
         close(ctx)
+    else:
+        _settle_hint(ctx, host(ctx))
     _notify(ctx)
 
 

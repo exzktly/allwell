@@ -1671,16 +1671,18 @@ class TrackViewer(QWidget):
         inspector_service.forget_detail(self.ctx, self)      # no page takes it out of its window
         self._popout = TrackViewerWindow(self.ctx.window, self)
         self._popout.show()
+        inspector_service.sync_hint(self.ctx)                # "No track selected" would be untrue of the tab now
 
     def _popped_back(self) -> None:
         """The pop-out window closed: the viewer goes back to the Detail tab, if a track is still on show."""
         self._popout = None
         self.setParent(self.ctx.window)
         self.hide()
-        if self.focused_track() is None:
-            return
         from review.core import inspector_service
 
+        if self.focused_track() is None:
+            inspector_service.sync_hint(self.ctx)             # nothing to put back: the Detail tab says how to pick
+            return
         page = self.ctx.widgets.get_or_none("_tr_page")
         if inspector_service.serves(self.ctx, page):
             inspector_service.show_detail(self.ctx, self, "Track", anchor=page)

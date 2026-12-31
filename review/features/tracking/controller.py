@@ -185,6 +185,30 @@ def _refresh_notice(ctx) -> None:
     notice.show()
 
 
+#: The views drawn as a figure: a click there finds a track in ``state.hits``, what the last draw left to pick.
+FIGURE_VIEWS = ("traces", "lineage", "divisions", "motility")
+
+
+def offers_pick(ctx) -> bool:
+    """Whether a click on the page as it stands fills the Detail tab, for the tab's hint: the tracks are being read, the
+    figure drawn has something to pick (Traces without its single tracks and Divisions with no cycle long enough to count
+    have not), the Table lists a row, or the Cells view shows a field, which it does whenever a selected well is usable. Never
+    while the viewer is popped out into a window of its own (a pick then shows there)."""
+    viewer = _viewer(ctx)
+    if not ctx.state.dataset.data_dir or (viewer is not None and viewer.popped_out()):
+        return False
+    reason = tracking_empty_reason(ctx)
+    if reason is not None:
+        return reason.busy
+    st = _state(ctx)
+    if st.view in FIGURE_VIEWS:
+        return bool(st.hits)
+    if st.view == "table":
+        table = ctx.widgets.get_or_none("_tr_table")
+        return table is not None and table.rowCount() > 0
+    return True
+
+
 def tr_redraw(ctx) -> None:
     """Draw the current view from ``state.data`` without collecting. With no view drawn yet it settles the page's
     empty state, which is what says why the page has nothing on it, and the notice about wells left out."""
@@ -200,6 +224,9 @@ def tr_redraw(ctx) -> None:
     mark_style_view(ctx, ctx.widgets.get_or_none("_tr_fig"), st.view)
     _draw_view(ctx)
     _call(ctx, "_tr_lineage_sync")
+    from review.core import inspector_service
+
+    inspector_service.sync_hint(ctx)         # whether there is anything to click may have changed
 
 
 def _draw_view(ctx) -> None:

@@ -149,6 +149,19 @@ def _propagate_spread(
     return abs(new_mean) * math.sqrt(rel_sq)
 
 
+def difference(value: float, shift: float) -> float:
+    """``value - shift``, and ``0.0`` where that is only rounding error.
+
+    Two means of the same cells added up in another order differ in their last
+    bits. Left as it is, such a residue passes every "not zero" test and then
+    divides the next step, drawing a value of 1e14 or more. A difference of at
+    most 1e-12 of the larger operand is therefore zero; anything larger is a
+    measurement, however small, and is kept.
+    """
+    value, shift = float(value), float(shift)
+    return 0.0 if math.isclose(value, shift, rel_tol=1e-12, abs_tol=0.0) else value - shift
+
+
 def _subtract_pt(
     pt: tuple, shift: float, *,
     shift_spread: float = 0.0,
@@ -178,7 +191,7 @@ def _subtract_pt(
         shift_var = float(shift_spread) ** 2 if math.isfinite(shift_spread) else 0.0
         new_spread = math.sqrt(s_val * s_val + shift_var)
     new = list(pt)
-    new[1] = float(m) - float(shift)
+    new[1] = difference(m, shift)
     new[2] = float(new_spread)
     return tuple(new)
 
@@ -293,7 +306,7 @@ def _subtract_field(
         if spread_idx is not None:
             new[spread_idx] = 0.0
         return tuple(new)
-    new[val_idx] = float(v) - float(shift)
+    new[val_idx] = difference(v, shift)
     if spread_idx is not None:
         s_raw = _as_finite(pt[spread_idx] if spread_idx < len(pt) else None)
         if s_raw is None:
@@ -2173,7 +2186,7 @@ def _apply_axis(value: float, spread: float, d_mean: float | None,
     ds = float(d_spread) if (d_spread is not None and math.isfinite(d_spread)) else 0.0
     s = float(spread) if (spread is not None and math.isfinite(spread)) else 0.0
     if op == "subtract":
-        new_val = value - float(d_mean)
+        new_val = difference(value, d_mean)
         new_spread = math.sqrt(s * s + ds * ds)
         return float(new_val), float(new_spread)
     # default: ratio

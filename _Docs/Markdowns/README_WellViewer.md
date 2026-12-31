@@ -5952,7 +5952,9 @@ timepoint where the control has no value (or, for a ratio, a value of zero) cann
 is taken at the chosen timepoint if the control has a value there, else at the earliest timepoint where both have one.
 When the control is **subtracted** there, a member that reads zero at that timepoint (no ON cells, no events) still has
 its baseline, because what divides is zero minus the control; it is undefined only where that difference is zero, that
-is where the member equals the control.
+is where the member equals the control. A difference of at most one part in 10¹² of the two numbers is rounding error
+and counts as zero, so two equal sets of cells added up in another order are not divided by what is left over. A
+difference larger than that is kept and divides, however small: a baseline close to its control draws large values.
 With *Baseline first* the control is read at the baseline timepoint, and where it has no value there the bar or point
 is undefined.
 

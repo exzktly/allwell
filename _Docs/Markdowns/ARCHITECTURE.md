@@ -31612,7 +31612,11 @@ Bar tab — barplot_controller.collect_bar_items(ctx, target_t,
       *Baseline first* a control with no value at the baseline leaves the
       bar undefined. The baseline resolvers never refuse a raw zero
       (``collect._RAW_BASELINE_OP``): under a subtracted control the divisor is
-      ``baseline - control``, and ``_apply_axis`` refuses a divisor of zero.
+      ``baseline - control``, and ``_apply_axis`` refuses a divisor of zero. Every
+      subtraction there and on Line Graphs (``_apply_axis``, ``_subtract_pt``,
+      ``_subtract_field``) is ``fold_change.difference``, which returns zero for
+      a difference of at most 1e-12 of the larger operand, so a rounding residue
+      is refused like any other zero.
    3. t0 baseline = member_first_tp_value(ctx, member_label, …) for
       rep-sets (same stat) or first_tp_value(pts) for per-well bars.
    4. If vs-control was requested but a panel's denominator came back

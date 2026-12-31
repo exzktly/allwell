@@ -258,3 +258,59 @@ def test_a_stacked_divisor_of_zero_blanks_the_cells(shell, order):
         fc_op_t0="subtract" if order == "t0_first" else "ratio")
     assert _cell_scale(ctx, "A02")("A02", 48.0).missing
     assert math.isnan(_tab(ctx)["A02", 48.0].mean)
+
+
+# ── 3. A subtracted difference that is only rounding error is zero ─────────────────────────────
+
+
+def _same_mean_other_order(well, t, fov, cell):
+    """At 0 h A02 holds the control's values in another order and one more of their mean: equal means, not equal bits."""
+    if t == 0 and well in ("A01", "A02"):
+        held = [50.1, 60.2, 70.3] if well == "A01" else [70.3, 50.1, 60.2, 60.2]
+        return held[cell - 1] if cell <= len(held) else None
+    return {"A01": 45, "A02": 80, "B01": 80, "B02": 80}[well] + 3 * cell + t // 12
+
+
+@pytest.mark.parametrize("order", ["ctrl_first", "t0_first"])
+def test_a_rounding_residue_is_not_divided_by(shell, order):
+    ctx, plate, group = shell(_same_mean_other_order, n_fovs=1, fc_vs_t0_on=True, fc_baseline_tp="0",
+                              fc_op_ctrl="subtract", fc_order=order)
+    a, c = np.mean(_values(plate, "A02", 0)), np.mean(_values(plate, "A01", 0))
+    assert a == pytest.approx(c)
+    line = _line(ctx)
+    if order == "ctrl_first":     # the divisor is X(0) - C(0), a residue of nothing
+        for bars in (_tab(ctx), _batch(ctx, group)):
+            assert math.isnan(bars["A02", 24.0].mean)
+        assert math.isnan(line["A02", 24.0].mean)
+        assert _cell_scale(ctx, "A02")("A02", 24.0).missing
+    else:                          # X(t)/X(0) - C(t)/C(0): nothing to refuse
+        assert math.isfinite(_tab(ctx)["A02", 24.0].mean)
+
+
+def test_a_baseline_that_is_small_but_real_still_divides(shell):
+    def rule(well, t, fov, cell):
+        base = _same_mean_other_order(well, t, fov, cell)
+        return base + 0.001 if base is not None and well == "A02" and t == 0 else base
+
+    ctx, plate, group = shell(rule, n_fovs=1, fc_vs_t0_on=True, fc_baseline_tp="0", fc_op_ctrl="subtract")
+    small = np.mean(_values(plate, "A02", 0)) - np.mean(_values(plate, "A01", 0))
+    want = (np.mean(_values(plate, "A02", 24)) - np.mean(_values(plate, "A01", 24))) / small
+    assert 0 < small < 0.01
+    assert _tab(ctx)["A02", 24.0].mean == pytest.approx(want)
+    assert _batch(ctx, group)["A02", 24.0].mean == pytest.approx(want)
+    assert _line(ctx)["A02", 24.0].mean == pytest.approx(want)
+
+
+@pytest.mark.parametrize("value, shift, want", [
+    (60.2 + 2 ** -46, 60.2, 0.0), (1.0 + 2e-12, 1.0, 2e-12), (1.0 + 5e-13, 1.0, 0.0),
+    (-60.2, -60.2 - 2 ** -46, 0.0), (5e-20, 0.0, 5e-20), (3.0, 1.0, 2.0), (math.inf, 1.0, math.inf)])
+def test_what_counts_as_no_difference(value, shift, want):
+    assert fc.difference(value, shift) == pytest.approx(want, rel=1e-3, abs=0.0)
+    assert math.isnan(fc.difference(math.nan, shift))
+
+
+def test_line_graphs_fraction_and_events_snap_a_residue_too():
+    point = (0.0, 5.0, 1.0, 0.1 + 0.2, 0.1 + 0.2, 6, 0.0, 0.0, 0.0)
+    out = fc.normalize_pts([point], control_stats={0.0: (1.0, 0.0)}, control_frac_stats={0.0: (0.3, 0.0)},
+                           control_n_stats={0.0: (0.3, 0.0)}, normalize_frac_n=True, op_ctrl="subtract")[0]
+    assert (out[3], out[4]) == (0.0, 0.0)

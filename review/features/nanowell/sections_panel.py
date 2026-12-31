@@ -8,7 +8,7 @@ The band of every Nanowells view is one row — *Metric*, *Channel*, the *Timepo
 * the **Data page** (``inspector_panels.make_data_page``): what changes the numbers — *Subset* (its list and the row
   that opens its conditions), *Cohort*, *Baseline*, *Smoothing*, *Statistics* (the test and what it compares) and
   *Wells* (Exclude). At the desk it is the inspector's Data tab, with no button on the band; on a phone it is the
-  Controls sheet's *Settings ›* row.
+  Controls sheet's *Subset & baseline ›* row.
 * the **Display page** (the top of the inspector's Appearance tab): how the open view draws what was
   computed — *Plot* (Show, Bins, Group by, Colour & split), the view's own section (Array, QC, Identity, Extremes),
   *Go to a nanowell* and *Pictures*.

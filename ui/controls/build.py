@@ -22,7 +22,7 @@ widget classes are the ones the pages always used (``QComboBox``, ``SegmentedCon
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from typing import Any
 
 from PySide6.QtCore import QEvent, QObject, Qt, Signal
@@ -271,6 +271,7 @@ class _FitPlaceholder(QObject):
     again whenever the field's font or style changes, because a phone's type scale is applied after the field is built."""
 
     _EVENTS = (QEvent.Show, QEvent.FontChange, QEvent.StyleChange, QEvent.Polish)
+
     def __init__(self, edit) -> None:
         super().__init__(edit)
         self._edit = edit
@@ -280,8 +281,11 @@ class _FitPlaceholder(QObject):
     def _fit(self) -> None:
         from ui.metrics import text_width
 
-        # The width the style gives a line edit for that text: its frame, padding and text margins included.
-        need = text_width(self._edit, self._edit.placeholderText())
+        # The width the style gives a line edit for that text: its frame, padding and text margins included. In a
+        # band's form the row gives the width (``control_band_form.IN_FORM_PROPERTY``).
+        from widgets.control_band_form import IN_FORM_PROPERTY
+
+        need = 0 if self._edit.property(IN_FORM_PROPERTY) else text_width(self._edit, self._edit.placeholderText())
         if self._edit.minimumWidth() != need:
             self._edit.setMinimumWidth(need)
 
@@ -604,12 +608,13 @@ def _register(ctx_widgets, spec: ControlSpec, widget: QWidget) -> None:
         ctx_widgets.register(spec.registry, widget)
 
 
-def _groups(specs: Sequence[ControlSpec]) -> list[list[ControlSpec]]:
-    """*specs* in page order, those sharing a group gathered at the place of the first."""
+def _groups(specs: Sequence[ControlSpec], loose: Collection[str] = ()) -> list[list[ControlSpec]]:
+    """*specs* in page order, those sharing a group gathered at the place of the first. A group named in *loose* is
+    not gathered: each of its specs stands alone, where it is."""
     out: list[list[ControlSpec]] = []
     index: dict[str, list[ControlSpec]] = {}
     for spec in specs:
-        name = spec.place.group
+        name = "" if spec.place.group in loose else spec.place.group
         if name and name in index:
             index[name].append(spec)
             continue
@@ -715,13 +720,20 @@ class ColumnRows:
 
 
 def render_band(band, specs: Sequence[ControlSpec], binder: Binder, *, registry=None,
-                group_visible: dict[str, Callable[[Any], bool]] | None = None) -> dict[str, Bound]:
+                group_visible: dict[str, Callable[[Any], bool]] | None = None,
+                group_titles: dict[str, str] | None = None) -> dict[str, Bound]:
     """Render *specs* into *band* (a ``ControlBand``, or a slot of one), each with its label above it. Returns the
-    bound controls by spec id; the band item each sits in is what the binder shows and hides."""
+    bound controls by spec id; the band item each sits in is what the binder shows and hides.
+
+    *group_titles* names, by group, a heading the band's form stands above that group's shown rows
+    (``widgets.control_band_form``). A titled group is no flow item: its controls are added one by one, in page order,
+    so the row looks as it would with no group."""
+    from widgets.control_band_form import HEADING_PROPERTY
     from widgets.labelled_field import LabelledField
 
     out: dict[str, Bound] = {}
-    for run in _groups(specs):
+    titles = group_titles or {}
+    for run in _groups(specs, loose=titles):
         if len(run) == 1:
             spec = run[0]
             widget, adapter = build_control(spec, None, store=binder.store)
@@ -734,6 +746,8 @@ def render_band(band, specs: Sequence[ControlSpec], binder: Binder, *, registry=
                      else spec.label_for(binder.store))
             item = (band.add_scope(label, widget, trailing=True) if spec.trailing    # a band slot takes no pin
                     else band.add_scope(label, widget))
+            if spec.place.group in titles:
+                item.setProperty(HEADING_PROPERTY, titles[spec.place.group])
             caption = None
             if item is not widget:
                 from PySide6.QtWidgets import QLabel

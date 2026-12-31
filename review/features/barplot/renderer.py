@@ -197,6 +197,7 @@ def draw_violin(
     cell_scale: dict[str, float] | None = None,
     bw: float | None = None,
     pool_groups: dict[str, list[str]] | None = None,
+    fc_words=None,
 ) -> None:
     """KDE-smoothed distribution per well/group.
 
@@ -226,7 +227,7 @@ def draw_violin(
         bw = max(0.05, float(bw))
     _draw_column_shapes(ctx, ax_mean, ax_frac, wells, colors, xlabels, target_t, tp_str, threshold,
                         xs=xs, group_keys=group_keys, cell_scale=cell_scale, pool_groups=pool_groups,
-                        shape="violin", bw=bw)
+                        shape="violin", bw=bw, fc_words=fc_words)
 
 
 def draw_histogram(
@@ -246,6 +247,7 @@ def draw_histogram(
     bins: int | None = None,
     log: bool = False,
     pool_groups: dict[str, list[str]] | None = None,
+    fc_words=None,
 ) -> None:
     """Each well/group's cells as a vertical histogram mirrored about its column (``review.domain.column_histogram``).
 
@@ -259,12 +261,12 @@ def draw_histogram(
     bins = clamp_bins(getattr(ctx.state.bar, "hist_bins", None) if bins is None else bins)
     _draw_column_shapes(ctx, ax_mean, ax_frac, wells, colors, xlabels, target_t, tp_str, threshold,
                         xs=xs, group_keys=group_keys, cell_scale=cell_scale, pool_groups=pool_groups,
-                        shape="histogram", bins=bins, log=log)
+                        shape="histogram", bins=bins, log=log, fc_words=fc_words)
 
 
 def _draw_column_shapes(ctx, ax_mean, ax_frac, wells, colors, xlabels, target_t, tp_str, threshold, *, xs,
                         group_keys, cell_scale, pool_groups, shape: str, bw: float = 1.0, bins: int = 30,
-                        log: bool = False) -> None:
+                        log: bool = False, fc_words=None) -> None:
     """The violin's and the histogram's one column pass: read each column's cells (one pool open at a time), draw a
     column too small for a shape as dots, then draw the shapes, the fraction panel and the titles.
 
@@ -287,6 +289,7 @@ def _draw_column_shapes(ctx, ax_mean, ax_frac, wells, colors, xlabels, target_t,
     frac_vals: list[float] = []
     shapes: list[tuple] = []        # (x, colour, values drawn, median of every cell)
     of: list[dict] = []             # what each shape is of, for ``column_histogram.note_counts``
+    used: list[tuple] = []          # (column, its baseline's timepoint) for each column drawn under a fold change
 
     columns: list[ColumnCells] = []
     try:
@@ -320,6 +323,8 @@ def _draw_column_shapes(ctx, ax_mean, ax_frac, wells, colors, xlabels, target_t,
                     continue
                 vals = _fc.apply_cell_scale(vals, spec)
                 vals = vals[np.isfinite(vals)]
+                if vals.size:
+                    used.append((lbl, spec.baseline_t))
 
             xi = xs[i] if i < len(xs) else i
             if vals.size < 3 or (shape != "histogram" and np.ptp(vals) == 0):
@@ -376,12 +381,12 @@ def _draw_column_shapes(ctx, ax_mean, ax_frac, wells, colors, xlabels, target_t,
     from review.data.metric_labels import METRIC_KEY_TO_LABEL as _MLB, fraction_title
     from review.domain import fold_change as _fc
     _metric_label = _MLB.get(ctx.state.channel.active_metric, "Mean Intensity")
-    _fc_suffix = _fc.fold_change_suffix_for(ctx, "bar") if cell_scale else ""
+    _fc_suffix, _fc_label = _cell_words(ctx, used, cell_scale, fc_words)
     _tp_suffix = timepoint_title(target_ts_per_col, tp_str)
     ax_mean.set_title(
         f"{ctx.state.channel.active_channel.upper()} {_metric_label} distribution ({label}){_fc_suffix}  —  {_tp_suffix}",
         color=tokens_for(ax_mean)[1], fontsize=theme.PlotType.body, fontweight="bold", pad=_hdr_pad)
-    ax_mean.set_ylabel(f"{ctx.state.channel.active_channel.upper()} {_metric_label}{_fc_suffix}", fontsize=theme.PlotType.small, labelpad=5)
+    ax_mean.set_ylabel(f"{ctx.state.channel.active_channel.upper()} {_metric_label}{_fc_label}", fontsize=theme.PlotType.small, labelpad=5)
     # The fraction panel of the per-cell display modes is NOT normalised: its
     # value is ``n_above / n_total`` off the raw rows, and only the per-cell
     # *values* on the mean panel are scaled. Giving it the mean panel's
@@ -533,6 +538,7 @@ def draw_beeswarm(
     group_keys: list[str] | None = None,
     cell_scale: dict[str, float] | None = None,
     pool_groups: dict[str, list[str]] | None = None,
+    fc_words=None,
 ) -> None:
     """One column per (well, timepoint), each cell a jittered point.
 
@@ -560,6 +566,7 @@ def draw_beeswarm(
     pitch = swarm_pitch(ctx, ax_mean, xlim_hi - xlim_lo)
     columns: list[ColumnCells] = []
     swarms: list = []          # (dots, column centre) — packed again on the page once the y range is known
+    used: list[tuple] = []     # (column, its baseline's timepoint) for each column drawn under a fold change
 
     try:
         for i, (lbl, color) in enumerate(zip(wells, colors)):
@@ -584,6 +591,8 @@ def draw_beeswarm(
                 elif cell_vals.size:
                     cell_vals = _fc.apply_cell_scale(cell_vals, spec)
                     cell_vals = cell_vals[np.isfinite(cell_vals)]
+                    if cell_vals.size:
+                        used.append((lbl, spec.baseline_t))
 
             if skipped_scale:
                 ax_mean.scatter([xi], [0], c=theme.Colors.text_disabled, s=16,
@@ -644,12 +653,12 @@ def draw_beeswarm(
     from review.domain import fold_change as _fc
     _metric_label = _MLB.get(ctx.state.channel.active_metric, "Mean Intensity")
     _thr_q = _threshold_words(ctx)
-    _fc_suffix = _fc.fold_change_suffix_for(ctx, "bar") if cell_scale else ""
+    _fc_suffix, _fc_label = _cell_words(ctx, used, cell_scale, fc_words)
     _tp_suffix = timepoint_title(target_ts_per_col, tp_str)
     ax_mean.set_title(
         f"{ctx.state.channel.active_channel.upper()} {_metric_label} per cell{_thr_q}{_fc_suffix}  —  {_tp_suffix}",
         color=tokens_for(ax_mean)[1], fontsize=theme.PlotType.body, fontweight="bold", pad=_hdr_pad)
-    ax_mean.set_ylabel(f"{ctx.state.channel.active_channel.upper()} {_metric_label}{_fc_suffix}", fontsize=theme.PlotType.small, labelpad=5)
+    ax_mean.set_ylabel(f"{ctx.state.channel.active_channel.upper()} {_metric_label}{_fc_label}", fontsize=theme.PlotType.small, labelpad=5)
     # The fraction panel of the per-cell display modes is NOT normalised: its
     # value is ``n_above / n_total`` off the raw rows, and only the per-cell
     # *values* on the mean panel are scaled. Giving it the mean panel's
@@ -1263,8 +1272,13 @@ def draw_grouped_bar_mode(
     _metric_label = _MLB.get(ctx.state.channel.active_metric, "Mean Intensity")
     _metric_key = ctx.state.channel.active_metric
     _thr_q = _threshold_words(ctx)
-    _fc_suffix = (_fc.fold_change_suffix_for(ctx, "bar")
-                  + _rel_suffix(ctx))
+    # One set of words per panel: each panel's baseline is resolved on its own.
+    _fc_suffix, _fc_suffix_frac, _fc_suffix_n = (
+        _fc.fold_change_suffix_for(ctx, "bar", fallback=_fc.baseline_fallbacks(ctx, _fc.bar_baselines_used(items, panel)))
+        + _rel_suffix(ctx) for panel in (_fc.PANEL_MEAN, _fc.PANEL_FRAC, _fc.PANEL_EVENTS))
+    _fc_label = _fc.fold_change_suffix_for(
+        ctx, "bar", fallback=_fc.baseline_fallbacks(ctx, _fc.bar_baselines_used(items, _fc.PANEL_MEAN)),
+        count=False) + _rel_suffix(ctx)
     _tp_suffix = timepoint_title(target_ts, tp_str)
     # Cluster headers (annotate_cluster_headers) sit at y≈1.02 over every panel;
     # when any survive normalization, push each panel's title up so it clears
@@ -1276,19 +1290,19 @@ def draw_grouped_bar_mode(
         color=tokens_for(ax_mean)[1], fontsize=theme.PlotType.body, fontweight="bold",
         pad=cluster_header_pad(items),
     )
-    ax_mean.set_ylabel(f"{_ch} {_metric_label}{_fc_suffix}", fontsize=theme.PlotType.small, labelpad=5)
+    ax_mean.set_ylabel(f"{_ch} {_metric_label}{_fc_label}", fontsize=theme.PlotType.small, labelpad=5)
     ax_frac.set_title(
-        f"{fraction_title(_metric_key)}{_fc_suffix}  —  {_tp_suffix}",
+        f"{fraction_title(_metric_key)}{_fc_suffix_frac}  —  {_tp_suffix}",
         color=tokens_for(ax_frac)[1], fontsize=theme.PlotType.body, fontweight="bold",
         pad=cluster_header_pad(items),
     )
     if ax_n is not None:
         fov_active = ctx.state.plot.use_fov_replicates
         if fov_active:
-            n_title = f"{events_per_fov_title(_metric_key, band_lbl)}{_fc_suffix}  —  {_tp_suffix}"
+            n_title = f"{events_per_fov_title(_metric_key, band_lbl)}{_fc_suffix_n}  —  {_tp_suffix}"
             n_ylabel = "N(above)/FOV"
         else:
-            n_title = f"{events_total_title(_metric_key)}{_fc_suffix}  —  {_tp_suffix}"
+            n_title = f"{events_total_title(_metric_key)}{_fc_suffix_n}  —  {_tp_suffix}"
             n_ylabel = "N(above)"
         ax_n.set_title(
             n_title, color=tokens_for(ax_n)[1], fontsize=theme.PlotType.body, fontweight="bold",
@@ -1639,6 +1653,52 @@ def resolve_bar_timepoints(ctx) -> list[tuple]:
         return []
 
 
+def _cell_words(ctx, used: list, cell_scale, fc_words) -> tuple[str, str]:
+    """The fold-change clause of a per-cell panel's title, and of its axis label (no counts).
+
+    *fc_words*, ``(fallbacks, count) -> str``, is Batch Export's: its figure is drawn under the panel's own Fold
+    change and the group's own controls, not the tab's.
+    """
+    from review.domain import fold_change as _fc
+
+    if not cell_scale:
+        return "", ""
+    counted = _fc.baseline_fallbacks(ctx, used)
+    say = fc_words or (lambda fell, count: _fc.fold_change_suffix_for(ctx, "bar", fallback=fell, count=count))
+    return say(counted, True), say(counted, False)
+
+
+def column_scaling(ctx, columns, *, fc_state, threshold: float, member_wells, member_rsets):
+    """The per-``(column, timepoint)`` fold-change resolver for a violin, beeswarm or histogram of *columns*.
+
+    The tab and Batch Export both build it here, so an exported distribution is
+    on the axis the page draws it on: the same operators, order and baseline
+    timepoint as the bars, and with per-sample controls the control each
+    column's bar uses (*member_wells* and *member_rsets* say what a column is).
+    """
+    from review.domain import fold_change as _fc
+
+    controls = None
+    if fc_state.vs_control_on and fc_state.per_member:
+        pairing = _pairing_mod.build_per_member_controls(
+            ctx, columns, fc_state.control_map_dict, member_wells=member_wells,
+            member_rsets=member_rsets, render=fc_state.control_render)
+        controls = {key: (pairing.get(key).control if pairing.get(key).resolved else None)
+                    for key in columns}
+    return _fc.build_cell_scaling(
+        ctx, columns, fc_state=fc_state,
+        control_by_member=controls,
+        threshold=threshold, val_col=ctx.state.channel.active_val_col,
+        use_sem=ctx.state.plot.use_sem,
+        per_fov_spread=ctx.state.plot.use_fov_replicates,
+        fluor_gates=get_all_fluor_gates(ctx),
+        op_ctrl=_fc.parse_fc_op_ctrl(ctx),
+        op_t0=_fc.parse_fc_op_t0(ctx),
+        order=_fc.parse_fc_order(ctx),
+        baseline_tp=_fc.parse_baseline_tp(ctx),
+    )
+
+
 def _drop_hidden_columns(ctx, wells, colors, short, full, pool_groups):
     """Remove the columns ``Controls: hide from plot`` takes out of the plot.
 
@@ -1823,38 +1883,13 @@ def draw_per_cell_bar_mode(
     # baseline-tp the bars use (audit S1) and scales each column at its own
     # timepoint instead of collapsing multi-tp selections to the first (S3).
     _fc_state = _fc.fold_change_state(ctx)
+    cell_scale = None
     if _fc_state.active:
-        # The overlay resolves the same control the bar under it did. Without
-        # this the bars normalize per member while the distribution drawn on
-        # top of them divides by a different denominator, and the two sit on
-        # one axis looking like one measurement.
-        _cell_controls = None
-        if _fc_state.vs_control_on and _fc_state.per_member:
-            _pairing = _pairing_mod.build_per_member_controls(
-                ctx, base_wells, _fc_state.control_map_dict,
-                member_wells=_members.member_wells(ctx, "bar"),
-                member_rsets=_members.member_replicate_sets(ctx),
-                render=_fc_state.control_render,
-            )
-            _cell_controls = {
-                key: (_pairing.get(key).control
-                      if _pairing.get(key).resolved else None)
-                for key in base_wells
-            }
-        cell_scale = _fc.build_cell_scaling(
-            ctx, base_wells, fc_state=_fc_state,
-            control_by_member=_cell_controls,
-            threshold=threshold, val_col=ctx.state.channel.active_val_col,
-            use_sem=ctx.state.plot.use_sem,
-            per_fov_spread=ctx.state.plot.use_fov_replicates,
-            fluor_gates=get_all_fluor_gates(ctx),
-            op_ctrl=_fc.parse_fc_op_ctrl(ctx),
-            op_t0=_fc.parse_fc_op_t0(ctx),
-            order=_fc.parse_fc_order(ctx),
-            baseline_tp=_fc.parse_baseline_tp(ctx),
-        )
-    else:
-        cell_scale = None
+        per_member = _fc_state.vs_control_on and _fc_state.per_member
+        cell_scale = column_scaling(
+            ctx, base_wells, fc_state=_fc_state, threshold=threshold,
+            member_wells=_members.member_wells(ctx, "bar") if per_member else None,
+            member_rsets=_members.member_replicate_sets(ctx) if per_member else None)
 
     xs = cluster_x_for_group_keys(group_keys)
     # Stash positions for the drag-reorder hit-test (aligned to the reorder

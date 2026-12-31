@@ -19,10 +19,10 @@ def _build_scatter_tab(app) -> None:
 def test_cell_viewer_is_a_widget_not_a_dialog():
     # It must be dockable (a plain QWidget), never a modal dialog window.
     from PySide6.QtWidgets import QDialog, QWidget
-    from review.features.scatter.cell_viewer_view import ScatterCellViewer
+    from review.core.cell_viewer_view import CellViewer
 
-    assert issubclass(ScatterCellViewer, QWidget)
-    assert not issubclass(ScatterCellViewer, QDialog)
+    assert issubclass(CellViewer, QWidget)
+    assert not issubclass(CellViewer, QDialog)
 
 
 def test_cell_viewer_is_the_inspector_s_detail_tab(loaded_app):
@@ -43,6 +43,8 @@ def test_cell_viewer_and_style_are_two_tabs_of_one_inspector(loaded_app):
     from review.core import inspector_service as svc
     app = loaded_app
     _build_scatter_tab(app)
+    # The plot the points are clicked on: the viewer stays on Detail only while the plot draws cells.
+    app._set_selected_wells({"A01", "A02"}, commit=True)
     insp = svc.inspector(app._ctx)
 
     app._open_scatter_cell_viewer("A01", "", "1", 0)

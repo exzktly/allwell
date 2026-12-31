@@ -177,9 +177,63 @@ def test_group_by_and_colour_by_are_one_setting_on_the_page_and_the_plotting_ban
     assert spec_widget(open_row(ctx, "Color & split", within=nw_band), "decor_colour_by").currentData() == "line"
     qtbot.waitUntil(lambda: not st.computing, timeout=30000)
     ax = ctx.widgets.get("_nw_fig").axes[0]
-    ticks = [t.get_text() for t in ax.get_xticklabels()]
+    ticks = [t.get_text().replace("\n", " ") for t in          # a label the font makes too wide is wrapped
+              ax.get_xticklabels()]
     drawn = {ticks[int(round(c.get_offsets()[:, 0].mean()))]: {to_hex(f) for f in c.get_facecolors()}
              for c in ax.collections if c.get_gid() == "nw-dots"}
     palette = vs.colors_for(ctx.state.selection.variables, "line")
     # Both selected wells are U2OS, so each is named with its well, and both take U2OS's ink.
     assert drawn == {"U2OS (A01)": {to_hex(palette["u"])}, "U2OS (B01)": {to_hex(palette["u"])}}
+
+
+def test_a_nanowell_asked_for_opens_the_inspector_in_the_real_window(nanowell_app, qtbot):
+    """What a shell stub cannot show: the activation a page change runs before Scatter's link has asked, and Split View's
+    own focus watcher, which moves the focus only after the press has been handled."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    from review.core import inspector_service as svc
+    from review.core import split_view
+    from review.features.nanowell import controller as nwc
+    from review.persistence import view_state
+    from tests.test_nanowell_page_on_a_phone import _press_point
+
+    nanowell_app.resize(1600, 950)
+    nanowell_app.show()
+    ctx, st = _open(nanowell_app, qtbot)
+    detail = ctx.widgets.get("_nw_detail_pane")
+
+    def settled():
+        qtbot.waitUntil(lambda: not st.computing and not nwc.load_queued(ctx), timeout=30000)
+        qtbot.wait(100)
+
+    def on_detail():
+        return svc.is_open(ctx) and svc.current_leaf(ctx) == "Nanowells" and svc.inspector(ctx).currentWidget() is detail
+
+    # Scatter's link to a well selected since the page was read, and staying on Nanowells.
+    view_state._activate_tab(ctx, "Scatter Plot")
+    assert svc.current_leaf(ctx) == "Scatter Plot"
+    svc.close(ctx)
+    ctx.state.selection.selected_wells = {"A01", "A02", "B01"}
+    assert ctx.features.query("nanowell.show_nanowell", ctx, "A02", 0, 0, default=False)
+    assert "A02" not in st.loaded_wells and st.site_asked == ("A02", 0, 0) and not svc.is_open(ctx)
+    settled()
+    assert on_detail() and st.site_asked is None
+
+    split_view.enter_split(ctx, "Nanowells", "Multivariate")
+    settled()
+    canvas = ctx.widgets.get("_nw_canvas")
+    for view, has_keyboard in (("extremes", False), ("extremes", True), ("distribution", True)):
+        nwc.set_view(ctx, view)
+        nwc.clear_selection(ctx)
+        canvas.setFocus() if has_keyboard else canvas.clearFocus()
+        qtbot.wait(100)                                                  # the watcher's own turn
+        split_view.focus_split(ctx, "Multivariate")
+        svc.close(ctx)
+        qtbot.wait(300)
+        assert (canvas.hasFocus(), ctx.runtime.split.focused) == (has_keyboard, "Multivariate")
+        point, site = _press_point(ctx, view)
+        QTest.mouseClick(canvas, Qt.LeftButton, Qt.NoModifier, point)
+        qtbot.wait(200)
+        assert st.selected_sites == [site] and ctx.runtime.split.focused == "Nanowells" and on_detail(), (view, has_keyboard)
+    split_view.exit_split(ctx)

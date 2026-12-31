@@ -44,9 +44,9 @@ def times(value: float | None, scale: float) -> float | None:
     return None if value is None or not scale else value * scale
 
 
-def normalization(ctx, scope: str) -> str | None:
+def normalization(ctx, scope: str, fallback: tuple[int, int] | None = None) -> str | None:
     """What the values were divided by or had taken off, in the words the figure's title carries, or ``None``."""
-    said = [text.strip() for text in (fold_change_suffix_for(ctx, scope),
+    said = [text.strip() for text in (fold_change_suffix_for(ctx, scope, fallback=fallback),
                                       _relative_suffix(ctx) if scope == "bar" else "") if text.strip()]
     return " ".join(said).strip("()") or None
 

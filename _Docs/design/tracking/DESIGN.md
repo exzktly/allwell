@@ -175,8 +175,8 @@ One lineage as a tree against time.
 - **Marks.** A branch is a 5 pt strip coloured by the chosen measurement, frame by frame (viridis, with a
   colour bar headed by the measurement). Each branch carries its id (`#467`) above its start. The end of a
   branch is a **shape**, not a colour: ▷ present at end, □ left the field, ✕ lost; a branch that divides ends in
-  its connector and needs no mark. The focused branch has a yellow rail above and below the strip, so the
-  measurement colour stays readable, and a bold yellow id.
+  its connector and needs no mark. The focused branch has a closed yellow outline close round
+  its strip, over a dark casing, so the measurement colour stays readable, and a bold yellow id above it.
 - **Legend.** `Present at end`, `Left the field`, `Lost`, `Focused track`.
 - **Caption**, verbatim:
   - `Lineage 44 in A01 · field 1: 11 tracks over 4 generations, 5 divisions. Ends: 4 present at end, 2 lost, 0
@@ -394,8 +394,8 @@ its forms.
   other, sharing the x axis, with a two-row legend. Divisions and Motility stack their panels in one column and
   the card scrolls; Lineage keeps its shape and scrolls sideways only inside the card's own pan, never the page.
   The caption wraps to the figure's width.
-- **Controls sheet** (`14`). The shell lists the band's actions first, under *Actions* (**Correct tracks…**),
-  then the view's controls as a form, one a row, read downward with no sideways scroll (CLAUDE.md §7.10 #4).
+- **Controls sheet** (`14`). The shell lists the view's controls first, as a form, one a row, read downward with no
+  sideways scroll (CLAUDE.md §7.10 #4), then the band's actions under *Actions* (**Correct tracks…**).
 - **Viewer** (`15`). The Detail tab of the same sheet. Order changes for a thumb: heading, **frame, then
   scrubber**, then the filmstrip as **one horizontally scrolling row** of 56 px thumbnails (a contact sheet
   would push everything else off the sheet), then relatives, the facts line, the Channel and Source combos, actions and

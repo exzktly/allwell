@@ -7,7 +7,7 @@ was no edge to read down; some controls carried their label inside their text
 label beside it, others had none; a hint floated between controls; data
 choices, display options and commands were interleaved. ``ControlBand.setForm``
 lays the same widgets out as one column: Data rows of label + control, then
-Display and Actions as grids of equal-width buttons (``widgets/control_band_form.py``).
+Actions as a grid of equal-width buttons (``widgets/control_band_form.py``).
 
 The band here is built the way the Bar Plots page builds its own — the same
 kinds of control, added through the same calls — so a form that handles only
@@ -25,8 +25,9 @@ from PySide6.QtWidgets import (
     QApplication, QComboBox, QLabel, QPushButton, QSpinBox, QToolButton, QWidget,
 )
 
+from widgets.list_row import text_width
 from widgets.control_band import ControlBand
-from widgets.control_band_form import SECTIONS, section_of_action, split_labelled_text
+from widgets.control_band_form import section_of_action, split_labelled_text
 from widgets.icon_button import IconButton
 from widgets.labeled_combo import LabeledComboBox
 
@@ -116,9 +117,11 @@ def test_every_scope_control_is_a_row_with_its_label_in_one_column(qtbot):
         "Channel", "Property", "Timepoints", "Fold change", "Fit", "ON threshold"]
     for row, item in rows:
         assert row.minimumHeight() == ROW_H
-        assert [lb.width() for lb in row.findChildren(QLabel) if lb.isVisible()
-                and lb.parentWidget() is row] == [LABEL_W]
-    lefts = {item.mapTo(band, item.rect().topLeft()).x() for _r, item in rows}
+        [cap] = [lb for lb in row.findChildren(QLabel) if lb.isVisible() and lb.parentWidget() is row]
+        # A panel row's name takes its own width, its value being drawn at the right edge; every other holds the column.
+        panel = item in (w["fold"], w["fit"])
+        assert cap.width() == (min(LABEL_W, text_width(cap.font(), cap.text())) if panel else LABEL_W), cap.text()
+    lefts = {item.mapTo(band, item.rect().topLeft()).x() for _r, item in rows if item not in (w["fold"], w["fit"])}
     rights = {item.mapTo(band, item.rect().topRight()).x() for _r, item in rows}
     assert len(lefts) == 1 and len(rights) == 1, (lefts, rights)
     # The label left the control: the combo paints only its value, the
@@ -163,15 +166,20 @@ def test_the_form_is_the_data_tab_panel_rows_are_rows_and_a_tab_s_root_is_not_in
     grid: its panel is the tab beside this one.
 
     Wrong implementations this rejects: the old Display grid (a button for the
-    tab next door), a panel row left in the Actions grid, and a row that still
-    reads its own title beside the label column."""
+    tab next door), a panel row left in the Actions grid, a row that still
+    reads its own title beside the label column, and the Actions grid laid out above the rows."""
     band, _parts, w = _band(qtbot)
     band.setForm(True, label_width=LABEL_W, row_height=ROW_H, gap=GAP)
     _settle()
     form = band.form()
-    assert SECTIONS == ("Actions", "Data")
-    y = {n: form.section_box(n).y() for n in SECTIONS}
-    assert y["Actions"] < y["Data"], y
+    # Settings first, commands after: the Actions grid starts below the last row on screen.
+    def top(widget):
+        return widget.mapTo(band, widget.rect().topLeft()).y()
+
+    last = max(top(r) + r.height() for r, _i in form.rows("Data") if r.isVisible())
+    assert all(top(b) >= last for b in form.buttons("Actions")), (last, [top(b) for b in form.buttons("Actions")])
+    heading = form._sections["Actions"]["title"]
+    assert heading.isVisible() and heading.text() == "ACTIONS" and top(heading) >= last
     assert form.buttons("Actions") == [w["reset"], w["save"], w["props"]]
     assert form.parked() == [w["display"]]
     assert not w["display"].isVisible(), "the Display tab's button is shown beside the tab"
@@ -232,6 +240,52 @@ def test_the_page_still_owns_visibility(qtbot):
         b.hide()
     _settle()
     assert not form.section_box("Actions").isVisible()
+
+
+def test_a_page_of_actions_alone_starts_at_the_top_and_one_of_none_has_no_heading(qtbot):
+    """With the rows first, a page with no row must not keep the empty section's room above its commands, and a
+    page whose commands are all hidden must not be left with an *Actions* heading over nothing.
+
+    Wrong implementations: the empty Data section shown (its spacing pushes the heading down), or the Actions section
+    shown whatever its buttons do."""
+    band = ControlBand()
+    qtbot.addWidget(band)
+    run = QPushButton("Run")
+    band.add_action(run)
+    band.resize(400, 600)
+    band.show()
+    qtbot.waitExposed(band)
+    band.setForm(True, label_width=LABEL_W, row_height=ROW_H, gap=GAP)
+    _settle()
+    form = band.form()
+    box = form.section_box("Actions")
+    assert not form.section_box("Data").isVisible()
+    assert box.isVisible() and box.y() == 0, box.y()
+    run.hide()
+    _settle()
+    assert not box.isVisible() and not form._sections["Actions"]["title"].isVisible()
+    run.show()
+    _settle()
+    assert box.isVisible() and box.y() == 0, box.y()
+
+
+def test_a_panel_row_s_long_value_asks_for_no_width(qtbot):
+    """The row cuts its value short itself. A button's least width is its text's, so a long value held the form wider
+    than the inspector and pushed the end of every row past its edge. The band's own row takes it back."""
+    band, _parts, w = _band(qtbot)
+    fold = w["fold"]
+    before = fold.minimumWidth()
+    band.setForm(True, label_width=LABEL_W, row_height=ROW_H, gap=GAP)
+    _settle()
+    row = fold.parentWidget()
+    least = row.minimumSizeHint().width()
+    fold.setText("Fold change: vs " + "a very long control name " * 8 + "›")
+    _settle()
+    assert fold.minimumSizeHint().width() > 400        # the fixture: a value no 400 px sheet holds
+    assert row.minimumSizeHint().width() == least
+    band.setForm(False)
+    _settle()
+    assert fold.minimumWidth() == before
 
 
 def test_leaving_the_form_puts_the_row_back_as_it_was(qtbot):

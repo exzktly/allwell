@@ -55,6 +55,18 @@ def test_each_overlay_switch_writes_its_own_field_and_redraws(panel, name, field
     assert st.preserve_view_on_refresh and redraws == ["redraw"]
 
 
+def test_the_band_says_the_well_on_show_is_a_well(panel):
+    from review.features.image_browser.review_image import renderer
+
+    ctx, _redraws, _frame, _window = panel
+    label = ctx.widgets.get("_review_image_well_lbl")
+    assert label.text() == "No well selected"
+    renderer.update_preview_ctx(ctx, "measurements_A1")     # a well as the page is handed one: the token is read out of it
+    assert label.text() == "Well A01"
+    renderer.update_preview_ctx(ctx, None)
+    assert label.text() == "No well selected"
+
+
 def test_the_stage_is_chosen_through_the_renderer_and_read_from_the_state(panel):
     ctx, redraws, _frame, _window = panel
     # The Stage page holds only this spec, so it is built when its row is pressed (``inspector_panels.make_spec_panel``).

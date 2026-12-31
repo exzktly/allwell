@@ -2734,7 +2734,7 @@ class PhoneShell(QObject):
         phone_inspector.mount(sheet._aw_mount, insp)
         self._sheet_band = band
         self._sheet_home = band.parentWidget()
-        # A control band is read down as a form — one control per row, label column, Data / Display / Actions — laid
+        # A control band is read down as a form — one control per row, label column, Data rows then Actions — laid
         # out in a page of the sheet's own, which the inspector owns as its Data tab and deletes when the sheet
         # closes; the band stays where its page put it. A control the band rendered from a spec is built again for
         # the sheet, on the page's binder (``ui/controls/sheet``); a hand-built item moves into the form and back

@@ -95,7 +95,7 @@ def tab(qtbot, monkeypatch):
                           _response_series_btn=series_btn),
         notify=SimpleNamespace(set_status=statuses.append),
         state=SimpleNamespace(
-            dataset=SimpleNamespace(well_paths={}),
+            dataset=SimpleNamespace(well_paths={}, measured_timepoints_cache=[6.0, 12.0, 24.0, 48.0]),
             selection=SimpleNamespace(selections=[], selected_wells=set(),
                                       variables=sv.VariableSet()),
             # The fold-change fields are the real ``PlotState``'s, spelled out

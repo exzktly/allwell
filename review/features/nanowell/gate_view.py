@@ -71,7 +71,10 @@ def build_gate_page(ctx, pages_holder: QWidget) -> QWidget:
     ``_nw_gate_page``, ``_nw_gate_heading``, ``_nw_gate_kept``, ``_nw_gate_after``, ``_nw_gate_text``,
     ``_nw_gate_remove_btn``, ``_nw_gate_list`` and ``_nw_gate_refresh`` (which returns whether the page has a window
     condition to show)."""
+    from review.core import inspector_service
+
     page = QWidget(pages_holder)
+    page.setProperty(inspector_service.DETAIL_NOTE_PROPERTY, inspector_service.NO_LINE)     # a window, not one thing clicked
     lay = QVBoxLayout(page)
     lay.setContentsMargins(0, 0, 0, 0)
     lay.setSpacing(theme.Spacing.sm)

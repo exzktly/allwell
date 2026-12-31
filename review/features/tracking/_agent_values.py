@@ -26,6 +26,8 @@ UNIT = ("The unit is the well: each well has one value, made from its tracks, an
         "with the SD across wells. The tracks of one well are not independent samples, so their number is never an n for a test.")
 
 ONE_FAMILY = "One family of cells from one well. It shows what these cells did and is no evidence of a difference between groups."
+ONE_FIELD = ("The families of cells of one field of one well. They show what these cells did and are no evidence of a difference "
+             "between groups.")
 
 
 def number(value) -> float | None:
@@ -138,6 +140,13 @@ def _lineage(drawn, st) -> dict:
         rows.append({"track_id": track, "parent_track_id": parents[track], "from": number(x0),
                      "to": number(x1), "fate": table_compute.FATE_WORDS.get(layout.fates.get(track), layout.fates.get(track)),
                      "mean_value": number(sum(map(float, seen)) / len(seen)) if seen else None})
+    if plan.field is not None:
+        root_of = dict(zip(table["track_id"].astype("int64"), table["root_track_id"]))
+        rows = [{**row, "root_track_id": int(root_of[row["track_id"]])} for row in rows]
+        return {"field_of_lineages": {"well": plan.entry.well, "field": plan.fov, "lineages_drawn": len(plan.field),
+                                      "lineages_in_field": plan.in_field, "tracks": layout.counted,
+                                      "divisions": layout.divisions},
+                **cut([{"root_track_id": e.root, "tracks": e.tracks} for e in plan.field], "lineages"), **cut(rows, "branches")}
     return {"lineage": {"well": plan.entry.well, "field": plan.fov, "root_track_id": plan.entry.root, "tracks": layout.counted,
                         "divisions": layout.divisions, "generations": layout.generations}, **cut(rows, "branches")}
 

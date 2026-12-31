@@ -43,7 +43,7 @@ from review.features.image_browser.review_image.collect import (
 )
 from review.core.frame_render import lut_to_u8
 from review.features.image_browser.review_image import _side_views_page as side_views_page
-from review.features.image_browser.review_image import volume_view
+from review.features.image_browser.review_image import _cell_detail, volume_view
 from review.features.image_browser.review_image.worker import request_decode
 
 _logger = logging.getLogger("review")
@@ -117,6 +117,7 @@ def _update_preview_impl(ctx, well_label: str | None) -> None:
         status = widgets.get_or_none("_review_image_status")
         if status is not None:
             status.setText("Select a well in the left panel.")
+        _cell_detail.sync(ctx)
         if channel_switch_debug:
             _logger.debug("[RI-CHSW step 4] update_preview early return: no well selected")
         return
@@ -127,7 +128,7 @@ def _update_preview_impl(ctx, well_label: str | None) -> None:
         well_lbl.setText(tok)
     ri_well_lbl = widgets.get_or_none("_review_image_well_lbl")
     if ri_well_lbl is not None:
-        ri_well_lbl.setText(tok)
+        ri_well_lbl.setText(f"Well {tok}")
 
     active_image_channel = ""
     try:
@@ -223,6 +224,7 @@ def refresh_review_image_ctx(ctx) -> None:
         _refresh_review_image_impl(ctx, _set_combo_values, channel_switch_debug=_debug_flags.review_image_channel_switch_debug_enabled(), image_load_debug=_debug_flags.review_image_load_debug_enabled())
     finally:
         ctx.runtime.review_image.refresh_in_progress = False
+    _cell_detail.sync(ctx)        # every way out of the draw changes what a click finds
 
 
 def refresh_review_image(win) -> None:
@@ -856,17 +858,6 @@ def _decode_frame(ctx, ref, z) -> tuple:
     return arr, ""
 
 
-def _shown_field(ctx) -> tuple | None:
-    """``(well, fov_raw, tp_raw)`` of the frame on the canvas, read from the pickers without driving them, or ``None``."""
-    well = ctx.state.preview.selected_well
-    fov_menu = ctx.widgets.get_or_none("_review_image_fov_menu")
-    tp_menu = ctx.widgets.get_or_none("_review_image_tp_menu")
-    if well is None or fov_menu is None or tp_menu is None:
-        return None
-    fov_raw, tp_raw = str(fov_menu.currentText() or "").strip(), str(tp_menu.currentText() or "").strip()
-    return (well, fov_raw, tp_raw) if fov_raw and tp_raw else None
-
-
 def on_z_view_changed(ctx, view) -> None:
     """The shared Z view changed (a step on this page's bar, or another viewer's): couple Stage to Show, say what is shown on
     the chip, bring the band's Stage control and the cell tools in line, and redraw.
@@ -883,7 +874,7 @@ def on_z_view_changed(ctx, view) -> None:
     label = ctx.runtime.review_image.label
     if label is None or not (label.isVisible() or side_views_page.is_shown(ctx)):      # the side views stand in for the image
         return
-    shown = _shown_field(ctx)
+    shown = _cell_detail.shown_field(ctx)
     if shown is None:
         refresh_review_image_ctx(ctx)
         return
@@ -1163,6 +1154,7 @@ def draw_review_image(
     if label is not None:
         label._mask_arr = None if unmeasured else center      # no mask: the hover and a click find no cell
         label._raw_arr = arr
+        label._mask_field = _cell_detail.shown_field(ctx)
     render_review_image_display(ctx)
     apply_review_image_cursor(ctx)
     suffix = f"  ·  highlighted nucleus {sel_nid}" if sel_nid is not None else ""
@@ -1554,10 +1546,11 @@ def set_review_image_include_mode(ctx, enabled: bool) -> None:
     btn = ctx.runtime.review_image.delete_btn
     if btn is not None:
         btn.setChecked(enabled)
+    _cell_detail.sync(ctx)
     if enabled:
         ctx.notify.set_status(
             "Delete mode ON — click a cell to exclude it, or drag a rectangle to bulk-exclude."
-            + volume_view.armed_note(ctx, _shown_field(ctx))
+            + volume_view.armed_note(ctx, _cell_detail.shown_field(ctx))
         )
     else:
         ctx.notify.set_status("Delete mode OFF.")
@@ -2020,5 +2013,5 @@ def next_zoom_step(cur: float, direction: int) -> float:
     return cur
 
 
-side_views_page.bind(shown_field=_shown_field, focused_nucleus=_focused_nucleus_here, resolve_lut=review_image_resolve_lut,
+side_views_page.bind(shown_field=_cell_detail.shown_field, focused_nucleus=_focused_nucleus_here, resolve_lut=review_image_resolve_lut,
                      refresh=refresh_review_image_ctx, zoom_step=review_image_zoom_step)

@@ -95,6 +95,7 @@ from review.features.tracking.editor_legend_view import entry_swatches, swatch
 from review.features.tracking.viewer_view import link_ink
 from ui import buttons, text_roles, theme
 from widgets.collapsible_section import GROUP, CollapsibleSection, dock_grid
+from widgets.elided_label import ElidedLabel
 from widgets.docked_panel import take_docked_look
 from widgets.flow_layout import FlowLayout
 from widgets.overflow_row import OverflowRow
@@ -109,7 +110,7 @@ OPEN_KEY = "tracking/editor_inspector_open"
 FOOTER_NAME = "TrackEditorInspectorFooter"
 INSPECTOR_NAME, CHIP_NAME = "TrackEditorInspector", "TrackEditorInspectorLink"
 NEXT_NAME, SUMMARY_NAME = "InspectorNext", "InspectorSummary"
-COPY_NAME, MORE_NAME = "TrackEditorInspectorCopy", "TrackEditorInspectorMore"
+COPY_NAME = "TrackEditorInspectorCopy"
 COUNT_PREFIX, UNDO_PREFIX, CHIP_PREFIX, LOST_PREFIX = "InspectorCount_", "InspectorUndo_", "InspectorChip_", "InspectorLost_"
 #: The name over each picked cell's block of rows in the two-cell view: ``InspectorPairHead_<label>`` (row U82).
 PAIR_HEAD_PREFIX = "InspectorPairHead_"
@@ -340,8 +341,7 @@ class CellInspector(QWidget):
         return list(self._sections.values())
 
     def more_section(self) -> CollapsibleSection | None:
-        found = self.findChildren(CollapsibleSection, MORE_NAME)
-        return found[0] if found else None
+        return self._sections.get(MORE_TITLE)
 
     def link_chip(self) -> LinkStateChip | None:
         found = self.findChildren(LinkStateChip, CHIP_NAME)
@@ -406,18 +406,17 @@ class CellInspector(QWidget):
         label.setWordWrap(wrap)
         return label
 
-    def _section(self, lay: QVBoxLayout, title: str, *, name: str = "") -> QGridLayout:
+    def _section(self, lay: QVBoxLayout, title: str) -> QGridLayout:
         """A section of the Properties panel's kind (a fold on a card, ranked below the header), and its label / value grid,
         the Properties panel's own (``dock_grid``). It keeps the fold a person gave it across a redraw; the per-channel
         statistics start folded. Folded, its header shows what it holds in the help role, at the right, as a Properties
         section's preview does (:func:`.inspector_compute.section_summaries`)."""
         expanded = self._more_open if title == MORE_TITLE else title not in self._folded
         section = CollapsibleSection(title, expanded=expanded, animated=False, level=GROUP)
-        if name:
-            section.setObjectName(name)
         words = self._summaries.get(title, "")
         if words:
-            preview = self._label(words, text_roles.HELP)
+            preview = ElidedLabel(words)                        # a long line is cut, never widening the column
+            preview.setProperty("textRole", text_roles.HELP)
             preview.setObjectName(SUMMARY_VALUE_NAME)
             section.setValueWidget(preview)
             preview.setVisible(not expanded)
@@ -536,9 +535,9 @@ class CellInspector(QWidget):
         # A relative's link names its frame (``5 @ 04h00m``): two of them are wider than the field column of a 280 px column,
         # so each row's label stands above its links, which flow on one line across the card (a field's label may stand
         # above it or beside it, ``ui.text_roles``).
-        grid = self._section(lay, "Lineage")
-        self._stacked(grid, "Parent", self._chips((cell.parent,)) if cell.parent else self._none())
-        self._stacked(grid, "Daughters", self._chips(cell.daughters) if cell.daughters else self._none())
+        grid = self._section(lay, "Links")
+        self._stacked(grid, cell.parent_name, self._chips((cell.parent,)) if cell.parent else self._none())
+        self._stacked(grid, cell.daughters_name, self._chips(cell.daughters) if cell.daughters else self._none())
         ends = tuple(c for c in (cell.track_start, cell.track_end) if c is not None)
         self._stacked(grid, "Track", self._chips(ends) if ends else self._none())
 
@@ -548,7 +547,7 @@ class CellInspector(QWidget):
         for note in cell.notes:
             self._full(grid, self._label(note, "help", wrap=True))
         if cell.more:
-            grid = self._section(lay, MORE_TITLE, name=MORE_NAME)
+            grid = self._section(lay, MORE_TITLE)
             for m in cell.more:
                 self._row(grid, m.name, self._value(m.name, m.value, m.reason))
 

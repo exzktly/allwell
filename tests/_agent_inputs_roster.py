@@ -231,6 +231,12 @@ def unused_exceptions(entries: dict[str, Answer], specs: dict[str, set[str]]) ->
 #: An input built by hand, with no spec: ``{module: {(function, class): answer}}``.
 WITHOUT_A_SPEC: dict[str, dict[tuple[str, str], Answer]] = {
     # ── the plot pages and the shell around them ──
+    "review.core.brightness_row": {
+        ("__init__", "RangeSlider"): answer("the brightness of the one picture an inspector's viewer shows", offered=("window_low", "window_high"), by=("track_images",)),
+    },
+    "review.core.cell_viewer_view": {
+        ("_build_ui", "QComboBox"): answer("in the viewer of one clicked cell; cell_images pictures a named cell", by=("cell_images",)),
+    },
     "review.core.centre_view": {
         ("_build_plotting", "unlabelled"): answer("Group by", offered=("group_by",), by=("draw_plot",)),
     },
@@ -298,11 +304,6 @@ WITHOUT_A_SPEC: dict[str, dict[tuple[str, str], Answer]] = {
     },
     "review.features.lineplot.tab_view": {
         ("build_line_graphs_tab", "QComboBox"): answer("never shown: kept for older readers"),
-    },
-    "review.features.scatter.cell_viewer_view": {
-        ("_build_ui", "QComboBox"): answer("in the window that shows one clicked cell; cell_images pictures a named cell", by=("cell_images",)),
-        ("_build_ui", "QLineEdit"): answer("in the window that shows one clicked cell; cell_images pictures a named cell", by=("cell_images",)),
-        ("_build_ui", "RangeSlider"): answer("in the window that shows one clicked cell; cell_images pictures a named cell", by=("cell_images",)),
     },
     "review.features.scatter.cells_tab_view": {
         ("build_scatter_cells_tab", "QComboBox"): answer("never shown: kept for older readers"),
@@ -484,7 +485,6 @@ WITHOUT_A_SPEC: dict[str, dict[tuple[str, str], Answer]] = {
     },
     "review.features.tracking.viewer_view": {
         ("_build", "QSlider"): answer("the frame the film shows", offered=("timepoints_h",), by=("track_images",)),
-        ("_build", "RangeSlider"): answer("the film's brightness", offered=("window_low", "window_high"), by=("track_images",)),
     },
     # ── Analyze ──
     "analyze.bg_map": {

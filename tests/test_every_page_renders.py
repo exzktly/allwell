@@ -99,7 +99,7 @@ _NO_IMAGES = "the dataset folder holds no images, so there is nothing for the Im
 _NO_TRACKED_IMAGES = ("the tracked dataset writes only the frames the Tracking viewer reads, and the Image Browser finds nothing "
                       "there to generate its table or cells from, so it shows its empty state (measured, not traced)")
 _NO_TRACKS = "the dataset has no tracks, so the page shows its empty state"
-_TRACKING_PAGES = tuple(f"Tracking/{view}" for view in ("Traces", "Lineage", "Divisions", "Motility", "Table"))
+_TRACKING_PAGES = tuple(f"Tracking/{view}" for view in ("Traces", "Cells", "Lineage", "Divisions", "Motility", "Table"))
 
 #: ``(dataset, screen family)`` -> the pages that are still on an empty state with that dataset, and why
 #: they cannot be filled. ``screen family`` is ``"desk"`` or ``"phone"``.

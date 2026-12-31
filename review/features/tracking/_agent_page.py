@@ -206,7 +206,7 @@ class AskedPage:
         ids = held.table["track_id"].astype("int64")
         if track.track_id not in set(ids):
             raise Refused(f"{track.well} has no track {track.track_id}. Its {len(ids):,} tracks are numbered {ids.min()} to {ids.max()}.")
-        self.st.focus = (track.well, track.track_id)
+        self.st.focus, self.st.lineage = (track.well, track.track_id), None
 
     # ── drawing and setting ────────────────────────────────────────────────
 

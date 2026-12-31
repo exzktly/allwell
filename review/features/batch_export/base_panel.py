@@ -3087,11 +3087,15 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
                     | {w: [w] for w in grp.solo_wells}),
                 render=_panel_fc.control_render,
             )
-        _fc_suffix = _fc.fold_change_suffix(
-            fc_vs_ctrl, fc_vs_t0,
-            self._fc_control.display_name if self._fc_control is not None else "",
-            controls=_fc_controls,
-        ) if fc_active else ""
+        def _fc_words(fallback=None, count=True) -> str:
+            return _fc.fold_change_suffix(
+                fc_vs_ctrl, fc_vs_t0,
+                self._fc_control.display_name if self._fc_control is not None else "",
+                op_ctrl=_fc.parse_fc_op_ctrl(self._ctx), op_t0=_fc.parse_fc_op_t0(self._ctx),
+                baseline_label=_fc.baseline_words(self._ctx, fallback, count=count), controls=_fc_controls,
+            ) if fc_active else ""
+
+        _fc_suffix = _fc_words()
         apply_ax_style(ax_mean, f"{_ch} {_metric_label}{_thr_q} \u00b1 {band_lbl}{_fc_suffix}", f"{_ch} {_metric_label}{_fc_suffix}")
         apply_ax_style(ax_frac, f"{fraction_title(_metric_key)}{_fc_suffix}", "Fraction" + _fc_suffix)
         if _fov_active:
@@ -3166,6 +3170,12 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
             # beside a screen figure in greys, drawn from one setting.
             color_mode=_line_color_mode(self._ctx.state.plot),
         )
+        # The baseline words count each panel's own curves, which only the collected series know.
+        for ax, panel in ((ax_mean, _fc.PANEL_MEAN), (ax_frac, _fc.PANEL_FRAC), (ax_n, _fc.PANEL_EVENTS)):
+            counted = _fc.baseline_fallbacks(self._ctx, _fc.line_baselines_used(series_list, panel, per_fov=_fov_active))
+            if counted[0]:
+                for text, count in ((ax.title, True), (ax.yaxis.label, False)):
+                    text.set_text(text.get_text().replace(_fc_suffix, _fc_words(counted, count)))
         # The unset-cutoff sentence and a nanowell plate's cells footer, as the Line Graphs tab draws them.
         from review.core.observation_band import finish_cell_figure
         finish_cell_figure(self._ctx, fig, ax_frac, ax_n, _val_col, grp.wells)

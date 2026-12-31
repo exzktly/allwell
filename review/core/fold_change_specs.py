@@ -16,8 +16,8 @@ hand-written copy of the state in each widget.
   so. Choosing the per-sample entry does two things in one write: it turns per-sample mode on and opens the pairing
   editor. Re-choosing the entry already shown fires no change, so the *Per-sample control ›* row (and the summary's
   *Edit…* link, built by the page) presses the same intent.
-* **Baseline.** *No baseline*, *earliest* (each member's own first finite point) or a timepoint of the dataset, re-listed
-  on open too (the timepoint cache is usually filled after the panel is built).
+* **Baseline.** *No baseline*, *earliest* (each member's own first finite point) or a timepoint some well of the dataset
+  has rows at, re-listed on open too (the timepoint cache is usually filled after the panel is built).
 """
 
 from __future__ import annotations
@@ -105,7 +105,7 @@ def control_value(ctx):
 
 
 def baseline_options(ctx) -> list[Option]:
-    """*No baseline*, *earliest*, then one entry per dataset timepoint formatted as the Bar tab's picker is."""
+    """*No baseline*, *earliest*, then one entry per measured timepoint formatted as the Bar tab's picker is."""
     from review.core import fold_change_controls_view as view
 
     return [Option(BASELINE_OFF, view._NO_BASELINE_LABEL), Option(BASELINE_EARLIEST, view._EARLIEST_LABEL),
@@ -113,14 +113,16 @@ def baseline_options(ctx) -> list[Option]:
 
 
 def baseline_value(ctx) -> str:
-    """Off, a timepoint on offer, or *earliest* (each member's own first finite point)."""
+    """Off, a timepoint on offer, or *earliest* (each member's own first finite point). The stored timepoint is read as
+    the number the calculation reads, so ``"24.0"`` in a saved view is the list's ``"24"``."""
     from review.core import fold_change_controls_view as view
+    from review.domain.fold_change import parse_baseline_tp
 
-    plot = ctx.state.plot
-    if not bool(plot.fc_vs_t0_on):
+    if not bool(ctx.state.plot.fc_vs_t0_on):
         return BASELINE_OFF
-    chosen = str(getattr(plot, "fc_baseline_tp", "") or "").strip()
-    return chosen if chosen and chosen in view._available_timepoint_strs(ctx) else BASELINE_EARLIEST
+    stored = parse_baseline_tp(ctx)
+    chosen = "" if stored is None else f"{stored:.4g}"
+    return chosen if chosen in view._available_timepoint_strs(ctx) else BASELINE_EARLIEST
 
 
 def press_pairs(ctx, scope: str) -> None:

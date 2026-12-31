@@ -22,7 +22,7 @@ from ui.controls.spec import ControlSpec, Option
 from review.features.tracking import controller as trc
 from review.features.tracking._editor_choice import ALL_WELL, EDITOR_NAMES, MOTILE, set_editor_preference
 from review.features.tracking._page_reads import Chosen, TrackingReads, channel_options, chosen  # noqa: F401  (the page's reads, re-exported)
-from review.features.tracking._lineage_reads import lineage_options
+from review.features.tracking._lineage_reads import field_options, lineage_of_field, lineage_options
 from review.features.tracking.lineage_compute import parse_key
 from review.features.tracking.time_compute import steps_from_hours
 
@@ -49,8 +49,12 @@ class TrackingStore(TrackingReads):
             if path == "max_lag_steps":
                 value = max(1, value)             # a curve has at least the lag of one frame
         if path == "lineage":
-            value = parse_key(value)                  # ``None`` for "Of the focused track"
+            value = parse_key(value)
+        if path == "lineage_field":                   # a field is kept as its largest lineage (``state.lineage``)
+            path, value = "lineage", lineage_of_field(self.ctx, value)
         setattr(self.st, path, value)
+        if path == "channel":
+            trc.viewer_follows_figure(self.ctx)          # at once: the figure's channel waits for its collection
         (trc.tr_recompute if path in _RECOLLECT else trc.tr_redraw)(self.ctx)
 
     def _write_editor(self, value: Any) -> None:
@@ -76,6 +80,16 @@ def _lineage(s: TrackingStore) -> bool:
     return s.view == "lineage"
 
 
+def _one_lineage(s: TrackingStore) -> bool:
+    """The Lineage control: the view draws one lineage. A probe that knows only the view is told it belongs to it."""
+    return s.view == "lineage" and getattr(s, "lineage_show", "one") == "one"
+
+
+def _all_in_field(s: TrackingStore) -> bool:
+    """The controls of *All in field*, by the same rule as :func:`_one_lineage`."""
+    return s.view == "lineage" and getattr(s, "lineage_show", "field") == "field"
+
+
 def _traces_or_lineage(s: TrackingStore) -> bool:
     return s.view in ("traces", "lineage")
 
@@ -87,6 +101,10 @@ def _channel_shown(s: TrackingStore) -> bool:
 
 def _lineage_options(s: TrackingStore) -> list[Option]:
     return lineage_options(s.ctx)
+
+
+def _field_options(s: TrackingStore) -> list[Option]:
+    return field_options(s.ctx)
 
 
 def _divisions(s: TrackingStore) -> bool:
@@ -129,12 +147,11 @@ def _shortest_cycle_label(s: TrackingStore) -> str:
 
 
 def _shortest_displacement_label(s: TrackingStore) -> str:
-    return ("Shortest track for displacement (h)" if s.interval_hours
-            else "Shortest track for displacement (frames)")
+    return "Shortest for displacement (h)" if s.interval_hours else "Shortest for displacement (frames)"
 
 
 def _longest_lag_label(s: TrackingStore) -> str:
-    return "Longest lag (h)" if s.interval_hours else "Longest lag (frames)"
+    return "Displacement up to\u00a0(h)" if s.interval_hours else "Displacement up to\u00a0(frames)"
 
 
 def _one_frame(s: TrackingStore) -> float:
@@ -176,56 +193,77 @@ CYCLE_TIP = ("The shortest cell cycle counted. A cycle shorter than this is left
 DISPLACEMENT_TIP = ("The shortest track the displacement is made from. Displacement needs long tracks: the further "
                     "apart two cells of a track are in time, the fewer pairs a short track has. In hours when the "
                     "movie's frame interval is known, in frames when it is not.")
-LAG_TIP = ("The longest lag the displacement is drawn to. It is never drawn beyond half the movie, and the caption says "
-           "so when that cuts it short. In hours when the movie's frame interval is known, in frames when it is not.")
+LAG_TIP = ("The longest time difference (lag) the displacement is drawn to. It is never drawn beyond half the movie, and the "
+           "caption says so when that cuts it short. In hours when the movie's frame interval is known, in frames when "
+           "it is not.")
 PANELS_TIP = "One panel for each group, side by side on one y axis, or every group in one panel."
-LINEAGE_TIP = ("The family tree to draw: the lineage of the focused track, or any lineage of the selected wells, the "
-               "largest first.")
+#: The group of the controls that stand in the Lineage view's own row over the figure and not in the band
+#: (``lineage_row_view``): the band is a tab of the inspector, which the track viewer covers as soon as a track is focused.
+LINEAGE_ROW = "lineage row"
+#: The groups of the band's controls, and the heading the band's form (the inspector's Data tab) stands above each:
+#: what is measured, which tracks count, the figure's time axis, and what only the displacement panel reads.
+MEASURE, WHICH, AXIS, DISPLACEMENT = "measure", "which tracks", "axis", "displacement"
+BAND_HEADINGS = {MEASURE: "Measure", WHICH: "Which tracks", AXIS: "Axis", DISPLACEMENT: "Displacement"}
+SHOW_TIP = ("One lineage: the family tree of one cell. All in field: every family tree of one field, stacked on one time axis.")
+LINEAGE_TIP = "The family tree drawn: any lineage of the selected wells, the largest first."
+FIELD_TIP = "The field whose lineages are drawn."
+DIVIDING_TIP = "Leave out the lineages in which no cell divides. The caption says how many are left out."
 COLOUR_BY_TIP = "Color each branch by the value of its cells, or draw every branch grey."
 LINES_TIP = ("The most single tracks drawn, a random sample that stays the same on a redraw. The means use every "
              "track. 0 draws no single track.")
 
 SPECS: tuple[ControlSpec, ...] = (
-    # ── the band: the Lineage view's choice of lineage comes first, then Channel and Property (the Traces view's two
-    #    controls, shown in the Lineage view too), the Traces view's own, and the Lineage view's Color by ──
-    ControlSpec(id="lineage", kind=k.CHOICE, label="Lineage", place=k.band(), bind="lineage",
-                options=_lineage_options, visible=_lineage, tooltip=LINEAGE_TIP, registry="_tr_lineage_cb"),
-    ControlSpec(id="channel", kind=k.CHOICE, label="Channel", place=k.band(), bind="channel",
+    # ── the Lineage view's row over the figure: what is drawn ──
+    ControlSpec(id="lineage_show", kind=k.SEGMENTED, label="Show", place=k.band(LINEAGE_ROW), bind="lineage_show",
+                options=(Option("one", "One lineage"), Option("field", "All in field")), visible=_lineage,
+                tooltip=SHOW_TIP, registry="_tr_lineage_show_seg",
+                label_hidden="its two choices name what is drawn"),
+    ControlSpec(id="lineage", kind=k.CHOICE, label="Lineage", place=k.band(LINEAGE_ROW), bind="lineage",
+                options=_lineage_options, visible=_one_lineage, tooltip=LINEAGE_TIP, registry="_tr_lineage_cb",
+                label_hidden="each entry begins with the word Lineage"),
+    ControlSpec(id="lineage_field", kind=k.CHOICE, label="Field", place=k.band(LINEAGE_ROW), bind="lineage_field",
+                options=_field_options, visible=_all_in_field, tooltip=FIELD_TIP, registry="_tr_lineage_field_cb",
+                label_hidden="each entry names its well and field"),
+    ControlSpec(id="lineage_dividing", kind=k.CHECKBOX, label="Only lineages that divide", place=k.band(LINEAGE_ROW),
+                bind="lineage_dividing", visible=_all_in_field, tooltip=DIVIDING_TIP, registry="_tr_lineage_dividing_cb"),
+    # ── the band: Channel and Property (the Traces view's two controls, shown in the Lineage view too), the Traces
+    #    view's own, and the Lineage view's Color by ──
+    ControlSpec(id="channel", kind=k.CHOICE, label="Channel", place=k.band(MEASURE), bind="channel",
                 options=_channel_options, visible=_channel_shown, tooltip=CHANNEL_TIP, registry="_tr_channel_cb"),
-    ControlSpec(id="metric", kind=k.CHOICE, label="Property", place=k.band(), bind="metric",
+    ControlSpec(id="metric", kind=k.CHOICE, label="Property", place=k.band(MEASURE), bind="metric",
                 options=_metric_options, visible=_traces_or_lineage, disabled=_metric_disabled, tooltip=PROPERTY_TIP,
                 compact=True, registry="_tr_metric_cb"),
-    ControlSpec(id="x_mode", kind=k.SEGMENTED, label="Time axis", place=k.band(), bind="x_mode",
+    ControlSpec(id="x_mode", kind=k.SEGMENTED, label="Time axis", place=k.band(AXIS), bind="x_mode",
                 options=(Option("time", "Real time"), Option("since_birth", "Since birth")), visible=_traces,
                 tooltip=X_TIP, registry="_tr_x_seg"),
-    ControlSpec(id="tracks", kind=k.CHOICE, label="Tracks", place=k.band(), bind="tracks",
+    ControlSpec(id="tracks", kind=k.CHOICE, label="Tracks", place=k.band(WHICH), bind="tracks",
                 options=(Option("all", "All tracks"), Option("whole_movie", "Whole movie"),
                          Option("born", "Born in movie")), visible=_traces, tooltip=TRACKS_TIP,
                 registry="_tr_tracks_cb"),
-    ControlSpec(id="min_steps", kind=k.NUMBER, label=_shortest_label, place=k.band(), bind="min_steps", minimum=0,
+    ControlSpec(id="min_steps", kind=k.NUMBER, label=_shortest_label, place=k.band(WHICH), bind="min_steps", minimum=0,
                 maximum=9999, step=_shortest_step, decimals=_shortest_places, visible=_traces_or_motility,
                 tooltip=SHORTEST_TIP,
                 registry="_tr_min_steps_spin"),
-    ControlSpec(id="colour_by", kind=k.SEGMENTED, label="Color by", place=k.band(), bind="colour_by",
+    ControlSpec(id="colour_by", kind=k.SEGMENTED, label="Color by", place=k.band(MEASURE), bind="colour_by",
                 options=(Option("measurement", "Property"), Option("none", "None")), visible=_lineage,
                 tooltip=COLOUR_BY_TIP, registry="_tr_colour_by_seg"),
     # ── the band: what the Divisions view counts ──
-    ControlSpec(id="min_cycle_steps", kind=k.NUMBER, label=_shortest_cycle_label, place=k.band(),
+    ControlSpec(id="min_cycle_steps", kind=k.NUMBER, label=_shortest_cycle_label, place=k.band(WHICH),
                 bind="min_cycle_steps", minimum=0, maximum=9999, step=_shortest_step, decimals=_shortest_places,
                 visible=_divisions, tooltip=CYCLE_TIP, registry="_tr_min_cycle_steps_spin"),
     # ── the band: what the Table view lists ──
-    ControlSpec(id="table_start", kind=k.CHOICE, label="Start", place=k.band(), bind="table_start",
+    ControlSpec(id="table_start", kind=k.CHOICE, label="Start", place=k.band(WHICH), bind="table_start",
                 options=TABLE_START_OPTIONS, visible=_table, tooltip=TABLE_START_TIP, registry="_tr_table_start_cb"),
-    ControlSpec(id="table_fate", kind=k.CHOICE, label="Fate", place=k.band(), bind="table_fate",
+    ControlSpec(id="table_fate", kind=k.CHOICE, label="Fate", place=k.band(WHICH), bind="table_fate",
                 options=TABLE_FATE_OPTIONS, visible=_table, tooltip=TABLE_FATE_TIP, registry="_tr_table_fate_cb"),
-    ControlSpec(id="table_search", kind=k.TEXT, label="Search", place=k.band(), bind="table_search",
+    ControlSpec(id="table_search", kind=k.TEXT, label="Search", place=k.band(WHICH), bind="table_search",
                 placeholder="Well, track or lineage…", commit="change", visible=_table, tooltip=TABLE_SEARCH_TIP,
                 registry="_tr_table_search", extra={"sample": "a01", "size_to_placeholder": True}),
     # ── the band: what the Motility view is made from (its Shortest track is the Traces view's box) ──
-    ControlSpec(id="msd_min_steps", kind=k.NUMBER, label=_shortest_displacement_label, place=k.band(),
+    ControlSpec(id="msd_min_steps", kind=k.NUMBER, label=_shortest_displacement_label, place=k.band(DISPLACEMENT),
                 bind="msd_min_steps", minimum=0, maximum=9999, step=_shortest_step, decimals=_shortest_places,
                 visible=_motility, tooltip=DISPLACEMENT_TIP, registry="_tr_msd_min_steps_spin"),
-    ControlSpec(id="max_lag_steps", kind=k.NUMBER, label=_longest_lag_label, place=k.band(), bind="max_lag_steps",
+    ControlSpec(id="max_lag_steps", kind=k.NUMBER, label=_longest_lag_label, place=k.band(DISPLACEMENT), bind="max_lag_steps",
                 minimum=_one_frame, maximum=9999, step=_shortest_step, decimals=_shortest_places, visible=_motility,
                 tooltip=LAG_TIP, registry="_tr_max_lag_steps_spin"),
     # ── the Display page: how the view draws what was computed ──

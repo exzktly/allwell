@@ -274,7 +274,7 @@ class SideViews:
 
     # ── drawing ─────────────────────────────────────────────────────────────────────────────────────────────
 
-    def show(self, native: QImage, loaded, caption: str, tooltip: str) -> None:
+    def show(self, native: QImage, loaded, caption: str, tooltip: str, short: str) -> None:
         """Draw the figure for the frame on show into the frame label. *native* is the film's own picture of the frame at the window's
         size (the same pixels, outline and ink as without side views)."""
         from review.core import side_views_figure as fig
@@ -298,10 +298,11 @@ class SideViews:
         aspect = sv.plane_aspect(um_px, um_plane)
         depth = window.stack.shape[0] if window is not None else max(1, z.depth)
         dpr = label.devicePixelRatioF()
-        width = max(self.min_xy_px, label.width())
+        least = min(self.min_xy_px, label.least())       # smaller while it stands beside the brightness row
+        width = max(least, label.width())
         phone = bool(v._phone)
         self.narrow = False
-        if not phone and fig.xy_width(width, region, depth, aspect, um_plane, False, 100.0, z.numbers) < self.min_xy_px:
+        if not phone and fig.xy_width(width, region, depth, aspect, um_plane, False, 100.0, z.numbers) < least:
             phone, self.narrow = True, True               # the XY image would be narrower than the film's own minimum: no YZ strip
         plane = z.view.plane_index if z.view.kind == "plane" else None
         window_lut = v._window() or (0.0, 1.0)
@@ -320,5 +321,6 @@ class SideViews:
         left, top, xy_w, xy_h = self.drawn["layout"]["xy"]
         xy_box = QRectF(left / dpr, top / dpr, xy_w / dpr, xy_h / dpr)      # the frame's place in the figure, in label pixels
         bar = film_compute.scale_bar(v._um_per_px, side)
-        label.set_figure(image, caption, tooltip, bar=None if bar is None else (bar[0], bar[1], side), xy_box=xy_box)
+        label.set_figure(image, caption, tooltip, bar=None if bar is None else (bar[0], bar[1], side), xy_box=xy_box,
+                         short=short)
         self._chrome()

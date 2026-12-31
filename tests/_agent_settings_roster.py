@@ -140,6 +140,10 @@ NO_REQUEST: dict[str, tuple[str, str, tuple[str, ...]]] = {
         "colors of the outlines and the side views are the person's.",
         "binary color_* layers lut outline side_follow stage",
         ("field_image", "image_grid")),
+    "review.core.brightness_row": (
+        "how the tracking film is shown; track_images takes them as its own fields.",
+        "brightness_row.high brightness_row.low",
+        ("track_images",)),
     "review.features.saved_cells.controls": (
         "marks a list's cells on the person's scatter plot, and changes no number.",
         "highlight",
@@ -157,8 +161,8 @@ NO_REQUEST: dict[str, tuple[str, str, tuple[str, ...]]] = {
         "track_editor_auto_advance",
         ()),
     "review.features.tracking.viewer_view": (
-        "how the tracking film is shown; track_images takes them as its own fields.",
-        "tracking.viewer.channel tracking.viewer.high tracking.viewer.low tracking.viewer.source",
+        "how the tracking film is shown; track_images takes its channel and source as fields, and follows Match figure without a channel.",
+        "tracking.viewer.channel tracking.viewer.match tracking.viewer.source",
         ("track_images",)),
     "review.features.view_3d.controls": (
         "volume_image takes them as arguments.",

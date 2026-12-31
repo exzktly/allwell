@@ -12,7 +12,7 @@ view is shown into the page's stack (:func:`build_host` makes the slot, :func:`e
   track that holds it (``controller.follow_cell``), so the figures highlight it, the Table selects it and the track viewer
   jumps to it. A cell no track holds is said on the status line, and nothing else changes.
 - **Editing** is the editor's Edit switch. Leaving the view turns it off (:func:`leave`), and *Correct tracks ▸ … in
-  All-Well…* and the track viewer's *Edit in All-Well…* open the view with it on (``editor_view.open_editor``).
+  All-Well…* and the track viewer's *Correct this track…* open the view with it on (``editor_view.open_editor``).
 - **On a phone** the view is offered for looking only: the Edit switch is disabled with the editor's reason
   (``_viewer_phone.EDITING_NEEDS_DESK``) and the strip shows the middle frame alone (``EditorBody.set_middle_only``).
 
@@ -126,7 +126,7 @@ def leave(ctx) -> None:
 
 def open_for_editing(ctx, well: str, fov: str, timepoint: str | None = None) -> TrackEditor | None:
     """Show the Cells view on field *fov* of *well* (at *timepoint*, else its first frame) with editing on: what *Correct
-    tracks ▸ … in All-Well…* and the track viewer's *Edit in All-Well…* do. ``None`` when the page has no Cells view."""
+    tracks ▸ … in All-Well…* and the track viewer's *Correct this track…* do. ``None`` when the page has no Cells view."""
     trc.set_view(ctx, "cells")
     body = ensure_editor(ctx)
     if body is None:

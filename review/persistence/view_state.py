@@ -661,9 +661,13 @@ def restore(ctx, state: dict, *, prefer_home: bool = False) -> list[str]:
     # been built. Lazily-built tabs (Bar) pick the values up on first install
     # via _repopulate_*_combo, which read the state directly — so this only
     # matters for combos that exist at restore time (e.g. Line, built eagerly).
+    # *Color & split* re-reads the variables restored above for the same reason: a saved plot opened on the tab
+    # already on screen changes no tab, which is what re-reads its row otherwise.
     try:
         from review.core.fold_change_controls_view import _sync_widgets_to_state
+        from review.core import decoration_specs
         _sync_widgets_to_state(ctx)
+        decoration_specs.refresh_followed(ctx)
     except Exception:
         failed.append("fold-change controls")
         _logger.debug("view_state: fold-change combo sync failed", exc_info=True)
@@ -1062,7 +1066,9 @@ def reset(ctx) -> None:
 
     try:
         from review.core.fold_change_controls_view import _sync_widgets_to_state
+        from review.core import decoration_specs
         _sync_widgets_to_state(ctx)
+        decoration_specs.refresh_followed(ctx)      # as in :func:`restore`
     except Exception:
         _logger.debug("reset: fold-change sync failed", exc_info=True)
     # Per-tab combo defaults.

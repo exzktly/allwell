@@ -140,8 +140,8 @@ VIEW_HINT = "Click a cell to follow its track on every view of the page. Turn on
 VIEW_PINNED_HINT = "Cell {label} is selected and its track is followed. Esc or a click on empty space lets it go."
 Z_BAR_KEY = "_tr_editor_z_bar"
 ENTRY_KEY = "_tr_viewer_edit_btn"
-ENTRY_TEXT = "Edit in All-Well…"
-ENTRY_TIP = "Open this field in the editor, at this frame"
+ENTRY_TEXT = "Correct this track…"
+ENTRY_TIP = "Open this track's field in the Cells view with editing on, at this frame"
 
 #: The most cell labels written on the picture; a frame with more is drawn outlined, and the note says so.
 MAX_ID_LABELS = 2000
@@ -1419,10 +1419,11 @@ class TrackEditor(QWidget):
         pending = self._tools.pending_link()
         marks = {} if pending is None else strip_compute.pending_marks(
             pending.parent, pending.child, pending.former,
-            {side: pane.timepoint() if pane.mask() is not None else None for side, pane in self._panes.items()})
+            {side: pane.timepoint() if pane.mask() is not None else None for side, pane in self._panes.items()},
+            pending.divides)
         for side, pane in self._panes.items():
             pane.set_shown(found.labels(side), found.owners(side), goes if side == strip_compute.PREVIOUS else {},
-                           marks.get(side))
+                           marks.get(side), found.divided(side))
         if mask is not None and labels and np.isin(mask, labels).any():
             self._focus_ring.set_region(items.region_path(mask, labels), self._canvas.transform().m11())
         else:
@@ -1546,12 +1547,12 @@ def add_entry(ctx, viewer) -> QWidget:
         focused, cell = viewer.focused_track(), viewer.current_cell()
         if focused is None:
             return
-        if cell is None:                                  # a gap has no cell: the field the track is in, from its first frame
+        if cell is None:                                  # a gap has no cell: the field the track is in, at that timepoint
             target = pick_target(ctx)
             if target is None:
                 ctx.notify.set_status("There are no tracks to correct in the selected wells.")
                 return
-            open_editor(ctx, target.well, target.fov)
+            open_editor(ctx, target.well, target.fov, viewer.current_timepoint())
             return
         open_editor(ctx, focused[0], cell[0], cell[1])
 

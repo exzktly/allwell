@@ -1,4 +1,4 @@
-"""The Spatial page's controls as specs (``ui.controls``): Level, Viz, Metric and Timepoint on the band, the colony
+"""The Spatial page's controls as specs (``ui.controls``): Level, Plot type, Metric and Timepoint on the band, the colony
 detection method and Min. samples and the two Summary choices beside them (each offered only where the current
 level and visualisation consume it), and Recompute on its Display page.
 
@@ -308,7 +308,7 @@ SPECS: tuple[ControlSpec, ...] = (
                 options=(Option(sp_dist.DISTANCES_2D, "2-D"), Option(sp_dist.DISTANCES_3D, "3-D")),
                 visible=lambda s: s.distances.offered, disabled=lambda s: s.distances.reason,
                 tooltip=DISTANCES_TOOLTIP, registry="_sp_distances_seg"),
-    ControlSpec(id="viz", kind=k.CHOICE, label="Viz", place=k.band(), bind="spatial.viz", options=_viz_options,
+    ControlSpec(id="viz", kind=k.CHOICE, label="Plot type", place=k.band(), bind="spatial.viz", options=_viz_options,
                 tooltip=VIZ_TOOLTIP, registry="_sp_viz_cb"),
     ControlSpec(id="metric", kind=k.CHOICE, label="Metric", place=k.band(), bind="spatial.metric_col",
                 options=_metric_options, disabled=_metric_disabled, tooltip=METRIC_TOOLTIP,

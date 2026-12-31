@@ -24,7 +24,7 @@ from review.domain import side_views as sv  # noqa: E402
 from review.domain.z_view import ZView  # noqa: E402
 from review.features.tracking import _film_side, _film_side_view  # noqa: E402
 from tests.fixtures.tracked_dataset import Z_HALF, _zpos  # noqa: E402
-from tests.test_tracking_viewer import _focus  # noqa: E402
+from tests.test_tracking_viewer import _focus, _seen_top_to_bottom, _tab_stops  # noqa: E402
 from tests.test_tracking_fits_a_phone import phone_layout_on  # noqa: E402, F401
 from tests.test_zstack_tracking_phone import phone_shell  # noqa: E402, F401
 from tests.test_zstack_tracking_film import CUT, UNEVEN, _open_volume, _until, clean_memo, desk  # noqa: E402, F401
@@ -66,6 +66,23 @@ def test_the_strips_are_cut_through_the_tracked_cell_and_say_how_z_is_drawn(qtbo
     assert "true: 2.0 µm per plane" in text and any(line.startswith("Z stretched ×") for line in text), text
     assert viewer._frame.figure_width() == viewer._frame.width()                    # laid out for the width it is shown at
     assert not viewer._frame.message()
+
+
+def test_the_z_bar_and_side_views_fall_under_the_scrubber_for_the_eye_and_for_tab(qtbot, tmp_path):
+    ctx, _ds = _open_volume(qtbot, tmp_path, plane_indices=CUT)
+    viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
+    _on(qtbot, viewer)                                                              # the mode's choice is on show once ticked
+    viewer.layout().activate()
+    assert _seen_top_to_bottom(viewer) == ["heading", "facts", "combos", "frame", "legend", "brightness", "scrub", "side",
+                                           "frames", "relatives", "goto"]
+    bar = viewer._z_bar
+    assert bar.isVisibleTo(viewer) and bar.y() >= viewer._slider.parentWidget().geometry().bottom()   # under the scrubber
+    expected = [viewer._brightness.auto_button, viewer._back_btn, viewer._play_btn, viewer._fwd_btn, viewer._slider,
+                bar.show_combo, bar.scrubber.back_button, bar.scrubber.forward_button, bar.scrubber.slider,
+                viewer._sv.box, viewer._sv.combo, viewer._sections["frames"].header(), viewer._thumbs[0]]
+    stops = _tab_stops(viewer)
+    first = stops.index(viewer._brightness.auto_button)
+    assert stops[first:first + len(expected)] == expected
 
 
 def test_the_crosshair_follows_the_cell_from_frame_to_frame(qtbot, tmp_path):
@@ -423,3 +440,16 @@ def test_the_figure_s_frame_is_the_film_s_own_frame_at_an_odd_window(qtbot, tmp_
     native = next(im for im in reversed(composed) if im.width() == side)
     assert viewer._sv.inputs.rgb.shape == (side, side, 3)
     assert np.array_equal(viewer._sv.inputs.rgb, _pixels(native)), "the XY panel is not the film's frame, pixel for pixel"
+
+
+def test_the_figure_is_laid_out_for_a_frame_held_smaller_than_the_film_s_least(qtbot, tmp_path):
+    """Beside the brightness row on a sideways phone the frame is narrower than the film's 240 px: a figure drawn 240 px
+    wide and squeezed into it would squeeze its labels."""
+    ctx, _ds = _open_volume(qtbot, tmp_path, plane_indices=CUT)
+    viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
+    _on(qtbot, viewer)
+    label = viewer._frame
+    label.hold(146)
+    label.resize(146, 146)
+    viewer._show_frame()
+    assert label._image.width() == round(146 * label._image.devicePixelRatio())

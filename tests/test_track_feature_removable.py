@@ -400,10 +400,15 @@ def test_the_tests_the_feature_takes_with_it_are_the_tracking_glob_and_these_sta
 #: feature is gone. Nothing else under ``tests/`` may name it: a new entry needs a reason a reviewer accepts, and the
 #: deleted-copy test below runs every file here (or, for a helper, the tests that import it) in a tree without the files.
 TESTS_THAT_NAME_THE_FEATURE = {
+    "tests/test_brightness_row.py": "the one test of the track viewer's brightness row ``pytest.importorskip``s "
+                                    "``review.features.tracking.controller``; the row's own tests need no Tracking",
     "tests/test_agent_field_image.py": "the two tests that save mask corrections skip themselves (``importorskip`` of "
                                        "``review.persistence.mask_edits``) when the feature is not in the build",
     "tests/test_agent_settings_cover_the_app.py": "takes the Tracking page's settings from its own module only when "
                                                   "``find_spec`` finds that module, and skips the test of them otherwise",
+    "tests/test_inspector_detail_hint.py": "drops the Tracking page from its parametrised pages when "
+                                           "``_track_build.in_this_build()`` is false, and its two tracked-page tests "
+                                           "``importorskip`` ``review.features.tracking`` first",
     "tests/test_agent_run_settings.py": "names the form's tracking controls only to take them out of ``sys.modules``, which "
                                         "holds just the same when they are not there",
     "tests/test_agent_run_every_setting.py": "``pytest.importorskip(\"analyze.tracking_controls\")`` at the top skips the whole "

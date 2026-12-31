@@ -198,13 +198,16 @@ def test_the_pass_never_raises(tmp_path):
 
 # ── the batched-remote argv round-trip ───────────────────────────────────────
 
+#: The two arguments every run's argv carries and the pipeline's parser requires.
+_DIRS = ["--input_dir", "in", "--output_dir", "out"]
+
 def test_argv_parse_reads_every_fluor_token():
     """``--fluor_tokens`` is multi-valued; reading it with a single ``next()``
     picked up only the first, so a batched remote run thresholded one channel."""
     from services.remote_process import _auto_threshold_args_from_argv
 
     args = _auto_threshold_args_from_argv([
-        "process_microscopy.py",
+        "process_microscopy.py", *_DIRS,
         "--fluor_tokens", "GFP", "mCherry", "DAPI",
         "--nuclear_token", "NIR",
         "--csv_prefix", "measurements",
@@ -228,7 +231,7 @@ def test_argv_parse_reads_every_fluor_token():
 ])
 def test_argv_parse_defaults(argv, expected):
     from services.remote_process import _auto_threshold_args_from_argv
-    assert _auto_threshold_args_from_argv(argv).csv_prefix == expected
+    assert _auto_threshold_args_from_argv([*_DIRS, *argv]).csv_prefix == expected
 
 
 def test_argv_parse_applies_the_labelfree_phase_remap():
@@ -244,7 +247,7 @@ def test_argv_parse_applies_the_labelfree_phase_remap():
     from services.remote_process import _auto_threshold_args_from_argv
 
     argv = [
-        "process_microscopy.py",
+        "process_microscopy.py", *_DIRS,
         "--fluor_tokens", "BF", "GFP",
         "--nuclear_token", "NIR",
         "--phase_token", "BF",
@@ -265,7 +268,7 @@ def test_argv_parse_leaves_the_nuclear_token_alone_for_other_methods():
     from services.remote_process import _auto_threshold_args_from_argv
 
     args = _auto_threshold_args_from_argv([
-        "process_microscopy.py",
+        "process_microscopy.py", *_DIRS,
         "--fluor_tokens", "BF", "GFP",
         "--nuclear_token", "NIR",
         "--phase_token", "BF",

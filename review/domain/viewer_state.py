@@ -83,8 +83,6 @@ def pipeline_info_is_unreadable(out_dir: Path) -> bool:
 #: The blocks of ``pipeline_info.json`` that hold what a person saved, by the name a load's report gives each.
 _SAVED_BLOCKS = {"cell_gating": "gates and ON cutoffs", "sample_definitions": "sample definitions",
                  "variables": "sample variables"}
-#: The name of the ``cell_gating`` block among those.
-GATING_BLOCK_NAME = _SAVED_BLOCKS["cell_gating"]
 #: The run's own entries that :func:`read_pipeline_info` reads, by the type each is written as.
 _RECORD_BLOCKS = {
     **dict.fromkeys(("qc_options", "nanowell", "tracking", "acquisition", "z", "z_previous", "field_quality",

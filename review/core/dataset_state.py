@@ -129,6 +129,8 @@ class DatasetState:
     #: a load that could not finish — so the window keeps that line instead of naming the dataset over it
     #: (:meth:`reports_on`). ``None`` for a load with nothing to report.
     reported_for: Path | None = None
+    #: The load has restored this dataset's saved view, so the view on screen is this dataset's.
+    view_restored: bool = False
     persistence_doc_leaving: bool = False
     # Fields the user excluded by hand from QC triage, keyed ``(well, fov,
     # timepoint)`` -> ``{"reason", "at"}`` (``data/field_exclusions.py``,
@@ -202,6 +204,7 @@ class DatasetState:
         """
         self.data_dir = data_dir
         self.reported_for = None
+        self.view_restored = False
         self.acquisition_record, self.acquisition_record_why = read_acquisition_record(data_dir)
         self.load_generation += 1
         self.persistence_doc = None
@@ -235,7 +238,8 @@ class DatasetState:
         self.note_rows_changed()
 
     def reports_on(self, path: Path) -> bool:
-        """Whether the status line holds the report of the load of *path* (a dataset folder or its ``out/``)."""
+        """Whether the load of *path* (a dataset folder or its ``out/``) was the last and left a report on the status
+        line. A later message may have replaced it since."""
         return self.reported_for is not None and resolve_layout(path).out_dir.resolve() == self.reported_for.resolve()
 
     def reset_crop_scope(self) -> None:

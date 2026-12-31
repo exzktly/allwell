@@ -100,7 +100,9 @@ class CellGatingState:
     #: Analyze run that finished without handing the dataset to Review (an error, a Suspend, a run on another pane)
     #: rewrites that block under Review, and the slice then holds values the run has replaced.
     sidecar_seen: dict | None = None
-    #: A save found the sidecar unreadable, so the slice holds changes the file does not
+    #: The dataset has had a ``pipeline_info.json`` since it was opened, so one that is not there now is missing.
+    sidecar_present: bool = False
+    #: A save did not land, so the slice holds changes the file does not
     #: (``persistence/cell_gating.save_to_pipeline_info``); the next save that lands clears it.
     unsaved: bool = False
     #: The drawn gates of the dataset's file that a restored saved plot took out of the window. The next save keeps them

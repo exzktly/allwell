@@ -349,6 +349,7 @@ def _reset_gating_state(ctx) -> None:
     cg.applied_gating = None
     cg.sidecar_seen = None
     cg.unsaved = False
+    cg.sidecar_present = False
     cg.starting_cutoffs = True
     cg.notice_after_pass = None
     cg.load_notice = None
@@ -808,9 +809,11 @@ def _load_directory_held(ctx, d: Path, label=None) -> None:
         app._app_state.dataset.reported_for = d
         _say_left(ctx, left, _after(failed, left))
         # The load may have reset the plot state before it failed; the controls have to show what it holds now.
-        # So does the replicate unit of the closed dataset, which is no preference to carry to another.
+        # Until this dataset's saved view is in, the replicate unit is still the closed dataset's, which is no
+        # preference to carry to another; after that it is this dataset's own, and the next save writes it.
         with swallow("refresh the controls after a load that failed"):
-            default_replicate_unit(ctx)
+            if not app._app_state.dataset.view_restored:
+                default_replicate_unit(ctx)
             refresh_inclusion_controls(ctx)
         raise
 
@@ -1056,6 +1059,7 @@ def _restore_loaded_dataset(ctx, app, d: Path, label, progress, left: str) -> tu
     view_gaps: list[str] = []
     try:
         view_gaps = list(app._persistence.load("view_state") or ())
+        app._app_state.dataset.view_restored = True
     except Exception:
         logging.getLogger("review").exception("view_state load failed")
     if hasattr(app, "_heatmap_layout_table"):

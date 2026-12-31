@@ -6,13 +6,15 @@ import logging
 
 from core.safe import swallow
 from review.domain.gating_state import (
+    CELL_GATING_KEY,
     CUTOFF_BANKS,
     SET_AT_START_KEY,
+    gating_block_of,
     pipeline_info_available,
     read_gating_params,
+    read_sidecar,
     save_gating_to_pipeline_info,
 )
-from review.domain.viewer_state import GATING_BLOCK_NAME, mistyped_blocks, pipeline_info_is_unreadable
 from review.persistence._doc import Dropped
 from review.persistence.registry import say_not_saved
 
@@ -21,10 +23,13 @@ _logger = logging.getLogger("review")
 #: Said when a save keeps gates a saved plot had taken out of the window.
 OWN_GATES_KEPT = "The dataset's own gates that the saved plot did not have are kept, and used by nothing: {}."
 
-#: Said by a save that finds the sidecar unreadable, and again after each gating pass until a save lands.
-CANNOT_BE_READ = "pipeline_info.json cannot be read, so changes to gates and cutoffs are on screen only and are not saved."
-#: Said by the first save that lands after :data:`CANNOT_BE_READ`.
-SAVED_AGAIN = "pipeline_info.json can be read again, and the gates and cutoffs on screen are saved."
+#: Said by a save that finds the sidecar missing or unreadable, and again after each gating pass while that lasts.
+CANNOT_BE_READ = ("pipeline_info.json is missing or cannot be read, so changes to gates and cutoffs are on screen only "
+                  "and are not saved.")
+#: Said after a gating pass in its place once the file can be read and nothing has been saved yet.
+NOT_YET_SAVED = "Changes to gates and cutoffs are not saved yet; your next change of gating saves them."
+#: Said by the first save that lands after one that did not, and once more when its gating pass ends.
+SAVED_AGAIN = "The gates and cutoffs on screen are saved to pipeline_info.json again."
 
 
 def _number(value) -> bool:
@@ -100,24 +105,38 @@ def unusable_entries(data_dir) -> list[str]:
     return usable_block(read_gating_params(data_dir) or {})[1]
 
 
-def _sidecar_cannot_be_read(ctx) -> bool:
-    """Whether the block Review holds cannot be compared with the file: the file cannot be parsed, or, after a block was
-    read from it, it is gone or holds something else in the block's place."""
-    data_dir = ctx.state.dataset.data_dir
-    if pipeline_info_is_unreadable(data_dir):
-        return True
-    if not ctx.state.cell_gating.sidecar_seen:
-        return False
-    return not pipeline_info_available(data_dir) or GATING_BLOCK_NAME in mistyped_blocks(data_dir)[0]
+def _sidecar_cannot_be_read(ctx, present: bool, data: dict | None) -> bool:
+    """Whether what :func:`read_sidecar` found cannot be compared with the block Review holds: a file that cannot be
+    parsed, one that this dataset had and is gone, or, after a block was read from it, something else in its place."""
+    cg = ctx.state.cell_gating
+    if data is None:
+        return present or cg.sidecar_present
+    block = data.get(CELL_GATING_KEY)
+    return bool(cg.sidecar_seen) and block is not None and not isinstance(block, dict)
+
+
+def owed_notice(ctx) -> str | None:
+    """The gating notice to show as a pass ends, brought up to date with the file.
+
+    :data:`SAVED_AGAIN` is said once. :data:`CANNOT_BE_READ` gives way to :data:`NOT_YET_SAVED` when the file has
+    been repaired, and back when it breaks again."""
+    cg = ctx.state.cell_gating
+    notice = cg.notice_after_pass
+    if notice == SAVED_AGAIN:
+        cg.notice_after_pass = None
+    elif notice in (CANNOT_BE_READ, NOT_YET_SAVED):
+        cannot = _sidecar_cannot_be_read(ctx, *read_sidecar(ctx.state.dataset.data_dir))
+        cg.notice_after_pass = notice = CANNOT_BE_READ if cannot else NOT_YET_SAVED
+    return notice
 
 
 def save_to_pipeline_info(ctx) -> bool:
     """Persist non-default cell gating params to pipeline_info.json.
 
     Called from the Cell Gating tab whenever the user edits a value. Silently
-    no-ops when no data directory is loaded or the sidecar is missing. A sidecar
-    that is there and refuses the write (unreadable, unwritable) is said on
-    screen, and again after the gating pass the edit starts.
+    no-ops when no data directory is loaded or the dataset never had a sidecar.
+    A write that does not land is said on screen, and again after the gating
+    pass the edit starts, and the slice is kept until one does.
 
     Epic-cellgating: fully ``ctx``-native. Both the gate *values* (R6:
     ``fluor_gates`` / ``thresh_frac_on``) and the scatter-gate *config*
@@ -135,25 +154,27 @@ def save_to_pipeline_info(ctx) -> bool:
     state = ctx.state
     if not state.dataset.data_dir:
         return False
-    if _sidecar_cannot_be_read(ctx):
+    present, data = read_sidecar(state.dataset.data_dir)
+    if _sidecar_cannot_be_read(ctx, present, data):
         state.cell_gating.unsaved = True
         state.cell_gating.notice_after_pass = CANNOT_BE_READ
         ctx.notify.set_status(CANNOT_BE_READ)
         ctx.notify.toast(CANNOT_BE_READ, kind="error", msec=8000)
         return False
-    if _sidecar_moved_under_review(ctx):
+    if _sidecar_moved_under_review(ctx, gating_block_of(data)):
         return True
 
     _take_back_own_gates(ctx)
     written = save_gating_to_pipeline_info(state.dataset.data_dir, live_block(ctx))
-    if written is None and pipeline_info_available(state.dataset.data_dir):
+    if written is None and (state.cell_gating.sidecar_present or pipeline_info_available(state.dataset.data_dir)):
+        state.cell_gating.unsaved = True
         state.cell_gating.notice_after_pass = say_not_saved(
             ctx, "cell gating", "pipeline_info.json refused the update; see the log")
         return False
     _note_sidecar_block(ctx)
     # A save that lands is the user's edit against the values now on disk, so the refusal notice is out of date.
     state.cell_gating.notice_after_pass = None
-    if written is not None and state.cell_gating.unsaved:
+    if state.cell_gating.unsaved:
         state.cell_gating.unsaved = False
         # The pass the edit starts writes its own lines, so this one is posted again when it ends.
         state.cell_gating.notice_after_pass = SAVED_AGAIN
@@ -212,11 +233,10 @@ SIDECAR_MOVED_NOTICE = (
     "This dataset's cell gating changed on disk after it was opened here. Review now shows the saved values and "
     "your last edit was not saved; make it again if you still want it."
 )
-#: The same, when changes made while the file could not be read are replaced as well.
-MOVED_AFTER_UNREADABLE = (
+#: The same, when earlier changes that had not been saved are replaced as well.
+MOVED_AFTER_UNSAVED = (
     "This dataset's cell gating changed on disk after it was opened here. Review now shows the saved values. Your last "
-    "edit and the changes made while pipeline_info.json could not be read were not saved; make them again if you still "
-    "want them."
+    "edit, and earlier changes that had not been saved, are not among them; make them again if you still want them."
 )
 
 
@@ -270,10 +290,11 @@ def _note_sidecar_block(ctx, block: dict | None = None) -> None:
 
     if block is None:
         block = read_gating_params(ctx.state.dataset.data_dir)
+    ctx.state.cell_gating.sidecar_present |= pipeline_info_available(ctx.state.dataset.data_dir)
     ctx.state.cell_gating.sidecar_seen = copy.deepcopy(block or {})
 
 
-def _sidecar_moved_under_review(ctx) -> bool:
+def _sidecar_moved_under_review(ctx, block: dict | None) -> bool:
     """Whether the sidecar's ``cell_gating`` block is no longer the one Review holds, and if so, take it in.
 
     A save writes the whole block from the live slice. After an Analyze run that finished without handing the
@@ -287,7 +308,7 @@ def _sidecar_moved_under_review(ctx) -> bool:
     cg = ctx.state.cell_gating
     if cg.sidecar_seen is None:
         return False
-    on_disk = read_gating_params(ctx.state.dataset.data_dir) or {}
+    on_disk = block or {}
     if on_disk == cg.sidecar_seen:
         return False
     _logger.info("cell_gating in %s changed since Review read it; re-reading it instead of saving over it",
@@ -296,7 +317,7 @@ def _sidecar_moved_under_review(ctx) -> bool:
     # status lines would otherwise race this, and a second read could see a newer file than the one applied.
     _note_sidecar_block(ctx, on_disk)
     restore_gating_block(ctx, on_disk)
-    notice = MOVED_AFTER_UNREADABLE if cg.unsaved else SIDECAR_MOVED_NOTICE
+    notice = MOVED_AFTER_UNSAVED if cg.unsaved else SIDECAR_MOVED_NOTICE
     cg.unsaved = False
     if lost := usable_block(on_disk)[1]:
         notice += f" Not read from the file: {'; '.join(lost)}."
@@ -325,13 +346,14 @@ def load_from_pipeline_info(ctx) -> bool:
     if not state.dataset.data_dir:
         return False
     cg = state.cell_gating
-    # Once a block has been read, the slice is kept as it is while it holds changes the file does not, or while the
-    # file cannot be read: this is called again on a change of channel.
-    held = cg.sidecar_seen is not None and (cg.unsaved or _sidecar_cannot_be_read(ctx))
+    # The slice is kept as it is while it holds changes the file does not, and, once a block has been read, while the
+    # file cannot be: this is called again on a change of channel.
     block = None
-    if not held:
-        block = read_gating_params(state.dataset.data_dir)
-        _note_sidecar_block(ctx, block)
+    if not cg.unsaved:
+        present, data = read_sidecar(state.dataset.data_dir)
+        if cg.sidecar_seen is None or not _sidecar_cannot_be_read(ctx, present, data):
+            block = gating_block_of(data)
+            _note_sidecar_block(ctx, block)
     if not block:
         # A tab built for an earlier dataset still shows that one's cutoffs, and a commit reads every field back.
         runtime = getattr(getattr(ctx, "runtime", None), "cell_gating", None)
@@ -388,9 +410,10 @@ def clear_from_pipeline_info(ctx) -> bool:
     if not data_dir:
         return True
     # An empty block removes the key outright — see save_gating_to_pipeline_info.
-    if (save_gating_to_pipeline_info(data_dir, {}) is None
-            and (pipeline_info_is_unreadable(data_dir) or read_gating_params(data_dir) is not None)):
-        return False
+    if save_gating_to_pipeline_info(data_dir, {}) is None:
+        present, data = read_sidecar(data_dir)
+        if present and (data is None or gating_block_of(data) is not None):
+            return False
     _note_sidecar_block(ctx)
     ctx.state.cell_gating.notice_after_pass = None
     ctx.state.cell_gating.unsaved = False

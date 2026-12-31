@@ -5,6 +5,8 @@ Slow lane — this constructs the whole ``AllWellApp``."""
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from tests.fixtures.mini_dataset import build_mini_dataset
@@ -88,8 +90,6 @@ def test_the_report_stays_when_the_window_hands_the_dataset_to_review(qapp, qtbo
 
 
 def test_the_report_is_on_the_line_when_the_gating_pass_ends(qapp, qtbot, tmp_path):
-    import json
-
     win = _window(qapp, qtbot)
     bad = _damaged(build_mini_dataset(tmp_path / "gated"))
     info = json.loads((bad / "pipeline_info.json").read_text())
@@ -152,3 +152,88 @@ def test_a_load_that_cannot_finish_keeps_both_sentences_and_shows_the_reset_cont
     assert win._status_lbl_app.text().startswith("Could not finish loading ")
     win._update_dataset_chip(first)
     assert win._status_lbl_app.text() == "Loaded: first"
+
+
+def _incomplete(folder):
+    info = json.loads((folder / "pipeline_info.json").read_text())
+    info["run_report"] = {"wells": {"A01": {"groups_total": 2, "groups_covered": 1}}, "incomplete_wells": ["A01"]}
+    (folder / "pipeline_info.json").write_text(json.dumps(info))
+
+
+def _pooled_fields(folder):
+    rows = (folder / "mini_A01.csv").read_text().splitlines()
+    (folder / "mini_A01.csv").write_text("\n".join(rows + rows[1:]) + "\n")
+
+
+def _unfinished(folder):
+    (folder.parent / ".aw_concat_in_progress").touch()
+
+
+@pytest.mark.parametrize(("damage", "says"), [
+    (_incomplete, "1 well(s) are incomplete (A01)"),
+    (_pooled_fields, "1 well(s) have unusable FOV labels (A01)"),
+    (_unfinished, "Concatenate Datasets in Datasets was writing this dataset"),
+    (None, "persistence.json could not be read when it was opened"),
+], ids=["incomplete wells", "field labels", "unfinished dataset", "refused save"])
+def test_every_other_thing_a_load_says_stays_too(qapp, qtbot, tmp_path, monkeypatch, damage, says):
+    from review.persistence import _doc
+
+    win = _window(qapp, qtbot)
+    folder = build_mini_dataset(tmp_path / "plate" / "out")
+    if damage is None:
+        win._review._load_path(build_mini_dataset(tmp_path / "first"))
+        _settled(win, qapp, qtbot)
+        monkeypatch.setattr(_doc, "notice_on_leaving", lambda *_a: _doc.LEFT_NOTICE.format(name="first"))
+    else:
+        damage(folder)
+
+    win._review._load_path(folder)
+
+    assert says in _settled(win, qapp, qtbot)
+
+
+def test_a_dataset_opened_through_a_link_keeps_its_report(qapp, qtbot, tmp_path):
+    win = _window(qapp, qtbot)
+    real = _damaged(build_mini_dataset(tmp_path / "real"))
+    (tmp_path / "link").symlink_to(real, target_is_directory=True)
+
+    win._review._load_path(tmp_path / "link")
+    assert _settled(win, qapp, qtbot) == REPORT
+    win._update_dataset_chip(real)
+    assert win._status_lbl_app.text() == REPORT
+
+
+def test_a_load_that_fails_after_its_saved_view_is_in_keeps_that_datasets_replicate_unit(
+        qapp, qtbot, tmp_path, monkeypatch):
+    from review.core import load_controller, plot_toggles
+
+    win = _window(qapp, qtbot)
+    first = build_mini_dataset(tmp_path / "first")
+    second = build_mini_dataset(tmp_path / "second")
+    ctx = win._review._ctx
+    win._review._load_path(second)
+    _settled(win, qapp, qtbot)
+    plot_toggles.toggle_fov_replicates(ctx)
+    _pump(qapp, qtbot)
+    win._review._load_path(first)
+    _settled(win, qapp, qtbot)
+
+    def _saved_unit():
+        return json.loads((second / "persistence.json").read_text())["view_state"]["use_fov_replicates"]
+
+    assert _saved_unit() is True
+
+    def _raise(*_a, **_k):
+        raise RuntimeError("late")
+
+    with monkeypatch.context() as late:
+        late.setattr(load_controller, "recalculate_threshold", _raise)
+        with pytest.raises(RuntimeError):
+            win._review._load_path(second)
+    _pump(qapp, qtbot)
+    assert ctx.state.plot.use_fov_replicates is True
+
+    win._review._load_path(first)
+    _settled(win, qapp, qtbot)
+    assert _saved_unit() is True, "the failed load wrote the default over the saved choice"
+    assert ctx.state.plot.use_fov_replicates is False

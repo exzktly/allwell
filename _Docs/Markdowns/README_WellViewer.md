@@ -3747,12 +3747,17 @@ of gates, ON cutoffs, fields of view, sample definitions or sample variables mad
 in force until you close the dataset.
 
 If the file becomes unreadable (or disappears) while the dataset is open, the gates and cutoffs on screen stay as they
-are and the status line says *pipeline_info.json cannot be read, so changes to gates and cutoffs are on screen only and
-are not saved.* Once the file is repaired, your next change of gating saves everything on screen and says so. If the
-repaired file holds other gating than it did, Review shows the file's values instead and says that your changes made
-meanwhile were not saved.
+are and the status line says *pipeline_info.json is missing or cannot be read, so changes to gates and cutoffs are on
+screen only and are not saved.* Once the file is repaired, the line says *Changes to gates and cutoffs are not saved
+yet; your next change of gating saves them*, and that change saves everything on screen. The same holds when the file
+can be read but refuses a save, as on a read-only share: your edits stay on screen, and the first save that works
+writes them all. If the file meanwhile holds other gating than before, Review shows the file's values instead and says
+that your unsaved changes are not among them. A dataset that has no `pipeline_info.json` at all has nowhere to keep
+gating, and says nothing.
 
-A **Reset** of gating that the file refuses is reported as *FAILED: gating*; the saved gates are still in the file.
+A **Reset** of gating that the file refuses is reported as failed, and the saved gates are still in the file: *Reset
+failed — see the log for details* when gating was the only thing ticked, *FAILED: gating* after the names of what was
+reset otherwise.
 
 ### Opening a plate larger than memory
 

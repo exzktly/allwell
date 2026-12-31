@@ -406,22 +406,28 @@ def read_nuclear_token(out_dir: Path) -> str:
     return str(data.get("nuclear_token", "") or "").strip().lower()
 
 
-def read_gating_params(out_dir: Path) -> dict[str, Any] | None:
-    """Return the saved cell_gating block, or None when absent."""
+def read_sidecar(out_dir: Path) -> tuple[bool, dict[str, Any] | None]:
+    """One reading of the sidecar: whether the file is there, and what it holds, ``None`` when that is not an object."""
     info_path = _resolve_pipeline_info_path(out_dir)
     if not info_path.exists():
-        return None
+        return False, None
     try:
         data = json.loads(info_path.read_text())
     except JSON_READ_ERRORS as exc:
         _logger.warning("Could not read %s: %s", info_path, exc)
-        return None
-    if not isinstance(data, dict):
-        return None
-    block = data.get(CELL_GATING_KEY)
-    if not isinstance(block, dict):
-        return None
-    return block
+        return True, None
+    return True, data if isinstance(data, dict) else None
+
+
+def gating_block_of(data: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The cell_gating block of a sidecar already read, or None when it holds none."""
+    block = (data or {}).get(CELL_GATING_KEY)
+    return block if isinstance(block, dict) else None
+
+
+def read_gating_params(out_dir: Path) -> dict[str, Any] | None:
+    """Return the saved cell_gating block, or None when absent."""
+    return gating_block_of(read_sidecar(out_dir)[1])
 
 #: The value a FluorGating floor takes when it is **off**. ``get_fluor_gate``
 #: defaults an unset channel to it, and the Cell Gating tab's own docstring

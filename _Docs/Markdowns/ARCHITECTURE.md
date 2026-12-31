@@ -8288,17 +8288,19 @@ next commit would put it into this one's file (`tests/test_cell_gating_fields_fo
    is also held in `CellGatingState.notice_after_pass` and posted again when every pass ends
    (`_cell_gating_on_finished` / `_cell_gating_on_failed`) until a save lands or the dataset is reset.
    `save_to_pipeline_info` and `_cell_gating_persist_params` return whether the save was refused, and the handlers that
-   would go on to re-gate (the fluor gate, scatter-gate toggles, gate choices, the FOV picker) stop there. A sidecar
-   that cannot be read (`_sidecar_cannot_be_read`: not parsable, or, after a block was read, gone or holding something
-   else in the block's place) is not a change: nothing is taken off the screen, here or in `load_from_pipeline_info` on a
-   channel switch, the save answers `False` so the edit applies, `CANNOT_BE_READ` is said, and `CellGatingState.unsaved`
-   is set. The first save that lands writes the whole slice and says `SAVED_AGAIN`. If the file comes back holding
-   another block, the slice takes it and `MOVED_AFTER_UNREADABLE` says that the earlier changes are gone too; either
-   moved notice goes on to name what could not be read of the new block. A sidecar that reads and refuses the write
-   (unwritable) also answers `False`, with `registry.say_not_saved`, the warning a failed background write shows, on the
-   status line, in a toast and in `notice_after_pass`. A missing sidecar that never held a block says nothing. A reset
-   the file refuses makes `clear_from_pipeline_info` answer `False`, and the reset scope reports itself as failed after
-   clearing what it can; `sidecar_seen` is kept.
+   would go on to re-gate (the fluor gate, scatter-gate toggles, gate choices, the FOV picker) stop there. A save that does not
+   land is not a change: nothing is taken off the screen, the save answers `False` so the edit applies, and
+   `CellGatingState.unsaved` holds the slice against `load_from_pipeline_info` (called on a channel switch) until a save
+   lands, which writes the whole slice and says `SAVED_AGAIN` (once, and once more when its pass ends). The file may be
+   unreadable (`_sidecar_cannot_be_read`: not parsable, gone after the dataset had one (`sidecar_present`), or holding
+   something else in the block's place), which says `CANNOT_BE_READ`, or readable and refusing the write, which says
+   `registry.say_not_saved`, the warning a failed background write shows; either goes to the status line, a toast and
+   `notice_after_pass`. `owed_notice` brings it up to date as a pass ends: a repaired file says `NOT_YET_SAVED`. If the
+   file meanwhile holds another block, the slice takes it and `MOVED_AFTER_UNSAVED` says that the earlier changes are
+   gone too; either moved notice goes on to name what could not be read of the new block. A dataset that never had a
+   sidecar says nothing: it has nowhere to keep gating. One `read_sidecar` serves the checks of one save or reload. A
+   reset the file refuses makes `clear_from_pipeline_info` answer `False`, and the reset scope reports itself as failed
+   after clearing what it can; `sidecar_seen` is kept.
    **What cannot be used of the block is named and left unset**, never converted: `persistence/cell_gating.usable_block`
    keeps a number only where the value is a JSON number, a gate only with its four bounds (`x_col`/`y_col` may be
    absent), names and field labels, and a switch that is a boolean. A list with nothing usable is dropped whole, so a
@@ -9127,8 +9129,9 @@ leaves anything on that line other than its own `Loaded N well(s)` line — miss
 left, a warning about its wells, `Could not finish loading …` — records its data folder in `DatasetState.reported_for`,
 and the window then leaves the line alone for that folder (`DatasetState.reports_on`, which takes a dataset root or its
 `out/`). `begin_load` clears it. The window's toast writes the status line as well, so a toast raised beside a line is
-raised first (`load_controller._say_left`). A load that raises also puts the replicate unit back to wells and refreshes
-the controls (`default_replicate_unit`, `refresh_inclusion_controls`).
+raised first (`load_controller._say_left`). A load that raises also refreshes the controls
+(`refresh_inclusion_controls`) and, when its saved view was not restored yet (`DatasetState.view_restored`), puts the
+replicate unit back to wells (`default_replicate_unit`).
 
 
 Every "save state into the dataset folder" path lives under

@@ -744,8 +744,10 @@ hint (`_follow_pick`, on a focus change and from `sync_hint`) and comes back whe
 such method, a nanowell's detail, stays. The Scatter viewer's also needs its cell to be one the plot draws and rings (`plot_rings_focus`) and
 `plot_marks_cells`: a plot of cells with a
 point drawn. *when(ctx)* withholds the hint, and with it the tab, while a click would not fill it: with no dataset; on
-Tracking while the page draws nothing (a page still reading its wells keeps the hint), on Divisions with no division, or
-with the viewer popped out; on Nanowells with no usable nanowell table, whatever the view; on the Scatter Plot in One per
+Tracking while the view on show has nothing to pick (a figure whose draw left no `state.hits`: Traces with *Single
+tracks* off, Divisions with no cycle long enough to count; a Table with no row), or with the viewer popped out, while a page still
+reading its tracks keeps the hint; on Nanowells with no usable nanowell table of a selected well, whatever the view (QC
+draws without one, so it asks `_tables_reason` and not the page's empty reason); on the Scatter Plot in One per
 well mode, under Observations: Nanowells or with no point drawn. Each of those pages calls `sync_hint` when its answer
 may have changed (`tr_redraw`, the Nanowells page's `_refresh_empty`, after the per-cell scatter redraw, the track viewer
 popping out and back), and `retry` calls it too, for a section built on its first visit, after the page change that

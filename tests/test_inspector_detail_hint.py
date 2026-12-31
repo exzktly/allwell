@@ -383,6 +383,22 @@ def test_a_scatter_pick_the_plot_marks_no_more_leaves_detail_and_comes_back(qtbo
     assert _detail(ctx) is viewer
 
 
+def test_a_closed_inspector_is_not_lent_a_pick_that_becomes_current(desk):
+    """An owner's redraw (``reveal=False``) can fill a closed inspector; what is current again later waits for it to open."""
+    live = {"on": True}
+    desk.thing.pick_is_current = lambda: live["on"]
+    svc.close(desk.ctx)
+    desk.offers = False
+    svc.show_detail(desk.ctx, desk.thing, "Thing", reveal=False)
+    live["on"] = False
+    svc.sync_hint(desk.ctx)
+    assert desk.insp.tabWidget("detail") is None
+    live["on"] = True
+    svc.sync_hint(desk.ctx)
+    assert desk.insp.tabWidget("detail") is None and not svc.is_open(desk.ctx)
+    assert svc.open_tab(desk.ctx, "detail") and desk.insp.tabWidget("detail") is desk.thing
+
+
 def test_a_pick_with_no_mark_of_its_own_stays_when_the_focus_moves(desk):
     """A nanowell's detail: a cell focus is nothing to it."""
     svc.show_detail(desk.ctx, desk.thing, "Thing")
@@ -448,6 +464,25 @@ def test_nanowells_qc_view_offers_no_hint_over_tables_no_nanowell_can_be_read_fr
     assert nwc.nanowell_empty_reason(ctx) is None and not nwc.offers_pick(ctx)
 
 
+@pytest.mark.parametrize("view", ["distribution", "qc"])
+def test_nanowells_offers_no_hint_with_no_well_selected(qtbot, monkeypatch, tmp_path, view):
+    from review.features.nanowell import controller as nwc
+    from tests.test_nanowell_page import _loaded, _page, _write_nanowell_dataset
+
+    monkeypatch.setattr(svc, "_detail_hints", {})
+    ctx = _page(qtbot, _write_nanowell_dataset(tmp_path))
+    monkeypatch.setattr(svc, "current_leaf", lambda _ctx: "Nanowells")
+    ctx.state.selection.selected_wells = {"A01"}
+    st = _loaded(qtbot, ctx)
+    st.view = view
+    svc.sync(ctx)
+    nwc.redraw(ctx)
+    assert _detail(ctx) == NANOWELL_TEXT
+    ctx.state.selection.selected_wells = set()
+    nwc.nw_on_selection_changed(ctx)
+    assert _detail(ctx) is None
+
+
 @pytest.mark.parametrize("view", ["distribution", "array", "extremes"])
 def test_a_click_on_each_view_the_nanowell_hint_names_fills_detail(qtbot, monkeypatch, tmp_path, view):
     """The hint's sentence is true: a click on a nanowell on each view it names fills Detail."""
@@ -480,23 +515,74 @@ def test_a_click_on_each_view_the_nanowell_hint_names_fills_detail(qtbot, monkey
     qtbot.waitUntil(lambda: svc.picked_detail(ctx) is not None, timeout=20000)
 
 
-def test_tracking_keeps_the_hint_while_it_reads_and_offers_none_on_an_empty_divisions_view(qtbot, monkeypatch, tmp_path):
+def _tracking(qtbot, tmp_path, monkeypatch, view):
+    """``(ctx, state)``: the Tracking page on its fixture's data, on *view*, served by a desk inspector."""
     pytest.importorskip("review.features.tracking")
     pytest.importorskip("tifffile")
-    from review.features.tracking import controller
     from tests.test_tracking_viewer import _open
 
+    monkeypatch.setattr(svc, "_detail_hints", {})
     ctx, st, _ds = _open(qtbot, tmp_path)
-    assert controller.offers_pick(ctx)
-    st.view = "divisions"
+    monkeypatch.setattr(svc, "current_leaf", lambda _ctx: "Tracking")
+    svc.sync(ctx)
+    from review.features.tracking.state import VIEWS
+
+    ctx.widgets.get("_tr_view_bar").setCurrentIndex(VIEWS.index(view))
+    assert st.view == view
+    return ctx, st
+
+
+@pytest.mark.parametrize("view, setting", [
+    ("traces", {"show_tracks": False}), ("traces", {"min_steps": 1000}), ("motility", {"min_steps": 1000}),
+    ("divisions", {}), ("table", {"table_search": "zzz"})] if in_this_build() else [])
+def test_tracking_offers_no_hint_over_a_view_with_nothing_to_click(qtbot, tmp_path, monkeypatch, view, setting):
+    """Divisions as it opens: the fixture's well has two divisions, but its one cycle is shorter than the page counts."""
+    from review.features.tracking import controller
+
+    ctx, st = _tracking(qtbot, tmp_path, monkeypatch, view)
+    if view == "divisions":
+        assert (st.drawn.data.divisions, st.drawn.data.n_complete, st.drawn.data.n_short) == (2, 1, 1)
+    else:
+        assert _detail(ctx) == TRACKING_TEXT
+    for name, value in setting.items():
+        setattr(st, name, value)
     controller.tr_redraw(ctx)
-    assert controller.offers_pick(ctx) is (st.drawn.data.divisions > 0)
-    monkeypatch.setattr(st, "drawn", type("D", (), {"data": type("N", (), {"divisions": 0})})())
-    assert not controller.offers_pick(ctx)
-    st.drawn.data.divisions = 1
-    assert controller.offers_pick(ctx)
-    st.data = None                                  # reading: the reason is busy
-    assert controller.tracking_empty_reason(ctx).busy and controller.offers_pick(ctx)
+    assert controller.tracking_empty_reason(ctx) is None            # the page draws; there is only nothing to pick
+    assert _detail(ctx) is None
+    if view == "table":                                             # a view restored before its page is built has no table yet
+        with monkeypatch.context() as m:
+            m.setattr(ctx.widgets, "get_or_none", lambda _key: None)
+            assert not controller.offers_pick(ctx)
+    st.data = None                                                  # its tracks are read again: the hint stays meanwhile
+    controller.tr_redraw(ctx)
+    assert controller.tracking_empty_reason(ctx).busy and _detail(ctx) == TRACKING_TEXT
+
+
+@pytest.mark.parametrize("view", ["traces", "cells", "lineage", "divisions", "motility", "table"] if in_this_build() else [])
+def test_a_click_on_each_tracking_view_that_offers_the_hint_fills_detail(qtbot, tmp_path, monkeypatch, view):
+    from review.features.tracking import controller
+
+    ctx, st = _tracking(qtbot, tmp_path, monkeypatch, view)
+    if view == "divisions":
+        st.min_cycle_steps = 0                                      # the fixture's short cycle counts: one point to click
+        controller.tr_redraw(ctx)
+    assert _detail(ctx) == TRACKING_TEXT and svc.picked_detail(ctx) is None
+    if view == "table":
+        ctx.widgets.get("_tr_table").selectRow(0)
+    elif view == "cells":
+        from PySide6.QtCore import QPointF
+
+        editor = ctx.widgets.get("_tr_editor")
+        qtbot.waitUntil(lambda: editor.shown_timepoint() is not None and editor.mask() is not None, timeout=10000)
+        canvas = editor.canvas()                                    # nucleus 1 of the first frame is centred on (8, 8)
+        qtbot.mouseClick(canvas.viewport(), Qt.LeftButton, pos=canvas.mapFromScene(QPointF(8.5, 8.5)))
+    else:
+        from matplotlib.backend_bases import MouseEvent
+
+        canvas, hit = ctx.widgets.get("_tr_canvas"), st.hits[0]
+        x, y = hit.ax.transData.transform(hit.xy_data)[0]
+        canvas.callbacks.process("button_press_event", MouseEvent("button_press_event", canvas, x, y, button=1))
+    assert st.focus is not None and svc.picked_detail(ctx) is ctx.widgets.get("_tr_viewer")
 
 
 def test_tracking_s_hint_follows_what_there_is_to_click(qtbot, tmp_path, monkeypatch):

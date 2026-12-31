@@ -5338,10 +5338,11 @@ edge to make it wider or narrower; the width is remembered. Its tabs are the sam
   - Nanowells: *No nanowell selected. Click one on Distribution, Array or Extremes to see its cells.*
 
   On every other page **Detail** is greyed out while empty. So it is on these three
-  where a click would not fill it: with no dataset open; on Tracking while the page has
-  nothing to draw, on **Divisions** when it shows no division, or while the track viewer
-  is popped out into its own window; on Nanowells while there is no usable nanowell
-  table; and on the Scatter Plot in **One per well** mode, with **Observations:
+  where a click would not fill it: with no dataset open; on Tracking while the view has
+  nothing to click (**Traces** with **Single tracks** off, **Divisions** with no complete
+  cycle long enough to count, a **Table** whose filters keep no row), or while the track
+  viewer is popped out into its own window; on Nanowells while no selected well has a
+  usable nanowell table; and on the Scatter Plot in **One per well** mode, with **Observations:
   Nanowells** (there a point opens the Nanowells page) or with no point drawn. A cell
   that the plot no longer rings (its focus cleared or its well
   deselected, say) leaves **Detail** for the line

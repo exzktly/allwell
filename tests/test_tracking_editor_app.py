@@ -12,7 +12,8 @@ the editor's own *Draw* tool (a 8 x 4 rectangle at rows 50 to 53, columns 50 to 
 that the editor labels 9) and closes the editor. Nothing after that calls a page's refresh or render: each page is activated by its
 sub-tab and what it drew is read. The perimeter of the rectangle is written out by hand (32 pixels less the 12 inside it, 20), and so
 is where it lands in the Cell Browser's tile (the cell's box padded by 18 pixels and cut at the image's edge starts at row and column
-32, so the perimeter is at rows 18 to 21 and columns 18 to 25 of the 32 x 32 tile).
+32, so the perimeter is at rows 18 to 21 and columns 18 to 25 of the 32 x 32 tile). Choosing track 1 also makes its cell the app's
+focused cell, so Segmentation rings that cell in the focused colour and names it in its status line.
 
 The volume case is the same dataset written as five planes (acquisition planes ``CUT``), drawn on page 1: not the first page, and not the
 centre plane (page 2) that a page shown with no Z choice is on.
@@ -54,6 +55,14 @@ def _perimeter() -> np.ndarray:
     """The rectangle's outline by hand: the 32 pixels less the 2 x 6 inside it."""
     expected = _rectangle()
     expected[51:53, 51:57] = False
+    return expected
+
+
+def _track_one_outline() -> np.ndarray:
+    """The outline of track 1's nucleus at ``00h00m`` by hand: the fixture's 5 x 5 square at rows and columns 6 to 10, less its inside."""
+    expected = np.zeros((64, 64), dtype=bool)
+    expected[6:11, 6:11] = True
+    expected[7:10, 7:10] = False
     return expected
 
 
@@ -294,8 +303,12 @@ def test_a_mask_edit_made_in_the_editor_reaches_every_page(viewer_app, qtbot, tm
 
     # after it: each page is activated by its sub-tab, and what it drew is read; nothing refreshes or renders for it
     seg, status = _segmentation(qtbot, ctx, page)
-    assert np.array_equal(seg & ~before_seg, _perimeter()) and np.array_equal(seg & before_seg, before_seg)
-    assert status == f"{before_status}  ·  {NOTICE}"
+    # The drawn cell's outline is added. The only outline that leaves the boundary colour is track 1's at this frame: choosing the
+    # track made that cell the app's one focused cell, which Segmentation rings in the focused colour
+    assert np.array_equal(seg & ~before_seg, _perimeter())
+    assert np.array_equal(before_seg & ~seg, _track_one_outline())
+    assert np.all(ctx.runtime.review_image.base_rgb[_track_one_outline()] == ctx.state.review_image.selected_color)
+    assert status == f"{before_status}  ·  highlighted nucleus 1  ·  {NOTICE}"
 
     drawn_before = len(pages.table_pictures)
     table, generated = _image_table(ctx, pages, page, generate=False)

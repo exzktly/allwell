@@ -99,6 +99,9 @@ def test_a_build_without_the_export_style_library_says_so():
     statuses = []
     app = SimpleNamespace(_set_status=lambda s: statuses.append(s))
     ctx = _ctx({"_scatter_card": _FakeCard("theFig")}, app)
-    object.__setattr__(ctx, "features", SimpleNamespace(query=lambda _name, *_a, default=None: default))
+    answered = []
+    object.__setattr__(ctx, "features", SimpleNamespace(
+        query=lambda _name, *_a, default=None: answered.append(default) or default))
     pca.copy_active_card_as_svg(ctx)
     assert statuses == ["Copying a figure is not available in this build."]
+    assert answered == [Outcome(False, "Copying a figure is not available in this build.")]   # a failure, not a copy

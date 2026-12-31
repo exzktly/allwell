@@ -43,7 +43,6 @@ from services.job_queue import (
     JobState,
     downstream_ids,
     load_queue,
-    queue_path,
     save_queue,
 )
 from datasets.core.cancellation import is_cancelled
@@ -85,16 +84,6 @@ def _dotted_get(spec: dict, dotted: str) -> object | None:
     return cur
 
 
-def _stored_running_ids(state_dir) -> set[str]:
-    """The ids of the jobs the queue file on disk says are running: the ones an app restart interrupted. A missing or
-    unreadable file has none, as :func:`load_queue` then starts an empty queue."""
-    try:
-        jobs = json.loads(queue_path(state_dir).read_text())["jobs"]
-        return {job["id"] for job in jobs if job.get("state") == JobState.RUNNING}
-    except (OSError, KeyError, TypeError, ValueError, AttributeError):
-        return set()
-
-
 class QueueBridge(QObject):
     """Owns the persisted queue and drives it against the controller
     registry. At most one job in flight per lane (``services.job_lanes``):
@@ -111,7 +100,6 @@ class QueueBridge(QObject):
         super().__init__(parent)
         self._state_dir = state_dir
         self._runners: dict[str, QueueableController] = {}
-        stored_running = _stored_running_ids(state_dir)    # read before the load below repairs them
         self._queue: JobQueue = load_queue(state_dir)
         # kind -> (job_id, lane) for every queue job in flight.
         self._running: dict[str, tuple[str, str]] = {}
@@ -123,7 +111,7 @@ class QueueBridge(QObject):
         self.review_hook: Callable[..., str] | None = None
         #: Told when Review was left alone; the page's toast.
         self.on_review_held: Callable[[str], None] | None = None
-        self._journal_restart(stored_running)
+        self._journal_restart()
 
     # ── recipe journals ──────────────────────────────────────────────────
     def _journal(self, job: JobSpec | None, event: str, **fields) -> None:
@@ -135,16 +123,16 @@ class QueueBridge(QObject):
         recipe_journal.append(str(run), event, state_dir=self._state_dir,
                               job=job.id, step=(job.recipe or {}).get("step"), **fields)
 
-    def _journal_restart(self, stored_running: set[str]) -> None:
+    def _journal_restart(self) -> None:
         """Record, once, that the app stopped while recipe jobs were running.
 
-        *stored_running* holds the jobs the queue file said were *running*.
-        ``JobQueue.from_json`` has just turned each such job *interrupted* (or
-        *cancelled*, for one started on its own page). The file still says
+        ``JobQueue.from_json`` has just turned each job the file stored as
+        *running* into *interrupted* (or *cancelled*, for one started on its
+        own page), and named them in ``interrupted_by_restart``. The file still says
         *running* until it is saved, so it is saved here: otherwise every
         launch until the queue next changed would journal the same restart.
         """
-        restarted = [j for j in self._queue.jobs if j.id in stored_running]
+        restarted = [j for j in self._queue.jobs if j.id in self._queue.interrupted_by_restart]
         if not restarted:
             return
         for job in restarted:

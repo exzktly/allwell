@@ -302,3 +302,26 @@ def test_only_the_jobs_the_file_says_were_running_are_journalled_as_interrupted(
         "own-page": [("interrupted", "interrupted by an app restart — it was started on its own page, so resume it "
                                      "there (or Retry it here)")],
     }
+
+
+def test_a_job_an_earlier_version_stored_as_running_is_journalled_once_over_two_launches(tmp_path):
+    state = tmp_path / "state"
+    state.mkdir()
+    recipe = {"run": "old", "name": "n", "input": str(tmp_path), "step": 0, "steps": 1}
+    (state / "job_queue.json").write_text(json.dumps(
+        {"jobs": [{"id": "w", "kind": "watch_folder", "state": "running", "recipe": recipe}]}))
+
+    QueueBridge(state_dir=state)
+    QueueBridge(state_dir=state)
+
+    assert [e["event"] for e in recipe_journal.read_events("old", state)] == ["interrupted"]
+
+
+def test_a_truncated_queue_file_opens_as_an_empty_queue(tmp_path):
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "job_queue.json").write_text('{"jobs": [{"id": "w", "kind": "watch_fol')
+
+    bridge = QueueBridge(state_dir=state)
+
+    assert bridge.queue.jobs == [] and bridge.queue.interrupted_by_restart == set()

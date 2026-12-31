@@ -124,3 +124,17 @@ def test_the_image_table_s_save_entry_says_what_happened(monkeypatch, qtbot, tmp
     entry[0].trigger()
 
     assert statuses == [said]
+
+
+def test_a_save_handler_that_returns_no_outcome_is_shown_as_a_failure(monkeypatch, qtbot):
+    from widgets.plot_card import PlotCard
+
+    toasts = _toasts(monkeypatch)
+    card = PlotCard(figsize=(3, 2))
+    qtbot.addWidget(card)
+    card.figure.add_subplot(1, 1, 1).plot([0, 1], [0, 1])
+    card.set_save_handler(lambda *_a: "Saved")
+
+    card._save_fig_btn.click()
+
+    assert toasts == [("Save failed: 'str' object has no attribute 'message'", "danger")]

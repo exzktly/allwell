@@ -990,6 +990,7 @@ class EditorTools:
             self._report(f"Not redone: {err}.", hc.FAILED)
             return False
         self.history.redo()
+        self._refused = False
         self._sync_buttons()
         self._report(f"Redone: {entry.words[:1].lower()}{entry.words[1:]}", hc.DONE)
         return True

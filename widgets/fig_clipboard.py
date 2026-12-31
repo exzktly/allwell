@@ -570,7 +570,7 @@ def copy_figure_to_clipboard(fig, *, svg_kwargs=None, pdf_kwargs=None) -> Outcom
     QApplication.clipboard().setMimeData(mime)
     if sys.platform == "darwin":
         return Outcome(True, "Copied as raster — native vector clipboard unavailable "
-                                "(install pyobjc-framework-Cocoa for vector paste).")
+                             "(install pyobjc-framework-Cocoa for vector paste).")
     return Outcome(True, "Copied figure to clipboard (PDF/SVG/PNG).")
 
 

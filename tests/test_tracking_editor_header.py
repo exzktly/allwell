@@ -136,6 +136,32 @@ def test_every_way_an_edit_is_not_written_marks_the_save_chip(page, monkeypatch,
     assert page.track_ops() == [] and page.mask_ops() == []
 
 
+def test_a_redo_saved_after_a_refused_edit_clears_the_failure_from_the_save_chip(page):
+    header = page.editor.header()
+    page.goto(4)
+    page.tool("Cut")
+    page.cell(20, 12)
+    page.qtbot.mouseClick(header.undo_button, Qt.LeftButton)
+    page.tool("Link")
+    page.cell(20, 12)
+    page.tools._link_commit(("001", TP[3], 2), ("001", TP[4], 3), ("001", TP[3], 2))   # its link is already there
+    assert header.save_tone() == "failure"
+    page.qtbot.mouseClick(header.redo_button, Qt.LeftButton)
+    assert (header.save_text(), header.save_tone()) == ("1 edit saved", "done") and len(page.track_ops()) == 1
+
+
+def test_a_refused_redo_is_said_and_leaves_the_save_chip_as_it_was(page, monkeypatch):
+    header = page.editor.header()
+    page.goto(4)
+    page.tool("Cut")
+    page.cell(20, 12)
+    page.qtbot.mouseClick(header.undo_button, Qt.LeftButton)
+    monkeypatch.setattr(tc, "refusal_text", lambda *_a: "Not saved: The link is already there.")
+    page.qtbot.mouseClick(header.redo_button, Qt.LeftButton)
+    assert _said(page) == ("Not redone: The link is already there.", _ink("warn"))
+    assert (header.save_text(), header.save_tone()) == ("No edits yet", "neutral") and page.track_ops() == []
+
+
 def test_a_saved_edit_whose_words_begin_like_a_refusal_is_saved(page, monkeypatch):
     words = "Not saved is only words here"
     monkeypatch.setattr(tc, "link_words", lambda *a: words)

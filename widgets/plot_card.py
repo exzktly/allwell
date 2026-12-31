@@ -46,7 +46,6 @@ from ui import theme
 from widgets.canvas import make_canvas
 from widgets.icon_button import IconButton
 from widgets.mpl_toolbar import MplToolbar
-from widgets.outcome import Outcome
 from util.aw_safe import swallowed
 
 import matplotlib
@@ -719,12 +718,12 @@ class PlotCard(QFrame):
         """
         try:
             outcome = self._save_handler(png_bytes, label, svg_bytes, panel_only)
-        except Exception as exc:  # surface to the user
-            outcome = Outcome(False, f"Save failed: {exc}")
+            message, ok = outcome.message, outcome.ok
+        except Exception as exc:  # surface to the user, a handler that returns no Outcome included
+            message, ok = f"Save failed: {exc}", False
         try:
             from widgets.toast import Toast
-            Toast.show_message(self.window(), outcome.message,
-                               kind="success" if outcome.ok else "danger")
+            Toast.show_message(self.window(), message, kind="success" if ok else "danger")
         except Exception:
             swallowed()
 

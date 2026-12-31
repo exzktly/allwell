@@ -329,13 +329,13 @@ def test_changing_the_method_refuses_an_incremental_run_naming_the_threshold_met
 
 def test_a_volume_run_records_and_uses_the_method_for_the_whole_volume(tmp_path):
     """``run_classical_seeding`` states the flag's method (3-D scale included), and ``segment_volume`` hands it to the 3-D segmenter."""
-    from argparse import Namespace
+    from tests._real_state import pipeline_args
 
     from pipeline.zstack_volume import VolumePlan, run_classical_seeding, segment_volume
 
     scale = VolumeScale(1.0, 0.65, 0.65)
     for method in METHODS:
-        args = Namespace(segmentation_method="classical_threshold", pixel_size_um=0.65, z_step_um=None,
+        args = pipeline_args(segmentation_method="classical_threshold", pixel_size_um=0.65, z_step_um=None,
                          classical_foreground=method)
         _, record = run_classical_seeding(args, tmp_path, VolumePlan("3d", None, scale))
         assert record["threshold"] == method and args.classical_seeding == record
@@ -591,7 +591,7 @@ def test_a_run_without_a_pixel_size_is_seeded_by_spacing_by_default_and_says_so(
     """D2: a depth in micrometres cannot be scaled without a pixel size and over-segments, so the default falls back to ``spacing`` and the
     record says why. Asking for ``h_maxima`` anyway keeps a depth of one pixel, and the log says that."""
     import logging
-    from argparse import Namespace
+    from tests._real_state import pipeline_args
     from tempfile import TemporaryDirectory
 
     from pipeline.classical_segment import SEED_H_PX_UNKNOWN, classical_seeding
@@ -611,16 +611,16 @@ def test_a_run_without_a_pixel_size_is_seeded_by_spacing_by_default_and_says_so(
 
     log = logging.getLogger("t_run_classical_seeding")
     with TemporaryDirectory() as folder, caplog.at_level(logging.INFO, logger=log.name):
-        args = Namespace(segmentation_method="classical_threshold", pixel_size_um=None, z_step_um=None)
+        args = pipeline_args(segmentation_method="classical_threshold", pixel_size_um=None, z_step_um=None)
         run_classical_seeding(args, folder, None, log)
         assert args.classical_seeding["seeds"] == "spacing" and args.classical_seeding["seeds_reason"] == "no pixel size"
         assert "the pixel size is not stated, so touching nuclei are split by minimum spacing (5 pixels), as a depth in micrometres cannot be scaled" in caplog.text
         caplog.clear()
-        run_classical_seeding(Namespace(segmentation_method="classical_threshold", pixel_size_um=None, z_step_um=None,
+        run_classical_seeding(pipeline_args(segmentation_method="classical_threshold", pixel_size_um=None, z_step_um=None,
                                         classical_seeds="h_maxima"), folder, None, log)
         assert "uses a depth of 1 pixel, not one scaled to the nucleus diameter" in caplog.text
         caplog.clear()
-        run_classical_seeding(Namespace(segmentation_method="classical_threshold", pixel_size_um=0.65, z_step_um=None), folder, None, log)
+        run_classical_seeding(pipeline_args(segmentation_method="classical_threshold", pixel_size_um=0.65, z_step_um=None), folder, None, log)
         assert caplog.text == ""
 
 

@@ -146,7 +146,7 @@ def reference_well(settings) -> str | None:
     """The canonical label of the run's empty reference well, or ``None``."""
     from util.well_token import canonical_well_label
 
-    name = getattr(settings, "empty_well", None)
+    name = settings.empty_well
     return (canonical_well_label(name) or str(name).strip().upper()) if name else None
 
 
@@ -280,7 +280,7 @@ def load(output_dir, settings) -> Reference:
         return Reference(default=f"the empty reference well {well} was measured under other settings; run it "
                                  "again with these", default_code="other_settings")
     templates, reasons, codes, false_cells, fluor = {}, {}, {}, {}, {}
-    wants_fluor = getattr(settings, "fluor_background", None) == "empty_well"
+    wants_fluor = settings.fluor_background == "empty_well"
     for tp, found in index.get("timepoints", {}).items():
         loaded = nm.load_template(directory(output_dir) / found["template"]) if found.get("template") else None
         if loaded is not None and found["status"] == EMPTY:

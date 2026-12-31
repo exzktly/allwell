@@ -588,7 +588,7 @@ def resolve_volume_plan_with_notes(args, input_dir) -> tuple[VolumePlan | None, 
     """``(plan, sentences)``: :func:`resolve_volume_plan` without the logging, for a caller that shows the sentences itself
     (Test detection puts them in its notes). The sentences are the entered Z step set against the record's and each
     fallback with its reason, in the order the run logs them; empty for any other handling."""
-    if getattr(args, "z_handling", None) != "volume":
+    if args.z_handling != "volume":
         return None, []
     from pipeline.input_layout import find_well_zips
     from pipeline.zstack_record import plate_depth, read_input_record
@@ -599,7 +599,7 @@ def resolve_volume_plan_with_notes(args, input_dir) -> tuple[VolumePlan | None, 
     args.z_volume_method, args.z_step_um, args.pixel_size_um = plan.volume_method, stated.z_step_um, stated.pixel_size_um
     args.smfish_filter_z = plan.smfish_filter_z
     sentences = [stated.entered_note,
-                 *(fallback_sentence(f, getattr(args, "segmentation_method", None)) for f in plan.fallbacks)]
+                 *(fallback_sentence(f, args.segmentation_method) for f in plan.fallbacks)]
     return plan, [sentence for sentence in sentences if sentence]
 
 
@@ -619,12 +619,12 @@ def run_classical_seeding(args, input_dir, plan: VolumePlan | None = None,
     from pipeline.classical_segment import DEFAULT_FOREGROUND, DEFAULT_NUCLEUS_UM, classical_seeding, classical_seeding_3d
     from pipeline.zstack_record import read_input_record
 
-    if getattr(args, "segmentation_method", None) != "classical_threshold":
+    if args.segmentation_method != "classical_threshold":
         return None, None
     pixel = stated_scale(args, read_input_record(input_dir)).pixel_size_um
-    foreground = getattr(args, "classical_foreground", None) or DEFAULT_FOREGROUND
-    seeds = getattr(args, "classical_seeds", None) or None
-    nucleus = getattr(args, "expected_nucleus_um", None) or DEFAULT_NUCLEUS_UM
+    foreground = args.classical_foreground or DEFAULT_FOREGROUND
+    seeds = args.classical_seeds or None
+    nucleus = args.expected_nucleus_um or DEFAULT_NUCLEUS_UM
     if plan is not None and plan.volume_method == "3d" and plan.scale.anisotropy is not None:
         seeding = classical_seeding_3d(plan.scale, foreground, seeds, nucleus)
     else:
@@ -653,7 +653,7 @@ def resolve_background_radius(args, input_dir) -> dict:
     from pipeline.background import default_background_radius
     from pipeline.zstack_record import read_input_record
 
-    method = getattr(args, "background", None)
+    method = args.background
     pixel = stated_scale(args, read_input_record(input_dir)).pixel_size_um if method == "robust_mesh" else None
     default_px, from_um = default_background_radius(method, pixel)
     block: dict = {"method": method, "pixel_size_um": pixel if from_um is not None else None}

@@ -1371,13 +1371,13 @@ def awaits_final_pass(grid: dict) -> list[str]:
 def reanchor_only_run(options, args) -> bool:
     """Whether this invocation is a batched nanowell run's final pass (``--nanowell_reanchor_only``): it processes no
     well, and runs only the end-of-run re-anchoring over the archives the batches held."""
-    return bool(options and getattr(args, "nanowell_reanchor_only", False))
+    return bool(options and args.nanowell_reanchor_only)
 
 
 def hold_dir_for(options, args) -> str | None:
     """Where this invocation holds wells for the final pass — none in the final pass itself, whose argv still names
     the folder, since the driver gives every batch the same argv."""
-    return None if reanchor_only_run(options, args) else getattr(args, "nanowell_hold_dir", None)
+    return None if reanchor_only_run(options, args) else args.nanowell_hold_dir
 
 
 def replaced_wells(options, args, wells: list[str]) -> list[str]:

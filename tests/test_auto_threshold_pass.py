@@ -12,13 +12,13 @@ from __future__ import annotations
 
 import json
 import logging
-from types import SimpleNamespace
 
 import pytest
 
 from pipeline.auto_threshold_pass import run_auto_threshold_pass
 from pipeline.auto_threshold_pass import _segmentation_tokens
 from services import remote_process
+from tests._real_state import pipeline_args
 
 
 LOG = logging.getLogger("test_auto_threshold_pass")
@@ -37,7 +37,7 @@ def _args(**over):
         neg_control_well="",
     )
     base.update(over)
-    return SimpleNamespace(**base)
+    return pipeline_args(**base)
 
 
 def _control_dataset(tmp_path, *, pos="B02", neg="B11"):

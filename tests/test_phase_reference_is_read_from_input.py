@@ -38,6 +38,7 @@ pytest.importorskip("skimage")
 import numpy as np  # noqa: E402
 
 from review.data import frame_load as fl  # noqa: E402
+from tests._real_state import pipeline_args
 
 _SCHEMA = "experiment:channel:well:fov:timepoint"
 LOG = logging.getLogger("test_phase_reference")
@@ -245,13 +246,13 @@ def test_a_missing_input_archive_is_said_and_costs_only_that_channel(tmp_path, c
 
 
 def test_the_end_of_run_pass_reads_the_phase_from_input_at_the_default(tmp_path):
-    """Through the dispatcher a run actually calls, with an args object that
-    does not mention phase_output — the pipeline's default is what ran."""
+    """Through the dispatcher a run actually calls, with phase_output left at
+    the parser's default — the pipeline's default is what ran."""
     from pipeline.auto_threshold_pass import run_auto_threshold_pass
 
     root = _otsu_dataset(tmp_path)
     (root / "out" / "pipeline_info.json").write_text(json.dumps({"schema_version": 2}))
-    args = SimpleNamespace(
+    args = pipeline_args(
         no_auto_threshold=False, nuclear_token="DAPI", cytoplasm_token="",
         segmentation_method="stardist_nuclei", csv_prefix="m",
         filename_schema=_SCHEMA, filename_sep="_", pos_control_well="",

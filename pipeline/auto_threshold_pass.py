@@ -107,9 +107,9 @@ def _segmentation_tokens(args) -> set[str]:
     label-free methods by the time this runs) plus ``--cytoplasm_token`` under
     seeded watershed — the same pair that joins ``fluor_tokens_for_quant``.
     """
-    toks = {str(getattr(args, "nuclear_token", "") or "").strip().lower()}
-    if (getattr(args, "segmentation_method", "") == "stardist_seeded_watershed_cell"
-            and getattr(args, "cytoplasm_token", "")):
+    toks = {str(args.nuclear_token or "").strip().lower()}
+    if (args.segmentation_method == "stardist_seeded_watershed_cell"
+            and args.cytoplasm_token):
         toks.add(str(args.cytoplasm_token).strip().lower())
     return {t for t in toks if t}
 
@@ -126,7 +126,7 @@ def _referenced_channels(args) -> list[str]:
     input frame is the right sample wherever no ``_tophat`` was archived, and an
     archived one still wins (:func:`pipeline.auto_threshold._sample_one_well`).
     """
-    phase = str(getattr(args, "phase_token", "") or "").strip().lower()
+    phase = str(args.phase_token or "").strip().lower()
     return [phase] if phase else []
 
 
@@ -134,7 +134,7 @@ def _run_spec(args) -> ZSpec:
     """The run's ``ZSpec`` with the acquisition record's kept planes, as the run itself reads its members
     (:func:`pipeline.zstack_record.run_z_spec`; the run has already refused a plane choice the record cannot honour, so the
     refusal is not repeated here)."""
-    input_dir = getattr(args, "input_dir", None)
+    input_dir = args.input_dir
     if not input_dir:
         return ZSpec.from_args(args)
     return run_z_spec(args, input_dir, lambda _sentence: None)
@@ -162,7 +162,7 @@ def run_auto_threshold_pass(args, output_dir: Path, fluor_tokens_for_quant: list
     overwritten). Never raises: auto-threshold is informational and the run's
     real output is already on disk.
     """
-    if getattr(args, "no_auto_threshold", False):
+    if args.no_auto_threshold:
         log.info("Auto-threshold skipped (--no_auto_threshold).")
         return {}
     try:
@@ -170,8 +170,8 @@ def run_auto_threshold_pass(args, output_dir: Path, fluor_tokens_for_quant: list
         refusals: dict[str, str] = {}
         non_seg = [c for c in fluor_tokens_for_quant
                    if str(c).strip().lower() not in seg_tokens]
-        pos = str(getattr(args, "pos_control_well", "") or "").strip()
-        neg = str(getattr(args, "neg_control_well", "") or "").strip()
+        pos = str(args.pos_control_well or "").strip()
+        neg = str(args.neg_control_well or "").strip()
         nanowells = getattr(args, "nanowell_format", None)
         if pos and neg:
             log.info("Auto-threshold: control wells %s (positive) vs %s (negative).",
@@ -196,7 +196,7 @@ def run_auto_threshold_pass(args, output_dir: Path, fluor_tokens_for_quant: list
                 filename_schema=args.filename_schema,
                 filename_sep=args.filename_sep,
                 log=log,
-                input_dir=getattr(args, "input_dir", None),
+                input_dir=args.input_dir,
                 referenced_channels=_referenced_channels(args),
                 first_refusal=refusals,
                 z_spec=_run_spec(args),
@@ -208,7 +208,7 @@ def run_auto_threshold_pass(args, output_dir: Path, fluor_tokens_for_quant: list
         for tok in seg_tokens:
             thresholds[tok] = 0.0
         written = _apply_thresholds_to_pipeline_info(output_dir, thresholds, log,
-                                                     z_handling=getattr(args, "z_handling", None) or None,
+                                                     z_handling=args.z_handling or None,
                                                      z_options={k: getattr(args, k, None) for k in Z_KEYS})
         # Estimating nothing for every readout channel is a failure, and it has
         # to be reported on its own terms rather than as part of the

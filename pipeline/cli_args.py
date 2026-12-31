@@ -846,7 +846,7 @@ def _refuse_volume_flags(args, error) -> None:
         error("--smfish_filter_z needs --z_handling volume.")
     if any(getattr(args, name, None) is not None for name in _VOLUME_ONLY_FLAGS):
         error("--z_volume_method and --z_step_um need --z_handling volume.")
-    pixel = getattr(args, "pixel_size_um", None)
+    pixel = args.pixel_size_um
     if pixel is not None and not (math.isfinite(pixel) and pixel > 0):
         error("--pixel_size_um must be a number of micrometres greater than zero.")
 
@@ -896,10 +896,10 @@ def tracking_options_from_args(args, error) -> dict | None:
             "phase_token": str(args.phase_token or ""),
             # the Z step as the run resolved it (the record's, else the one typed): the step uses it only when its own
             # reading of the acquisition record finds none (util.acquisition_record.um_per_plane_index)
-            "z_step_um": None if getattr(args, "z_step_um", None) is None else float(args.z_step_um),
+            "z_step_um": None if args.z_step_um is None else float(args.z_step_um),
             # the XY pixel size as the run resolved it (the one typed, else the record's): the step uses it in preference to the
             # record's (util.acquisition_record.pixel_size_um_in_force), as the run's own measurements do
-            "pixel_size_um": None if getattr(args, "pixel_size_um", None) is None else float(args.pixel_size_um)}
+            "pixel_size_um": None if args.pixel_size_um is None else float(args.pixel_size_um)}
 
 
 def _count_thresholds(args, error) -> dict:
@@ -1076,7 +1076,7 @@ def qc_options_from_args(args) -> dict:
         # theirs).
         "focus_min": float(args.focus_min or 0.0),
         # The Z setting that cut was typed for (a dict), or None when the run was not told.
-        "focus_min_z_setting": _focus_cut_setting(getattr(args, "focus_min_z_setting", None)),
+        "focus_min_z_setting": _focus_cut_setting(args.focus_min_z_setting),
     }
 
 

@@ -853,7 +853,7 @@ def _safe_imwrite(out_path: Path | str, data: np.ndarray) -> None:
         else:
             imwrite(str(tmp), data)
 
-    _atomic_write(out_path, int(getattr(data, "nbytes", 0) or 0), _write)
+    _atomic_write(out_path, int(data.nbytes or 0), _write)
 
 
 def _safe_imwrite_stack(out_path: Path | str, stack: np.ndarray, *, z_step_um: float | None,
@@ -904,7 +904,7 @@ def _atomic_write(out_path: Path | str, need: int, write: Callable[[Path], None]
             # Either the codec said so outright (ENOSPC) or the volume cannot
             # hold this image; the second case catches codecs that report a
             # short write instead of the errno.
-            if getattr(exc, "errno", None) == errno.ENOSPC or (
+            if exc.errno == errno.ENOSPC or (
                     free is not None and free < need):
                 raise OSError(
                     errno.ENOSPC,

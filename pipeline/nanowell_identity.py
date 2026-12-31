@@ -224,6 +224,8 @@ class Timepoint:
     sites: dict = field(default_factory=dict)     # (q, r) -> (x, y) common frame
     owners: dict = field(default_factory=dict)    # (q, r) -> owner tile
     tiles: dict = field(default_factory=dict)     # tile -> (left, top) common frame
+    #: What :meth:`release` puts back in ``image``: the reader it was handed in as, ``None`` for an array.
+    _loader: object = field(default=None, repr=False, compare=False)
 
     def pixels(self) -> np.ndarray:
         if callable(self.image):
@@ -232,7 +234,7 @@ class Timepoint:
 
     def release(self) -> None:
         """Drop a montage that can be read again; one that was handed in as an array is kept."""
-        if isinstance(self.image, np.ndarray) and getattr(self, "_loader", None) is not None:
+        if isinstance(self.image, np.ndarray) and self._loader is not None:
             self.image = self._loader
 
     @property

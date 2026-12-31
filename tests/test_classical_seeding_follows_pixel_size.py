@@ -106,11 +106,11 @@ def test_a_volume_runs_record_also_states_the_z_reach_in_planes_and_the_z_sigma(
 
 
 def test_run_classical_seeding_states_the_z_values_for_a_3d_plan_and_xy_only_for_a_linked_one(tmp_path):
-    from argparse import Namespace
+    from tests._real_state import pipeline_args
 
     from pipeline.zstack_volume import VolumePlan, run_classical_seeding
 
-    args = Namespace(segmentation_method="classical_threshold", pixel_size_um=PIXEL, z_step_um=None)
+    args = pipeline_args(segmentation_method="classical_threshold", pixel_size_um=PIXEL, z_step_um=None)
     scale = VolumeScale(2.5, PIXEL, PIXEL)
     _, three_d = run_classical_seeding(args, tmp_path, VolumePlan("3d", None, scale))
     assert (three_d["seed_reach_z_planes"], three_d["smoothing_sigma_z_px"]) == (3, pytest.approx(0.24))

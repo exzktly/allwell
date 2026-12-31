@@ -39,8 +39,10 @@ but one needed at least one).
 
 Critical path: H0 → R1 → R2 → R3, the connection rows, which share one form and one safety ruling.
 
-The fourth connection row hangs off the second beside the third, and the close follows every chosen row. Smallest has
-no chain longer than the groundwork, one row and the close, so its rows all run at once, four at a time.
+The fourth connection row hangs off the second beside the third, and the close follows every chosen row. Because each
+dependent row starts on the committed head of the row before it ("How the work is run", item 2), a chain costs its
+build time, not its review time. Smallest has no chain longer than the groundwork, one row and the close, so with four
+builders its eight rows run in two waves.
 
 ## Rows
 
@@ -73,20 +75,55 @@ no chain longer than the groundwork, one row and the close, so its rows all run 
 
 ## How the work is run
 
-Per CLAUDE.md §6.5, which is the user's standing preference:
+Per CLAUDE.md §6.5, the user's standing preferences for parallel work, item by item:
 
-- Builders are Sonnet, one per row, each in `.claude/worktrees/<row>` on branch `claude/owed-<row>` from this tracker's
-  branch head. Reviews are a fresh Opus agent per round, briefed with CLAUDE.md §6.2 #2's template. The first fix round
-  goes back to the builder; after two bounces, Opus fixes. The coordinator builds nothing.
-- At most four builders at once (the test gate's slots), under ten agents in all. Rows that write the same file run one
-  after the other: R1 to R4 share `analyze/dialog_controls.py` and the connection store; R5 and R6 share the Identity
-  code; R12, R13 and R18 all touch Home.
-- Before the first builder: the usage-limit restart (5.5 h ahead), the ten-minute backup loop to `wip/` branches
-  (test records to `wip/owed-test-reports`), and the hourly check-in.
-- No row edits `ci.yml`, `tests/_lanes.py` or `scripts/test.sh`. If one must, it goes to `main` first in its own pull
-  request (CLAUDE.md §6.4 #2).
-- Agents keep scratch files in `/tmp/claude-0/s/<session>/scratchpad/<row>/`, never at the scratchpad's top level. On
-  the last tracker two agents overwrote each other's probe scripts there.
+1. **Who does what.** Builders are Sonnet, one per row, each in `.claude/worktrees/<row>` on branch `claude/owed-<row>`.
+   Every review is a fresh Opus agent briefed with CLAUDE.md §6.2 #2's template, never a Sonnet one and never the
+   builder reviewing itself. The first fix round goes back to the builder; a row that has bounced twice gets its next fix
+   from Opus, best the reviewer that found the defects, then a fresh Opus review. The coordinator builds nothing: it
+   writes briefs, merges, keeps this file and reports.
+2. **How many at once.** Every row that is unblocked and shares no file with a running row, at most four builders (the
+   test gate's slots) plus their reviewers, under ten agents in all. A row that depends on an unfinished row starts on
+   that row's committed head, not after its review or merge (CLAUDE.md §6.2, last paragraph). In this tracker:
+   - H0 is small, and every other row starts as soon as H0's first commit has the helper's and the template's shape;
+     H0's review and fixes are merged into the rows afterwards.
+   - R2 starts on R1's committed head, and R3 and R4 on R2's. R6 starts on R5's.
+   - Rows that write the same file: the second starts once the first has committed that file's new shape. R1 to R4
+     share the connection store and `analyze/dialog_controls.py`; R5 and R6 share the Identity code; R12, R13, R15 and
+     R18 touch Home; R13 and R19 touch saved items; R17 and R21 both extend `cell_images` / `read_cells`. Every row
+     writes `agent/protocol.py`, `allwell_agent.py`, `agent/mcp_server/schemas.py`, the snapshot fixture and the two
+     roster files: those are append-only edits in different places, merged by the coordinator, and the snapshot is
+     regenerated once per merge rather than hand-merged.
+3. **Never idle.** When a round reports, it is merged and the next round starts in the same turn (CLAUDE.md §6.1 #8).
+4. **Every brief carries:**
+   - the done-checklist of CLAUDE.md §6.2 #1, including `scripts/diff_mutants.py` on the committed row;
+   - the line *work, run and read only inside your own worktree*;
+   - the rule that tests run only through `scripts/test.sh`;
+   - section 1 of this file (the seven layers);
+   - what the reviews of the agent-coverage tracker found, because the same kinds of mistake will recur here: request
+     tuples that left out methods the page uses; "no request" sentences that a search for a method would have refuted;
+     a check that a wrong answer naming a real method could still pass; and `diff_mutants.py` reporting survivors in
+     code whose only test needs the agent environment, so that the agent environment must be used for any change to
+     `agent/mcp_server/`;
+   - and, as reviews of this tracker report, what they found.
+   The shared part of the briefs lives in one file that each brief points to, not pasted into each.
+5. **Before the first builder**, in the same turn: the usage-limit restart (5.5 h ahead), the ten-minute backup loop to
+   `wip/` branches with this work's test records on `wip/owed-test-reports`, and the hourly check-in. Each row names its
+   hand-off branch `wip/<row>-handoff` in its notes once it starts.
+6. **Status and ETAs** in CLAUDE.md §6.3 #9's shape, every time in Pacific time, re-estimated out loud when the finish
+   moves by more than half again.
+7. **Pushes and pull requests.** Row branches push freely; no pull request is open while the rows are built. No row
+   edits `ci.yml`, `tests/_lanes.py` or `scripts/test.sh`; if one must, that edit goes to `main` first in its own pull
+   request (CLAUDE.md §6.4 #2). Each builder runs its own branch's selection (`scripts/test.sh` with no file arguments)
+   and, for any change under `agent/`, `tests/test_agent_mcp_server.py` in the agent environment. The whole fast lane
+   runs once, on the integration branch, in C1. The main pull request opens last, after it.
+8. **The session's title is left alone.**
+
+Agents keep scratch files in `/tmp/claude-0/s/<session>/scratchpad/<row>/`, never at the scratchpad's top level. On the
+last tracker two agents overwrote each other's probe scripts there.
+
+The rulings of section 2 are asked together, before any builder starts (CLAUDE.md §6.2 #4). Rows that need no ruling
+can start while the user considers the rest.
 
 ## 1. What a new request touches
 

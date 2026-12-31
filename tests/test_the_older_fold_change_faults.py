@@ -383,3 +383,35 @@ def test_the_pages_title_names_the_later_timepoint_a_well_was_taken_against(qtbo
     title, label = _redrawn(qtbot, _plate(tmp_path / "p", _off_at_the_start), tab, wells)
     assert f"(fold change vs {heading} (ratio))" in " ".join(title.split()), title
     assert f"(fold change vs {'first timepoint' if len(wells) > 1 else '24 h'} (ratio))" in " ".join(label.split())
+
+
+# ── 5. One replicate at the baseline still carries the control's error there ───────────────────
+
+
+def _one_replicate_at_the_start(well, t, fov, cell):
+    """B01 has no rows at 0 h, so the set of A02 and B01 has one replicate there and two later. Cells and fields differ
+    in every well, some OFF, and the control is two wells, so its value, fraction and events all have a spread."""
+    if well == "B01" and t == 0:
+        return None
+    if cell <= (2 if fov == 1 else 1) + (well == "B01") + 2 * (well == "B02"):
+        return 12
+    return {"A01": 40, "B02": 52, "A02": 70, "B01": 95}[well] + t // 4 * (2 if well == "B01" else 1) + 7 * cell + 3 * fov
+
+
+@pytest.mark.parametrize("by_field", [False, True], ids=["by-well", "by-field"])
+@pytest.mark.parametrize("op_ctrl, op_t0", [("ratio", "ratio"), ("ratio", "subtract"), ("subtract", "ratio"),
+                                            ("subtract", "subtract")])
+@pytest.mark.parametrize("order", ["ctrl_first", "t0_first"])
+def test_the_lines_spread_is_the_bars_with_one_replicate_at_the_baseline(shell, by_field, op_ctrl, op_t0, order):
+    ctx, _plate_dir, _group = shell(
+        _one_replicate_at_the_start, groups=(("ctl", ["A01", "B02"]), ("set", ["A02", "B01"])), wells=tuple(WELLS),
+        fc_control=ControlRef.for_replicate_set("ctl"), fc_vs_t0_on=True, fc_baseline_tp="0", fc_op_ctrl=op_ctrl, fc_op_t0=op_t0, fc_order=order,
+        use_fov_replicates=by_field)
+    bar, point = _tab(ctx)["set", 48.0], _line(ctx)["set", 48.0]
+    events = (point.n_above_pf_mean, point.n_above_pf_spread) if by_field else (point.n_above, point.n_above_spread)
+    assert (point.mean, point.frac, events[0]) == pytest.approx((bar.mean, bar.frac, bar.n_above), nan_ok=True)
+    for value, drawn, want in ((bar.mean, point.spread, bar.spread), (bar.frac, point.frac_spread, bar.frac_spread),
+                               (bar.n_above, events[1], bar.n_above_spread)):
+        if math.isfinite(value):     # an undefined value's spread says nothing
+            assert drawn == pytest.approx(want, nan_ok=True)
+    assert math.isfinite(point.spread) and point.spread > 0

@@ -6150,7 +6150,9 @@ Error bars are propagated the same way on Bar Plots and Line Graphs, in all
 three panels: the spread of the control and of the baseline timepoint is
 combined with the sample's own. A sample with no spread of its own — a
 replicate set holding one well — stays without one after normalising, on a bar
-and on a curve alike, rather than borrowing its control's.
+and on a curve alike, rather than borrowing its control's. That is about the point being drawn. A member with one
+replicate at its **baseline** timepoint only, with *Control first*, still carries the control's spread at that
+timepoint into its later points, on a bar and on a curve alike.
 
 Assignments are kept, never silently reset. A control whose group is deleted
 shows as `Veh_old (missing)` and comes back when the group does; an

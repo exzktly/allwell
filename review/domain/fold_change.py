@@ -517,6 +517,8 @@ def _field_baseline(
     ``member_first_tp_n_resolved``. The spread is read only from a slot the
     point actually carries (``_spread_slot``) and an undefined one counts as
     0.0, "denominator treated as exact", exactly as the mean step treats it.
+    Under *Control first* the caller then adds the control's share with
+    :func:`_baseline_error`.
 
     ``(None, 0.0, None)`` when the member has no measured point;
     ``(nan, 0.0, t)`` when the baseline point's value cannot serve under *op*
@@ -532,6 +534,24 @@ def _field_baseline(
     slot = _spread_slot(pt, spread_idx)
     spread = _as_finite(pt[slot]) if slot is not None else None
     return float(v), (spread if spread is not None else 0.0), float(pt[0])
+
+
+def _baseline_error(
+    raw_pts, base_t: float, val_idx: int, spread_idx: int | None,
+    control_stats: dict[float, tuple[float, float]] | None, op_ctrl: str, measured: float,
+) -> float:
+    """The error of a member's *Control first* baseline, the point of *raw_pts* at *base_t* taken against its control.
+
+    *measured* is that point's spread after the control step. With one replicate the raw point has no spread, the step
+    leaves it undefined and *measured* is 0.0, which dropped the control's error at the baseline as well. The bars keep
+    it (``_apply_axis`` counts the missing own spread as 0 and adds the control's), and this returns the same.
+    """
+    raw = next((pt for pt in raw_pts if pt[0] == base_t), None)
+    slot = None if raw is None else _spread_slot(raw, spread_idx)
+    at = _series_at(control_stats, base_t)
+    if slot is None or at is None or _as_finite(raw[slot]) is not None:
+        return measured
+    return _apply_axis(float(raw[val_idx]), None, at[0], at[1], op_ctrl)[1]
 
 
 def _normalize_field(
@@ -550,6 +570,7 @@ def _normalize_field(
     mean step already recorded the miss in ``miss_sink``.
     """
     # Step A: control normalization.
+    raw_pts = pts
     if control_stats:
         means_only = {t: vs[0] for t, vs in control_stats.items()}
         stage: list = []
@@ -583,6 +604,8 @@ def _normalize_field(
         base, base_spread, base_t = _field_baseline(pts, val_idx, baseline_tp, op=op_t0,
                                                     spread_idx=spread_idx)
         _note_baseline(baseline_sink, val_idx, base_t)
+        if base is not None:
+            base_spread = _baseline_error(raw_pts, base_t, val_idx, spread_idx, control_stats, op_ctrl, base_spread)
         if base is not None and not math.isfinite(base):
             pts = [_undefined_field(pt, val_idx, spread_idx) for pt in pts]
         elif base is not None:
@@ -824,6 +847,8 @@ def normalize_pts(
                 baseline = float(m)
                 sp = base_pt[2] if len(base_pt) > 2 else 0.0
                 baseline_spread = float(sp) if is_number(sp) else 0.0
+                baseline_spread = _baseline_error(pts, base_pt[0], 1, 2, effective_stats, effective_op_ctrl,
+                                                  baseline_spread)
             else:
                 unusable = True
                 _warn_unusable_baseline(base_pt, m, "mean")

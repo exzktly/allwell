@@ -31497,6 +31497,10 @@ undefined numerator spread stays undefined through either operation** —
 `_scale_pt`, `_subtract_pt`, `_scale_field`, `_subtract_field` and
 `scale_bar_value` all return NaN for it — so a replicate set of one well,
 which has no spread, is never handed its control's spread as its own.
+The **baseline's** own undefined spread is another matter: under *Control
+first* a one-replicate baseline point still carries its control's error at that
+timepoint, on the bars through ``_apply_axis`` and on the lines through
+``_baseline_error``, so both draw one band at every later point.
 `tests/test_bar_and_line_agree_on_a_normalised_spread.py` checks the
 arithmetic against hand-computed quadrature and then drives
 `collect_bar_items` and `collect_line_series` over one plate, holding the

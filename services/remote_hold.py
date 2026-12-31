@@ -557,11 +557,15 @@ def _job_gres(scontrol: dict[str, str]) -> str:
 
 
 def parse_state(text: str) -> HoldState:
-    """:class:`HoldState` from :func:`state_script`'s output."""
+    """:class:`HoldState` from :func:`state_script`'s output. ``HoldError`` when the job id in the host's record is
+    not a number."""
     s = _sections(text)
     job = s.get("job", "")
     if not job:
         return HoldState()
+    if not re.fullmatch("[0-9]+", job):       # the scheduler's id of the hold job; it goes into shell text and commands
+        raise HoldError(f"the job id recorded for this host's granted node is not a number: {job!r}. Delete that "
+                        "record on the host (the file 'job' in the staging folder's 'holds' folder) if no node is held.")
     sc_text = s.get("scontrol", "")
     sc = dict(re.findall(r"(\w+)=(\S*)", sc_text))
     granted = _pairs(s.get("granted", ""))

@@ -34,7 +34,7 @@ def compress_remote_csvs(host, remote_output_dir: str, well: str,
     # The directory quoted (a space or a ``*`` in it must not change which files the loop reaches and removes); only
     # the pattern after it is left for the shell to expand.
     script = (
-        f'for f in {_remote_quote(remote_output_dir)}/*_{well}.csv; do\n'
+        f'for f in {_remote_quote(remote_output_dir)}/*_{_remote_quote(well)}.csv; do\n'
         f'  [ -f "$f" ] || continue\n'
         f'  if gzip -c -- "$f" > "$f.gz.part" && mv -f -- "$f.gz.part" "$f.gz"; then\n'
         f'    rm -f -- "$f"\n'
@@ -80,8 +80,8 @@ def remote_csv_globs(remote_output_dir: str, well: str) -> str:
     """The remote globs of a well's CSV in both spellings, space-separated and
     shell-quoted for a listing script (a run begun before compression leaves
     plain CSVs). Only the pattern is left for the shell to expand."""
-    out_q = _remote_quote(remote_output_dir)
-    return f"{out_q}/*_{well}.csv {out_q}/*_{well}.csv.gz"
+    out_q, well_q = _remote_quote(remote_output_dir), _remote_quote(well)
+    return f"{out_q}/*_{well_q}.csv {out_q}/*_{well_q}.csv.gz"
 
 
 def run_csv_name(csv_prefix: str, well: str) -> str:

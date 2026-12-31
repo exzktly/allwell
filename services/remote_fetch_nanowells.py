@@ -322,8 +322,9 @@ def release_batch(fetcher, wells, *, log, held=()) -> list[str]:
     released = []
     for well in landed:
         if well in rerun:
-            zip_listed, zip_pulled = fetcher._rsync_glob(f"{remote}/{well}_out.zip", local)
-            csv_listed, csv_pulled = fetcher._rsync_glob(f"{remote}/{run_csv_name(run.csv_prefix, well)}.gz", local)
+            well_q = _remote_quote(well)
+            zip_listed, zip_pulled = fetcher._rsync_glob(f"{remote}/{well_q}_out.zip", local)
+            csv_listed, csv_pulled = fetcher._rsync_glob(f"{remote}/{run_csv_name(run.csv_prefix, well_q)}.gz", local)
             # A listing that failed is ``None`` and one that found nothing is 0: either way the re-anchored output
             # is not here, and "0 of 0 arrived" must not read as "all of it arrived".
             if not (zip_listed and csv_listed and zip_pulled == zip_listed and csv_pulled == csv_listed):

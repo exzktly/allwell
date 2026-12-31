@@ -456,6 +456,9 @@ def wrap_srun_launch(launcher: str, inner_quoted: str, remote_pidfile_q: str,
         f"_aw_pid={remote_pidfile_q}; _aw_err={err_file_q}; _aw_rcf={err_file_q}.rc; _aw_pend={err_file_q}.pend; ",
         f"_aw_qto={err_file_q}.qto; ",
         f"_aw_part={part_q}; _aw_x={shlex.quote(','.join(user_excl))}; _aw_ux=$_aw_x; ",
+        # What the lines below say about the request. A word of the launcher can hold a quote or a `$(…)`
+        # (`--comment='…'`), which inside `echo "…"` would end the string or run; a variable's value does neither.
+        f"_aw_where={shlex.quote(where)}; _aw_asked={shlex.quote(launcher_str)}; ",
         # The queue wait is timed from the first request, across every attempt below: it is how long the run
         # has waited for a node, whatever the wrapper did in the meantime.
         "_aw_try=1; _aw_awake=1; _aw_failed=''; _aw_t0=$(date +%s); ",
@@ -477,8 +480,8 @@ def wrap_srun_launch(launcher: str, inner_quoted: str, remote_pidfile_q: str,
         # Said by what the listing shows: only a powered-down node (`~`, or one already powering up or down) is
         # something Slurm will boot. With none — a cluster without power saving — the job waits for one to free.
         f"elif printf '%s\\n' \"$_aw_all\" | awk '$2 ~ /[~#%!]/ {{f=1}} END {{exit !f}}'; then "
-        f'echo "[remote] scheduler: no free powered-on node in {where} — Slurm will boot one"; ',
-        f'else echo "[remote] scheduler: every powered-on node in {where} is busy and none is powered down to boot '
+        'echo "[remote] scheduler: no free powered-on node in $_aw_where — Slurm will boot one"; ',
+        'else echo "[remote] scheduler: every powered-on node in $_aw_where is busy and none is powered down to boot '
         '— the job waits in the queue for one to free"; fi; ',
         "fi; ",
         f"_aw_ex=$(printf '%s,%s' \"$_aw_x\" \"$_aw_asleep\" | {merge}); ",
@@ -506,7 +509,7 @@ def wrap_srun_launch(launcher: str, inner_quoted: str, remote_pidfile_q: str,
         "fi; fi; fi; ",
         'if [ -n "$_aw_asleep" ]; then ',
         "echo \"[remote] scheduler: avoiding $(printf '%s' \"$_aw_asleep\" | awk -F, '{print NF}') "
-        f"node(s) in {where} that are powered down, booting or out of service\"; fi; ",
+        "node(s) in $_aw_where that are powered down, booting or out of service\"; fi; ",
         # 2. The launch. srun's PID goes to the pidfile; its output is copied (tee).
         ': > "$_aw_err"; rm -f "$_aw_rcf" "$_aw_pend" "$_aw_qto"; _aw_wd=""; _aw_qd=""; ',
         # 2a. While powered-down nodes are excluded, a watchdog: still queued after `pending_fallback_s`, the job
@@ -535,7 +538,7 @@ def wrap_srun_launch(launcher: str, inner_quoted: str, remote_pidfile_q: str,
         'if [ -f "$_aw_pend" ]; then rm -f "$_aw_pend"; _aw_awake=0; ',
         f'echo "[remote] scheduler: still queued for a powered-on node after {int(pending_fallback_s)} s — '
         'cancelled it and asking again without excluding the powered-down ones"; ',
-        f'echo "[remote] scheduler: requesting allocation via: {launcher_str}${{_aw_x:+ --exclude=$_aw_x}}"; ',
+        'echo "[remote] scheduler: requesting allocation via: $_aw_asked${_aw_x:+ --exclude=$_aw_x}"; ',
         "continue; fi; ",
         # 3a. Awake nodes cannot satisfy the request: once, try without that.
         'if [ "$_aw_rc" != 0 ] && [ "$_aw_go" = 0 ] && [ -n "$_aw_asleep" ] '
@@ -567,7 +570,7 @@ def wrap_srun_launch(launcher: str, inner_quoted: str, remote_pidfile_q: str,
         f'requesting another node in {int(boot_retry_pause_s)} s (retry $_aw_try; failed to boot so far: '
         '$_aw_failed)"; ',
         'echo $$ > "$_aw_pid"; ' f'sleep {int(boot_retry_pause_s)}; ',
-        f'echo "[remote] scheduler: requesting allocation via: {launcher_str} --exclude=$_aw_x"; ',
+        'echo "[remote] scheduler: requesting allocation via: $_aw_asked --exclude=$_aw_x"; ',
         "_aw_try=$((_aw_try+1)); continue; ",
         "fi; ",
         # 3c'. Excluding the nodes that failed to boot has ruled out every node that could take the request.
@@ -578,15 +581,15 @@ def wrap_srun_launch(launcher: str, inner_quoted: str, remote_pidfile_q: str,
         f'echo "{REFUSAL_RETRIED_BOOT_EXCLUSIONS} at least once '
         f'($_aw_failed) — trying them again in {int(boot_retry_pause_s)} s"; ',
         'echo $$ > "$_aw_pid"; ' f'sleep {int(boot_retry_pause_s)}; ',
-        f'echo "[remote] scheduler: requesting allocation via: {launcher_str}${{_aw_x:+ --exclude=$_aw_x}}"; ',
+        'echo "[remote] scheduler: requesting allocation via: $_aw_asked${_aw_x:+ --exclude=$_aw_x}"; ',
         "continue; fi; ",
         # 3d. Slurm refused the request itself: no node it could ever give matches it. Nothing is retried — the
         # same words would be refused again — so the run says what it asked for beside what the partition's
         # nodes have, which is what the user needs to fix the scheduler command.
         'if [ "$_aw_rc" != 0 ] && [ "$_aw_go" = 0 ] '
         "&& grep -q '^srun: .*Requested node configuration is not available' \"$_aw_err\"; then ",
-        f'echo "{NO_NODE_FITS} in {where} — the scheduler command asks for: {launcher_str}"; ',
-        f'echo "[remote] scheduler: the nodes in {where} (how many, CPUs, memory in MB, features, GPUs):"; ',
+        f'echo "{NO_NODE_FITS} in $_aw_where — the scheduler command asks for: $_aw_asked"; ',
+        'echo "[remote] scheduler: the nodes in $_aw_where (how many, CPUs, memory in MB, features, GPUs):"; ',
         f"sinfo -h -N {part_words} -o '%c %m %f %G' 2>/dev/null | sort | uniq -c | head -n 12 "
         "| sed 's/^ */[remote] scheduler:   /'; ",
         'echo "[remote] scheduler: change the scheduler command in the Remotes dialog (or pick another '

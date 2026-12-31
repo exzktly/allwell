@@ -474,6 +474,129 @@ def test_the_host_is_what_follows_the_last_at_sign(alias, refused):
     assert bool(alias_refusal(alias)) is refused
 
 
+_ONE_NAME = "'ssh_alias' must name a host, and a user before the '@' when it has one."
+_NO_SPACE = "'ssh_alias' must not contain a space, a tab or a line break."
+
+
+@pytest.mark.parametrize("alias, why", [
+    ("a b", _NO_SPACE), ("user@ -x", _NO_SPACE), ("a\n-oX", _NO_SPACE), ("a\tb", _NO_SPACE), ("a\u00a0b", _NO_SPACE),
+    ("a\x00b", "'ssh_alias' must not contain an invisible character (U+0000)."),
+    ("a\x07b", "'ssh_alias' must not contain an invisible character (U+0007)."),
+    ("\u200bhost", "'ssh_alias' must not contain an invisible character (U+200B)."),
+    ("\ufeffhost", "'ssh_alias' must not contain an invisible character (U+FEFF)."),
+    ("user@", _ONE_NAME), ("@host", _ONE_NAME), ("@", _ONE_NAME), ("ssh://", _ONE_NAME), ("ssh://@host", _ONE_NAME),
+    ("ssh://-oProxyCommand=x", "The host in 'ssh_alias' must not start with '-' (ssh would read it as an option)."),
+])
+def test_an_alias_no_host_can_have_is_refused(alias, why):
+    assert alias_refusal(alias) == why
+
+
+@pytest.mark.parametrize("alias", [
+    "host", "lab@my-host", "user@big-box", "my-user@my-host-", "[fe80::1]", "user@[::1]", "host.example.org", "my_host.2",
+    "a@b@host", "a+b@host", "ssh://u@h:22", "u@h%eth0", " host ", "",
+])
+def test_an_alias_ssh_takes_is_not_refused(alias):
+    """A blank one is refused as missing where an entry is read, not here."""
+    assert alias_refusal(alias) == ""
+
+
+_ANNOTATED = """# my servers
+
+[remote.good1]   # the lab's
+ssh_alias = "one"
+extra_args = [
+  "--a",
+  ["b"],
+]
+
+# note about bad
+# and a second line
+
+[remote."bad"]
+ssh_alias = "-x"  # kept
+
+# note about good2
+[remote."good2"]
+ssh_alias = "two"
+# a closing note
+"""
+
+
+def _head_and_tail(text: str, start: str, stop: str) -> tuple[str, str]:
+    return text[:text.index(start)], text[text.index(stop):] if stop else ""
+
+
+@pytest.mark.parametrize("name, start, stop", [
+    ("good1", "[remote.good1]", "\n# note about bad"), ("good2", '[remote."good2"]', "# a closing note"),
+])
+def test_a_save_changes_nothing_but_the_entry(tmp_path, name, start, stop):
+    cfg = tmp_path / "remotes.toml"
+    cfg.write_text(_ANNOTATED.replace('  ["b"],\n', ""), encoding="utf-8")
+    before, after = _head_and_tail(cfg.read_text(encoding="utf-8"), start, stop)
+    host = _make_host(name, ssh_alias="new")
+    write_remote(host, cfg)
+    saved = cfg.read_text(encoding="utf-8")
+    assert saved.startswith(before + f"[remote.{name}]\nssh_alias = \"new\"\n") and saved.endswith(after)
+    assert saved.count("[remote.") == 3 and saved.count("#") == _ANNOTATED.count("#") - (name == "good1")
+    assert load_remotes(cfg)[name].ssh_alias == "new"
+    assert write_remote(host, cfg) is False
+
+
+@pytest.mark.parametrize("name, left", [
+    ("good1", _ANNOTATED[:_ANNOTATED.index("[remote.good1]")] + _ANNOTATED[_ANNOTATED.index("# note about bad"):]),
+    ("bad", _ANNOTATED[:_ANNOTATED.index('[remote."bad"]')] + _ANNOTATED[_ANNOTATED.index("# note about good2"):]),
+    ("good2", _ANNOTATED[:_ANNOTATED.index('[remote."good2"]')]),
+])
+def test_a_delete_takes_the_entry_and_leaves_the_note_above_the_next(tmp_path, name, left):
+    """The note above the deleted entry itself stays too."""
+    cfg = tmp_path / "remotes.toml"
+    cfg.write_text(_ANNOTATED, encoding="utf-8")
+    assert delete_remote(name, cfg) is True
+    assert cfg.read_text(encoding="utf-8") == left
+
+
+def test_a_line_of_a_list_is_not_the_next_entry(tmp_path):
+    cfg = tmp_path / "remotes.toml"
+    cfg.write_text('[remote.a]\nssh_alias = "a"\nx = [\n["b"]\n]\n\n[remote.c]\nssh_alias = "c"\n', encoding="utf-8")
+    assert delete_remote("a", cfg) is True
+    assert cfg.read_text(encoding="utf-8") == '[remote.c]\nssh_alias = "c"\n'
+
+
+@pytest.mark.parametrize("name, was, now", [
+    ("good1", '  ["b"],\n]\n', '  ["b"],\n]\nmeasured_bandwidth_mbps = 12.50\n'),
+    ("good2", 'ssh_alias = "two"\n', 'ssh_alias = "two"\nmeasured_bandwidth_mbps = 12.50\n'),
+])
+def test_a_measured_bandwidth_goes_into_its_entry_and_changes_no_other_line(tmp_path, name, was, now):
+    cfg = tmp_path / "remotes.toml"
+    cfg.write_text(_ANNOTATED, encoding="utf-8")
+    update_bandwidth(name, 12.5, cfg)
+    assert cfg.read_text(encoding="utf-8") == _ANNOTATED.replace(was, now)
+    update_bandwidth(name, 7, cfg)
+    assert cfg.read_text(encoding="utf-8") == _ANNOTATED.replace(was, now.replace("12.50", "7.00"))
+
+
+def test_a_measured_bandwidth_after_a_last_line_without_a_line_break(tmp_path):
+    cfg = tmp_path / "remotes.toml"
+    cfg.write_text('[remote.a]\nssh_alias = "a"', encoding="utf-8")
+    update_bandwidth("a", 3, cfg)
+    assert cfg.read_text(encoding="utf-8") == '[remote.a]\nssh_alias = "a"\nmeasured_bandwidth_mbps = 3.00\n'
+
+
+def test_an_entry_of_a_file_that_is_not_toml_can_still_be_deleted(tmp_path):
+    cfg = tmp_path / "remotes.toml"
+    cfg.write_text('[remote.a]\nssh_alias = a\n[remote.b]\nssh_alias = "b"\n', encoding="utf-8")
+    assert delete_remote("a", cfg) is True
+    assert list(load_remotes(cfg)) == ["b"]
+
+
+def test_a_name_that_needs_quotes_is_saved_with_them_and_once(tmp_path):
+    cfg = tmp_path / "remotes.toml"
+    for alias in ("one", "two"):
+        write_remote(_make_host("lab box.2", ssh_alias=alias), cfg)
+    assert {n: h.ssh_alias for n, h in load_remotes(cfg).items()} == {"lab box.2": "two"}
+    assert cfg.read_text(encoding="utf-8").count('[remote."lab box.2"]') == 1
+
+
 def test_a_save_into_a_file_that_is_not_toml_names_the_file_and_leaves_it(tmp_path):
     cfg = tmp_path / "remotes.toml"
     cfg.write_text("[remote.x\n", encoding="utf-8")

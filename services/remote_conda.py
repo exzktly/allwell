@@ -449,12 +449,12 @@ def _conda_env_guard(selector: EnvSelector, *, track: bool | str = False) -> str
     # that unblocks it and let the user decide.
     stale_fix = ('ACTION REQUIRED: remove that directory yourself, then re-run '
                  'Analyze -> Remotes -> Bootstrap to rebuild the env:')
-    what = re.sub(r'([\\"$`])', r'\\\1', what)     # echoed inside double quotes: a path's `$(…)` must not run
+    named = re.sub(r'([\\"$`])', r'\\\1', what)    # echoed inside double quotes: a path's `$(…)` must not run
     return (
         f'{CONDA_ENV_SHELL_HELPERS} '
         f'{resolve}; '
         f'if ! aw_env_is_valid "$AW_PREFIX"; then '
-        f'echo "[remote] ERROR: {what} is not usable on $(hostname)." >&2; '
+        f'echo "[remote] ERROR: {named} is not usable on $(hostname)." >&2; '
         f'if [ -n "$AW_STALE" ]; then '
         f'echo "[remote] $AW_STALE exists but is not a conda environment '
         f'(no conda-meta/history)." >&2; '
@@ -484,7 +484,7 @@ def _conda_env_guard(selector: EnvSelector, *, track: bool | str = False) -> str
         # above, and the run then died on ModuleNotFoundError after its queue
         # wait and its upload.
         f'if [ -z "$AW_CHECKED" ] && ! aw_env_ready "$AW_PREFIX" "$AW_TAG" {" ".join(PIPELINE_IMPORTS)}; then '
-        f'echo "[remote] ERROR: {what} on $(hostname) is not ready to run the pipeline: $AW_NOT_READY." >&2; '
+        f'echo "[remote] ERROR: {named} on $(hostname) is not ready to run the pipeline: $AW_NOT_READY." >&2; '
         f'echo "[remote] {ready_fix}" >&2; '
         f'exit 127; '
         f'fi' + (f'\n{TRACK_ENV_SHELL_HELPERS}{_track_resolve(track)}' if track else '')

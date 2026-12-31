@@ -658,3 +658,39 @@ def test_a_refusal_no_retry_gets_past_still_headlines_the_run(tmp_path):
                     "(Requested node configuration is not available). The log shows what the command asked "
                     "for beside what the partition's nodes have; change the scheduler command in the Remotes "
                     "dialog, or pick another profile, so that it fits one of them.\n")
+
+
+_AWKWARD = "srun -p cpu --comment='5\" gel $(touch {0}) `touch {0}` '"
+
+
+@pytest.mark.parametrize("outcomes, sinfo, kwargs, said", [
+    # Every line that repeats the launcher, and the ones that name the partition.
+    ([("unavailable", "")], "n01 idle\n", {}, "in cpu — the scheduler command asks for: "),
+    ([("boot_fail", "n02"), ("run", "n01")], None, {}, "requesting allocation via: "),
+    ([("pending", ""), ("run", "n02")], "n01 idle\nn02 idle~\n", {"pending_fallback_s": 1}, "requesting allocation via: "),
+    ([("boot_fail", "n02"), ("unavailable", ""), ("run", "n01")], None, {}, "requesting allocation via: "),
+])
+def test_a_quote_and_a_command_in_the_scheduler_command_are_said_and_not_run(tmp_path, outcomes, sinfo, kwargs, said):
+    """``--comment='5" gel $(…)'`` ended the ``echo "…"`` it was repeated in, and the script did not parse."""
+    made = tmp_path / "made"
+    launcher = _AWKWARD.format(made)
+    bindir = _fake_cluster(tmp_path, outcomes, sinfo)
+    done, args, _ = _run(tmp_path, bindir, launcher, **kwargs)
+    word = shlex.split(launcher)[-1]
+    assert "yntax error" not in done.stderr and not made.exists()
+    line = next(line for line in done.stdout.splitlines() if said in line)
+    assert shlex.quote(word) in line
+    assert word in args[0]
+
+
+def test_a_partition_that_is_not_a_plain_word_is_said_and_not_run(tmp_path):
+    made = tmp_path / "made"
+    partition = f'$(touch {made})"'
+    for name, sinfo, said in (("a", "n01 alloc\nn02 idle~\n", f"no free powered-on node in {partition} — "),
+                              ("b", "n01 alloc\n", f"every powered-on node in {partition} is busy"),
+                              ("c", "n01 idle\nn02 idle~\n", f"node(s) in {partition} that are powered down")):
+        folder = tmp_path / name
+        folder.mkdir()
+        done, _, _ = _run(folder, _fake_cluster(folder, [("run", "n01")], sinfo), f"srun -p {shlex.quote(partition)}")
+        assert said in done.stdout, done.stdout + done.stderr
+    assert not made.exists()

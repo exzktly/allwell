@@ -40,6 +40,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import unicodedata
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -892,7 +893,7 @@ def _format_block(host: RemoteHost) -> str:
         if host.remote_scratch_dir else ""
     )
     return (
-        f"[remote.{host.name}]\n"
+        f"[remote.{host.name if _BARE_KEY.fullmatch(host.name) else _toml_string(host.name)}]\n"
         f"ssh_alias = {_toml_string(host.ssh_alias)}\n"
         f"{key_line}"
         f"{launcher_line}"
@@ -910,6 +911,57 @@ def _format_block(host: RemoteHost) -> str:
         f"auto_gc = {'true' if host.auto_gc else 'false'}\n"
         f"measured_bandwidth_mbps = {host.measured_bandwidth_mbps:.2f}\n"
     )
+
+
+#: A name TOML takes in a header without quotes.
+_BARE_KEY = re.compile("[A-Za-z0-9_-]+")
+
+
+def _header_path(line: str) -> tuple[str, ...] | None:
+    """The names in the table header *line* (``[remote."a"]  # note`` is ``("remote", "a")``), ``None`` for any other
+    line."""
+    if not line.lstrip().startswith("["):
+        return None
+    try:
+        table: Any = _toml.loads(line)
+    except _toml.TOMLDecodeError:
+        return None
+    names = []
+    while isinstance(table, (dict, list)) and table:
+        if isinstance(table, dict):
+            names.append(next(iter(table)))
+            table = table[names[-1]]
+        else:
+            table = table[0]
+    return tuple(names)
+
+
+def _parses(text: str) -> bool:
+    try:
+        _toml.loads(text)
+    except _toml.TOMLDecodeError:
+        return False
+    return True
+
+
+def _entry_span(lines: list[str], name: str) -> tuple[int, int, int] | None:
+    """``(start, end, next)`` of the ``[remote.<name>]`` entry in the lines of remotes.toml: its header, the line after
+    its last setting, and the next table's header (or the end of the file). ``None`` when it has no such entry.
+
+    The blank and comment lines between *end* and *next* are not the entry's: they stand above the next header, and a
+    writer that takes the entry out or replaces it leaves them. A ``["a"]`` line inside a list that runs over several
+    lines reads as a header by itself, so a header only counts where the text above it is whole."""
+    whole = _parses("".join(lines))
+    headers = [(i, path) for i, line in enumerate(lines) if (path := _header_path(line)) is not None
+               and (not whole or _parses("".join(lines[:i])))]
+    for n, (start, path) in enumerate(headers):
+        if path == ("remote", name):
+            following = headers[n + 1][0] if n + 1 < len(headers) else len(lines)
+            end = following
+            while end > start + 1 and (not lines[end - 1].strip() or lines[end - 1].lstrip().startswith("#")):
+                end -= 1
+            return start, end, following
+    return None
 
 
 def write_remote(host: RemoteHost, path: Path | None = None) -> bool:
@@ -935,10 +987,9 @@ def write_remote(host: RemoteHost, path: Path | None = None) -> bool:
 
     existing = p.read_text(encoding="utf-8") if p.is_file() else ""
 
-    section_re = re.compile(rf"^\[remote\.{re.escape(host.name)}\]\s*$")
-    has_section = any(section_re.match(line) for line in existing.splitlines())
-
-    if not has_section:
+    lines = existing.splitlines(keepends=True)
+    span = _entry_span(lines, host.name)
+    if span is None:
         # Append. Make sure there's exactly one blank line between the
         # previous section and the new one.
         if existing and not existing.endswith("\n"):
@@ -947,27 +998,8 @@ def write_remote(host: RemoteHost, path: Path | None = None) -> bool:
             existing += "\n"
         new_text = existing + block
     else:
-        # Replace the existing block in place. A "block" is the section
-        # header plus every subsequent line up to (but not including)
-        # the next ``[…]`` header or EOF.
-        out: list[str] = []
-        in_target = False
-        replaced = False
-        for line in existing.splitlines(keepends=True):
-            stripped = line.strip()
-            if stripped.startswith("[") and stripped.endswith("]"):
-                if in_target:
-                    in_target = False
-                if section_re.match(stripped):
-                    in_target = True
-                    if not replaced:
-                        out.append(block)
-                        replaced = True
-                    continue
-            if in_target:
-                continue
-            out.append(line)
-        new_text = "".join(out)
+        start, end, _next = span
+        new_text = "".join(lines[:start]) + block + "".join(lines[end:])
 
     if new_text == existing:
         return False
@@ -986,25 +1018,15 @@ def delete_remote(name: str, path: Path | None = None) -> bool:
     if not p.is_file():
         return False
     text = p.read_text(encoding="utf-8")
-    section_re = re.compile(rf"^\[remote\.{re.escape(name)}\]\s*$")
-    out: list[str] = []
-    in_target = False
-    found = False
-    for line in text.splitlines(keepends=True):
-        stripped = line.strip()
-        if stripped.startswith("[") and stripped.endswith("]"):
-            if in_target:
-                in_target = False
-            if section_re.match(stripped):
-                in_target = True
-                found = True
-                continue
-        if in_target:
-            continue
-        out.append(line)
-    if not found:
+    lines = text.splitlines(keepends=True)
+    span = _entry_span(lines, name)
+    if span is None:
         return False
-    new_text = "".join(out).rstrip("\n") + "\n"
+    start, end, following = span
+    kept, after = lines[:start], lines[end:] if following < len(lines) else []
+    while after and not after[0].strip() and (not kept or not kept[-1].strip()):
+        after = after[1:]
+    new_text = "".join([*kept, *after]).rstrip("\n") + "\n"
     if new_text == text:
         return False
     write_text_atomic(p, new_text)
@@ -1029,47 +1051,45 @@ def update_bandwidth(name: str, mbps: float, path: Path | None = None) -> None:
     except OSError:
         return
 
-    new_line = f"measured_bandwidth_mbps = {mbps:.2f}"
-    in_section = False
-    out_lines: list[str] = []
-    written = False
-    for line in text.splitlines():
-        stripped = line.strip()
-        if stripped.startswith("[") and stripped.endswith("]"):
-            if in_section and not written:
-                out_lines.append(new_line)
-                written = True
-            in_section = stripped == f"[remote.{name}]"
-        elif in_section and stripped.startswith("measured_bandwidth_mbps"):
-            out_lines.append(new_line)
-            written = True
-            continue
-        out_lines.append(line)
-    if in_section and not written:
-        out_lines.append(new_line)
-        written = True
-
-    if not written:
+    new_line = f"measured_bandwidth_mbps = {mbps:.2f}\n"
+    lines = text.splitlines(keepends=True)
+    span = _entry_span(lines, name)
+    if span is None:
         # The host isn't in the file — leave it alone rather than appending
         # a half-written section.
         return
+    start, end, _next = span
+    at = [i for i in range(start + 1, end) if lines[i].strip().startswith("measured_bandwidth_mbps")]
+    if at:
+        lines[at[0]:at[0] + 1] = [new_line]
+    else:
+        lines[end:end] = ([] if lines[end - 1].endswith("\n") else ["\n"]) + [new_line]
 
     # Atomically: this runs after every upload, and a truncating rewrite cut
     # short (a full disk, the app quitting) lost every configured host.
     try:
-        write_text_atomic(p, "\n".join(out_lines) + "\n")
+        write_text_atomic(p, "".join(lines))
     except OSError:
         swallowed(f"recording the measured bandwidth in {p}", level=logging.WARNING)
 
 
 def alias_refusal(alias: str) -> str:
     """Why *alias* cannot be a host's ``ssh_alias``, or ``""``. ssh reads an argument with a leading ``-`` as an option,
-    and rsync hands the part after ``user@`` to ssh as an argument of its own."""
+    and rsync hands the part after ``user@`` to ssh as an argument of its own. No host or user name holds a space, a
+    control character or one that shows as nothing (a zero-width space or a byte order mark pasted with the name)."""
     alias = alias.strip()
     if alias.startswith("-"):
         return "'ssh_alias' must not start with '-' (ssh would read it as an option)."
-    if "@" in alias and alias.rpartition("@")[2].startswith("-"):
+    if any(c.isspace() for c in alias):
+        return "'ssh_alias' must not contain a space, a tab or a line break."
+    for c in alias:
+        if unicodedata.category(c) in ("Cc", "Cf"):
+            return f"'ssh_alias' must not contain an invisible character (U+{ord(c):04X})."
+    user, at, host = alias.removeprefix("ssh://").rpartition("@")
+    if host.startswith("-"):
         return "The host in 'ssh_alias' must not start with '-' (ssh would read it as an option)."
+    if alias and (not host or (at and not user)):
+        return "'ssh_alias' must name a host, and a user before the '@' when it has one."
     return ""
 
 

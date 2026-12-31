@@ -350,6 +350,15 @@ def test_the_phase_is_read_from_the_schedulers_state_and_the_hold_files(text, ph
     assert parse_state(text).phase == phase
 
 
+@pytest.mark.parametrize("job", ["4001$(touch made)", "4001|.*", "4001 4002", "-1", "4001.2", "\u0664"])
+def test_a_job_id_that_is_not_a_number_is_refused_where_it_is_read(job):
+    """It goes into a ``grep`` pattern inside double quotes, ``squeue --jobs=`` and ``srun --jobid=``."""
+    text = _state_text(job=job, scontrol="JobId=4001 JobState=RUNNING Reason=None NodeList=n1")
+    with pytest.raises(HoldError, match="the job id recorded for this host's granted node is not a number") as said:
+        parse_state(text)
+    assert repr(job) in str(said.value)
+
+
 def test_the_granted_details_are_read_and_an_ended_reason_wins_over_the_schedulers_state():
     s = parse_state(_state_text(scontrol="JobId=4001 JobState=RUNNING Reason=None NodeList=n1", granted=GRANTED,
                                 status="state=idle\nidle_s=7"))

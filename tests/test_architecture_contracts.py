@@ -740,13 +740,18 @@ RENDERER_IMPORT_EXCEPTIONS = {
     ("home/cell_gating/renderer.py", "review.core.channel_state_controller"):
         "the CDF cards draw the cutoff in force, which that controller resolves for a well and column",
     ("home/cell_gating/renderer.py", "review.features.qc.controller"):
-        "the class-ratio cards shade the size classes of the QC rule, which that controller holds",
+        "the cell-area card draws the QC rule's smallest area as a line, which that controller holds",
 }
 
 
 def _every_import(path):
-    """Every module *path* imports, at any nesting: ``from a import b`` names both ``a`` and ``a.b``."""
+    """Every module *path* imports, at any nesting: ``from a import b`` names both ``a`` and ``a.b``, and a ``lazy`` or
+    ``import_module`` call names the module it is given."""
     for node in ast.walk(parse_source(path)):
+        if isinstance(node, ast.Call) and node.args and isinstance(node.args[0], ast.Constant):
+            called = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
+            if called in ("lazy", "lazy_names", "import_module") and isinstance(node.args[0].value, str):
+                yield node.args[0].value
         if isinstance(node, ast.Import):
             yield from (alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom):
@@ -757,7 +762,7 @@ def _every_import(path):
 
 def _is_qt_or_controller(module: str) -> bool:
     parts = module.lstrip(".").split(".")
-    return (parts[0] in ("PySide6", "shiboken6") or any(p.startswith("backend_qt") for p in parts)
+    return (parts[0] in ("PySide6", "shiboken6") or any(p.startswith(("backend_qt", "qt_compat")) for p in parts)
             or parts[-1] == "controller" or parts[-1].endswith("_controller"))
 
 

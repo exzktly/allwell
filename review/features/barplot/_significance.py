@@ -66,7 +66,7 @@ def draw_significance_brackets(ctx, items, *, ax_mean, ax_frac=None,
     aggregate bar path).
 
     **Every way of drawing nothing reports itself** through
-    :func:`_no_significance`. Declining is often right — the Statistics tab
+    ``renderer.say_no_significance``. Declining is often right — the Statistics tab
     carries its own Channel, Property and Timepoint selectors, independent of
     the Plotting band's, so the two sides drift apart in ordinary use and a
     comparison drawn over the wrong bars would be worse than none. What was not

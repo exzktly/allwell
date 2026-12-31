@@ -9113,6 +9113,9 @@ def test_docstring_guard_clears_a_docstring_that_comes_first(tmp_path, monkeypat
 # ── a renderer.py draws: no Qt, no controller ───────────────────────────────
 
 RENDERER_IMPORT_VIOLATIONS = {
+    "lazy controller": 'from review.core.lazy import lazy\nredraw = lazy("review.features.qc.controller", "redraw")\n',
+    "import_module of a controller": 'import importlib\nqc = importlib.import_module("review.features.qc.controller")\n',
+    "matplotlib's Qt bridge": "from matplotlib.backends.qt_compat import QtGui\n",
     "qt": "from PySide6.QtCore import Qt\n",
     "qt_function_local": "def draw(ax):\n    import PySide6.QtWidgets\n",
     "qt_backend": "from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg\n",

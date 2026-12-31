@@ -231,8 +231,8 @@ merged: it is absent from the integration branch.
 | A21 | "Save to Saved Plots" shows a failed save as a success toast | C11 | open | Reproduced by the second review of the c-tools batch at `b7d79e7c6`, offscreen: with no dataset the toast reads "Save failed: load a dataset first" in the success colour, and with an unwritable `saved_plots` folder "Save failed: could not write image" likewise. Whether the full app lets a user open those pages before loading was not checked. |
 | A22 | Four messages are untrue for a server left out of `remotes.toml` | A5 | open | Named by the A5 fixer at `2b5aeb2`, by reading and by its driven runs; none is a crash. |
 | A23 | The application aborts when a cancelled gating pass outlives the pass that replaces it | A2 | review | Reproduced by the fourth review of A2 at `9d57c1843` through the real load, with one well slowed (`QThread: Destroyed while thread is still running`, then `Fatal Python error: Aborted`); starting two passes in a row aborts the same way on the merge base with `main`. Fixed on batch `a-review` at `c7f05a2e2`: `core/worker_bridge.py::keep_until_finished` holds a cancelled worker until its thread ends, and the pass that replaces it waits for it on its own thread; tests in a child process for another dataset, the same dataset again and the window closing. Quitting is row A25. |
-| A24 | A gating pass run on the UI thread does not wait for the pass it cancels | A23 | open | Reproduced by the A23 review at `c7f05a2e2`: with the old pass held in A01, a recompute under a gate every cell passes returns True with 18 cells included in A01, and 0 once the old pass finishes. Wrong numbers with nothing said, so it is built first once its batch is free. |
-| A25 | Quitting while a gating pass is still inside a well aborts the process | A23 | open | Reproduced by the A23 review in a child process, at `c7f05a2e2` and at `9d57c1843` alike: exit code -6, `QThread: Destroyed while thread is still running`. The application's own `sys.exit` path was read, not run. |
+| A24 | A gating pass run on the UI thread does not wait for the pass it cancels | A23 | review | Reproduced: with the old pass held in the first, a middle or the last well, that well ended with the old gates' verdict. `GatingWorker` now checks for a cancel and writes under one lock that `cancel` takes. `tests/test_a_gating_pass_on_the_ui_thread_outranks_the_one_it_cancels.py`. |
+| A25 | Quitting while a gating pass is still inside a well aborts the process | A23 | review | Reproduced through `allwell.main()`: exit code -6 with a pass held in a well. Quitting now waits at most 5 s in all for kept threads after the window has gone, then flushes the log and ends with the event loop's exit code without destroying a thread (`core/worker_bridge.py::exit_past_running_threads`); an ordinary quit waits for nothing. `tests/test_quitting_with_a_pass_still_running_ends_cleanly.py`; the review measured 5.6 s and exit codes 0 and 7 through the real `main`. The Datasets workers are row A28. |
 | A26 | A refused save is announced on the very reopen that repairs it, or over another dataset | A19 | open | Reproduced by the A19 review at `c7f05a2e2`: nothing is lost, but the notice tells the user to do what they have just done, or says "this dataset" of the one they left. |
 | A27 | A cancelled gating pass writes the previous dataset's hand exclusions onto the next one | A24 | open | Reproduced by the A24 review at `10c231bf8` and identically at `08c770df5`: with dataset X's finishing pass held in its last step and dataset Y opened, Y's A02 went from 0 to 5 cells with `Curation_Pass == 0`, and a new pass leaves them. |
 | A28 | Closing the window while a Datasets tool runs can abort the process | A25 | open | Read, not run: `ToolController.shutdown` waits 2 s, then logs that a crash may follow; the desk layout asks for no confirmation. |
@@ -391,13 +391,13 @@ passed, 48 skipped and 1 failed: an exemption in `tests/test_track_feature_remov
 `bdfe1291d` after three and at `c7f05a2e2` after four, and tested merged together: the whole selection gave 22,904
 passed, 48 skipped and 4 failed (one a time limit, one a word, two tests that the other batches had outdated), and at
 `707ce36a4`, resumed, passed whole.
+`a-gating` (A24, A25), accepted on its first review at `10c231bf8`: the whole selection passed at `4efc95930`.
 
 | Batch | Branch and head | Rows accepted by review | Rows not yet accepted | Whole selection on the head |
 |---|---|---|---|---|
 | `a11` | `claude/quality-a11` | none | A11: being built | to be run on the accepted head |
 | `a21` | `claude/quality-a21` `d94e15326` | A21, C23, accepted on their second review; two test gaps it named are items 9 and 10 of row C24 | none | to be run once `a-gating`, which it is merged on top of, has finished |
 | `b1a` | `claude/quality-b1a` | none | B1a: being built | to be run on the accepted head |
-| `a-gating` | `claude/quality-a-gating` `4efc95930` | A24, A25, accepted on their first review at `10c231bf8`; its follow-ups are rows A27 and A28 | none | running on the head, which holds the integration branch |
 
 ## Extra sessions
 

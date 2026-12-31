@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from review.core.thread_scoped import ThreadScoped
+from review.domain.thread_scoped import ThreadScoped
 
 
 @dataclass
@@ -39,7 +39,7 @@ class ScatterState(ThreadScoped):
     """
 
     #: Batch Export's scatter figure sets these two for the length of one draw, on its worker thread; there they show
-    #: the figure's, and the Scatter page keeps seeing its own (``review.core.thread_scoped``).
+    #: the figure's, and the Scatter page keeps seeing its own (``review.domain.thread_scoped``).
     THREAD_SCOPED = frozenset({"gates_hidden", "color_by_tp"})
 
     mode: str = "cells"

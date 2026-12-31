@@ -77,7 +77,7 @@ def test_a_step_dirties_no_plot(monkeypatch):
 
     from review.core import redraw_coordinator
     from review.core.event_bus import EventBus
-    from review.domain import fold_change_scopes
+    from review.core import fold_change_scopes
 
     redraws: list[object] = []
     monkeypatch.setattr(fold_change_scopes, "redraw_scopes_or_defer", lambda app, **kw: redraws.append(app))

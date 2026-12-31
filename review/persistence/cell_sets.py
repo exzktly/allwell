@@ -17,7 +17,7 @@ import logging
 from pathlib import Path
 
 from util.json_write import JSON_READ_ERRORS
-from review.core.cell_sets_state import CellSet
+from review.domain.cell_set import CellSet
 from review.persistence import keep_copy
 from review.persistence._doc import Dropped
 from review.persistence._io import atomic_write_json

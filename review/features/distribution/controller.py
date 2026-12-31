@@ -8,7 +8,7 @@ ratio-aware (handled transparently by ``data_loading.resolve_value_series``).
 from __future__ import annotations
 
 from review.domain.column_histogram import note_counts
-from review.domain.fold_change_scopes import plots_held
+from review.core.fold_change_scopes import plots_held
 
 import math
 from collections.abc import Iterable, Sequence

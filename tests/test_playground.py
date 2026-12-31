@@ -555,7 +555,7 @@ def test_threshold_change_redraws_scope_plots(loaded_app, monkeypatch):
     (now default) Bar Plots tab goes stale. The handler emits
     ``plot_options_changed``, which the RedrawCoordinator routes to
     ``redraw_scopes_or_defer``."""
-    import review.domain.fold_change_scopes as fcs
+    import review.core.fold_change_scopes as fcs
     from review.core.channel_state_controller import set_thresh_frac_on
     calls = {"n": 0}
     orig = fcs.redraw_scopes_or_defer

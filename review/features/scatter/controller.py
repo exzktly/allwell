@@ -23,7 +23,7 @@ from pipeline.shape_features import is_shape_column
 from core.safe import swallowed
 from review.core.plot_style import apply_export_style_to_current, figure_prefs, style_legend
 from review.core.cell_focus import focus_cell
-from review.domain.fold_change_scopes import plots_held
+from review.core.fold_change_scopes import plots_held
 from review.features.scatter._cell_rings import paint_focus_ring, store_interaction_points
 from review.features.scatter.collect import (  # re-export
     collect_scatter_agg_data,

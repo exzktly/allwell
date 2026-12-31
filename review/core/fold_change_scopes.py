@@ -9,8 +9,8 @@ the 'only redraw the visible tab; redraw the rest when the user looks
 at them' optimization without coupling either tab to the other.
 
 Registrations live in ``core/scope_registry.register_default_scopes``,
-which the app calls once during ``__init__``. Domain stays at the
-bottom of the import graph — it does not reach up into ``features/``.
+which the app calls once during ``__init__``; this module does not reach up
+into ``features/``.
 """
 
 from __future__ import annotations

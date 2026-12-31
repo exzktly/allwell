@@ -294,7 +294,7 @@ def _counted(page, cells: list) -> list:
 
 def _named(page, wanted: list[CellAddress], order: list, all_there: bool) -> list:
     """The rows of *wanted*, in its order unless another was asked for. One that is not measured is refused if *all_there*."""
-    from review.core.cell_sets_state import CellSet
+    from review.domain.cell_set import CellSet
 
     keys, tokens = {}, {}
     for cell in wanted:

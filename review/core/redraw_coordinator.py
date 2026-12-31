@@ -44,7 +44,7 @@ class RedrawCoordinator(QObject):
 
     def _on_redraw_signal(self, _state=None) -> None:
         """A redraw-only signal fired — coalesce a redraw of the visible scope."""
-        from review.domain.fold_change_scopes import redraw_scopes_or_defer
+        from review.core.fold_change_scopes import redraw_scopes_or_defer
         redraw_scopes_or_defer(self._app)
 
     def _on_dataset_loaded(self, _state=None) -> None:
@@ -60,7 +60,7 @@ class RedrawCoordinator(QObject):
         scope from being drawn twice when the line tab is the visible one.
         """
         self._app._redraw()
-        from review.domain.fold_change_scopes import (
+        from review.core.fold_change_scopes import (
             get_scope, redraw_scopes_after_load,
         )
         line_scope = get_scope("line")

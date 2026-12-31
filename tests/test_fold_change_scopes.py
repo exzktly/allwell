@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 
 import pytest
 
-from review.domain.fold_change_scopes import (
+from review.core.fold_change_scopes import (
     FoldChangeScope,
     _REGISTERED_SCOPES,
     flush_dirty_scopes,
@@ -143,7 +143,7 @@ def test_flush_dirty_scopes_split_drains_both_visible():
 def test_visible_centre_tabs_falls_back_to_single_tab():
     """Without ``_visible_centre_tabs`` the resolver uses the single active tab,
     so non-split fan-out is byte-identical."""
-    from review.domain.fold_change_scopes import visible_scope_names
+    from review.core.fold_change_scopes import visible_scope_names
     app = _TabbedApp(current_tab="Bar Plots")
     assert visible_scope_names(app) == {"bar"}
 

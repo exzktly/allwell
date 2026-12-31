@@ -190,7 +190,7 @@ def _page_name(ctx, name: str, grouping: str) -> str:
 
 def _page_names(ctx, vset: VariableSet, grouping: str) -> list[str]:
     """What such a page calls each group and each well when the plate's variables are *vset*, always in one order."""
-    from review.core.group_names import _with_well, named_groups
+    from review.domain.group_names import _with_well, named_groups
     from review.domain.selections_model import well_display_label
 
     plate = _plate(ctx, vset, grouping)

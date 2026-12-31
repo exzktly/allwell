@@ -16,7 +16,7 @@ from review.data.metric_labels import (
     spread_label, timepoint_title,
 )
 from review.domain.batch_models import ReplicateSet
-from review.domain.fold_change_scopes import plots_held
+from review.core.fold_change_scopes import plots_held
 from review.domain.plot_members import plot_replicate_sets
 from review.domain.time_rescale import format_scaled as _rescale_tp
 from review.domain.time_rescale import rescale_for as _time_rescale_for

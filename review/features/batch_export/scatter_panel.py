@@ -30,7 +30,7 @@ from review.features.batch_export import controls
 from review.features.batch_export.base_panel import BatchExportPanel, SkippedJob, _AttrRegistry
 from review.features.batch_export.state import ChannelPick, ScatterOptions
 from ui.controls.build import render_rows
-from review.core import thread_scoped
+from review.domain import thread_scoped
 from review.core.plot_annotations import (
     value_label_settings as _value_label_settings,
 )
@@ -626,7 +626,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
 
         # render_scatter_points reads color_by_tp via the param; draw_gates reads
         # gates_hidden + axes_cols off ctx. Shown to this thread alone for the render
-        # (``review.core.thread_scoped``), so a batch export never disturbs the live
+        # (``review.domain.thread_scoped``), so a batch export never disturbs the live
         # Scatter tab's state — which the window, still running beside the export, is
         # free to redraw. ``gate_render`` and ``metadata`` are written by the drawers, and
         # ``metadata`` is added to in place (``md[label] = …``): each starts empty in the

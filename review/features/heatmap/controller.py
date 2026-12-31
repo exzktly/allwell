@@ -9,7 +9,7 @@ selection.
 
 from __future__ import annotations
 
-from review.domain.fold_change_scopes import plots_held
+from review.core.fold_change_scopes import plots_held
 # Names used only in annotations. Under ``from __future__ import
 # annotations`` these are never evaluated, so importing them for real would
 # add startup cost and, for several of these, an import cycle.

@@ -2636,7 +2636,7 @@ review/
 ├── viewer_context.py              ← ViewerContext DI bundle
 ├── core/                          ← cross-cutting infrastructure
 │   ├── app_state.py, event_bus.py, app_runtime.py, widget_registry.py
-│   ├── thread_scoped.py              ← per-thread overrides of shared state (a batch export's worker sees a group's selections; the window does not)
+│   ├── fold_change_scopes.py         ← which fold-change pages exist, and drawing the visible one now and the others when seen
 │   ├── channel_state.py, dataset_state.py, plot_state.py, selection_state.py,
 │   │   cell_gating_state.py, export_prefs_state.py, image_view_state.py,
 │   │   qc_state.py, stats_cache_state.py   ← cross-cutting typed state slices
@@ -2739,7 +2739,12 @@ review/
 │   │   applied [Tracking]; mask_source.py is the seam the image pages read, in every build (§6.2m)
 ├── domain/                        ← Qt-free models + pure logic
 │   ├── batch_models.py, ratio_models.py, selections_model.py, plate_layout.py
-│   ├── fold_change.py, fold_change_scopes.py, fold_change_state.py
+│   ├── fold_change.py, fold_change_state.py
+│   ├── cutoffs.py                    ← the FluorGating floors and ON cutoffs in force, and which column takes which
+│   ├── thread_scoped.py              ← per-thread overrides of shared state (a batch export's worker sees a group's
+│   │                                    selections; the window does not)
+│   ├── group_names.py                ← what a page calls each group of wells it draws
+│   ├── cell_set.py                   ← `CellSet`, one saved set of cells
 │   ├── fold_change_series_cache.py, control_ref.py
 │   ├── plot_members.py, plot_order.py, fold_change_pairing.py
 │   ├── member_names.py               ← which member a saved name with a unit on every label means (§5.7;
@@ -7282,7 +7287,7 @@ a run is `_run_mixin.BatchRunMixin`, which `BatchExportPanel` inherits.
   `gates_hidden` / `color_by_tp` (and `ctx.runtime.scatter`'s `axes_cols`,
   `gate_render`, `metadata`) off shared state, so `_app_group_scope`,
   `_app_val_col_scope` and the scatter figure swap them for the length of a
-  draw. They do it through `review.core.thread_scoped.scoped`, which shows the
+  draw. They do it through `review.domain.thread_scoped.scoped`, which shows the
   override to the calling thread only: the window — a redraw, an autosave —
   keeps seeing the user's own selections while a worker draws a group. The
   classes opt in (`ThreadScoped`, `THREAD_SCOPED`); an object that has not (a
@@ -8185,7 +8190,7 @@ are features, and because it owns the cross-tab widget sync
 other tab's widget instances, so the shared `state.plot.fc_*` values stay
 visually in lockstep across tab switches. Its pure-logic half — the
 scope registry and dirty-flag helpers it re-exports — stays in
-`domain/fold_change_scopes.py`, which is what lets the unit tests reach
+`core/fold_change_scopes.py`, which is what lets the unit tests reach
 that logic without importing Qt. Every control of the panel — the **Control** and **Baseline**
 choices, the operators (*Ratio* or *Subtract* for the control and for the baseline), the **Order**, the render choice for
 a sample that is another's control and the *Per-sample control ›* row — is a spec in
@@ -10378,7 +10383,7 @@ owning its own invariants (behaviour lives *in* the type, not just data):
 | Object | Owned by | Lives in |
 |--------|----------|----------|
 | `ChannelState` | active channel / metric / ratio catalogue / threshold range — `set_active_channel` keeps `active_val_col` consistent | `core/channel_state.py` |
-| `SelectionState` | plate selection + the saved-selections ("v2") model; composes `domain/selections_format.py`, the shared half. Its `selections`, `current_selection_id` and `selected_wells` can be shown differently to one thread (`core/thread_scoped.py`), which is how a batch export on its worker draws a group without the window seeing it | `core/selection_state.py` |
+| `SelectionState` | plate selection + the saved-selections ("v2") model; composes `domain/selections_format.py`, the shared half. Its `selections`, `current_selection_id` and `selected_wells` can be shown differently to one thread (`domain/thread_scoped.py`), which is how a batch export on its worker draws a group without the window seeing it | `core/selection_state.py` |
 | `DatasetState` | data dir, well paths, the row cache (a `data/row_cache.RowCache`, bounded by a memory budget, so iterating it yields the wells held rather than the plate), `summaries` (a `data/well_summary.WellSummary` per opened well, which the timepoint / FOV lists are rebuilt from), `rows_version` (a monotonic tick over the row cache's *contents*, bumped through `note_rows_changed` by every path that changes what a cached frame holds — a projected verdict column, a gating rewrite, a curation override, a frame replaced after a write-back, and `begin_load`, because two plates can carry the same well tokens and the memos are keyed on the token; it ticks on change and never on a fresh insert, since bumping per well during a cold load would write each entry under a key the next well's load immediately invalidated), `released_wells` (the wells a failed size-class rewrite dropped from the row cache, left by a worker for the window's thread to report through `notifications.report_released_wells`, and taken — so cleared — by `take_released_wells`), canonical timepoint / FOV lists, `pipeline_info`, `acquisition_record` / `acquisition_record_why` (the folder's `in/acquisition.json`, read once by `begin_load`, so a page that reports it, such as Home's *Measured on* row and the plot note's line, opens no file), and the crop: the rectangle (`crop_region`) plus the frames it filters (`crop_scope_wells` / `_fovs` / `_tps`, where `None` means *every* value of that field and an empty set means none). The scope is persisted with the region and cleared on a dataset swap — it names one plate's wells, and carrying it into the next either quietly filters nothing or filters the wrong thing | `core/dataset_state.py` |
 | `PlotState` | SEM/SD, per-FOV, legend, draw order, fold-change normalization, the bar **significance-bracket** toggle (`show_significance`, N7), the Bar plot's **Bars** geometry (`bar_width`, 0.0 = automatic, and `bar_group_spacing`, read through `barplot.collect.bar_geometry_settings`), the beeswarm **Point spacing** (`swarm_spacing`, 0.0 = Auto, read by `barplot._per_cell_draw.swarm_pitch` and `nanowell.controller.swarm_spacing_of`), and the shared **focus timepoint** (`focus_timepoint`, N5 — the one cross-tab timepoint the Heat Map / Distribution combos read/write, synced via `core/timepoint_sync.py`), and the **time-axis label correction** (`time_scale`, 1.0 = off, and `time_offset`, 0.0 = off — see `core/plot_style.py` above, and read together through `time_rescale.rescale_for`), and the three plot **colour modes** (`bar_color_mode` and `line_color_mode`, each `"plate"` or `"grey"`, and `response_color_mode`, `"series"` or `"grey"` — resolved through `domain/bar_colors.py`, `domain/line_colors.py` and `domain/response_colors.py`. Three fields rather than one because grey means something different on each tab, and one shared field would have made picking a mode on any of them change all three; the Response default is not spelled `"plate"` because that figure's coloured mode is not a plate colour), and the **value-label overlay** (`show_value_labels`, off by default, and `value_label_format`, empty = a format chosen per value — see `core/plot_annotations.py` above), and what each significance bracket says (`significance_label_mode`, `"stars"` by default — see `domain/significance.py` above). Beside the dataclass, **`error_bar_settings(ctx)` is the one reading of the Properties → Statistics error controls** — `(err_kind, ci_scale, draw_err)` from `bar_err_kind` and `bar_show_mode` — with `spread_kind_label` for what a `±` drawn under it is called. It lives here rather than beside the bars because the panel is app-wide and offers **four** kinds while `use_sem` records two: a surface reading the boolean alone renders `ci95` as a plain SEM and `none` as a SEM too, so it draws a different interval from the bar beside it and labels it wrongly. `barplot/collect.bar_err_settings` is the Bar tab's name for it and holds no logic; the Heat Map's per-cell `±` asks it directly | `core/plot_state.py` |
 | `StatsState` | Statistics-tab comparison groups + the structured **pairwise** results (`pairwise`, N7 — fed to the Bar plot's significance brackets). **The store is keyed by run context, not a single list.** `runs` maps `(val_col, target_t, stat)` to that configuration's records, so several comparisons coexist and each figure looks up its own; `pairwise` is a derived view of the most recent run, kept for the saved-plot capture and for callers that want exactly one. Those three fields are what decide whether a stored run describes the bars in front of you — the column they are drawn from, the timepoint they are drawn at, and which panel the statistic belongs on — so two runs differing only in statistic are a Mean comparison and a Fraction comparison of the same bars, and both are drawn. A record carrying a `val_col` but no `target_t` keys with `None` in the timepoint slot rather than becoming contextless: that is how older records behaved before the store existed (checked against the channel, not against the time), and treating them as matching anything drew a CY5 comparison over GFP bars. The timepoint half of the lookup goes through `domain.tp_match.tp_close` like every other timepoint comparison in the app, so a fractional timepoint that a combo rounded on its way through the widget still matches the run that was stored for it. `invalidate_stats_run` is now a documented no-op. With one stored run it had to clear — a comparison that no longer matched the tab's selectors was one nobody could account for, an empty results panel beside a plot still carrying its asterisks. Keyed, a run under GFP/t=24/mean stays a true comparison of GFP at t=24 however the tab's selectors move, and clearing would make the feature impossible: running a *second* comparison requires changing a selector, so a handler that emptied the store on every change would delete the first run on the way to the second. The results *text* still clears, which is `stats_on_test_change`'s job — that panel shows one run, and the run it shows is the one the current configuration produced. `stats_update_tp_menu` is the counterpart rule: it repopulates the Timepoint combo through `set_combo_values`, which blocks signals and keeps the user's selection when the new list still holds it, and falls back to the earliest entry only when it does not. An unconditional reset there ran on every channel switch and every arrival at the tab, silently moving the tested timepoint and leaving the next run's brackets gated out. The fallback deliberately does *not* suppress its change signal: when the previous timepoint is genuinely gone the tested timepoint really has moved, so letting `stats_on_test_change` clear the run is the right outcome. The group-statistics result cache lives in core (`AppState.stats_cache`), not here. | `features/stats/state.py` |
@@ -10480,7 +10485,7 @@ plotted wells, and when the focused cell is in one of those wells but not in
 the sample the axes say so in text. The Scatter's ring uses the same
 `clear_rings` / `draw_ring`.
 
-**Saved cells (`core/cell_sets_state.py`, `core/cell_sets.py`,
+**Saved cells (`domain/cell_set.py`, `core/cell_sets_state.py`, `core/cell_sets.py`,
 `persistence/cell_sets.py`, `data/saved_cells_gate.py`,
 `core/cell_lasso_view.py`, `home/cell_gating/saved_cells_view.py`).** A set is a
 named frozenset of normalised `CellKey` tuples with where it was drawn, a note
@@ -31707,7 +31712,7 @@ Cross-tab widget sync:
    baseline combo attr, redraw callable, tab names). The dataclass
    plus dispatch primitives (register_fold_change_scope,
    redraw_scopes_or_defer, flush_dirty_scopes) live in the
-   pure-logic ``review.domain.fold_change_scopes`` module
+   pure-logic ``review.core.fold_change_scopes`` module
    so the helpers can be unit-tested without Qt — and so the
    domain layer stays free of imports from ``features/``.
 

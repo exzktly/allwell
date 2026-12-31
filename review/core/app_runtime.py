@@ -29,7 +29,7 @@ Deliberately NOT serialized: ``persistence/`` must never touch ``AppRuntime``
 
 from __future__ import annotations
 
-from review.core import thread_scoped
+from review.domain import thread_scoped
 
 
 class _AppAttrStore:
@@ -72,7 +72,7 @@ class _FeatureRuntime:
         object.__setattr__(self, "_store", store)
         object.__setattr__(self, "_prefix", prefix)
 
-    #: Any field may be shown differently to one thread (``review.core.thread_scoped``): Batch Export's Scatter figure
+    #: Any field may be shown differently to one thread (``review.domain.thread_scoped``): Batch Export's Scatter figure
     #: sets the page's axis columns for the length of one draw, on its worker thread.
     THREAD_SCOPED = thread_scoped.ANY
 

@@ -1,6 +1,6 @@
 """Wire each feature's fold-change scope to its redraw callable.
 
-The scope registry in ``domain/fold_change_scopes.py`` holds the dirty-set
+The scope registry in ``core/fold_change_scopes.py`` holds the dirty-set
 + dispatch plumbing but, as a domain module, must not import from
 ``features/`` itself. This module does that wiring during app
 construction: it imports each feature's redraw entry-point and registers
@@ -60,7 +60,7 @@ def register_default_scopes(win=None, features=None) -> None:
     Idempotent — re-registering replaces the prior descriptor, so calling this
     twice (e.g. in tests) is safe.
     """
-    from review.domain.fold_change_scopes import (
+    from review.core.fold_change_scopes import (
         FoldChangeScope, register_fold_change_scope,
     )
 

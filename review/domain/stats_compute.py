@@ -34,7 +34,7 @@ from review.data.data_loading import (
     resolve_value_series,
 )
 from review.domain.batch_models import ReplicateSet
-from review.core import thread_scoped
+from review.domain import thread_scoped
 from domain.text_columns import fov_text
 from review.domain.fov_integrity import check_fov_labels
 from review.domain.ratio_models import RATIO_PREFIX
@@ -764,7 +764,7 @@ def prefetch_populations(ctx, labels, *, val_col: str, fluor_gates,
         return 0
 
     # The pool's threads see what the calling thread sees: a Batch Export worker's group, column, gates and its own
-    # stores (``review.core.thread_scoped``). Without this a population built for the export would be keyed and
+    # stores (``review.domain.thread_scoped``). Without this a population built for the export would be keyed and
     # stored as the window's, in the window's store.
     layers = thread_scoped.snapshot()
 

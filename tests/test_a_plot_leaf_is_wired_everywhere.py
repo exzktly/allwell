@@ -126,7 +126,7 @@ def test_every_leaf_is_repainted_when_what_it_draws_changes(leaves, hook):
 def test_every_leaf_has_a_redraw_scope_or_a_written_reason(leaves):
     """The coalescer reaches a leaf through its scope, or not at all."""
     from review.core.scope_registry import register_default_scopes
-    from review.domain.fold_change_scopes import registered_scopes
+    from review.core.fold_change_scopes import registered_scopes
 
     from review.features.registry import build_feature_registry
 
@@ -305,7 +305,7 @@ def test_a_group_edit_repaints_the_visible_plot_scope():
 
     from review.core.app_state import AppState
     from review.core.scope_registry import redraw_app_scope
-    from review.domain.fold_change_scopes import (
+    from review.core.fold_change_scopes import (
         _REGISTERED_SCOPES, FoldChangeScope, redraw_scopes_or_defer,
         register_fold_change_scope,
     )

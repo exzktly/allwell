@@ -24,7 +24,7 @@ import pytest
 
 from review.core.channel_state_controller import set_active_channel
 from review.core.fold_change_controls_view import set_fold_change_state
-from review.domain.fold_change_scopes import (
+from review.core.fold_change_scopes import (
     get_scope, register_fold_change_scope,
 )
 

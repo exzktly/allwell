@@ -8,7 +8,7 @@ real collectors), and hold the worker **inside its first figure** while the GUI 
 * the figure is written from a thread that is not the GUI thread;
 * the worker sees the export's group, column and Scatter settings — so the scope is really in force — while the
   window, at the same moment, sees the user's own selection, column, Scatter state and hover data, unchanged in
-  identity and in content (``review.core.thread_scoped``);
+  identity and in content (``review.domain.thread_scoped``);
 * nothing the worker computes is stored in the window's statistics stores (``review.core.stats_cache_state``), even
   when the window invalidates them while the worker is between a read and its store.
 

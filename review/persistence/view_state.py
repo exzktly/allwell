@@ -1100,7 +1100,7 @@ def reset(ctx) -> None:
     # Force a redraw on whatever tab is active. The scope coalescer redraws
     # the visible fold-change tab (bar / line) and marks the rest dirty; the
     # default-scope _redraw() handles line / distribution / heat map.
-    from review.domain.fold_change_scopes import redraw_scopes_or_defer
+    from review.core.fold_change_scopes import redraw_scopes_or_defer
     try:
         redraw_scopes_or_defer(app)
     except Exception:

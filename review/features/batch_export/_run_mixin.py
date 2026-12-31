@@ -31,7 +31,7 @@ from PySide6.QtWidgets import QMessageBox, QScrollArea
 
 from core.process import write_owner
 from review.features.batch_export._destinations import DestinationSpool  # noqa: F401 — the type of ``_spool``
-from review.core import thread_scoped
+from review.domain import thread_scoped
 from review.data.population_store import RunPopulationStore
 from review.features.batch_export._run import EndedRun, ExportRun, RunOutcome
 from review.features.batch_export.service import commit_staged_export, discard_staging, new_staging_dir

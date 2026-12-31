@@ -1071,7 +1071,7 @@ def _channel_stats(ctx) -> None:
 
 def _channel_distribution(ctx) -> None:
     """Refresh the timepoint menu only while the tab is on screen; it is refreshed on show."""
-    from review.domain.fold_change_scopes import known_visible_scopes
+    from review.core.fold_change_scopes import known_visible_scopes
     visible = known_visible_scopes(ctx.window)
     if visible is not None and "distribution" not in visible:
         return
@@ -1091,7 +1091,7 @@ def _refresh_distribution_timepoints(ctx) -> None:
 
 def _channel_heatmap(ctx) -> None:
     """Refresh the timepoint menu only while the tab is on screen; it is refreshed on show."""
-    from review.domain.fold_change_scopes import known_visible_scopes
+    from review.core.fold_change_scopes import known_visible_scopes
     visible = known_visible_scopes(ctx.window)
     if visible is not None and "heatmap" not in visible:
         return
@@ -1130,7 +1130,7 @@ def _channel_scatter(ctx) -> None:
                 update_scatter_menus,
             )
             update_scatter_menus(ctx)
-            from review.domain.fold_change_scopes import plots_held
+            from review.core.fold_change_scopes import plots_held
             if plots_held(ctx):
                 # A load holds every plot (``core/plot_hold.py``) and draws the
                 # visible tab once at its end; the menus above are still current.
@@ -1146,7 +1146,7 @@ def _channel_scatter(ctx) -> None:
 # ─────────────────────────────────────────────────────────────────────────────
 
 def _fold_change_scope_bar():
-    from review.domain.fold_change_scopes import FoldChangeScope
+    from review.core.fold_change_scopes import FoldChangeScope
     from review.features.barplot.controller import redraw_bars
     return FoldChangeScope(
         name="bar",
@@ -1195,7 +1195,7 @@ def _sel_response(ctx) -> None:
 
 
 def _fold_change_scope_response():
-    from review.domain.fold_change_scopes import FoldChangeScope
+    from review.core.fold_change_scopes import FoldChangeScope
     from review.features.response.controller import redraw_response
     return FoldChangeScope(
         name="response",

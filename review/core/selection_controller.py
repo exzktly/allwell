@@ -1492,7 +1492,7 @@ def rebuild_all(ctx, *, invalidate: bool = True) -> None:
     # out: editing a replicate group while it was on screen left the curves
     # drawn from the previous groups, and nothing about the page said so.
     from review.core.scope_registry import redraw_app_scope
-    from review.domain.fold_change_scopes import redraw_scopes_or_defer
+    from review.core.fold_change_scopes import redraw_scopes_or_defer
 
     if any(app._is_tab_visible(_n) for _n in ("Line Graphs", "Distribution", "Heat Map")):
         app._redraw()

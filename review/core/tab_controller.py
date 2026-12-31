@@ -367,7 +367,7 @@ def on_notebook_current_changed(ctx, _idx) -> None:
     # fold-change state mutations (and active-channel changes) now mark
     # non-visible scopes dirty rather than eagerly redrawing both.
     try:
-        from review.domain.fold_change_scopes import flush_dirty_scopes
+        from review.core.fold_change_scopes import flush_dirty_scopes
         flush_dirty_scopes(app)
     except Exception:
         _logger.exception("flush_dirty_scopes failed on tab change")

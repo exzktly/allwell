@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from review.core.thread_scoped import ThreadScoped
+from review.domain.thread_scoped import ThreadScoped
 from review.domain.metric_registry import channel_supports_metric
 from review.domain.ratio_models import (
     RatioMetric,
@@ -34,7 +34,7 @@ class ChannelState(ThreadScoped):
     """
 
     #: Batch Export draws a figure of one column on its worker thread; there ``active_val_col`` shows that column and
-    #: the window's thread keeps seeing the one the user chose (``review.core.thread_scoped``).
+    #: the window's thread keeps seeing the one the user chose (``review.domain.thread_scoped``).
     THREAD_SCOPED = frozenset({"active_val_col"})
 
     fluor_channels: list[str] = field(default_factory=list)

@@ -108,7 +108,7 @@ def test_a_failed_redraw_can_find_every_plot_it_must_mark(viewer_app):
     """
     from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 
-    from review.domain.fold_change_scopes import registered_scopes
+    from review.core.fold_change_scopes import registered_scopes
 
     viewer_app._drain_pending_centre_builders()
     ctx = viewer_app._ctx

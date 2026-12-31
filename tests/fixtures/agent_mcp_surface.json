@@ -5356,6 +5356,34 @@
     },
     {
       "meta": null,
+      "name": "list_connections",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "additionalProperties": true,
+        "properties": {
+          "server_notices": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "meta": null,
       "name": "list_run_settings",
       "parameters": {
         "type": "object",

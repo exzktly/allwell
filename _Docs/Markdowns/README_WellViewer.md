@@ -13885,9 +13885,10 @@ controls set, under *Advanced* as well: *"track the cells"*, *"no background sub
 every well whose results would be replaced or added to. A setting that would change nothing for your images is refused, with the reason. A run always
 covers every timepoint: to analyse some of them, ask for a copy with those timepoints first.
 
-**Your saved connections.** Claude can choose one of them for a run. It is told each one's name, its host, and the partition,
-time limit and numbers of CPUs and GPUs it asks for, and never the key, a password or the scheduler command. It cannot add,
-change or delete a connection.
+**Your saved connections.** Claude can choose one of them for a run, and can read what Manage Remotes' form shows of each one:
+its alias, SSH target, the path of its key, where it computes, the scheduler command and the fetched profile that command
+is, its limits, extra arguments and folders. It never gets the key itself, a password or a token. It cannot add, change or
+delete a connection.
 
 **Testing a connection.** *"Does my cluster connection work?"* runs the tests of Manage Remotes: whether the host lets All-Well in, whether the
 scheduler command gets a node and what is on it, or the same on a node that is kept already. Nothing is changed on the host. The scheduler's

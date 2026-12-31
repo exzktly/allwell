@@ -289,6 +289,16 @@ def add(kit: Kit) -> None:
         return said(await ask("list_run_targets"))
 
     @tool
+    async def list_connections() -> Annotated[CallToolResult, Answer]:
+        """List the connections to servers the person has saved in All-Well's Manage Remotes, with every setting of each.
+
+        Each has its alias, SSH target, the path of its key (never the key), where runs are computed, the scheduler
+        command and the fetched profile it is, limits, extra arguments and folders. No password or token is in the answer.
+        Use list_run_targets to choose where a run goes.
+        """
+        return said(await ask("list_connections"))
+
+    @tool
     async def list_run_settings(
         path: DatasetFolder = None, after_job: AfterJob = None, settings: Analyse = RunSettings(), run_on: RunOn = None,
         replace: Replace = False,

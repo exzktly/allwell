@@ -384,6 +384,12 @@ def _list_run_targets(_worker: Worker, _params) -> dict:
     return targets()
 
 
+def _list_connections(_worker: Worker, _params) -> dict:
+    from analyze.agent_connections import list_connections
+
+    return list_connections()
+
+
 def _list_run_settings(_worker: Worker, params) -> dict:
     from analyze.agent_run import list_settings
 
@@ -620,6 +626,7 @@ METHODS_HERE: dict[str, Callable | str] = {
     "plan_repair": _plan_dataset_change,
     "start_dataset_change": _start_dataset_change,
     "list_run_targets": _list_run_targets,
+    "list_connections": _list_connections,
     "list_run_settings": _list_run_settings,
     "plan_run": _plan_run,
     "start_run": _start_run,

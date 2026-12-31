@@ -29280,6 +29280,16 @@ and not guessed, an id that is a digest, everything worked out again at the star
 `tests/test_agent_suspend.py` holds this with the real pipeline and the real worker, `tests/test_agent_run_remote.py` with the
 stand-in cluster.
 
+### Reading the saved connections (`analyze/agent_connections.py`)
+
+`list_connections` answers every connection of `remotes.toml`, read with `remote_config.load_remotes` as Manage Remotes reads
+it, each field under the name `dialog_controls.RemoteFormState` gives it (`tests/test_agent_connections.py` holds the two
+equal, so a new form field cannot be left out). `compute_loc` is the form's choice, read off the launcher; `profile` is the
+fetched JupyterHub profile whose command the launcher is, from the list the form's *Fetch* saves in the app's settings
+(`analyze/connection_profiles.py`, which the form reads too). Default folders are spelled out. The file holds a key's path,
+not the key, and the key file is never opened; only these fields are copied, so another entry written into the file by hand
+is not answered. It is read-only; `list_run_targets` is the short list to choose where a run goes.
+
 ### Testing a saved connection (`analyze/agent_connection.py`)
 
 `test_connection` runs one of the window's three tests by name and changes nothing on the host. `ssh` is

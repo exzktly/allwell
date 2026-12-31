@@ -51,6 +51,7 @@ from services.subprocess_kill import signal_subprocess
 from services.remote_srun_retry import redirect_words_message, stray_words_message
 from services.scheduler_probe import ProbeRun
 from analyze import dialog_controls as dc
+from analyze.connection_profiles import cache_key, matching_profile, read_profiles
 from analyze.granted_node_panel import GrantedNodePanel
 from analyze.scheduler_test_dialog import SchedulerTestDialog
 from services.subprocess_text import TEXT_UTF8
@@ -798,20 +799,13 @@ class RemoteFormDialog(QDialog):
         """QSettings key for this host's last-fetched profiles. Keyed by the
         remote name (falling back to the ssh alias) so reopening the same host
         restores its list; empty when neither is known yet."""
-        name = self._state.name.strip() or self._state.ssh_alias.strip()
-        return f"remote_profiles/{name}" if name else ""
+        return cache_key(self._profiles_name())
+
+    def _profiles_name(self) -> str:
+        return self._state.name.strip() or self._state.ssh_alias.strip()
 
     def _load_cached_profiles(self) -> list[tuple[str, str]]:
-        key = self._profiles_cache_key()
-        if not key:
-            return []
-        raw = self._settings().value(key)
-        if not raw:
-            return []
-        try:
-            return [(str(n), str(launcher)) for n, launcher in json.loads(raw)]
-        except (ValueError, TypeError):
-            return []
+        return read_profiles(self._settings(), self._profiles_name())
 
     def _save_cached_profiles(self, profiles: list[tuple[str, str]]) -> None:
         key = self._profiles_cache_key()
@@ -841,15 +835,11 @@ class RemoteFormDialog(QDialog):
         placeholder if none), and refresh the status line. ``saved`` marks
         whether the match reflects the persisted command (open/restore) vs a
         just-made edit."""
-        target = launcher.strip()
-        matched = ""
-        for i in range(1, self._profile_combo.count()):
-            if target and str(self._profile_combo.itemData(i)).strip() == target:
-                matched = self._profile_combo.itemText(i)
-                index = i
-                break
-        else:
-            index = 0
+        listed = [(self._profile_combo.itemText(i), str(self._profile_combo.itemData(i)))
+                  for i in range(1, self._profile_combo.count())]
+        at = matching_profile(listed, launcher)
+        matched = "" if at is None else listed[at][0]
+        index = 0 if at is None else at + 1
         self._profile_combo.blockSignals(True)
         self._profile_combo.setCurrentIndex(index)
         self._profile_combo.blockSignals(False)

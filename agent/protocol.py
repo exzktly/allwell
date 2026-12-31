@@ -1191,6 +1191,11 @@ class ListRunTargets:
 
 
 @dataclass(frozen=True)
+class ListConnections:
+    """Every connection the person has saved, with what the connection form shows of it: no password and no key."""
+
+
+@dataclass(frozen=True)
 class JobStatus:
     """A job is any long piece of work a start method began. It runs in a process of its own (``agent/jobs.py``).
 
@@ -1774,6 +1779,7 @@ METHODS: dict[str, type] = {
     "plan_undo_addition": PlanUndoAddition,
     "start_dataset_change": StartDatasetChange,
     "list_run_targets": ListRunTargets,
+    "list_connections": ListConnections,
     "list_run_settings": ListRunSettings,
     "plan_run": PlanRun,
     "start_run": StartRun,

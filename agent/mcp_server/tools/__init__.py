@@ -19,7 +19,8 @@ and hands it to each module here.
 |             | ``save_nanowell_settings``, ``save_plot``, ``remove_saved_plot``                                         |
 | ``work``    | ``list_conversion_settings``, ``plan_conversion``, ``start_conversion``, ``plan_concatenate``,           |
 |             | ``plan_subset``, ``plan_merge_plates``, ``plan_repair``, ``plan_undo_addition``, ``start_dataset_change``, |
-|             | ``list_run_targets``, ``list_run_settings``, ``plan_run``, ``start_run``, ``job_status``, ``stop_job``,  |
+|             | ``list_run_targets``, ``list_connections``, ``list_run_settings``, ``plan_run``, ``start_run``,         |
+|             | ``job_status``, ``stop_job``,                                                                           |
 |             | ``suspend_job``, ``plan_resume``, ``test_connection``, ``list_host_storage``, ``delete_host_storage``,   |
 |             | ``node_status``, ``request_node``, ``release_node``, ``list_samples``, ``plan_sample``, ``start_sample`` |
 | ``recipes`` | ``list_jobs``, ``move_job``, ``list_recipes``, ``read_recipe``, ``save_recipe``, ``plan_recipe``,         |

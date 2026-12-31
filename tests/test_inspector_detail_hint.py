@@ -14,6 +14,9 @@ pytest.importorskip("PySide6")
 from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel, QSplitter, QVBoxLayout, QWidget  # noqa: E402
 
+# The two that register the inspector's root finders, imported before any test swaps the list for its own: a first import
+# during a swap would register into the stand-in, and leave the real pages of this worker with no Appearance tab.
+from review.core import appearance_tab, inspector_panels  # noqa: E402,F401
 from review.core import band_fixed_actions  # noqa: E402
 from review.core import inspector_service as svc  # noqa: E402
 from tests._minimal_shell import build_page, minimal_shell  # noqa: E402
@@ -420,6 +423,24 @@ def test_nanowells_keeps_the_hint_while_it_reads_its_tables(qtbot, monkeypatch, 
     assert nwc.offers_pick(ctx)
 
 
+@pytest.mark.parametrize("unusable", [dict(load_error="scheme 9"), dict(data="no usable well")])
+def test_nanowells_qc_view_offers_no_hint_over_tables_no_nanowell_can_be_read_from(qtbot, monkeypatch, tmp_path, unusable):
+    """The QC view draws from the plate's records, so it has no reason to give for unusable tables."""
+    from review.features.nanowell import controller as nwc
+    from tests.test_nanowell_page import _loaded, _page, _write_nanowell_dataset
+
+    ctx = _page(qtbot, _write_nanowell_dataset(tmp_path))
+    ctx.state.selection.selected_wells = {"A01"}
+    st = _loaded(qtbot, ctx)
+    st.view = "qc"
+    assert nwc.offers_pick(ctx)
+    if "data" in unusable:
+        monkeypatch.setattr(st, "data", type("Unusable", (), {"available": []})())
+    else:
+        st.load_error = unusable["load_error"]
+    assert nwc.nanowell_empty_reason(ctx) is None and not nwc.offers_pick(ctx)
+
+
 @pytest.mark.parametrize("view", ["distribution", "array", "extremes"])
 def test_a_click_on_each_view_the_nanowell_hint_names_fills_detail(qtbot, monkeypatch, tmp_path, view):
     """The hint's sentence is true: a click on a nanowell on each view it names fills Detail."""
@@ -563,6 +584,7 @@ def test_switching_scatter_s_mode_keeps_a_user_on_data_both_ways(qtbot, monkeypa
     ctx, _redraw = _scatter(qtbot, monkeypatch, mini_dataset)
     assert svc.open_tab(ctx, "data")
     insp = svc.inspector(ctx)
+    assert insp.isTabEnabled("appearance")          # without it there is nowhere for the user to be moved to
     for mode in ("aggregate", "cells", "aggregate"):
         ctx.runtime.scatter.set_mode(mode)
         QApplication.processEvents()

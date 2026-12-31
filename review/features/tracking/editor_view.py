@@ -1422,7 +1422,7 @@ class TrackEditor(QWidget):
             {side: pane.timepoint() if pane.mask() is not None else None for side, pane in self._panes.items()})
         for side, pane in self._panes.items():
             pane.set_shown(found.labels(side), found.owners(side), goes if side == strip_compute.PREVIOUS else {},
-                           marks.get(side), found.divided(side))
+                           marks.get(side))
         if mask is not None and labels and np.isin(mask, labels).any():
             self._focus_ring.set_region(items.region_path(mask, labels), self._canvas.transform().m11())
         else:

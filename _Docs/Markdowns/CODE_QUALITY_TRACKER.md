@@ -398,12 +398,15 @@ passed, 48 skipped and 4 failed (one a time limit, one a word, two tests that th
 `a-gating` (A24, A25), accepted on its first review at `10c231bf8`: the whole selection passed at `4efc95930`.
 `a21` (A21, C23), accepted at `d94e15326` after one rejection: at `17db7d986`, which holds `a-gating`, the resumed
 selection passed.
+`a-gating-2` (A27), accepted on its first review at `a3fa035e9`: the resumed selection at `9abf2eb07`
+gave 16,144 passed and 2 failed (this file's format, and a new helper with the name of a test's own), both fixed at
+`18585ad16`.
 
 | Batch | Branch and head | Rows accepted by review | Rows not yet accepted | Whole selection on the head |
 |---|---|---|---|---|
-| `a11` | `claude/quality-a11` `8f7d2d0b9` | none | A11: rejected once. The re-anchored well's CSV is pulled with a wildcard on purpose (`remote_fetch_nanowells.py:181`), which is now escaped, so a CSV prefix with a space leaves the older numbers in place | to be run on the accepted head |
+| `a11` | `claude/quality-a11` `1b00a991c` | A11, accepted on its second review; its follow-ups are item 4 of row A29 and item 11 of row C24 | none | to be run once `a-gating-2` has merged |
+| `a-curation` | `claude/quality-a-curation` | none | A26 and A20's reporting half: being built; A18: being reproduced, its change waits for the user | to be run on the accepted head |
 | `b1a` | `claude/quality-b1a` | none | B1a: being built | to be run on the accepted head |
-| `a-gating-2` | `claude/quality-a-gating-2` `a3fa035e9` | A27, accepted on its first review; its follow-ups are in row A30 | none | to be run once `a21` has merged |
 
 ## Extra sessions
 
@@ -1156,10 +1159,15 @@ by a file the tool already recognises, never a dataset that looks whole. Exit co
    folder literally named `~user` while the files go to that user's home. Refuse it where the setting is read, naming
    the two forms that work (`~/…` and an absolute path).
 
+4. **The answer to a node request** (`services/remote_hold.py`, ~869). `Submitted batch job 4002`, which `sbatch` prints
+   when a site's wrapper drops `--parsable`, still loses its record, because no line of it is only a number. Keep the
+   record when the answer holds a whole number anywhere, and add to both messages how to end the job (`scancel
+   <number>`).
+
 **Test.** 1: the argument lists for both version ranges, through the real pull with the offline transport. 2: the dialog
 driven through its Delete button on both forms of entry. 3: the refusal, through a saved remote and through the form.
 
-**Done when** each of the three either works or is refused with a sentence that names the remedy. No test starts ssh or
+**Done when** each of the four either works or is refused with a sentence that names the remedy. No test starts ssh or
 rsync.
 
 ### A30 — a gating pass changes widgets from its worker thread
@@ -1691,7 +1699,10 @@ Each item is a mutation or an evasion a reviewer saw survive. Close each with a 
    and kills no test. Run the pipeline's own reason through `_tiles_check` in a test. The match itself stays, because
    existing datasets store the text.
 
-**Done when** each of the ten has a test (or, for 7, a true sentence; for 8, a passing one for the right reason) and the Evidence names the mutation each
+11. `tests/test_rsync_remote_paths.py` counts a transfer as covered when `*flags, target = rsync_remote(...)` is unpacked,
+   not when both are used: dropping `*flags` afterwards passes. Require both names in the argument list.
+
+**Done when** each of the eleven has a test (or, for 7, a true sentence; for 8, a passing one for the right reason) and the Evidence names the mutation each
 test was seen to fail under.
 
 ### C25 — widgets that keep themselves alive

@@ -122,7 +122,7 @@ def apply_curation_to_cache(ctx, label: str | None = None, *, note_change: bool 
         taken: list = []
 
         def take() -> None:
-            df = _frame_of(ctx, lbl, held_only=label is None)
+            df = _curated_frame(ctx, lbl, held_only=label is None)
             # A shallow copy to read from, so a column assigned meanwhile does not disturb the matching.
             taken.append((df, None if df is None else df.copy(deep=False)))
 
@@ -165,7 +165,7 @@ def apply_curation_to_cache(ctx, label: str | None = None, *, note_change: bool 
         ctx.state.dataset.note_rows_changed()
 
 
-def _frame_of(ctx, label: str, *, held_only: bool) -> pd.DataFrame | None:
+def _curated_frame(ctx, label: str, *, held_only: bool) -> pd.DataFrame | None:
     """*label*'s frame: only if the row cache holds it when *held_only*, else read if need be."""
     if held_only:
         repo = getattr(ctx.state, "repo", None)

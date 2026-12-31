@@ -28,7 +28,10 @@ Data tab holds and nothing else:
   so in the form it is a row like any other — the label in the column — and
   its button is drawn as the design's list row (``widgets.list_row``): no
   button face, the value at the right in the secondary ink, then ›. The whole
-  row takes the press, label included. An item that is a plain widget holding
+  row takes the press, label included. Its value is drawn at the right edge, so
+  its name takes only its own width, up to the label column, and the value has
+  the rest; a value still too long is cut with an ellipsis, and then the
+  tooltip begins with it whole (:class:`_CutValue`). An item that is a plain widget holding
   nothing but such a button is that button's row (:class:`_HeldRow`): a page
   keeps one where the button moves between it and another place while the app
   runs, so the row is drawn as the button arrives and given back as it leaves.
@@ -290,6 +293,71 @@ class _PressThrough(QObject):
         return True
 
 
+class _NameWidth(QObject):
+    """Holds a list row's name to its own text's width, up to the label column, through every change of type."""
+
+    def __init__(self, cap: QLabel, column: int) -> None:
+        super().__init__(cap)
+        self._cap, self._column = cap, column
+        cap.installEventFilter(self)
+        self._fit()
+
+    def _fit(self) -> None:
+        from widgets.list_row import text_width
+
+        needed = text_width(self._cap.font(), self._cap.text())
+        width = min(self._column, needed)
+        # A name that fits is never wrapped: at its exact width a wrapping label broke "Color & split" in two.
+        if self._cap.wordWrap() != (needed > self._column):
+            self._cap.setWordWrap(needed > self._column)
+        if self._cap.maximumWidth() != width or self._cap.minimumWidth() != width:
+            self._cap.setFixedWidth(width)
+
+    def eventFilter(self, obj, ev) -> bool:  # Qt naming
+        if isinstance(ev, QEvent) and ev.type() in (QEvent.FontChange, QEvent.StyleChange, QEvent.Polish):
+            self._fit()
+        return False
+
+
+class _CutValue(QObject):
+    """While a list row is too narrow for its value, the tooltip begins with the button's whole text, ahead of what it
+    said before, and the button says the cut is on purpose (``elidesText``). :meth:`release` gives both back."""
+
+    def __init__(self, button: QAbstractButton) -> None:
+        super().__init__(button)
+        self._button = button
+        self._tip = self._shown = button.toolTip()          # the page's own tooltip, and the one set here
+        self._mark = button.property("elidesText")
+        button.installEventFilter(self)         # the row's first resize and paint make the first check
+
+    def eventFilter(self, obj, ev) -> bool:  # Qt naming
+        if not isinstance(ev, QEvent):
+            return False
+        if ev.type() == QEvent.ToolTipChange and obj.toolTip() != self._shown:
+            self._tip = obj.toolTip()                       # the page rewrote it
+            self._check()
+        elif ev.type() in (QEvent.Resize, QEvent.Paint, QEvent.FontChange, QEvent.StyleChange):
+            self._check()                                   # a paint follows a changed value and a ring of focus
+        return False
+
+    def _check(self) -> None:
+        from widgets.list_row import painter_of
+
+        button = self._button
+        cut = painter_of(button) is not None and painter_of(button).value_cut(button)
+        tip = "\n\n".join(t for t in (button.text(), self._tip) if t) if cut else self._tip
+        self._shown = tip
+        if button.toolTip() != tip:
+            button.setToolTip(tip)
+        button.setProperty("elidesText", True if cut else self._mark)
+
+    def release(self) -> None:
+        self._button.removeEventFilter(self)
+        self._button.setToolTip(self._tip)
+        self._button.setProperty("elidesText", self._mark)
+        self.deleteLater()
+
+
 class _HeldRow(QObject):
     """The row of an item that is a plain widget holding a panel row's button: the row reads as the button's row for
     as long as the button is in the item. The page may take the button out while the form stands (the Plotting pages'
@@ -329,6 +397,7 @@ class _HeldRow(QObject):
         title = self._form._label_from_button(button, self._undo)
         if title:
             cap = self._form._caption(title, self._row)
+            _NameWidth(cap, self._form._label_width)
             self._row.layout().insertWidget(0, cap, 0, Qt.AlignVCenter)
             self._undo.append(lambda c=cap: (c.hide(), c.deleteLater()))
         self._form._stretch(button, self._undo)
@@ -477,7 +546,10 @@ class BandForm:
         if isinstance(label, QLabel):       # the page's own caption, moved
             self._seat_caption(label, row, rl)
         elif label:
-            rl.addWidget(self._caption(label, row), 0, Qt.AlignVCenter)
+            cap = self._caption(label, row)
+            if isinstance(face, QAbstractButton) and face.property(PANEL_PROPERTY) == PANEL_ROW:
+                _NameWidth(cap, self._label_width)
+            rl.addWidget(cap, 0, Qt.AlignVCenter)
         self._stretch(item)
         if item.layout() is not None and not holds:      # a held button is dressed, and undressed, by ``_HeldRow``
             for child in item.findChildren(QWidget, options=Qt.FindDirectChildrenOnly):
@@ -636,6 +708,7 @@ class BandForm:
             item.setMinimumWidth(_ASKS_FOR_NONE)
             undo.append(lambda i=item, p=policy, w=least: (
                 undo_list_row(i), i.setSizePolicy(p), i.setMinimumWidth(w)))
+            undo.append(_CutValue(item).release)
             return title
         from widgets.summary_button import has_summary, summary_of
 

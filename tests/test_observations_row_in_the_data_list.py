@@ -21,7 +21,7 @@ from review.core import app_shell_view as shell  # noqa: E402
 from review.core import observation_band as ob  # noqa: E402
 from review.domain.observation import NANOWELLS  # noqa: E402
 from widgets.control_band import ControlBand  # noqa: E402
-from widgets.list_row import LIST_ROW_PROPERTY, painter_of  # noqa: E402
+from widgets.list_row import LIST_ROW_PROPERTY, painter_of, text_width  # noqa: E402
 
 
 @pytest.fixture
@@ -92,6 +92,8 @@ def _reads_as_a_row(ctx, form, value: str) -> None:
     assert not row.isHidden()
     assert _names(row) == ["Observations"]
     assert row.layout().itemAt(0).widget().text() == "Observations", "the name is not the row's left column"
+    name = row.layout().itemAt(0).widget()
+    assert name.maximumWidth() == min(110, text_width(name.font(), "Observations"))
     assert painter_of(button).parts(button) == ("", value)
     assert button.sizePolicy().horizontalPolicy() == QSizePolicy.Expanding
     assert button.accessibleName() == f"Observations: {value}"

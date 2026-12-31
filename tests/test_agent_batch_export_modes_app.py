@@ -29,6 +29,7 @@ from tests.test_agent_batch_export_app import BAR, LINE, _make, _refused, _table
 from tests.test_agent_draw_plot_app import GROUPS, _assert_same, _files, _give_doses, _leave_a_busy_view, _leave_settings_that_apply, _let_saves_run_out, _live
 from tests.test_agent_nanowells import CONTROL, COUNTS, DRUG
 from tests.test_nanowell_page import _write_nanowell_dataset
+from widgets.outcome import Outcome
 
 pytestmark = [pytest.mark.slow, pytest.mark.timeout(600)]
 
@@ -150,7 +151,7 @@ def test_saved_plots_get_every_figure_as_its_picture(gated, tmp_path, monkeypatc
     monkeypatch.setattr(BatchPage, "run", whole_run)
     # The second of two that cannot be kept takes the first with it.
     held = save_plot._save_figure
-    monkeypatch.setattr(save_plot, "_save_figure", lambda c, **k: "no room" if k["title"].startswith("alpha") else held(c, **k))
+    monkeypatch.setattr(save_plot, "_save_figure", lambda c, **k: Outcome(False, "no room") if k["title"].startswith("alpha") else held(c, **k))
     assert _make(ctx, tmp_path / "second", [LINE], saved_plots=True)["not_made"][0]["reason"].endswith("could not be saved: no room.")
     monkeypatch.setattr(save_plot, "_save_figure", held)
     assert _files(folder) == disk and len(store.records) == count + 14

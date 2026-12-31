@@ -292,9 +292,13 @@ def volume_plane_for(ctx, well: str, fov, tp, nucleus_id: int, *, cache: dict | 
     return None if site is None else site.plane
 
 
-def not_in_mask_sentence(nucleus_id, well: str, fov, tp) -> str:
+class NotInMaskText(str):
+    """:func:`not_in_mask_sentence`'s sentence: the type says the mask does not hold the cell, so no caller reads the words."""
+
+
+def not_in_mask_sentence(nucleus_id, well: str, fov, tp) -> NotInMaskText:
     """The one sentence for a cell the field's segmentation mask does not hold, said by every path that cannot find it."""
-    return f"Nucleus {nucleus_id} is not in the segmentation mask of {well}, field {fov}, timepoint {tp}."
+    return NotInMaskText(f"Nucleus {nucleus_id} is not in the segmentation mask of {well}, field {fov}, timepoint {tp}.")
 
 
 def _no_mask_sentence(well: str, fov, tp) -> str:

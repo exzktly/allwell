@@ -9,6 +9,7 @@ Covers the two load-bearing facts behind the PlotCard hover-copy overlay:
 """
 
 from __future__ import annotations
+from widgets.outcome import Outcome
 
 
 
@@ -125,7 +126,7 @@ def test_copy_figure_to_clipboard_status_on_fallback(monkeypatch):
     fig.add_subplot(1, 1, 1).plot([0, 1], [0, 1])
 
     status = fc.copy_figure_to_clipboard(fig)
-    assert status == fc.CopyResult(True, status.message)
+    assert status == Outcome(True, status.message)
     assert status.message.startswith("Copied")
     assert QApplication.clipboard().mimeData() is not None
 

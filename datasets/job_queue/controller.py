@@ -126,15 +126,14 @@ class QueueBridge(QObject):
     def _journal_restart(self) -> None:
         """Record, once, that the app stopped while recipe jobs were running.
 
-        ``JobQueue.from_json`` has just turned each such job *interrupted* (or
-        *cancelled*, for one started on its own page). The file still says
+        ``JobQueue.from_json`` has just turned each job the file stored as
+        *running* into *interrupted* (or *cancelled*, for one started on its
+        own page), and named them in ``interrupted_by_restart``. The file still says
         *running* until it is saved, so it is saved here: otherwise every
         launch until the queue next changed would journal the same restart.
         """
-        restarted = [j for j in self._queue.jobs
-                     if j.state in (JobState.INTERRUPTED, JobState.CANCELLED)
-                     and j.message.startswith("interrupted by an app restart")]
-        if not self._queue.repair_notes or not restarted:
+        restarted = [j for j in self._queue.jobs if j.id in self._queue.interrupted_by_restart]
+        if not restarted:
             return
         for job in restarted:
             self._journal(job, "interrupted", message=job.message)

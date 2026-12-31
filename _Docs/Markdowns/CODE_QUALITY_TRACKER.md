@@ -436,7 +436,7 @@ lane, 293 in the nanowell lane, and the nanowell features lane passed; no test f
 | Batch | Branch and head | Rows accepted by review | Rows not yet accepted | Whole selection on the head |
 |---|---|---|---|---|
 | `a-report` | `claude/quality-a-report` `ea29c037a`, on top of `a30` | A32 (first review) | A33: rejected once, for an edit that is lost at a channel switch when the file cannot be written; the fix round waits for a builder's slot | to be run on the accepted head |
-| `c9` | `claude/quality-c9` `5951ca10a`, on top of `a29` | none yet | C9 built and in its first review | none |
+| `c9` | `claude/quality-c9` `603184a87`, on top of `a29` | C9, on its first review | none | to be run once `b1b` has merged |
 | `b1b` | `claude/quality-b1b` `49beccb0b`, on top of the integration branch | B1b (PARTIAL: 202 calls converted), accepted on its first review at `f12cc46a6`; four stale comments and two test stand-ins corrected after it | none | going on at `49beccb0b` |
 | `c4` | `claude/quality-c4`, on top of `b1b` | none yet | being built | none |
 
@@ -1430,6 +1430,13 @@ comment that says the check is always true.
 Keep the lazily built tab bodies' checks (`hasattr(app, "_heatmap_canvas")` and the like): a tab body that has not
 been built yet is a real absence, and `CLAUDE.md` §5 asks for that guard. Work one package per commit, as B1a to B1c do.
 
+**Also, from the C9 review:** `getattr(self, …)` reads in `analyze/` whose attribute a real `AnalyzeTab` always has:
+`_running` (`run_problems.py`), `_run_log`, `_raw_log_forced` and `_raw_log_cb` (`log_pane.py`), `_preflight_dismissed`,
+`_preflight_suppressed`, `_preflight_z_painted` and `_preflight_banner` (`preflight.py`), `_last_seg_method`
+(`seg_params.py`), `_local_tracking_problem` (`sample_strip.py`), `_form_defaults` (`section_summaries.py`), and most
+widget reads in `job_edit.py`. Check each name against `WindowlessForm` as well: it shares several of these mixins
+and has fewer attributes. Declare the state on its host, then read it plainly.
+
 **Done when** every remaining `hasattr` guards a lazily built widget, a third-party object or an optional protocol
 method, and `hasattr_calls` is under 130.
 
@@ -2011,6 +2018,8 @@ point the test at the real name and delete the alias.
    `scan_cells` in `pipeline/nanowell_pattern_record.py` and then `place_from_record`.
 5. The Custom tile of `ColorSwatchRow` (`allow_custom`, `_on_picker_live`, `_on_picker_committed`), which only the
    file's own demonstration switches on.
+6. `scratch_user_set` (`analyze/domain/form_shared.py`), written in `advanced_section.py`, `job_edit.py` and `pinfo.py`
+   and read only by two test files.
 
 **Also.** `tests/test_nanowell_rare_*`: the page's own panel draws the grey control band (gid `rare-exceed-band`) and
 no test asserts it; add the assertion.

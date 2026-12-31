@@ -580,15 +580,13 @@ CLEAR_SELECTION_TEXT = "Clear selection"
 def _detail_tab(ctx, detail: QWidget, card, gate_page: QWidget):
     """``show_detail(on)``: the site detail as the inspector's Detail tab while a nanowell is selected.
 
-    A nanowell **just picked** opens the inspector on the tab. A redraw of the one already picked — a setting
-    changed, its crops arriving — updates the detail in place and never re-opens an inspector the user closed: the
-    detail is redrawn on every redraw of the page, and one that re-opened itself each time could not be closed at
-    all. With no nanowell selected the tab shows the window the Subset holds, when it holds one (*gate_page*,
+    A nanowell **just asked for** (``state.site_asked``: a click, *Go to*, Scatter's link) opens the inspector on the tab,
+    once. A redraw of the one already picked — a setting changed, its crops arriving, its well selected again, the page
+    shown with the selection the dataset was left with — updates the detail in place and never re-opens an inspector the
+    user closed: the detail is redrawn on every redraw of the page. With no nanowell selected the tab shows the window the Subset holds, when it holds one (*gate_page*,
     ``gate_view``), without opening the inspector; else it is emptied. Registers ``_nw_reveal_gate``, which shows
     that page and opens the inspector on it — *Use as subset* calls it."""
     from review.core import inspector_service
-
-    opened_for: list = [None]
 
     def show_gate(reveal: bool) -> bool:
         refresh = ctx.widgets.get_or_none("_nw_gate_refresh")
@@ -599,17 +597,15 @@ def _detail_tab(ctx, detail: QWidget, card, gate_page: QWidget):
 
     def show_detail(on: bool) -> None:
         st = ctx.state.feature_slice("nanowell")
-        picked = tuple(tuple(site) for site in (st.selected_sites or [])) if on else None
-        if picked is None:
-            opened_for[0] = None
-            if show_gate(reveal=False):
-                return
-            # Only this page's detail is emptied: another page's Detail tab is not this page's to clear (#1385 review row A3).
-            if inspector_service.inspector(ctx).tabWidget("detail") in (detail, gate_page):
-                inspector_service.clear_detail(ctx)
+        if not on:
+            # Forgotten by widget, so another page's Detail tab is not cleared (#1385 review row A3), and so this page,
+            # off screen, does not get a dropped pick back.
+            if not show_gate(reveal=False):
+                inspector_service.forget_detail(ctx, gate_page)
+            inspector_service.forget_detail(ctx, detail)
             return
-        fresh = picked != opened_for[0]
-        opened_for[0] = picked
+        asked, st.site_asked = st.site_asked, None
+        fresh = asked is not None and asked in {tuple(site) for site in st.selected_sites}
         row_refresh = ctx.widgets.get_or_none("_nw_gate_row_refresh")
         if callable(row_refresh):
             row_refresh()

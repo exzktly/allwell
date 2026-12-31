@@ -91,6 +91,55 @@ def test_at_a_desk_the_detail_is_the_inspector_s_tab_beside_the_whole_page(qtbot
     assert _window_rect(strip).bottom() <= i.bottom() and strip.height() > 40, "the crop strip is under the fold"
 
 
+@pytest.mark.parametrize("gate", [False, True], ids=["nothing", "window in the subset"])
+def test_a_nanowell_deselected_while_its_page_is_off_screen_is_not_given_back(qtbot, page, monkeypatch, gate):
+    from review.core import inspector_service as svc
+
+    st = _loaded(qtbot, page)
+    _click_dot(qtbot, page, ("A01", 1, 0))
+    detail = page.widgets.get("_nw_detail_pane")
+    insp = svc.inspector(page)
+    real = svc.current_leaf(page)
+    leaf = {"name": real}
+    monkeypatch.setattr(svc, "current_leaf", lambda _ctx: leaf["name"])
+    svc.sync(page)
+    assert insp.tabWidget("detail") is detail
+    leaf["name"] = "Bar Plots"
+    svc.sync(page)
+    if gate:
+        page.widgets.register("_nw_gate_refresh", lambda: True)     # the Subset holds a window condition
+    page.widgets.get("_nw_card").hide()                              # the page is off screen
+    st.selected_sites = []
+    page.widgets.get("_nw_show_detail")(False)
+    leaf["name"] = real
+    svc.sync(page)
+    assert insp.tabWidget("detail") is None
+
+
+def test_a_window_removed_from_the_subset_while_the_page_is_off_screen_is_not_given_back(qtbot, page, monkeypatch):
+    from review.core import inspector_service as svc
+
+    _loaded(qtbot, page)
+    held = [True]
+    page.widgets.register("_nw_gate_refresh", lambda: held[0])          # the Subset holds a window condition
+    real = svc.current_leaf(page)
+    leaf = {"name": real}
+    monkeypatch.setattr(svc, "current_leaf", lambda _ctx: leaf["name"])
+    svc.open_tab(page, "data")
+    page.widgets.get("_nw_show_detail")(False)
+    insp = svc.inspector(page)
+    gate_page = page.widgets.get("_nw_gate_page")
+    assert insp.tabWidget("detail") is gate_page
+    leaf["name"] = "Bar Plots"
+    svc.sync(page)
+    page.widgets.get("_nw_card").hide()                                  # the page is off screen
+    held[0] = False
+    page.widgets.get("_nw_show_detail")(False)
+    leaf["name"] = real
+    svc.sync(page)
+    assert insp.tabWidget("detail") is None
+
+
 def test_picking_another_nanowell_updates_the_same_detail_in_place(qtbot, page):
     from review.core import inspector_service as svc
 
@@ -128,6 +177,63 @@ def test_a_redraw_never_reopens_a_detail_the_user_closed_but_a_new_pick_does(qtb
     assert svc.inspector(page).tabWidget("detail") is page.widgets.get("_nw_detail_pane")
     _click_dot(qtbot, page, ("B01", 0, 0))
     assert svc.is_open(page) and svc.inspector(page).currentTab() == "detail"
+
+
+def test_a_nanowell_the_page_comes_back_to_opens_nothing(qtbot, page):
+    """Its well selected again, or a selection the dataset was left with: the detail is on the tab, the inspector closed."""
+    from review.core import inspector_service as svc
+    from review.features.nanowell import controller as nwc
+
+    st = _loaded(qtbot, page)
+    _click_dot(qtbot, page, ("A01", 1, 0))
+    detail, insp = page.widgets.get("_nw_detail_pane"), svc.inspector(page)
+    svc.close(page)
+    for wells in ({"B01"}, {"A01", "B01"}):
+        page.state.selection.selected_wells = set(wells)
+        nwc.nw_on_selection_changed(page)
+        qtbot.waitUntil(lambda: not st.computing, timeout=20000)
+        nwc.redraw(page)
+        assert not svc.is_open(page), wells
+    page.widgets.get("_nw_show_detail")(False)                      # as when its series is not read yet
+    page.widgets.get("_nw_show_detail")(True)
+    assert not svc.is_open(page) and insp.tabWidget("detail") is detail
+    st.selected_sites, st.site_asked = [["B01", 0, 0]], ("A01", 1, 0)    # restored, not the one asked for
+    nwc.redraw(page)
+    assert not svc.is_open(page) and insp.tabWidget("detail") is detail
+
+
+@pytest.mark.parametrize("how", ["go to", "scatter's link"])
+def test_a_nanowell_asked_for_by_name_opens_its_detail_once(qtbot, page, monkeypatch, how):
+    from types import SimpleNamespace
+
+    from review.core import inspector_service as svc
+    from review.features.nanowell import _goto_controller, _plot_links
+    from review.features.nanowell import controller as nwc
+
+    st = _loaded(qtbot, page)
+    svc.host(page)
+    svc.close(page)
+    if how == "go to":
+        monkeypatch.setattr(_goto_controller.gtc, "resolve", lambda *_a: SimpleNamespace(
+            well="A01", address="1,0", site=("A01", 1, 0)))
+        _goto_controller.go_to_nanowell(page, "1,0")
+    else:
+        page.window._notebook = SimpleNamespace(setCurrentByName=lambda _name: True)
+        assert _plot_links.show_nanowell(page, "A01", 1, 0)
+    assert st.selected_sites == [["A01", 1, 0]] and svc.is_open(page)
+    assert svc.inspector(page).currentTab() == "detail" and st.site_asked is None
+    svc.close(page)
+    nwc.redraw(page)
+    assert not svc.is_open(page)
+
+
+def test_another_dataset_forgets_the_nanowell_asked_for(qtbot, page):
+    from review.features.nanowell import controller as nwc
+
+    st = _loaded(qtbot, page)
+    st.site_asked = ("A01", 1, 0)
+    nwc.nw_on_dataset_loaded(page)
+    assert st.site_asked is None
 
 
 def test_the_heading_names_one_nanowell(qtbot, page):

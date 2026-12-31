@@ -55,7 +55,7 @@ def go_to_nanowell(ctx, text: str) -> None:
     st.identity_zoom, st.identity_zoom_for = {}, None
     measured = len(site_series(st.metrics, *target.site)) > 0
     if measured:
-        st.selected_sites = [list(target.site)]
+        st.selected_sites, st.site_asked = [list(target.site)], tuple(target.site)
         nwc.show_selected_in_popout(ctx)
         st.array_goto = target.site if st.view == "array" else None
         ctx.notify.set_status(f"Nanowell {target.address} in {target.well}: its plots and crops are in the site "

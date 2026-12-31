@@ -559,9 +559,15 @@ def _landed(ctx) -> None:
     _refocus(ctx)
     tr_redraw(ctx)
     st = _state(ctx)
-    viewer = _viewer(ctx)
-    if st is not None and st.focus is not None and (viewer is None or viewer.focused_track() != st.focus):
-        show_viewer(ctx)          # a focus set before its well was collected (a Show track from another page)
+    if st is None:
+        return
+    from review.core import inspector_service
+
+    owed, st.reveal_owed = st.reveal_owed, False
+    if owed and inspector_service.serves(ctx, ctx.widgets.get_or_none("_tr_page")):
+        show_viewer(ctx, picked=True)          # a Show track from another page, whose well has now been read
+    else:
+        _catch_up_viewer(ctx, st)
 
 
 def tr_recompute(ctx, *, activating: bool = False) -> None:
@@ -620,11 +626,32 @@ def tr_on_activate(ctx) -> None:
     st = _state(ctx)
     if st is None or not _page_built(ctx):
         return
+    wells = set(collect.page_wells(ctx))
+    if st.focus is not None and st.data and st.focus[0] in st.data and st.focus[0] not in wells:
+        _drop_focus(ctx)                          # its well was deselected while the page was off screen
     _call(ctx, "_tr_refresh_controls")
-    if st.data is None or set(st.data) != set(collect.page_wells(ctx)):
+    if st.data is None or set(st.data) != wells:
         tr_recompute(ctx, activating=True)
     else:
         tr_redraw(ctx)
+    _catch_up_viewer(ctx, st)
+
+
+def _focus_read(st) -> bool:
+    """Whether the focused track's well is among the wells the last collection read."""
+    return st.focus is not None and bool(st.data) and st.focus[0] in st.data
+
+
+def _catch_up_viewer(ctx, st) -> None:
+    """Show the viewer on the focus when it was moved without it (the page off screen, a well not yet collected), when its
+    well is no longer read, or when the page has nothing to get back. Not a pick: nothing is opened or brought forward."""
+    from review.core import inspector_service
+
+    viewer = _viewer(ctx)
+    if (viewer is None or viewer.focused_track() != st.focus or viewer.current_timepoint() != st.frame
+            or not _focus_read(st)
+            or inspector_service.pick_beside(ctx, ctx.widgets.get_or_none("_tr_page")) is None):
+        show_viewer(ctx)
 
 
 def tr_on_dataset_loaded(ctx) -> None:
@@ -748,18 +775,18 @@ def _drop_focus(ctx) -> None:
     from review.core import inspector_service
 
     viewer.clear()
-    if ctx.widgets.has(inspector_service.KEY) and inspector_service.inspector(ctx).tabWidget("detail") is viewer:
-        inspector_service.clear_detail(ctx)
+    inspector_service.forget_detail(ctx, viewer)
 
 
-def set_focus(ctx, well: str, track_id: int, *, timepoint: str | None = None) -> None:
+def set_focus(ctx, well: str, track_id: int, *, timepoint: str | None = None, picked: bool = True) -> None:
     """Focus the track *track_id* of *well*: ``state.focus`` and ``state.frame`` (the given timepoint, else the track's
     first), then a redraw of the open view, which draws the track last.
 
     The focused track's cell at that frame becomes the app-wide focused cell (``review.core.cell_focus``), so the
     Segmentation page and every other surface that rings a focused cell follow it (:func:`_write_app_focus`). The track
-    viewer is shown on the track at that timepoint; the inspector is revealed only when the focused track changed, so a
-    redraw never re-opens an inspector the user closed, and never on Cells, where the field shows the cell already.
+    viewer is shown on the track at that timepoint, and when the user picked it (*picked*; false for a focus that
+    followed the app's) the inspector is revealed on it, also for the track already focused: now, or when its well
+    lands if it has not been read. Never on Cells, where the field shows the cell already.
     Selecting the Table's row belongs to row J8.
     """
     st = _state(ctx)
@@ -769,8 +796,9 @@ def set_focus(ctx, well: str, track_id: int, *, timepoint: str | None = None) ->
     st.lineage = None                          # the last action wins: the Lineage view goes to this track's family
     st.restored = False
     st.frame = timepoint if timepoint is not None else _first_timepoint(st, well, int(track_id))
+    st.reveal_owed = picked and not _focus_read(st)
     tr_redraw(ctx)
-    show_viewer(ctx)
+    show_viewer(ctx, picked=picked)
     _write_app_focus(ctx)
 
 
@@ -816,7 +844,7 @@ def on_app_focus(ctx, cell) -> None:
     if st.focus == (cell.well, track) and st.frame == timepoint:
         return
     if _page_built(ctx) and _page_visible(ctx):
-        set_focus(ctx, cell.well, track, timepoint=timepoint)
+        set_focus(ctx, cell.well, track, timepoint=timepoint, picked=False)
         return
     st.focus, st.frame, st.restored, st.lineage = (cell.well, track), timepoint, False, None
 
@@ -921,13 +949,13 @@ def export_track_table(ctx) -> None:
 # --- The track viewer and the refresh after an edit ------------------------------------------------------------
 
 
-def show_viewer(ctx) -> None:
+def show_viewer(ctx, *, picked: bool = False) -> None:
     """Show the track viewer on the focused track at ``state.frame``, in the inspector's Detail tab.
 
     The viewer is made on first use and registered as ``_tr_viewer`` (and its empty edit row as
-    ``_tr_viewer_edit_row``). The inspector is revealed only when the focused track changed since the viewer last showed
-    it, the rule of ``review.features.nanowell.tab_view._detail_tab``: a redraw must not re-open an inspector the user
-    closed. A viewer popped out into its own window is not taken back into the tab.
+    ``_tr_viewer_edit_row``). The inspector is revealed only when the user *picked* the track. A viewer popped out
+    into its own window is not taken back into the tab. A focus in a well the page has not read shows no viewer: the Detail
+    tab gives it up, and unless a collection is on its way it is emptied.
     """
     st = _state(ctx)
     if st is None or st.focus is None:
@@ -947,18 +975,20 @@ def show_viewer(ctx) -> None:
         if add_entry is not None:
             add_entry(viewer)                               # the editor's entry fills the viewer's action row (tab_view)
     well, track_id = st.focus
-    changed = viewer.focused_track() != st.focus
-    viewer.set_track(well, track_id, st.frame)
-    if viewer.focused_track() is None:
-        return                                       # the track is not in the collected data: nothing to show
+    if _focus_read(st):
+        viewer.set_track(well, track_id, st.frame)
+    elif st.bridge is None:
+        viewer.clear()
+    if not _focus_read(st) or viewer.focused_track() is None:
+        inspector_service.forget_detail(ctx, viewer)  # the track is not in the collected data: nothing to show
+        return
     if viewer.popped_out():
         return
     # On Cells the field itself shows the followed cell, so the viewer follows in the Detail tab without taking the
     # inspector from the page's controls (the Channel the field is drawn in) at every click.
     on_cells = st.view == "cells"
-    anchor = ctx.widgets.get_or_none("_tr_cells_host" if on_cells else "_tr_card")
-    inspector_service.show_detail(ctx, viewer, "Track", anchor=anchor,
-                                  reveal=changed and not on_cells)  # not ``fill``: the viewer has a height of its own
+    inspector_service.show_detail(ctx, viewer, "Track", anchor=ctx.widgets.get_or_none("_tr_page"),
+                                  reveal=picked and not on_cells)  # not ``fill``: the viewer has a height of its own
 
 
 def _open_relative(ctx, track_id: int, timepoint: str) -> None:

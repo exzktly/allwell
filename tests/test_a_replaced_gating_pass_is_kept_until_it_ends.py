@@ -56,6 +56,9 @@ _START = """
 _END = """
     assert ctx.runtime.cell_gating.worker.cancelled is False
     assert len(worker_bridge._running_threads) == 2, "the replaced pass is still inside its well"
+    waited = time.monotonic() + 1
+    until(lambda: time.monotonic() > waited)
+    assert held.calls == 1, "the new pass wrote a well before the replaced one had written the well it is in"
     held.go()
     until(lambda: said[-1] == "Cell gating applied.")
     until(lambda: not worker_bridge._running_threads)

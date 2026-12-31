@@ -764,6 +764,16 @@ def test_a_legacy_sidecar_is_not_absorbed_into_a_document_that_was_not_read(shel
     assert (root / _DOC).read_bytes() == doc and (root / "ratios.json").exists()
 
 
+def test_a_legacy_sidecar_does_not_replace_the_section_a_document_has(shell, tmp_path):
+    ctx, _window, _said = shell
+    root = build_mini_dataset(tmp_path / "mini")
+    _write(root, {_DOC: {"ratios": []}, "ratios.json": _ONE_RATIO})
+
+    load_controller.load_directory(ctx, root)
+
+    assert ctx.state.channel.ratio_metrics == [] and (root / "ratios.json").exists()
+
+
 def test_a_legacy_sidecar_with_a_byte_order_mark_is_absorbed(shell, tmp_path):
     ctx, _window, said = shell
     root = build_mini_dataset(tmp_path / "mini")
@@ -991,6 +1001,20 @@ def test_a_long_report_is_cut_to_six_items_on_screen(shell, tmp_path, caplog):
     cut = f"Loaded with 10 item(s) missing: {'; '.join(names[:6])}… — see the log."
     assert (said[-1], [t[0] for t in toasts]) == (cut, [cut]), said[-1]
     assert _logged(caplog) == [f"Loaded with 10 item(s) missing: {'; '.join([*names, 'saved cells'])}."]
+
+
+def test_seven_short_items_are_whole_on_the_status_line_and_cut_in_the_toast(shell, tmp_path):
+    ctx, window, said = shell
+    toasts = _toasts(window)
+    root = build_mini_dataset(tmp_path / "mini")
+    seven = list(_SECTIONS.items())[:7]
+    _write(root, {_DOC: {section: wrong for section, (wrong, _right, _name) in seven}})
+
+    load_controller.load_directory(ctx, root)
+
+    names = [name for _section, (_wrong, _right, name) in seven]
+    assert said[-1] == f"Loaded with 7 item(s) missing: {'; '.join(names)}", said[-1]
+    assert [t[0] for t in toasts] == [f"Loaded with 7 item(s) missing: {'; '.join(names[:6])}… — see the log."]
 
 
 @pytest.mark.parametrize("over", [False, True])

@@ -180,6 +180,32 @@ def test_a_missing_nuclear_field_is_not_reported_for_a_frame_segmentation_does_n
     assert correction_shortfall.recording(run)[1] == {"uncorrected": {"flatfield": ["DAPI"]}}
 
 
+def test_only_the_channel_segmentation_reads_is_recorded_as_its_input():
+    """GFP and RFP both lack a field; segmentation reads GFP, and RFP's frame is read by nothing."""
+    def run():
+        image = _frame(14, 500)
+        pm._correct_image_group(
+            _frame(6, 800), [image, image.copy()], nuclear_path=_path(), nuclear_token="DAPI",
+            fluor_tokens=["GFP", "RFP"], tophat_nir=True, tophat_radius_nir=20, tophat_fluor=[True, True],
+            tophat_radius_fluor=[30, 30], fft_small_nir=0, fft_small_fluor=None, flatfield_mode="empty_well",
+            flatfield_models={"dapi": _FLATFIELDS["dapi"]}, background_method="empty_well",
+            background_models=_BACKGROUNDS, smfish_tokens=[], mesh_ratio=3.0, mesh_sigma=3.0, schema=_SCHEMA, sep="_",
+            segmented_tokens=frozenset({"gfp"}))
+        return [], {}
+
+    assert correction_shortfall.recording(run)[1]["uncorrected"]["segmentation_input"] == ["GFP"]
+
+
+def test_outside_combined_mode_a_missing_field_is_only_reported_as_not_corrected():
+    """There the frame segmentation reads is the one saved, so the channel's own sentence covers it."""
+    def run():
+        _correct(_frame(6, 800), _frame(14, 500), background_method="none", flatfields={"dapi": _FLATFIELDS["dapi"]},
+                 segmented_tokens=frozenset({"gfp"}))
+        return [], {}
+
+    assert correction_shortfall.recording(run)[1] == {"uncorrected": {"flatfield": ["GFP"]}}
+
+
 def test_the_phase_channel_is_neither_flat_fielded_nor_recorded():
     gfp = _frame(14, 500)
     frames = []
@@ -302,6 +328,7 @@ def test_the_command_line_leaves_the_claim_out_while_older_wells_remain(tmp_path
     assert run() is None                        # the finished wells are skipped
     assert run("--only_wells", "A01", "--force") is None
     assert run("--incremental") is None
+    assert run("--incremental", "--force") is None         # --incremental still keeps the rows already measured
     assert run("--force") is True
     assert run("--force", background="none") is None       # only a combined run states it
 

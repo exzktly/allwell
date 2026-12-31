@@ -94,6 +94,9 @@ HEADING_PROPERTY = "bandHeading"
 #: Property a band's text field carries while it is moved into the form: its row's width is the form's to give, so
 #: whoever holds it to a least width of its own (``ui.controls.build._FitPlaceholder``) lets that go meanwhile.
 IN_FORM_PROPERTY = "inForm"
+#: Given to ``setMinimumWidth`` by a row that asks for no width. A statement to Qt, not a size: 0 means "not set", and
+#: the layout then uses the least width of the row's text.
+_ASKS_FOR_NONE = 1
 #: The band's tab group and what a page gives it. None is shown in the form: the
 #: form is a tab of the inspector, whose own tab row chooses the tab there, and
 #: the host that shows the form gives Share a permanent place of its own (the
@@ -554,7 +557,7 @@ class BandForm:
             make_list_row(item, caption=False, hairline=False)
             # The row cuts its own value short, so it asks for no width: a button's least width is its text's, and a
             # long value held the whole form wider than the inspector, with every row's › past its edge.
-            item.setMinimumWidth(1)
+            item.setMinimumWidth(_ASKS_FOR_NONE)
             self._undo.append(lambda i=item, p=policy, w=least: (
                 undo_list_row(i), i.setSizePolicy(p), i.setMinimumWidth(w)))
             return title

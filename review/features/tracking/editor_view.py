@@ -1419,10 +1419,11 @@ class TrackEditor(QWidget):
         pending = self._tools.pending_link()
         marks = {} if pending is None else strip_compute.pending_marks(
             pending.parent, pending.child, pending.former,
-            {side: pane.timepoint() if pane.mask() is not None else None for side, pane in self._panes.items()})
+            {side: pane.timepoint() if pane.mask() is not None else None for side, pane in self._panes.items()},
+            pending.divides)
         for side, pane in self._panes.items():
             pane.set_shown(found.labels(side), found.owners(side), goes if side == strip_compute.PREVIOUS else {},
-                           marks.get(side))
+                           marks.get(side), found.divided(side))
         if mask is not None and labels and np.isin(mask, labels).any():
             self._focus_ring.set_region(items.region_path(mask, labels), self._canvas.transform().m11())
         else:

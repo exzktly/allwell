@@ -23,6 +23,7 @@ import pandas as pd
 import pytest
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QLabel
 
 from domain.image_identity import normalize_fov
 from review.features.tracking import controller
@@ -273,6 +274,44 @@ def test_a_cell_the_editor_created_is_created_and_shows_the_area_it_was_measured
     assert (cell.label, cell.status) == (9, (ic.CREATED, ic.TRACK_EDITED))
     assert rig.inspector.value_text("Area (px)") == "32"
     assert [e.words for e in cell.edits] == ["Added cell 9."]
+
+
+def _link_names(rig) -> list[str]:
+    """The captions of the pane's *Links* section, top to bottom, as drawn."""
+    (links,) = [s for s in rig.inspector.sections() if s.titleText() == "Links"]
+    names = ("Previous frame", "Parent", "Earlier frame", "Next frame", "Daughters", "Later frame", "Track")
+    found = [lab for lab in links.body().findChildren(QLabel) if lab.text() in names]
+    return [lab.text() for lab in sorted(found, key=lambda lab: lab.mapTo(links.body(), lab.rect().topLeft()).y())]
+
+
+def test_the_links_are_named_again_when_a_division_is_cut_and_linked_back(rig):
+    rig.pick(3, 7)                                                    # 3 divides into 5 and 6 at the next frame
+    assert _link_names(rig) == ["Previous frame", "Daughters", "Track"]
+    rig.pick(6, 8)
+    assert _link_names(rig) == ["Parent", "Next frame", "Track"]
+    rig.tools.cancel()
+    rig.tool("Cut")
+    rig.cell(*CENTRE[5](8))                                           # 3 is left with one linked cell: no division
+    rig.qtbot.waitUntil(lambda: len(rig.track_ops()) == 1, timeout=10000)
+    rig.settle(8)
+    rig.qtbot.waitUntil(lambda: rig.editor.cell_states().get(5) == states.NO_PARENT, timeout=10000)
+    assert [c.label for c in rig.pick(3, 7).daughters] == [6]
+    assert _link_names(rig) == ["Previous frame", "Next frame", "Track"]
+    rig.pick(6, 8)
+    assert _link_names(rig) == ["Previous frame", "Next frame", "Track"]
+    rig.tools.cancel()
+    rig.goto(8)
+    if rig.tools.tool != "Link":                                      # the button is a toggle
+        rig.tool("Link")
+    rig.cell(*CENTRE[5](8))                                           # the child, then its parent a frame back
+    rig.goto(7)
+    rig.cell(*CENTRE[3](7))
+    rig.qtbot.waitUntil(lambda: len(rig.track_ops()) == 2, timeout=10000)
+    rig.settle(7)
+    assert len(rig.pick(3, 7).daughters) == 2
+    assert _link_names(rig) == ["Previous frame", "Daughters", "Track"]
+    rig.pick(6, 8)
+    assert _link_names(rig) == ["Parent", "Next frame", "Track"]
 
 
 # ── U30: the edits to a cell, and Undo ──────────────────────────────────────────────────────────────────────

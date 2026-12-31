@@ -5325,11 +5325,11 @@ edge to make it wider or narrower; the width is remembered. Its tabs are the sam
   with no display options of its own (Line Graphs, Response Curves) shows its
   figure's style alone.
 - **Detail** — the one thing you last picked: the cell behind a point on the
-  Scatter plot, for instance. Picking another updates it in place. On the Scatter
-  Plot a line above the cell reads *Only what you clicked. Changing the picture
-  here does not change the figure.* It is not shown on a phone, nor where what you
-  do in **Detail** can redraw the figure: on Tracking, on Nanowells and on the
-  card that **Inspect cell** opens. Each page keeps
+  Scatter plot, for instance. Picking another updates it in place. A line above
+  it reads *Only what you clicked.*, and for the cell behind a point on the Scatter
+  Plot goes on: *Changing the picture here does not change the figure.* The window
+  that Nanowells shows there while no nanowell is selected has no line, and a phone
+  shows none. Each page keeps
   its own: go to another page and back, or close the inspector and open it, and
   **Detail** holds it again. It holds only what the page marks: it shows no pick while
   the focused cell is another one than the Scatter Plot's, when the track followed

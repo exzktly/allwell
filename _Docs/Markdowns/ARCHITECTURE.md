@@ -681,12 +681,13 @@ A tab's first page may have a line above it, `Inspector.setTabNote(key, text)`: 
 `help` role at the top of the tab's slot, so it scrolls with the page, `contentHeight` counts it, and no pushed page
 carries it. It shows only while the tab has a widget. The words are the service's (`_settle_notes`, run on the
 inspector's `tabWidgetChanged`): `DATA_NOTE` on Data, and `DETAIL_NOTE` on Detail while something picked is on it
-(`picked_detail`, so never beside the hint below). Appearance has none, and in phone layout both are empty. The Detail
-line says the picture there leaves the figure as it is, so only the pages named in `_DETAIL_NOTE_PAGES` show it: the
-Scatter Plot, whose cell viewer's channel, source and brightness change the picture alone. Tracking's scrubber moves the
-Traces view's time cursor, and the Nanowells detail's **Cells** box and crop channel redraw the figure, so neither page
-has it. A widget that can change the figure from a named page sets the property `NO_DETAIL_NOTE`, as the Cell
-Inspector's card does (stepping along its track focuses another cell, which moves the Scatter Plot's ring).
+(`picked_detail`, so never beside the hint below). Appearance has none, and in phone layout both are empty. A Detail
+widget needs to declare nothing to get `DETAIL_NOTE`; its property `DETAIL_NOTE_PROPERTY` says where it differs. A
+page's name adds `FIGURE_UNCHANGED_NOTE` on that page: the Scatter viewer names the Scatter Plot, where its channel,
+source and brightness change the picture alone. `NO_LINE` takes the line off a widget that holds no one clicked thing,
+the Nanowells window page. The longer sentence would be false of the track viewer (its scrubber moves the Traces view's
+time cursor), a nanowell's detail (its **Cells** box and crop channel redraw the figure) and the Cell Inspector's card
+(stepping along its track focuses another cell, which moves the Scatter Plot's ring).
 
 The inspector has two hosts and features never ask which is in use
 (`review/core/inspector_service.py`, the only thing a feature calls: `push`,

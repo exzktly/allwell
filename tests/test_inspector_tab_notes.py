@@ -18,6 +18,7 @@ from tests.test_cell_inspector_app import _open, world  # noqa: E402,F401
 from widgets.inspector import Inspector  # noqa: E402
 
 DATA = "What this page shows, and what changes its numbers."
+SHORT = "Only what you clicked."
 DETAIL = "Only what you clicked. Changing the picture here does not change the figure."
 
 
@@ -151,30 +152,31 @@ def test_the_detail_line_comes_with_a_real_pick_and_goes_with_it(desk):
     assert desk.insp.tabWidget("detail").text() == "Click a point."
     assert _shown(desk.insp, "detail") == ""                   # the hint is not something clicked
     svc.show_detail(desk.ctx, desk.thing, "Thing")
-    assert _shown(desk.insp, "detail") == DETAIL
+    assert _shown(desk.insp, "detail") == SHORT                # a widget that declares nothing
     svc.clear_detail(desk.ctx)
     assert _shown(desk.insp, "detail") == ""
     svc.show_detail(desk.ctx, desk.thing, "Thing")
     desk.visit("Bar Plots")
     assert _shown(desk.insp, "detail") == "" and _shown(desk.insp, "data") == DATA
     desk.visit("Scatter Plot")
-    assert desk.insp.tabWidget("detail") is desk.thing and _shown(desk.insp, "detail") == DETAIL
+    assert desk.insp.tabWidget("detail") is desk.thing and _shown(desk.insp, "detail") == SHORT
 
 
-@pytest.mark.parametrize("leaf", ["Tracking", "Nanowells", "Segmentation"])
-def test_a_page_whose_detail_can_change_its_figure_says_nothing_there(desk, leaf):
-    desk.visit(leaf)
+def test_the_longer_line_is_said_on_the_page_the_widget_names_and_nowhere_else(desk):
+    desk.thing.setProperty("detailNote", "Scatter Plot")
     svc.show_detail(desk.ctx, desk.thing, "Thing")
-    assert desk.insp.tabWidget("detail") is desk.thing
-    assert _shown(desk.insp, "detail") == "" and _shown(desk.insp, "data") == DATA
+    assert _shown(desk.insp, "detail") == DETAIL
+    desk.visit("Segmentation")
+    svc.show_detail(desk.ctx, desk.thing, "Thing")             # the same widget, picked on another page
+    assert _shown(desk.insp, "detail") == SHORT
 
 
-def test_a_detail_widget_that_can_change_the_figure_takes_the_line_off(desk):
-    desk.thing.setProperty("noDetailNote", True)
+def test_a_widget_that_is_no_one_thing_has_no_line(desk):
+    desk.thing.setProperty("detailNote", "none")
     svc.show_detail(desk.ctx, desk.thing, "Thing")
     assert _shown(desk.insp, "detail") == ""
     svc.show_detail(desk.ctx, desk.other, "Other")
-    assert _shown(desk.insp, "detail") == DETAIL
+    assert _shown(desk.insp, "detail") == SHORT
 
 
 def test_neither_line_is_on_a_phone_s_sheet_and_both_come_back_at_the_desk(desk):
@@ -201,7 +203,7 @@ def test_neither_line_is_on_a_phone_s_sheet_and_both_come_back_at_the_desk(desk)
         finally:
             phone_layout.set_on(False)
         svc.sync(desk.ctx)
-        assert _shown(desk.insp, "data") == DATA and _shown(desk.insp, "detail") == DETAIL
+        assert _shown(desk.insp, "data") == DATA and _shown(desk.insp, "detail") == SHORT
 
 
 # ── the real pages ────────────────────────────────────────────────────────────
@@ -239,13 +241,37 @@ def test_the_scatter_plot_s_cell_carries_the_line_wrapped_in_the_narrowest_inspe
     assert note.height() > 1.5 * note.fontMetrics().height()                  # wrapped onto more than one line
 
 
-def test_the_cell_inspector_s_card_takes_the_line_off_and_back_puts_it_on_again(world, monkeypatch):  # noqa: F811
+def test_scatter_s_viewer_the_3d_card_and_back_each_say_their_own_line(world, monkeypatch):  # noqa: F811
+    from review.features.scatter.cell_viewer_view import ScatterCellViewer
+
     monkeypatch.setattr(svc, "current_leaf", lambda _ctx: "Scatter Plot")
-    popup = QLabel("scatter popup", world.window)
-    svc.show_detail(world.ctx, popup, "Cell")
+    viewer = ScatterCellViewer(world.window, world.ctx)
+    svc.show_detail(world.ctx, viewer, "Cell")
     insp = svc.inspector(world.ctx)
     assert _shown(insp, "detail") == DETAIL
     card = _open(world)
-    assert insp.tabWidget("detail") is card and _shown(insp, "detail") == ""
+    assert insp.tabWidget("detail") is card and _shown(insp, "detail") == SHORT
     card.back_btn.click()
-    assert insp.tabWidget("detail") is popup and _shown(insp, "detail") == DETAIL
+    assert insp.tabWidget("detail") is viewer and _shown(insp, "detail") == DETAIL
+
+
+def test_the_track_viewer_says_only_what_was_clicked(qtbot, tmp_path, monkeypatch):
+    from tests.test_tracking_viewer import _focus
+    from tests.test_tracking_viewer import _open as open_tracking
+
+    monkeypatch.setattr(svc, "current_leaf", lambda _ctx: "Tracking")
+    ctx = open_tracking(qtbot, tmp_path)[0]
+    viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
+    svc.show_detail(ctx, viewer, "Track")
+    insp = svc.inspector(ctx)
+    assert insp.tabWidget("detail") is viewer and _shown(insp, "detail") == SHORT
+
+
+def test_a_nanowell_s_detail_has_the_short_line_and_the_window_page_none(qtbot, monkeypatch, tmp_path):
+    monkeypatch.setattr(svc, "current_leaf", lambda _ctx: "Nanowells")
+    ctx = build_page(qtbot, "Nanowells")[0]
+    insp = svc.inspector(ctx)
+    svc.show_detail(ctx, ctx.widgets.get("_nw_detail_pane"), "Selected nanowell", fill=True)
+    assert _shown(insp, "detail") == SHORT
+    svc.show_detail(ctx, ctx.widgets.get("_nw_gate_page"), "Window")
+    assert insp.tabWidget("detail") is ctx.widgets.get("_nw_gate_page") and _shown(insp, "detail") == ""

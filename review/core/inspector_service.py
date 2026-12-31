@@ -86,12 +86,13 @@ TABS: tuple[tuple[str, str], ...] = (
 
 #: What the Data tab's first page, and the Detail tab's with something picked, say above what they hold (at a desk only).
 DATA_NOTE = "What this page shows, and what changes its numbers."
-DETAIL_NOTE = "Only what you clicked. Changing the picture here does not change the figure."
-#: The pages whose Detail leaves the figure as it is, so that :data:`DETAIL_NOTE` is true there. Tracking's scrubber
-#: moves the figure's time cursor, and the Nanowells detail's crop controls redraw the figure.
-_DETAIL_NOTE_PAGES = ("Scatter Plot",)
-#: A Detail widget of one of those pages sets this property when it can change the figure after all.
-NO_DETAIL_NOTE = "noDetailNote"
+DETAIL_NOTE = "Only what you clicked."
+#: Said after :data:`DETAIL_NOTE` where no control of the picture changes the figure.
+FIGURE_UNCHANGED_NOTE = "Changing the picture here does not change the figure."
+#: A Detail widget's property for where its line differs from :data:`DETAIL_NOTE`: unset, it does not; :data:`NO_LINE`,
+#: it holds no one thing and has no line; a page's name, the picture there leaves the figure as it is.
+DETAIL_NOTE_PROPERTY = "detailNote"
+NO_LINE = "none"
 
 
 #: The settings key the desk column's width is remembered under.
@@ -377,8 +378,9 @@ def _settle_notes(h: InspectorHost) -> None:
     at_desk = not _on_phone(h)
     h.inspector.setTabNote("data", DATA_NOTE if at_desk else "")
     picked = picked_detail(h._ctx)
-    true_here = picked is not None and h.leaf in _DETAIL_NOTE_PAGES and not picked.property(NO_DETAIL_NOTE)
-    h.inspector.setTabNote("detail", DETAIL_NOTE if at_desk and true_here else "")
+    says = picked.property(DETAIL_NOTE_PROPERTY) if picked is not None else NO_LINE
+    line = DETAIL_NOTE if says != h.leaf else f"{DETAIL_NOTE} {FIGURE_UNCHANGED_NOTE}"
+    h.inspector.setTabNote("detail", line if at_desk and says != NO_LINE else "")
 
 
 def _settle_hint(ctx, h: InspectorHost) -> None:

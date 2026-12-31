@@ -201,7 +201,8 @@ def _aggpoint_to_linepoint(pt) -> LinePoint:
     frac_spread = float(pt[6]) if len(pt) > 6 else 0.0
     n_above_pf_mean = float(pt[7]) if len(pt) > 7 else 0.0
     n_above_pf_spread = float(pt[8]) if len(pt) > 8 else 0.0
-    n_above_spread = float(pt[9]) if len(pt) > 9 else 0.0
+    # ``fold_change.blank_point`` pads a single well's point, which has no events spread, with ``None`` here.
+    n_above_spread = float(pt[9]) if (len(pt) > 9 and pt[9] is not None) else 0.0
     n_above_total = int(pt[10]) if (len(pt) > 10 and pt[10] is not None) else None
     return LinePoint(
         t=t, mean=mean, spread=spread, frac=frac,

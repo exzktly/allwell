@@ -711,6 +711,16 @@ def test_a_legacy_sidecar_left_unread_is_named_on_every_load(shell, tmp_path, na
     assert (root / _DOC).exists() and (root / name).read_text() == "{"
 
 
+def test_an_old_sidecar_beside_a_document_that_has_its_section_is_not_missing(shell, tmp_path):
+    ctx, _window, said = shell
+    root = build_mini_dataset(tmp_path / "mini")
+    _write(root, {_DOC: {"ratios": []}, "ratios.json": "{"})
+
+    load_controller.load_directory(ctx, root)
+
+    assert said[-1] == f"Loaded 4 well(s) — {root}", said[-1]
+
+
 _UNREAD_RUN = ("everything in pipeline_info.json (the run's record, gates, ON cutoffs, the fields of view in use, sample "
                "definitions and sample variables), which could not be read and is left untouched, so changes to these "
                "made now will not be saved")
@@ -755,7 +765,7 @@ def test_a_dataset_with_no_run_record_is_not_missing_one(shell, tmp_path):
 
 
 @pytest.mark.parametrize("wrong", [5, "gfp", {"a": 1}, [5]], ids=repr)
-def test_a_run_record_with_a_value_of_the_wrong_type_still_reads(tmp_path, wrong):
+def test_a_run_record_with_a_value_of_the_wrong_type_still_reads(tmp_path, caplog, wrong):
     lists = ("fluor_tokens", "smfish_tokens", "schema_fields", "available_timepoints", "available_fovs", "shape_features")
     _write(tmp_path, {"pipeline_info.json": {"schema": "s", "fov_index": 1, "tp_index": 2, "qc_options": wrong,
                                              **dict.fromkeys(lists, wrong)}})
@@ -766,6 +776,8 @@ def test_a_run_record_with_a_value_of_the_wrong_type_still_reads(tmp_path, wrong
     assert (fluor, sorted(smfish)) == (kept, kept)
     assert {key: info[key] for key in lists} == dict.fromkeys(lists, kept)
     assert info["qc_options"] == (wrong if isinstance(wrong, dict) else {})
+    ignored = [key for key in lists for r in caplog.records if f": {key} is not a list" in r.getMessage()]
+    assert ignored == ([] if wrong == [5] else list(lists))
 
 
 #: Each section whose loader treats a wrong type as nothing saved: a value of a wrong type, a right one, its name.

@@ -177,8 +177,9 @@ def read_pipeline_info(
         # wrote none, never an empty record. ``tests/test_pipeline_info_blocks_survive_the_loader.py`` fails when
         # a block the pipeline writes and Review reads is left out of this dict.
         "field_quality": dict(data["field_quality"]) if isinstance(data.get("field_quality"), dict) else None,
-        # Which plate each well of a merged dataset came from (``pipeline.plate_sources``), or None.
-        "plate_sources": data["plate_sources"] if isinstance(data.get("plate_sources"), list) else None,
+        # Which plate each well of a merged dataset came from (``pipeline.plate_sources``), or None. Passed on
+        # as it is: ``plate_sources`` ignores a malformed list, and warns.
+        "plate_sources": data.get("plate_sources"),
         "run_report": dict(data["run_report"]) if isinstance(data.get("run_report"), dict) else None,
         "run_check": dict(data["run_check"]) if isinstance(data.get("run_check"), dict) else None,
         # The gating block, read here only for its retired ``cell_area_threshold``: ``QCParams.from_pipeline_info``

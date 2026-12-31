@@ -128,6 +128,13 @@ def test_where_the_images_cannot_be_listed_the_missing_count_is_called_an_upper_
                                       "of its unmeasured fields were cut away is not known."]
 
 
+def test_an_upper_bound_on_a_record_spelled_a1_covers_the_timepoints_of_well_a01():
+    record = {**_record("A01"), "measured_of": 6}
+    block = fqr.narrow_block(fqr.block_of({"A1": record}), keep_well=lambda w: True,
+                             keep_field=lambda f: f["fov"] == "F001", holds={"A01": TPS}, name="cut")
+    assert block["record_notes"][0]["covers"] == {"A1": TPS}
+
+
 def _ctx(block):
     from types import SimpleNamespace
 

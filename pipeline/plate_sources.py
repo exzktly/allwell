@@ -11,11 +11,16 @@ A dataset of one plate has no block. Stdlib only, like the rest of the sidecar c
 
 from __future__ import annotations
 
+import logging
+from functools import lru_cache
+
 from util.timepoint import parse_hours
 from util.well_token import canonical_well_label
 
 #: The block's key in ``pipeline_info.json``.
 PLATE_SOURCES_BLOCK = "plate_sources"
+
+_log = logging.getLogger(__name__)
 
 
 def well_key(label) -> str:
@@ -30,14 +35,24 @@ def timepoint_key(token):
     return text if hours is None else hours
 
 
+@lru_cache(maxsize=64)
+def _warn_malformed(shown: str) -> None:
+    """Say it once for each malformed list: Review reads the list again at every refresh."""
+    _log.warning("The sidecar's %s list cannot be read, so every field is compared with the whole dataset and not with "
+                 "its own plate: %s", PLATE_SOURCES_BLOCK, shown)
+
+
 def plate_sources(info: dict | None) -> list[dict]:
-    """The plates of the sidecar *info*, or ``[]`` for a dataset of one plate."""
+    """The plates of the sidecar *info*, or ``[]`` for a dataset of one plate. A malformed list is ignored and warned
+    of."""
     held = info.get(PLATE_SOURCES_BLOCK) if isinstance(info, dict) else None
-    if not isinstance(held, list) or len(held) < 2:
+    if held is None:
         return []
-    if not all(isinstance(p, dict) and all(isinstance(t, list) for t in p.values()) for p in held):
+    if not isinstance(held, list) or not all(
+            isinstance(p, dict) and p and all(isinstance(t, list) for t in p.values()) for p in held):
+        _warn_malformed(repr(held)[:200])
         return []
-    return held
+    return held if len(held) > 1 else []
 
 
 def source_finder(sources: list[dict]):
@@ -73,6 +88,36 @@ def sources_held(info: dict, wells, timepoints) -> list[dict]:
             if tp is not None:
                 tps.append(tp)
     return [p for p in plates if p]
+
+
+def join_over_time(first: list[dict], second: list[dict], *, listed: tuple[bool, bool]) -> list[dict]:
+    """The plates of two datasets joined over time, from each one's :func:`sources_held` (the second's under its new
+    timepoints). *listed* says which of them has a list of its own.
+
+    A well label is the same well in both, so a dataset that was never merged says nothing about plates: its wells go
+    on the plate the other's list holds them on, and those the other lacks are one plate more. Where both have a list,
+    wells share a plate only if both lists put them on one. Lists that disagree therefore give smaller plates, which
+    can leave a field uncompared but never compares it with a plate that either list keeps it apart from. A well only
+    one list holds goes with that list's plate, unless the other splits that plate: it is then kept apart, since
+    nothing says which part it belongs to.
+    """
+    one, two = ({well: i for i, plate in enumerate(plates) for well in plate} if known else {}
+                for plates, known in zip((first, second), listed, strict=True))
+    shared = {(one[well], two[well]) for well in one.keys() & two.keys()}
+
+    def plate_of(well: str) -> tuple:
+        a, b = one.get(well), two.get(well)
+        if a is None or b is None:
+            mates = [pair for pair in shared if a in (None, pair[0]) and b in (None, pair[1])]
+            if len(mates) == 1:
+                return mates[0]
+        return a, b
+
+    joined: dict[tuple, dict] = {}
+    for plate in (*first, *second):
+        for well, tps in plate.items():
+            joined.setdefault(plate_of(well), {}).setdefault(well, []).extend(tps)
+    return list(joined.values())
 
 
 def relabel_sources(sources: list[dict], *, well=None, timepoint=None) -> list[dict]:

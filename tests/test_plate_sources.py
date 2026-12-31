@@ -10,23 +10,29 @@ from __future__ import annotations
 import json
 import logging
 import random
+import shutil
+import zipfile
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 import process_microscopy as pm
-from datasets.concatenate import concatenate_compute as cc
-from datasets.merge_plates import merge_plates_compute as mpc
+from datasets.concatenate import apply as concat_apply, concatenate_compute as cc
+from datasets.concatenate.in_place import build_append_plan
+from datasets.merge_plates import apply as merge_apply, merge_plates_compute as mpc
 from datasets.subset import subset_compute as sc
 from pipeline import field_quality_record as fqr
+from pipeline.field_quality import FOCUS_COLUMN
 from pipeline.io import _safe_atomic_text_write
-from pipeline.plate_sources import plate_sources, set_plate_sources, source_finder, sources_held
+from pipeline.plate_sources import (
+    _warn_malformed, join_over_time, plate_sources, set_plate_sources, source_finder, sources_held,
+)
 from review.data import field_quality_cache as cache
 from review.domain.viewer_state import read_pipeline_info
 from services.remote_fetch_sidecar import read_prior_blocks, restore_prior_blocks
 from tests.fixtures.dataset_builder import build_dataset
-from tests.test_only_wells_run import _plate, _run_main, stubbed_segmenter  # noqa: F401 - a fixture
+from tests.test_only_wells_run import SCHEMA, _plate, _run_main, stubbed_segmenter  # noqa: F401 - a fixture
 
 ONE = [f"{r}{c:02d}" for r in "ABCD" for c in range(1, 13)]
 TWO = [f"H{c:02d}" for c in range(1, 13)]
@@ -142,6 +148,81 @@ def test_the_pipeline_command_leaves_the_list_in_place(tmp_path, monkeypatch, st
     assert {(r["well"], r["source"]) for r in rows} == {("B02", 0), ("C01", 1)} and len(rows) == 6
 
 
+# ── a merged plate imaged again, through every route ─────────────────────────
+ROW_A, ROW_H = [f"A{c:02d}" for c in range(1, 10)], [f"H{c:02d}" for c in range(1, 4)]
+
+
+def _imaged_again(plate: Path, tp: str) -> None:
+    """Rename every image in *plate* to timepoint *tp*."""
+    for path in (plate / "in").glob("*.zip"):
+        with zipfile.ZipFile(path) as zf:
+            members = {name.replace("_0h", f"_{tp}"): zf.read(name) for name in zf.namelist()}
+        with zipfile.ZipFile(path, "w") as zf:
+            for name, data in members.items():
+                zf.writestr(name, data)
+
+
+@pytest.fixture
+def analyse(monkeypatch, stubbed_segmenter):  # noqa: F811
+    """Run the pipeline command for real; row H is imaged less sharply than row A."""
+    def _quantify(**k):
+        meta = pm.parse_filename(Path(k["nuclear_path"]), schema=SCHEMA, sep="_")
+        focus = random.Random(str(sorted(meta.items()))).gauss(0.36 if meta["well"][0] == "H" else 0.43, 0.008)
+        return [{"well": meta["well"], "fov": meta["fov"], "timepoint": meta["timepoint"], "nucleus_id": 1,
+                 "area": 100.0, FOCUS_COLUMN: focus}]
+
+    monkeypatch.setattr(pm, "_quantify_image_group", _quantify)
+    return lambda plate, *extra: _run_main(monkeypatch, plate, *extra)
+
+
+@pytest.fixture
+def merged_plate(tmp_path, analyse) -> Path:
+    """Rows A and H, two plates analysed apart and merged (9 and 3 wells of 3 fields each)."""
+    for name, wells in (("p1", ROW_A), ("p2", ROW_H)):
+        (tmp_path / name).mkdir()
+        analyse(_plate(tmp_path / name, wells))
+    plan = mpc.build_plate_merge_plan(tmp_path / "p1/plate", tmp_path / "p2/plate", tmp_path / "merged")
+    merge_apply.execute_plan(plan, lambda _l: None)
+    return tmp_path / "merged"
+
+
+def _plates(info: dict) -> list[list[str]]:
+    return [sorted(p) for p in info["plate_sources"]]
+
+
+def _result(plate: Path) -> tuple:
+    """The plates listed, how many fields are held, how many are flagged, and how many once the list is lost."""
+    info = read_pipeline_info(plate / "out")[3]
+    return _plates(info), info["field_quality"]["measured"], _flagged(info), _flagged({**info, "plate_sources": None})
+
+
+def test_a_merged_plate_imaged_again_keeps_its_plates_whichever_way_it_is_added(tmp_path, merged_plate, analyse):
+    (tmp_path / "next").mkdir()
+    raw = _plate(tmp_path / "next", ROW_A + ROW_H)
+    in_place, by_hand = (Path(shutil.copytree(merged_plate, tmp_path / n)) for n in ("in_place", "by_hand"))
+
+    concat_apply.execute_plan(build_append_plan(in_place, raw, gap_hours=24.0), lambda _l: None)
+    assert json.loads((in_place / "out/pipeline_info.json").read_text())["plate_sources"] == [
+        {w: ["0h", "24h"] for w in row} for row in (ROW_A, ROW_H)]
+    analyse(in_place, "--incremental")
+
+    again = Path(shutil.copytree(raw, tmp_path / "again"))
+    _imaged_again(again, "24h")
+    for path in (again / "in").glob("*.zip"):
+        with zipfile.ZipFile(path) as new, zipfile.ZipFile(by_hand / "in" / path.name, "a") as zf:
+            for name in new.namelist():
+                zf.writestr(name, new.read(name))
+    analyse(by_hand, "--incremental")
+
+    analyse(raw)
+    plan = cc.build_merge_plan(merged_plate, raw, tmp_path / "made", gap_hours=24.0)
+    concat_apply.execute_plan(plan, lambda _l: None)
+
+    results = [_result(p) for p in (in_place, by_hand, tmp_path / "made")]
+    assert [r[:3] for r in results] == [([ROW_A, ROW_H], 72, 0)] * 3
+    assert all(r[3] > 0 for r in results), "the images must be ones a pooled scoring flags"
+
+
 # ── what a later run adds ───────────────────────────────────────────────────
 def test_a_new_timepoint_of_a_well_is_its_plate_s_and_a_new_well_is_no_plate_s():
     find = source_finder([{"A01": ["0h"]}, {"A1": ["48h"], "H01": ["0h"]}])
@@ -202,22 +283,43 @@ def _dataset(root: Path, wells, tps=("0h", "24h"), sources=None) -> Path:
 MERGED = [{"A01": ["0h", "24h"]}, {"B02": ["0h", "24h"]}]
 
 
-def test_concatenate_lists_the_added_dataset_as_a_plate_of_its_own(tmp_path):
+def test_concatenate_puts_an_added_well_on_the_plate_it_is_on(tmp_path):
     one = _dataset(tmp_path / "d1", ["A01", "B02"], sources=MERGED)
-    two = _dataset(tmp_path / "d2", ["A01", "B02"])
+    two = _dataset(tmp_path / "d2", ["A01", "B02", "C03", "C04"])
     info = cc.build_merge_plan(one, two, tmp_path / "made", gap_hours=24.0).merged_info
-    assert info["plate_sources"] == [*MERGED, {"A01": ["48h", "72h"], "B02": ["48h", "72h"]}]
-    rows = fqr.records_for_scoring(info["field_quality"], info)
-    assert {(r["well"], r["timepoint"], r["source"]) for r in rows if r["timepoint"] in ("24h", "48h")} == {
-        ("A01", "24h", 0), ("B02", "24h", 1), ("A01", "48h", 2), ("B02", "48h", 2)}
+    assert info["plate_sources"] == [{"A01": ["0h", "24h", "48h", "72h"]}, {"B02": ["0h", "24h", "48h", "72h"]},
+                                     {"C03": ["48h", "72h"], "C04": ["48h", "72h"]}]
 
 
-def test_concatenate_keeps_a_merged_dataset_2_apart_under_its_new_timepoints(tmp_path):
-    one = _dataset(tmp_path / "d1", ["A01", "B02"])
+def test_concatenate_gives_an_unmerged_dataset_1_the_plates_of_dataset_2(tmp_path):
+    one = _dataset(tmp_path / "d1", ["A01", "B02", "C03"])
     two = _dataset(tmp_path / "d2", ["A01", "B02"], sources=MERGED)
     info = cc.build_merge_plan(one, two, tmp_path / "made", gap_hours=24.0).merged_info
-    assert info["plate_sources"] == [{"A01": ["0h", "24h"], "B02": ["0h", "24h"]},
-                                     {"A01": ["48h", "72h"]}, {"B02": ["48h", "72h"]}]
+    assert info["plate_sources"] == [{"A01": ["0h", "24h", "48h", "72h"]}, {"B02": ["0h", "24h", "48h", "72h"]},
+                                     {"C03": ["0h", "24h"]}]
+
+
+def _joined(first: list[str], second: list[str], listed=(True, True)) -> list[str]:
+    """The joined plates, each written as its wells: ``"ab"`` is wells a and b on one plate."""
+    return ["".join(p) for p in join_over_time(*([{w: [tp] for w in plate} for plate in side] for side, tp in
+                                                 ((first, "0h"), (second, "24h"))), listed=listed)]
+
+
+@pytest.mark.parametrize("first, second, expected", [
+    (["ab", "h"], ["ab", "h"], ["ab", "h"]),
+    (["ab", "h"], ["ac", "h"], ["abc", "h"]),        # b and c: each on the plate of a, by the one list that has it
+    (["ab", "h"], ["a", "bh"], ["a", "b", "h"]),     # b with a in one list, with h in the other
+    (["abc", "h"], ["a", "bh"], ["a", "b", "c", "h"]),       # c was with a and b, which the second list parts
+    (["a", "h"], ["c", "d"], ["a", "h", "c", "d"]),
+])
+def test_two_lists_share_a_plate_only_where_both_say_so(first, second, expected):
+    assert _joined(first, second) == expected
+
+
+def test_a_dataset_with_no_list_does_not_part_or_pool_the_other_s_plates():
+    assert _joined(["ab", "h"], ["ahxy"], (True, False)) == ["ab", "h", "xy"]
+    assert _joined(["ahxy"], ["ab", "h"], (False, True)) == ["ab", "h", "xy"]
+    assert _joined(["ab", "h"], ["ax"], (True, False)) == ["ab", "h", "x"], "x was beside a, but on no known plate"
 
 
 def test_two_unmerged_datasets_concatenated_have_no_list(tmp_path):
@@ -251,6 +353,18 @@ def test_an_unreadable_or_single_list_is_one_plate(held):
     info = {"plate_sources": held}
     set_plate_sources(info, [{"A01": []}])
     assert info == {}
+
+
+@pytest.mark.parametrize("held, warned", [
+    ({"a": 1}, 1), ([{}, {}], 1), ([{"A01": []}, {"B02": "0h"}], 1), ([{"A01": []}, 7], 1),
+    (None, 0), ([], 0), ([{"A01": []}], 0), ([{"A01": []}, {"B02": []}], 0)])
+def test_a_malformed_list_is_warned_of_once(tmp_path, caplog, held, warned):
+    _warn_malformed.cache_clear()
+    (tmp_path / "pipeline_info.json").write_text(json.dumps({"field_quality": {"wells": {}}, "plate_sources": held}))
+    info = read_pipeline_info(tmp_path)[3]
+    for _ in range(3):
+        fqr.records_for_scoring(info["field_quality"], info)
+    assert [r.levelname for r in caplog.records if "plate_sources" in r.getMessage()] == ["WARNING"] * warned
 
 
 # ── the line in Cell Gating ─────────────────────────────────────────────────

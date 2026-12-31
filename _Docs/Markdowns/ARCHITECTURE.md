@@ -25864,8 +25864,12 @@ plates imaged at different sharpness do not flag each other. The list is kept ap
 replaces those: it is one of `pipeline.sidecar.USER_SIDE_BLOCKS`, so every run leaves it in place, local or remote, full,
 incremental or `--only_wells`. A timepoint a later run adds to a listed well belongs to the last plate listed that holds
 the well; a well no plate lists is compared only with others of that kind. Merge plates builds the list from both
-inputs. Concatenate builds one only where an input has one, with the other dataset as a plate of its own, and Subset
-cuts it. A dataset of one plate has no list and is scored whole.
+inputs, and Subset cuts it. Concatenate builds one only where an input has one (`join_over_time`): a well both datasets
+hold is one well, so an input with no list adds its timepoints to the plates the other's list has, and the wells the
+other lacks are one plate more. Where both have a list, two wells share a plate only if both lists say so, so lists that
+disagree give smaller plates and never pool any. A dataset of one plate has no list and is scored whole; so is one whose
+list is malformed, with a warning in the log. The list lives in the output folder's sidecar, so a run into another output
+folder does not have it.
 
 **What a block does not cover is a note on it** (`record_notes`: a sentence and the wells, timepoints and, where the
 sidecar lists them, fields of view it covers). `dataset_name` calls a dataset by its folder's name, after the parent

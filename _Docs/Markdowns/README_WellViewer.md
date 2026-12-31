@@ -13045,8 +13045,11 @@ Home says the merged plate has no completeness record until you run
 together under the wells' new positions, counts of uncorrected frames included.
 Review goes on scoring each plate's fields for sharpness and dynamic range against
 that plate only, so two plates imaged differently do not flag each other. That
-stays true when you analyse the merged plate again, in whole or in part, and in a
-subset of it or a dataset concatenated from it. Fields of a well you add to the
+stays true when you analyse the merged plate again into the same output folder,
+in whole or in part, and in a subset of it. Analysed into a different output
+folder, it is scored as one plate. It also stays true when you concatenate: the
+timepoints you add to a merged plate go to the plate each well is on, and wells
+the merged plate does not have count as one plate more. Fields of a well you add to the
 merged plate later belong to neither plate: they are compared only with each
 other, and the line in Cell Gating counts any field that had fewer than eight to
 be compared with. A plate with no record is named in the merged one (`NOT RECORDED: …`), and the

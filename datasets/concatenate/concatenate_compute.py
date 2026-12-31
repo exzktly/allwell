@@ -41,7 +41,7 @@ from util.aw_safe import swallow
 from pipeline.field_quality_record import (
     FIELD_QUALITY_BLOCK, combine_blocks, dataset_name, held_part, relabel_block, shortfall_warning,
 )
-from pipeline.plate_sources import plate_sources, relabel_sources, set_plate_sources, sources_held
+from pipeline.plate_sources import join_over_time, plate_sources, relabel_sources, set_plate_sources, sources_held
 from pipeline.sidecar import without_per_run_blocks
 from util.acquisition_record import AcquisitionRecordError, pixel_size_difference, read_record, scales_differ, z_record_differences
 from util.csv_gz import open_csv_text
@@ -854,13 +854,13 @@ def _shifted(offset_hours: float, tp_format: TimepointFormat):
 
 
 def _join_plate_sources(merged_info: dict, info1: dict, info2: dict, wells: tuple[set[str], set[str]], relabel) -> None:
-    """Where either dataset was made by Merge plates, list its plates and the other dataset as one more, dataset 2's
-    under their new timepoints. Two unmerged datasets need no list: they share no timepoint, so Review never compares
-    their fields."""
-    if not (plate_sources(info1) or plate_sources(info2)):
-        return
-    set_plate_sources(merged_info, sources_held(info1, wells[0], _timepoints(info1)) + relabel_sources(
-        sources_held(info2, wells[1], _timepoints(info2)), timepoint=relabel))
+    """Where either dataset was made by Merge plates, keep its plates through the added timepoints
+    (:func:`pipeline.plate_sources.join_over_time`), dataset 2's under their new names. Two unmerged datasets come
+    out as one plate, which has no list: they share no timepoint, so Review never compares their fields."""
+    listed = (bool(plate_sources(info1)), bool(plate_sources(info2)))
+    set_plate_sources(merged_info, join_over_time(
+        sources_held(info1, wells[0], _timepoints(info1)),
+        relabel_sources(sources_held(info2, wells[1], _timepoints(info2)), timepoint=relabel), listed=listed))
 
 
 def known_channel_tokens(info1: dict, info2: dict) -> tuple[str, ...]:

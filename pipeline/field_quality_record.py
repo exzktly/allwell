@@ -256,12 +256,12 @@ def _with_notes(block: dict, notes) -> dict:
     return block
 
 
-def _has_per_field_entries(block: dict) -> bool:
+def has_per_field_entries(block: dict) -> bool:
     """Whether *block*'s totals can be rebuilt from its wells' per-field entries, so that it can be cut and added.
 
     False for a block that states totals its records do not account for: rebuilding it would drop what they count.
     """
-    wells = block.get("wells")
+    wells = block.get("wells") if isinstance(block, dict) else None
     if not isinstance(wells, dict):
         return False
     for record in wells.values():
@@ -311,7 +311,7 @@ def combine_blocks(parts) -> dict | None:
                          "fields and nothing is known about corrections not applied to them.")
             continue
         notes += block_notes(block)
-        if not _has_per_field_entries(block):
+        if not has_per_field_entries(block):
             notes.append(f"NOT RECORDED: {name}'s field-quality record has no per-field entries to combine, so these "
                          f"figures do not include its fields.{_listed_uncorrected(block)}")
             continue
@@ -346,7 +346,7 @@ def narrow_block(block: dict | None, *, keep_well, keep_field=None) -> dict | No
     if not isinstance(block, dict):
         return None
     notes = block_notes(block)
-    if not _has_per_field_entries(block):
+    if not has_per_field_entries(block):
         notes.append("NOT NARROWED: the field-quality record of the source plate has no per-field entries to cut to "
                      "this subset, so this dataset has no field-quality figures of its own."
                      + _listed_uncorrected(block, "The source plate's record"))

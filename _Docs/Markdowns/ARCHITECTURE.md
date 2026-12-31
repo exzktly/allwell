@@ -25859,6 +25859,14 @@ with no block, or with one whose totals its per-field entries do not account for
 the agent's notes (`field_quality_warning` on the plan). An in-place addition leaves dataset 1's block as it is, as
 dataset 2's images there are not measured yet.
 
+Subset cuts the block to what it keeps (`narrow_block`): the kept wells' records and, with a timepoint or field cut,
+their kept fields, re-totalled by `block_of`, so the plate-relative scores Review computes compare only the subset's own
+fields. A well measured in part keeps the number of fields it was missing, since which of them the cut removed cannot be
+told. A block whose totals its per-field entries do not account for (`has_per_field_entries`) cannot be cut: the subset's
+block holds no wells, only a `NOT NARROWED:` note naming any channel the source listed as not corrected, the plan's
+`field_quality_warning` carries it to the log, summary and agent notes, and Review's Cell Gating line shows it
+(`field_quality_status`, `flagged_fields`; the Home plate markers and triage rows stay empty).
+
 **Zero rows has three causes and `_verify` names the one it can see.** One
 message — "check that the filter actually matches data in the source dataset" —
 is right for exactly one of them and actively misleading for the other two. A

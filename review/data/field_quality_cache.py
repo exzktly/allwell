@@ -114,12 +114,15 @@ def flagged_fields(ctx) -> tuple[set[tuple], str]:
     be wrong with nothing saying so.
     """
     from pipeline.field_quality import records_for_scoring
+    from pipeline.field_quality_record import block_notes, summarize
     from review.domain.field_quality_scores import score_fields, summarise
 
     block = field_quality_block(ctx)
     if not block:
         return set(), ""
     rows = records_for_scoring(block)
+    if not rows and block_notes(block):     # the record says why it holds no field
+        return set(), summarize(block)
     summary = summarise(rows)
     if summary.declined:
         return set(), summary.declined
@@ -184,12 +187,15 @@ def field_quality_status(ctx) -> tuple[str, str]:
     """
     from review.domain.field_quality_scores import score_fields, summarise
     from pipeline.field_quality import records_for_scoring
+    from pipeline.field_quality_record import block_notes, summarize
 
     block = field_quality_block(ctx)
     if not block:
         return ("This dataset was analysed before field quality was recorded, "
                 "so there is nothing to exclude.", REGISTER_MUTED)
     rows = records_for_scoring(block)
+    if not rows and block_notes(block):
+        return (summarize(block), REGISTER_PROBLEM)
     summary = summarise(rows)
     if summary.declined:
         return (summary.declined, REGISTER_PROBLEM)

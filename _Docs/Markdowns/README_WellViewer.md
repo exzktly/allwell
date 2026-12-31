@@ -12866,7 +12866,12 @@ A subset does not carry the source run's record of what failed or what was
 missing: that record describes the source's whole input, so a subset that
 leaves out a damaged timepoint would go on reporting it. Home therefore says
 the new dataset has no completeness record until you run **Validate & Repair**
-on it, which writes one from what the subset actually holds. A nanowell
+on it, which writes one from what the subset actually holds. The field-quality
+record is cut to the wells, timepoints and fields you keep, so its totals, its
+uncorrected-frame counts and Review's plate-relative flags describe the subset.
+If the source's record cannot be cut (it states totals without per-field
+entries), the subset keeps no figures and says so (`NOT NARROWED: …`) in the log,
+the summary line and Review's Cell Gating. A nanowell
 dataset's identity check is run again on the subset's own tables as part of the
 subset (the log lists each well's verdicts), so its QC page is checked from the
 start.

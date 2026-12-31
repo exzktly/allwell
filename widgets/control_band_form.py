@@ -391,6 +391,9 @@ class BandForm:
         if isinstance(face, QAbstractButton) and face.property(PANEL_PROPERTY) == PANEL_ROW:
             presser = _PressThrough(row, face)      # the whole row opens the page
             row.installEventFilter(presser)
+            from widgets.list_row import ring_the_row
+
+            self._undo.append(ring_the_row(row, face))
         if isinstance(label, QLabel):       # the page's own caption, moved
             self._seat_caption(label, row, rl)
         elif label:

@@ -30373,8 +30373,11 @@ button and a tool armed with the accent fill take `on_accent`, a tool pressed in
 `selected_fg`. Buttons with an object-name rule that sets their edge are ringed by name, last in the sheet
 (`ui.theme.FOCUS_RING_NAMED`, with `FOCUS_RING_ON_ACCENT` ringed in `selected_fg` and `FOCUS_RING_ON_ACCENT_FILL` in
 `on_accent`); `link_row_qss` and `widgets.empty_state`'s own sheet carry the ring for the rows and the empty-state
-action they style. A list row (`widgets.list_row`, one line or two) is painted by hand, so no sheet rule reaches
-it: its painter draws the ring itself, a hairline in the accent just inside the row, so nothing moves. Buttons drawn with no edge at all (the row-remove crosses, the Home well chip, the row ghost, the
+action they style. A list row (`widgets.list_row`, one line or two) is painted by hand, so no border rule
+of the sheet reaches it (`list_row.qss()` sets only its font): its painter draws the ring itself, a hairline in the
+accent just inside the row, filled as four rectangles so it is even at any scale factor, and the focused row's text is
+inset to stand clear of it. Where the row's caption is in a column of the host's (the band's form),
+`list_row.ring_the_row` rings the whole row, caption included. Buttons drawn with no edge at all (the row-remove crosses, the Home well chip, the row ghost, the
 variable-row delete, the stepper's arrows, whose frame shows its own focus) get none, because a ring there would add
 an edge and move the label. `* { outline: 0 }` switches off Qt's own focus rectangle, so without these rules focus on
 a button changed no pixel. Qt has no keyboard-only focus state, so the ring follows the focus policy: a push button

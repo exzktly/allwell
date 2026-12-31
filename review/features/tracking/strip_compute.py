@@ -65,9 +65,6 @@ class Highlights:
     previous: tuple[int, ...] = ()
     next: tuple[int, ...] = ()
 
-    def for_side(self, side: str) -> tuple[int, ...]:
-        return self.previous if side == PREVIOUS else self.next
-
 
 def _field_rows(links: pd.DataFrame | None, fov: str) -> pd.DataFrame:
     if links is None or not len(links):

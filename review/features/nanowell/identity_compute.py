@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from pipeline.nanowell_identity import CONTRADICTED, GOOD, INCONCLUSIVE, NOT_CHECKED, PARTIAL, TOLERANCE_PITCHES
+from pipeline.nanowell_identity import CONTRADICTED, INCONCLUSIVE, NOT_CHECKED, PARTIAL, TOLERANCE_PITCHES
 
 #: Wells named in a footer line at most; the rest are counted.
 MAX_NAMED = 6
@@ -66,12 +66,6 @@ def identity_note(data, wells) -> str:
         unchecked = set(counts.get(NOT_CHECKED) or {})
         parts.append(f"{_named(unsure)} " + ("not yet verified" if unchecked >= set(unsure) else "not confirmed"))
     return f"Nanowell addresses: {'; '.join(parts)} — see the Identity view." if parts else ""
-
-
-def all_good(data, wells) -> bool:
-    """Whether every timepoint of *wells* is confirmed or the reference."""
-    counts = identity_counts(data, wells)
-    return all(verdict in GOOD for verdict in counts)
 
 
 # ── the Identity view ────────────────────────────────────────────────────────

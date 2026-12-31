@@ -405,14 +405,6 @@ def open_layout_panel(ctx) -> None:
         inspector_panels.press(button)
 
 
-def toggle_layout_panel(ctx) -> None:
-    """What the band's Layout row does: leave the panel when it shows, else open it."""
-    from review.core import inspector_panels
-    button = ctx.widgets.get_or_none("_heatmap_layout_button")
-    if button is not None:
-        inspector_panels.press(button)
-
-
 def open_layout_panel_if_empty(ctx) -> None:
     """Open the panel with the page when its grid is still empty, at the desk.
 

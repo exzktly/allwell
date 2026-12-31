@@ -1399,12 +1399,6 @@ def set_thresh_count_on(ctx, value, channel: str | None = None) -> None:
     _set_count_cutoff(ctx, COUNT_BANK, value, channel)
 
 
-def set_thresh_spots3d_on(ctx, value, channel: str | None = None) -> None:
-    """Set ThreshSpots3DOn for a channel (the active channel by default): the 3-D spot count's own cutoff. See
-    :func:`_set_count_cutoff`."""
-    _set_count_cutoff(ctx, SPOTS3D_BANK, value, channel)
-
-
 def _write_gating_edit(ctx, channel: str, value, *, kind: str) -> None:
     """Push *value* through the Cell Gating edit for *channel* and fire its handler.
 

@@ -30,7 +30,7 @@ from domain.selections_format import block_is_v2, make_selection, validate_repai
 from review.domain import sample_variables as sv
 from review.domain.viewer_state import resolve_pipeline_info_path
 from review.persistence import _doc, group_rename, line_order, member_names
-from review.persistence import sample_definitions as groups_io
+from review.core import sample_definitions_controller as groups_io
 from review.persistence import sample_variables as variables_io
 from review.persistence.checked_update import ABSENT, ChangedUnderneath, replace_blocks
 

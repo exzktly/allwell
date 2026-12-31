@@ -330,7 +330,9 @@ def test_a_group_edit_repaints_the_visible_plot_scope():
                 redraw=redraw, tab_names=(tab,)))
         app = _App()
         # The branch rebuild_all takes when no default-scope tab is visible.
-        redraw_scopes_or_defer(app)
+        from types import SimpleNamespace
+
+        redraw_scopes_or_defer(SimpleNamespace(window=app))
         assert "response" in app.redraws, (
             "the tab on screen was not repainted after a group edit, so its "
             "figure still shows the previous groups")

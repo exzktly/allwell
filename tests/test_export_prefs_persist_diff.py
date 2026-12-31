@@ -8,7 +8,7 @@ from __future__ import annotations
 import types
 
 from review.core.plot_style import DEFAULT_EXPORT_STYLE_PREFS
-from review.persistence.view_state import _nondefault_export_prefs
+from review.core.view_state_controller import _nondefault_export_prefs
 
 
 def _app(prefs):

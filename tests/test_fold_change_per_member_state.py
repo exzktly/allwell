@@ -22,7 +22,7 @@ from review.core.plot_state import PlotState
 from review.domain.control_ref import ControlRef
 from review.domain.state_defaults import restore_defaults
 from review.persistence import group_rename
-from review.persistence import view_state as vs
+from review.core import view_state_controller as vs
 from review.core.dataset_state import DatasetState
 from review.core.selection_state import SelectionState
 from tests._real_state import app_state, real, viewer_ctx

@@ -262,11 +262,11 @@ def on_tab_change(ctx, _e=None) -> None:
     # nothing is pending; runs after the tab's own dispatch so its widgets
     # are populated and apply step can validate combo items.
     if ctx.runtime.view_state.pending:
-        from review.persistence import view_state as _vs
+        from review.core import view_state_controller as _vs
         if _vs.apply_pending_tab_state(ctx, tab):
             redraw_after_restore(ctx, tab)
     if ctx.state.dataset.view_at_failed_load is not None:
-        from review.persistence import failed_load
+        from review.core import view_failed_load as failed_load
         failed_load.note_page_opened(ctx, tab)
 
 
@@ -368,7 +368,7 @@ def on_notebook_current_changed(ctx, _idx) -> None:
     # non-visible scopes dirty rather than eagerly redrawing both.
     try:
         from review.core.fold_change_scopes import flush_dirty_scopes
-        flush_dirty_scopes(app)
+        flush_dirty_scopes(ctx)
     except Exception:
         _logger.exception("flush_dirty_scopes failed on tab change")
 

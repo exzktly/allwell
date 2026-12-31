@@ -22,7 +22,7 @@ from __future__ import annotations
 import pytest
 
 from review.domain.state_defaults import restore_defaults
-from review.persistence import reset_scopes
+from review.core import reset_scopes
 
 
 # ── the partition guard ───────────────────────────────────────────────────
@@ -60,7 +60,7 @@ def _assert_partition(expected: set[str], claimed: frozenset[str]) -> None:
     unclaimed = expected - claimed
     assert not unclaimed, (
         f"persistence domain(s) {sorted(unclaimed)} belong to no reset scope. "
-        "Add them to a scope in persistence/reset_scopes.py (or to VIEW_DOMAINS) "
+        "Add them to a scope in core/reset_scopes.py (or to VIEW_DOMAINS) "
         "so a reset that claims to clear them actually does."
     )
     unknown = claimed - expected

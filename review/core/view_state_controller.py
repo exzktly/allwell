@@ -22,7 +22,8 @@ from review.domain.response_colors import RESPONSE_COLOR_MODES
 
 import logging
 
-from review.persistence import _doc, failed_load, member_names
+from review.persistence import _doc, member_names
+from review.core import view_failed_load as failed_load
 from review.core.channel_state_controller import set_active_channel
 from review.domain.ratio_models import is_ratio_key
 from core.safe import swallow, swallowed
@@ -1102,7 +1103,7 @@ def reset(ctx) -> None:
     # default-scope _redraw() handles line / distribution / heat map.
     from review.core.fold_change_scopes import redraw_scopes_or_defer
     try:
-        redraw_scopes_or_defer(app)
+        redraw_scopes_or_defer(ctx)
     except Exception:
         _logger.debug("reset: scope redraw failed", exc_info=True)
     try:

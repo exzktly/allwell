@@ -67,13 +67,14 @@ def test_a_failed_scope_redraw_replaces_its_tab_s_drawing_and_no_other(qtbot):
     bar_page, bar = _page(qtbot)
     line_page, line = _page(qtbot)
     statuses: list[str] = []
-    app = SimpleNamespace(_ctx=_ctx({"Bar Plots": bar_page, "Line Graphs": line_page}),
-                          _set_status=statuses.append)
+    app = SimpleNamespace(_set_status=statuses.append)
+    ctx = _ctx({"Bar Plots": bar_page, "Line Graphs": line_page})
+    ctx.window = app
 
     def boom(_app):
         raise MemoryError()
 
-    _call_redraw(app, FoldChangeScope(name="bar", ctrl_combo_attr="", baseline_combo_attr="",
+    _call_redraw(ctx, FoldChangeScope(name="bar", ctrl_combo_attr="", baseline_combo_attr="",
                                       redraw=boom, tab_names=("Bar Plots",)))
     assert _drawn(bar) == {"covered": True, "sentence": [MEMORY]}
     assert _drawn(line) == {"covered": False, "sentence": []}

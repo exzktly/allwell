@@ -15,7 +15,8 @@ from types import SimpleNamespace
 import pytest
 
 from review.core.dataset_state import DatasetState
-from review.persistence import _doc, _io, provenance, reset_scopes
+from review.persistence import _doc, _io, provenance
+from review.core import reset_scopes
 from util import provenance_log as P
 
 

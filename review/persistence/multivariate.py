@@ -35,5 +35,5 @@ def load_from_data_dir(ctx) -> None:
         # No saved configuration for this plate means the tab starts fresh, not
         # that it keeps the previous plate's axes and channel picks — those name
         # columns this dataset need not have.
-        from review.persistence.reset_scopes import restore_slice_defaults
+        from review.domain.state_defaults import restore_slice_defaults
         restore_slice_defaults(st, "multivariate")

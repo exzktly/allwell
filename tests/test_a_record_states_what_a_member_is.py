@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from review.core.plot_state import PlotState
-from review.persistence.view_state import _restore_what_a_member_is
+from review.core.view_state_controller import _restore_what_a_member_is
 
 
 @pytest.mark.parametrize("stated, then", [

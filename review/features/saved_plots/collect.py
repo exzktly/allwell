@@ -15,7 +15,7 @@ from typing import Any
 from review.domain.cutoffs import stored_fluor_gates, seg_channel_token_of
 from review.core.lazy import lazy_names
 from review.data.observations import NANOWELLS
-from review.persistence import view_state
+from review.core import view_state_controller as view_state
 
 from . import _describe
 

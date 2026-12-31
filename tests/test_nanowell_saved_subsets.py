@@ -198,7 +198,7 @@ from tests.test_reset_view_persists_every_domain import stub  # noqa: E402,F401
 def test_reset_view_keeps_the_saved_subsets_and_resets_the_page(stub):  # noqa: F811
     """Reset view returns the page's choices to their defaults; the subsets saved by name are a library the user
     built in the dataset, not a view setting, and survive it."""
-    from review.persistence import reset_scopes
+    from review.core import reset_scopes
 
     ctx, _written = stub
     nw = ctx.state.feature_slice("nanowell")

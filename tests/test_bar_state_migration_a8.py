@@ -12,7 +12,7 @@ import pytest
 pytest.importorskip("PySide6")
 
 from review.features.barplot import _per_cell_mode as pcm
-from review.persistence import view_state as vs
+from review.core import view_state_controller as vs
 from review.features.barplot import view_state_io as bio
 
 

@@ -17,7 +17,7 @@ from types import SimpleNamespace
 
 from review.core.app_runtime import AppRuntime
 from review.core.plot_state import PlotState
-from review.persistence import view_state
+from review.core import view_state_controller as view_state
 from review.core.channel_state import ChannelState
 from review.core.dataset_state import DatasetState
 from review.core.selection_state import SelectionState

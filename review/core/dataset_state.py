@@ -132,7 +132,7 @@ class DatasetState:
     #: The load has restored this dataset's saved view, so the view on screen is this dataset's.
     view_restored: bool = False
     #: ``None`` unless this dataset's load failed. The view as the failure left it: a save of the view writes only what
-    #: differs from it (``persistence/failed_load.py``), and nothing while it is empty.
+    #: differs from it (``core/view_failed_load.py``), and nothing while it is empty.
     view_at_failed_load: dict | None = None
     #: Saved work the load did not all read, by file name and by section of ``persistence.json``: a copy of the file is
     #: kept before it is saved over (``persistence/keep_copy.py``). ``layers_read`` is what the load did read.

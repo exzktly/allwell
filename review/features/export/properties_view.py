@@ -1821,7 +1821,7 @@ class ExportStyleSidebar(QWidget):
 
         The sibling of :meth:`_resync_pref_fields`, one layer over, and it exists for the same reason: this panel is
         built once per figure and cached for the life of the process, while ``PlotState`` is rewritten by things the
-        panel never hears about — ``persistence.view_state`` on a dataset load (``_apply_bar`` for the bar mode, the
+        panel never hears about — ``core.view_state_controller`` on a dataset load (``_apply_bar`` for the bar mode, the
         top-level plot block for the line one) and on a reset (``restore_defaults``), and a dataset change, which moves
         the plate's own timepoint spacing the Time row measures. A control left showing the previous dataset's answer
         is worse than a stale label: re-selecting the segment a ``SegmentedControl`` already believes is current emits

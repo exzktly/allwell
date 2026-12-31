@@ -127,7 +127,7 @@ def test_nothing_is_written_when_the_view_could_not_be_taken(shell, tmp_path, mo
     ctx, window, _said = shell
     x, y = _saved_with_a_view(ctx, tmp_path)
     before = _files(x)
-    from review.persistence import view_state
+    from review.core import view_state_controller as view_state
 
     with monkeypatch.context() as m:
         m.setattr(view_state, "snapshot", _raise)
@@ -178,7 +178,7 @@ def test_a_dataset_that_had_no_saved_view_gets_only_what_was_set(shell, tmp_path
 
 
 def test_a_reset_of_the_view_after_a_failed_load_saves_the_reset(shell, tmp_path, monkeypatch):
-    from review.persistence import view_state
+    from review.core import view_state_controller as view_state
 
     ctx, window, _said = shell
     x, _y = _saved_with_a_view(ctx, tmp_path)
@@ -192,7 +192,8 @@ def test_a_reset_of_the_view_after_a_failed_load_saves_the_reset(shell, tmp_path
 
 def test_a_page_that_was_never_opened_keeps_its_saved_block(shell, tmp_path, monkeypatch):
     """A block that appears on a page nobody opened holds that page's defaults."""
-    from review.persistence import failed_load, view_state
+    from review.core import view_failed_load as failed_load
+    from review.core import view_state_controller as view_state
 
     ctx, window, _said = shell
     x, _y = _saved_with_a_view(ctx, tmp_path)
@@ -204,7 +205,8 @@ def test_a_page_that_was_never_opened_keeps_its_saved_block(shell, tmp_path, mon
 
 
 def test_a_page_is_taken_as_it_opened_the_first_time_only(shell, tmp_path, monkeypatch):
-    from review.persistence import failed_load, view_state
+    from review.core import view_failed_load as failed_load
+    from review.core import view_state_controller as view_state
 
     ctx, window, _said = shell
     x, _y = _saved_with_a_view(ctx, tmp_path)

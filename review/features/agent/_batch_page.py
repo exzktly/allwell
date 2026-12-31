@@ -26,7 +26,7 @@ from review.data.metric_labels import SYNTHETIC_METRIC_LABEL_TO_KEY
 from review.domain.batch_models import BarGroup
 from review.domain.gating_state import COUNT_BANK, SPOTS3D_BANK, resolve_gate_key
 from review.domain.plot_members import plot_replicate_sets_loaded
-from review.persistence.view_state import apply_pending_tab_state
+from review.core.view_state_controller import apply_pending_tab_state
 from ui.controls.spec import ControlSpec
 
 from ._cutoffs import own_cutoff, starting_cutoff

@@ -62,7 +62,7 @@ def redraw(
     # will draw the plate once at its end. Everything is owed until then.
     from review.core.fold_change_scopes import defer_every_scope, plots_held
     if plots_held(ctx):
-        defer_every_scope(ctx.window)
+        defer_every_scope(ctx)
         return
 
     # 1. Line plot — always present (eager-built); the entry point that
@@ -75,7 +75,7 @@ def redraw(
     # it is drawn, as before: a redundant draw costs time, a skipped one a
     # stale figure.
     from review.core.fold_change_scopes import known_visible_scopes
-    _known = known_visible_scopes(ctx.window)
+    _known = known_visible_scopes(ctx)
     if _known is not None and "line" not in _known:
         ctx.state.plot.fc_dirty_scopes.add("line")
     else:
@@ -266,7 +266,7 @@ def redraw_every_scope(ctx) -> None:
     from review.core.fold_change_scopes import redraw_scopes_or_defer
 
     redraw_app(ctx)
-    redraw_scopes_or_defer(ctx.window, skip=redraw_app_scope)
+    redraw_scopes_or_defer(ctx, skip=redraw_app_scope)
 
 
 def _switch_to_batch_export_tab(ctx, mode: str) -> None:

@@ -7,7 +7,7 @@ reached (unknown step, or a doc written by a newer app).
 """
 from __future__ import annotations
 
-from review.persistence import view_state as vs
+from review.core import view_state_controller as vs
 
 
 def test_current_version_passes_through():

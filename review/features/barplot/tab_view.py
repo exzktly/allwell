@@ -117,7 +117,7 @@ def build_bar_plots_tab(ctx, parent: QWidget) -> None:
         lambda: open_bar_timepoint_selector(ctx))
     bar_ctrl.add_scope("", tp_button)
     # Hidden legacy single-tp combo — kept so export / save-figure code that
-    # reads ``_bar_tp_cb.currentText()`` (export/service.py, view_state.py,
+    # reads ``_bar_tp_cb.currentText()`` (export/service.py, view_state_controller.py,
     # batch_export/bar_panel.py, plot_orchestrator.py) sees the first
     # selected tp string. Same shim the scatter tab uses for
     # ``_scatter_tp_cb``. The authoritative multi-select state lives on

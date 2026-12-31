@@ -170,7 +170,7 @@ def update_bar_tp_selection_display(ctx) -> None:
 def sync_hidden_bar_tp_combo(ctx) -> None:
     """Mirror the first checked tp into the hidden ``_bar_tp_cb`` combo.
 
-    Legacy callers (export/service.py, persistence/view_state.py,
+    Legacy callers (export/service.py, core/view_state_controller.py,
     batch_export/bar_panel.py, core/plot_orchestrator.py) still read
     ``_bar_tp_cb.currentText()``. Keep the combo's items as the full
     sorted tp list (set by ``update_bar_tp_menu``) and snap its current

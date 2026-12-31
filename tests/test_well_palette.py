@@ -9,7 +9,7 @@ Two halves:
    the grey plot background.
 2. **A colour already saved in a dataset is kept, and a new selection takes the new palette.** Through the two
    functions the load path calls: ``from_block`` on the saved ``sample_definitions`` block (what
-   ``review.persistence.sample_definitions`` hands the file's block to), and ``make_selection`` for a selection made
+   ``review.core.sample_definitions_controller`` hands the file's block to), and ``make_selection`` for a selection made
    now.
 """
 

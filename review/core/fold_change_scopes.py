@@ -63,8 +63,9 @@ def get_scope(name: str) -> FoldChangeScope | None:
 # ── Dirty-tab management ────────────────────────────────────────────────────
 
 
-def _dirty_set(app) -> set[str]:
+def _dirty_set(ctx) -> set[str]:
     """The set of scope names awaiting a deferred redraw — owned by PlotState."""
+    app = ctx.window
     return app._app_state.plot.fc_dirty_scopes
 
 
@@ -78,12 +79,12 @@ def plots_held(owner) -> bool:
     return bool(getattr(getattr(state, "plot", None), "held_for", ""))
 
 
-def defer_every_scope(app) -> None:
+def defer_every_scope(ctx) -> None:
     """Mark every registered scope dirty without drawing any of them."""
-    _dirty_set(app).update(scope.name for scope in registered_scopes())
+    _dirty_set(ctx).update(scope.name for scope in registered_scopes())
 
 
-def known_visible_scopes(app) -> set[str] | None:
+def known_visible_scopes(ctx) -> set[str] | None:
     """The registered scopes on screen, or ``None`` when the tab on screen is unknown.
 
     :func:`visible_scope_names` answers an empty set both when no plot tab is in
@@ -92,13 +93,13 @@ def known_visible_scopes(app) -> set[str] | None:
     one separates them: an empty set means the visible tab is known and draws
     no registered scope, so every plot can wait until its tab is shown.
     """
-    tabs = _visible_tab_names(app)
+    tabs = _visible_tab_names(ctx)
     if not tabs:
         return None
     return {s.name for s in registered_scopes() if tabs.intersection(s.tab_names)}
 
 
-def _visible_tab_names(app) -> frozenset[str]:
+def _visible_tab_names(ctx) -> frozenset[str]:
     """Leaf tab names currently on screen.
 
     Prefers ``app._visible_centre_tabs`` (Split View shows two leaves at
@@ -106,6 +107,7 @@ def _visible_tab_names(app) -> frozenset[str]:
     behaviour — and the pure unit tests that only stub the latter — are
     byte-identical.
     """
+    app = ctx.window
     multi = getattr(app, "_visible_centre_tabs", None)
     if callable(multi):
         try:
@@ -133,19 +135,19 @@ def _visible_tab_names(app) -> frozenset[str]:
     return frozenset()
 
 
-def visible_scope_names(app) -> set[str]:
+def visible_scope_names(ctx) -> set[str]:
     """Names of every registered scope whose tab is currently visible.
 
     Normally a 0- or 1-element set; in Split View it can hold both a plot
     scope and another pane's scope when each pane shows a fold-change tab.
     """
-    tabs = _visible_tab_names(app)
+    tabs = _visible_tab_names(ctx)
     if not tabs:
         return set()
     return {s.name for s in registered_scopes() if tabs.intersection(s.tab_names)}
 
 
-def _call_redraw(app, scope: FoldChangeScope) -> None:
+def _call_redraw(ctx, scope: FoldChangeScope) -> None:
     """Invoke the scope's redraw callable.
 
     Logs and surfaces failures via the status bar so a broken redraw doesn't
@@ -154,6 +156,7 @@ def _call_redraw(app, scope: FoldChangeScope) -> None:
     stderr they'd never see when running the .app bundle. We still don't
     let one scope's failure crash the app, but we make sure it's visible.
     """
+    app = ctx.window
     import logging
     from core.safe import swallowed
     try:
@@ -166,7 +169,7 @@ def _call_redraw(app, scope: FoldChangeScope) -> None:
         # not current (the status line below is one slot, soon overwritten).
         try:
             from review.core.plot_failure import show_redraw_failed
-            show_redraw_failed(getattr(app, "_ctx", None), scope.tab_names, exc)
+            show_redraw_failed(ctx, scope.tab_names, exc)
         except Exception:
             swallowed("fold_change_scopes: mark the failed plot")
         setter = getattr(app, "_set_status", None)
@@ -177,7 +180,7 @@ def _call_redraw(app, scope: FoldChangeScope) -> None:
                 swallowed("fold_change_scopes: status-bar update failed")
 
 
-def redraw_scopes_or_defer(app, *, skip=None) -> None:
+def redraw_scopes_or_defer(ctx, *, skip=None) -> None:
     """Redraw the currently-visible scope, mark every other scope dirty.
 
     The single chokepoint used by every fold-change state mutation
@@ -193,23 +196,23 @@ def redraw_scopes_or_defer(app, *, skip=None) -> None:
     Compared by identity on the callable, which is why that one is a module
     function rather than a closure made per registration.
     """
-    if plots_held(app):
+    if plots_held(ctx):
         # Held (``core/plot_hold.py``): nothing draws, everything is owed.
-        defer_every_scope(app)
+        defer_every_scope(ctx)
         return
-    visible = visible_scope_names(app)
-    dirty = _dirty_set(app)
+    visible = visible_scope_names(ctx)
+    dirty = _dirty_set(ctx)
     for scope in registered_scopes():
         if skip is not None and scope.redraw is skip:
             dirty.discard(scope.name)
         elif scope.name in visible:
-            _call_redraw(app, scope)
+            _call_redraw(ctx, scope)
             dirty.discard(scope.name)
         else:
             dirty.add(scope.name)
 
 
-def redraw_scopes_after_load(app, *, default_redraw=None) -> None:
+def redraw_scopes_after_load(ctx, *, default_redraw=None) -> None:
     """Post-load scope refresh that composes with a prior ``_redraw``.
 
     A freshly loaded dataset invalidates every plot. ``RedrawCoordinator`` runs
@@ -224,12 +227,12 @@ def redraw_scopes_after_load(app, *, default_redraw=None) -> None:
     * Every other scope is marked dirty, so it flushes the moment its tab is
       next viewed — the same defer-until-viewed contract as any other action.
     """
-    if plots_held(app):
+    if plots_held(ctx):
         # Held (``core/plot_hold.py``): nothing draws, everything is owed.
-        defer_every_scope(app)
+        defer_every_scope(ctx)
         return
-    visible = visible_scope_names(app)
-    dirty = _dirty_set(app)
+    visible = visible_scope_names(ctx)
+    dirty = _dirty_set(ctx)
     # Identity on the *scope*, not on its redraw callable. ``line``,
     # ``distribution`` and ``heatmap`` are all registered with the same
     # ``redraw_app_scope`` function object, so ``scope.redraw is
@@ -246,13 +249,13 @@ def redraw_scopes_after_load(app, *, default_redraw=None) -> None:
             # be off screen (``plot_orchestrator.redraw``).
             continue
         elif scope.name in visible:
-            _call_redraw(app, scope)
+            _call_redraw(ctx, scope)
             dirty.discard(scope.name)
         else:
             dirty.add(scope.name)
 
 
-def flush_dirty_scopes(app) -> None:
+def flush_dirty_scopes(ctx) -> None:
     """Redraw any dirty scope whose tab is now visible. Idempotent.
 
     Designed to be called from the app's tab-change handler — it walks
@@ -260,14 +263,14 @@ def flush_dirty_scopes(app) -> None:
     currently-visible leaf, and runs their redraw method if they're
     marked dirty.
     """
-    if plots_held(app):
+    if plots_held(ctx):
         # Held (``core/plot_hold.py``): nothing draws, everything is owed.
-        defer_every_scope(app)
+        defer_every_scope(ctx)
         return
-    visible = visible_scope_names(app)
+    visible = visible_scope_names(ctx)
     if not visible:
         return
-    dirty = _dirty_set(app)
+    dirty = _dirty_set(ctx)
     for name in list(visible):
         if name not in dirty:
             continue
@@ -275,4 +278,4 @@ def flush_dirty_scopes(app) -> None:
         if descriptor is None:
             continue
         dirty.discard(name)
-        _call_redraw(app, descriptor)
+        _call_redraw(ctx, descriptor)

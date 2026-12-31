@@ -13,7 +13,7 @@ def test_a_rename_in_the_groups_list_reaches_the_file_and_the_next_opening(loade
     from review.core.selection_controller import sel_add
     from review.domain.control_ref import ControlRef
     from review.features.home.groups.selections_view import rep_panel_refresh
-    from review.persistence.view_state import apply_pending_tab_state
+    from review.core.view_state_controller import apply_pending_tab_state
 
     app, ctx = loaded_app, loaded_app._ctx
     wells = sorted(ctx.state.dataset.well_paths)

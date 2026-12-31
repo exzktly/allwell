@@ -457,7 +457,7 @@ def test_a_line_label_keeps_its_trace_s_colour():
 
 @pytest.mark.qt
 def test_the_overlay_round_trips_through_view_state(loaded_app):
-    from review.persistence import view_state as vs
+    from review.core import view_state_controller as vs
 
     app = loaded_app
     app._app_state.plot.show_value_labels = True

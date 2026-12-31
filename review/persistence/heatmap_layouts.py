@@ -20,7 +20,7 @@ from review.domain.heatmap_layout import layouts_from_dict
 from review.domain.numeric import nearest_index
 from review.persistence import _doc
 
-# The widgets ``saved_settings.apply_persisted_settings`` treats as proof that the Heat Map tab
+# The widgets ``_saved_settings.apply_persisted_settings`` treats as proof that the Heat Map tab
 # has been built. Named once so the save side and the restore side cannot come to
 # disagree about what "built" means. Both live on the page's Display root, which
 # is built with the page; the Statistics page's controls are not markers, being
@@ -52,7 +52,7 @@ def _collect_settings(app) -> dict:
         # all did it: another section's autosave writes the whole document.
         #
         # So hand back what was loaded, unchanged. A reset clears the slice
-        # (``reset_scopes.restore_slice_defaults`` puts ``persisted_settings``
+        # (``state_defaults.restore_slice_defaults`` puts ``persisted_settings``
         # back to ``None``) before it saves, so a reset still empties the
         # section rather than being undone here.
         saved = getattr(hm, "persisted_settings", None) if hm is not None else None
@@ -111,7 +111,7 @@ def save_to_data_dir(ctx) -> None:
 def load_from_data_dir(ctx) -> bool:
     """Read the section onto the runtime's layouts and the slice; False with no dataset open.
 
-    ``review.features.heatmap.saved_settings.show_loaded`` puts what was read on the page."""
+    ``review.features.heatmap._saved_settings.show_loaded`` puts what was read on the page."""
     app = ctx.window  # transitional bridge (B4)
     if not app._app_state.dataset.data_dir:
         return False

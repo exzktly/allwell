@@ -15,7 +15,7 @@ from review.core.lazy import lazy, lazy_names
 from review.core.observation_band import band_mode, effective_observations
 from core.safe import swallow, swallowed
 from review.domain.dataset_name import dataset_display_name
-from review.persistence import view_state
+from review.core import view_state_controller as view_state
 from review.features.saved_plots._deck import build_saved_plots_deck
 from review.features.saved_plots._report import BuiltReport, build_saved_plots_report
 from review.features.saved_plots._describe import derived_title

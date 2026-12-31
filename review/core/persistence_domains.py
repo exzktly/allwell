@@ -20,10 +20,20 @@ def _load_heatmap_layouts(ctx) -> None:
 def build_persistence_registry(ctx) -> PersistenceRegistry:
     """Create the registry and register every data-dir persistence domain."""
     from review.persistence import (
-        cell_overrides, cell_sets, crop_region, field_exclusions, heatmap_layouts,
-        line_order, qc_params, plot_groups, ratios, sample_definitions,
-        sample_variables, triage_decisions, view_state,
+        cell_overrides,
+        cell_sets,
+        crop_region,
+        field_exclusions,
+        heatmap_layouts,
+        line_order,
+        qc_params,
+        plot_groups,
+        ratios,
+        sample_variables,
+        triage_decisions,
     )
+    from review.core import sample_definitions_controller as sample_definitions
+    from review.core import view_state_controller as view_state
 
     registry = PersistenceRegistry(ctx)
     registry.register("ratios",

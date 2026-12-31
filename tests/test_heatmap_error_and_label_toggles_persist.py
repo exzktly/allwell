@@ -26,7 +26,7 @@ pytest.importorskip("PySide6")
 
 from review.core.widget_registry import WidgetRegistry
 from review.features.heatmap.state import HeatmapState
-from review.features.heatmap import saved_settings
+from review.features.heatmap import _saved_settings
 from review.persistence import heatmap_layouts as hl
 
 
@@ -104,7 +104,7 @@ def test_both_toggles_are_written_out():
 def test_a_saved_block_reaches_the_slice():
     ctx, _app, hm = _built_session(
         {"show_error": True, "label_from_sample_map": False})
-    saved_settings.apply_persisted_settings(ctx)
+    _saved_settings.apply_persisted_settings(ctx)
 
     assert hm.show_error is True
     assert hm.label_from_sample_map is False
@@ -122,7 +122,7 @@ def test_a_file_written_before_these_keys_restores_each_ones_own_default():
     ctx, _app, hm = _built_session({"cmap": "magma"})
     hm.show_error = True
     hm.label_from_sample_map = False
-    saved_settings.apply_persisted_settings(ctx)
+    _saved_settings.apply_persisted_settings(ctx)
 
     assert hm.show_error is False
     assert hm.label_from_sample_map is True
@@ -164,7 +164,7 @@ def test_a_reset_moves_the_switches_with_the_slice(qtbot, mini_dataset):
 
     from review.domain.state_defaults import restore_defaults
     restore_defaults(hm)
-    saved_settings.sync_widgets_to_slice(ctx)
+    _saved_settings.sync_widgets_to_slice(ctx)
 
     assert {field: ctx.widgets.get(n).isChecked() for field, n in names.items()} == {
         "show_error": False, "label_from_sample_map": True, "log_scale": False, "repset_avg": False}
@@ -180,7 +180,7 @@ def test_the_reset_path_calls_that_sync():
     import inspect
 
     from review.features.registry import build_feature_registry
-    from review.persistence import reset_scopes
+    from review.core import reset_scopes
 
     src = inspect.getsource(reset_scopes.reset_view)
     called = [n.args[0].value for n in ast.walk(ast.parse(src.strip()))
@@ -188,4 +188,4 @@ def test_the_reset_path_calls_that_sync():
 
     assert "heatmap.sync_widgets" in called
     features = build_feature_registry()
-    assert features.service("heatmap.sync_widgets") is saved_settings.sync_widgets_to_slice
+    assert features.service("heatmap.sync_widgets") is _saved_settings.sync_widgets_to_slice

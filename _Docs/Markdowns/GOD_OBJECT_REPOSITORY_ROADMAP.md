@@ -79,7 +79,7 @@ not reinvent what it already gives:
   `view_state_io` (`:100`, feature-owned snapshot/restore). Tab `build(ctx, frame)`,
   `on_activate`/`on_channel_changed`/`on_dataset_loaded` are all `ctx`-native. The
   **one hold-out is `on_selection_changed`, still `app`-first** (`registry.py:399+`).
-- **Persistence view-state decoupling is ~80% done.** `persistence/view_state.py`
+- **Persistence view-state decoupling is ~80% done.** `core/view_state_controller.py`
   shrank ~274 lines; Image Table
   (`features/image_browser/image_table/view_state_io.py`) and Heatmap
   (`features/heatmap/view_state_io.py`) own their snapshot/restore behind the
@@ -569,7 +569,7 @@ A5 `window` = terminal state ; B5 (image repo) optional/last
   feature imports → `on_dataset_loaded` hooks (B1b), and the eager bulk load path
   (`app._load_well_csv`) → `repo.load_well` (B4b).
 - `review/data/well_repository.py` — read facade today; B4b adds `load_well` to it.
-- `review/persistence/view_state.py` + `features/*/view_state_io.py` — the inline
+- `review/core/view_state_controller.py` + `features/*/view_state_io.py` — the inline
   Bar/Distribution/Scatter blocks still to move behind the `view_state_io` hook (B4a
   sub-item (a), open). `save/load/reset` already take `ctx`.
 - `review/viewer_context.py` — A5 is complete: `window` is the only accessor left,
@@ -663,7 +663,7 @@ it finished — not to claim work is owed, which nothing below does.
   so neither path can acquire a step the other lacks.
   - **The paths had already diverged, and it was reachable.** The loader applied manual
     per-cell curation on top of QC and crop; `get_rows` ran only the two registered
-    projectors. `persistence/reset_scopes.py` (reset QC parameters) and
+    projectors. `core/reset_scopes.py` (reset QC parameters) and
     `core/channel_state_controller.py` (stale-cache recovery) both drop the row cache
     without clearing `runtime.review.included_overrides`, so wells came back from disk
     with the user's exclusions gone from `Included` while the override map still held

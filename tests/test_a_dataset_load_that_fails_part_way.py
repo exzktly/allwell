@@ -30,7 +30,8 @@ from review.domain.viewer_state import read_pipeline_info  # noqa: E402
 from review.features.crop.region import CENTROID_COL_COL, CENTROID_ROW_COL  # noqa: E402
 from review.features.home.cell_gating import controller  # noqa: E402
 from review.features.home.pipeline_info.pipeline_info_compute import raw_pipeline_info  # noqa: E402
-from review.persistence import _doc, cell_overrides, qc_params, view_state  # noqa: E402
+from review.persistence import _doc, cell_overrides, qc_params
+from review.core import view_state_controller as view_state  # noqa: E402
 from review.persistence.cell_gating import CANNOT_BE_READ
 from review.core.cell_gating_controller import save_to_pipeline_info as save_cell_gating  # noqa: E402
 from review.core.persistence_domains import build_persistence_registry  # noqa: E402

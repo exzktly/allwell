@@ -324,7 +324,7 @@ def test_a_file_that_appeared_broken_and_went_away_is_not_called_saved(shell, tm
 
 
 def test_an_edit_after_a_reset_with_the_file_gone_is_said(session):
-    from review.persistence import reset_scopes
+    from review.core import reset_scopes
 
     ctx, cg, said, root, _toasts = session
     (root / "pipeline_info.json").unlink()
@@ -352,7 +352,7 @@ def test_a_dataset_that_never_had_the_file_is_told_nothing_even_after_one_that_d
 
 
 def test_a_reset_that_lands_owes_nothing(session, monkeypatch):
-    from review.persistence import reset_scopes
+    from review.core import reset_scopes
 
     ctx, cg, _said, _root, _toasts = session
     with monkeypatch.context() as refused:
@@ -367,7 +367,7 @@ def test_a_reset_that_lands_owes_nothing(session, monkeypatch):
 
 
 def test_the_gates_of_a_refused_reset_come_back_with_the_reload(session, monkeypatch):
-    from review.persistence import reset_scopes
+    from review.core import reset_scopes
 
     ctx, _cg, _said, root, _toasts = session
     _refuse_writes(monkeypatch)
@@ -406,7 +406,7 @@ def test_the_sidecar_is_read_no_more_often_than_one_action_needs(session, monkey
 @pytest.mark.parametrize("how", ["cut short", "write refused"])
 def test_a_refused_reset_is_reported_as_failed(session, monkeypatch, how):
     from review.domain import gating_state
-    from review.persistence import reset_scopes
+    from review.core import reset_scopes
 
     ctx, cg, _said, root, _toasts = session
     good = (root / "pipeline_info.json").read_text()
@@ -427,7 +427,7 @@ def test_a_refused_reset_is_reported_as_failed(session, monkeypatch, how):
 @pytest.mark.parametrize("how", ["gone", "nothing saved"])
 def test_a_reset_with_nothing_saved_to_remove_is_not_a_failure(session, monkeypatch, how):
     from review.domain import gating_state
-    from review.persistence import reset_scopes
+    from review.core import reset_scopes
 
     ctx, _cg, _said, root, _toasts = session
     if how == "gone":

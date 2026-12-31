@@ -604,7 +604,7 @@ def sync_metric_combos(ctx, metric: str) -> None:
     change handler.
 
     Used by ``set_active_metric`` after a real metric change and by
-    ``persistence.view_state.apply_state`` after a restore-time direct
+    ``core.view_state_controller.apply_state`` after a restore-time direct
     assignment. The latter bypasses ``set_active_metric``'s early-return
     when the field is already at the target value, so without this helper
     the dropdown reverts to the combo's default ("Mean Intensity") on app

@@ -134,7 +134,7 @@ def test_the_cell_gating_panel_lists_renames_and_excludes(ctx):
 
 def test_the_reset_clears_the_sets_and_the_exclusion(ctx):
     from review.core.cell_sets import add_set
-    from review.persistence import reset_scopes
+    from review.core import reset_scopes
 
     add_set(ctx, _cells(ctx, [3]), source="t")
     ctx.state.cell_sets.exclude = "Cells 1"

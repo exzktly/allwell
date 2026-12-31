@@ -408,7 +408,7 @@ def test_a_saved_plot_restores_through_the_apps_own_save_and_restore(qtbot, tmp_
     import json
 
     from review.features.tracking import controller
-    from review.persistence import view_state
+    from review.core import view_state_controller as view_state
 
     ctx, st = _show(qtbot, tmp_path, "A01")
     controller.set_focus(ctx, "A01", 6, timepoint="02h30m")
@@ -530,7 +530,7 @@ def test_saving_again_before_the_tracking_page_is_visited_keeps_the_restored_blo
     import json
 
     from review.features.tracking import controller
-    from review.persistence import view_state
+    from review.core import view_state_controller as view_state
 
     ctx, st = _show(qtbot, tmp_path, "A01")
     controller.set_focus(ctx, "A01", 6, timepoint="02h30m")

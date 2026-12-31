@@ -12,7 +12,7 @@ import pytest
 
 pytest.importorskip("PySide6")
 
-from review.persistence import view_state as vs
+from review.core import view_state_controller as vs
 from review.features.image_browser.image_table import controller as C
 from review.features.image_browser.image_table import view_state_io as vsio
 

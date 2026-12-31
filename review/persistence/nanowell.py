@@ -8,7 +8,7 @@ keeping the previous dataset's well, timepoint and selected nanowells, which nam
 not have.
 
 The Nanowells feature registers the ``nanowell`` slice; ``persistence/registry.py`` registers these two
-functions (when the build profile includes the page), and ``persistence/reset_scopes.py`` puts the section in
+functions (when the build profile includes the page), and ``core/reset_scopes.py`` puts the section in
 the view tier. Both take the slice from the context unless a state object is passed, and do nothing when the
 feature is absent.
 """

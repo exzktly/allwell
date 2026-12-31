@@ -155,7 +155,7 @@ class FeatureDescriptor:
     # Plot tabs apply all registered decorators, so they never name the feature.
     plot_card_decorator: Callable | None = None
     # A feature that owns its own view-state (per-tab) serialization, so
-    # ``persistence/view_state.py`` never names it. Lazy factory returning a
+    # ``core/view_state_controller.py`` never names it. Lazy factory returning a
     # ``(snapshot, apply)`` pair: ``snapshot(ctx) -> dict`` (stored under the
     # descriptor name in the ``tabs`` block) and ``apply(ctx, state) -> None``.
     view_state_io: Callable | None = None

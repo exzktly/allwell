@@ -1544,7 +1544,7 @@ def test_a_restored_series_reaches_the_figure_without_touching_the_menu(tab):
     tab.ctx.runtime.view_state = SimpleNamespace(
         pending={"Response Curves": {"series_variable_ids": ["cl"]}})
     tab.ctx.features = build_feature_registry()
-    from review.persistence import view_state as _vs
+    from review.core import view_state_controller as _vs
     assert _vs.apply_pending_tab_state(tab.ctx, "Response Curves") is True
     assert len(tab.ax.containers) == 1, (
         "the restore repainted on its own — then this test is no longer "

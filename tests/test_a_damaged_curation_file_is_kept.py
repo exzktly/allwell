@@ -20,7 +20,8 @@ from review.features.crop import controller as crop  # noqa: E402
 from review.features.home.triage import collect as triage_collect, controller as triage  # noqa: E402
 from review.features.image_browser.review_image.controller import set_review_cell_included  # noqa: E402
 from review.features.qc import controller as qc  # noqa: E402
-from review.persistence import _doc, keep_copy, view_state  # noqa: E402
+from review.persistence import _doc, keep_copy
+from review.core import view_state_controller as view_state  # noqa: E402
 from tests.fixtures.mini_dataset import build_mini_dataset  # noqa: E402
 from tests.test_a_dataset_load_that_fails_part_way import _curated, _toasts, build_shell  # noqa: E402
 

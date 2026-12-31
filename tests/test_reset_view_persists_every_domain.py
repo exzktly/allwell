@@ -1,6 +1,6 @@
 """``reset_view`` must write every domain ``VIEW_DOMAINS`` claims.
 
-The view tier's contract is stated in ``persistence/reset_scopes``' own module
+The view tier's contract is stated in ``core/reset_scopes``' own module
 docstring: a scope names every storage domain it owns and its clear is
 responsible for all of them, live state *and* the file the value is written to.
 ``reset_view`` claimed ``line_order`` and never wrote it. ``view_state.reset``
@@ -22,7 +22,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from review.persistence import reset_scopes
+from review.core import reset_scopes
 
 
 @pytest.fixture()
@@ -39,7 +39,7 @@ def stub(monkeypatch):
     from review.features.heatmap.state import HeatmapState
     from review.features.multivariate.state import MultivariateState
     from review.features.nanowell.state import NanowellState
-    from review.persistence import view_state
+    from review.core import view_state_controller as view_state
 
     written: list[tuple[str, list, list]] = []
     plot = SimpleNamespace(line_order_rsets=["rset-1"], line_order_wells=["A01"])

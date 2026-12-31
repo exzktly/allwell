@@ -490,20 +490,19 @@ class ReviewApp(QWidget):
         return rebuild_all(self._ctx, invalidate=invalidate)
 
     # ── Persistence ──────────────────────────────────────────────────────────
-    # The data-dir JSON domains (ratios / heatmap_layouts / cell_overrides /
-    # line_order / view_state / notes) are saved and loaded through
-    # ``self._persistence`` — see review/persistence/registry.py.
+    # The data-dir JSON domains (ratios / heatmap_layouts / cell_overrides / line_order / view_state / notes) are saved
+    # and loaded through ``self._persistence`` — see review/core/persistence_domains.py.
 
     # ── Sample definitions + Cell Gating persistence ─────────────────────────
-    # Implementations live in ``review.persistence.{sample_definitions,cell_gating}``.
+    # Implementations live in ``review.core.{sample_definitions,cell_gating}_controller``.
 
     def _load_sample_definitions_from_pipeline_info(self) -> bool:
-        from review.persistence import sample_definitions as _sd
+        from review.core import sample_definitions_controller as _sd
         return _sd.load_from_pipeline_info(self._ctx)
 
     def _load_gating_from_pipeline_info(self) -> bool:
-        from review.core import cell_gating_controller
-        return cell_gating_controller.load_from_pipeline_info(self._ctx)
+        from review.core import cell_gating_controller as _cg
+        return _cg.load_from_pipeline_info(self._ctx)
 
     # ── decision-#1 colour: "the plate is the legend" — every well / rep-set /
     # group is coloured by *well-position rank*, so the same well always gets the

@@ -81,7 +81,7 @@ def _spy_plot_redraws(app, monkeypatch):
 def _dirty(app) -> set[str]:
     """The scopes left deferred — what an ``on_activate`` flush will redraw."""
     from review.core import fold_change_scopes as fcs
-    return set(fcs._dirty_set(app))
+    return set(fcs._dirty_set(app._ctx))
 
 
 def test_group_edit_skips_all_plot_redraws_when_none_visible(loaded_app, monkeypatch):

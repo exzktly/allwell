@@ -26,7 +26,7 @@ import pytest
 
 from review.core import tab_controller
 from review.features.registry import build_feature_registry
-from review.persistence import view_state
+from review.core import view_state_controller as view_state
 
 #: Tabs that own a block and are deliberately **not** repainted, with why.
 _NOT_REPAINTED = {

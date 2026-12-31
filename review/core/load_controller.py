@@ -37,9 +37,10 @@ from review.data.field_exclusions import apply_field_exclusions_to_cache
 from review.domain.dataset_name import dataset_display_name
 from review.domain.gating_state import CUTOFF_BANKS
 from review.domain.viewer_state import mistyped_blocks, pipeline_info_is_unreadable
-from review.persistence import _doc, failed_load, keep_copy
+from review.persistence import _doc, keep_copy
+from review.core import view_failed_load as failed_load
 from review.persistence.cell_gating import unusable_entries
-from review.persistence.view_state import default_replicate_unit, say_gaps
+from review.core.view_state_controller import default_replicate_unit, say_gaps
 
 
 # ── "Opening dataset…" responsiveness guard ─────────────────────────────────
@@ -742,7 +743,7 @@ def _load_directory_held(ctx, d: Path, label=None) -> None:
         # The load may have reset the plot state before it failed; the controls have to show what it holds now.
         # Until this dataset's saved view is in, the replicate unit is still the closed dataset's, which is no
         # preference to carry to another; after that it is this dataset's own. Either way the saved view is kept: a
-        # later save writes only what is set from here (``persistence/failed_load.py``).
+        # later save writes only what is set from here (``core/view_failed_load.py``).
         with swallow("refresh the controls after a load that failed"):
             if not app._app_state.dataset.view_restored:
                 default_replicate_unit(ctx)

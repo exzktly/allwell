@@ -45,7 +45,7 @@ class RedrawCoordinator(QObject):
     def _on_redraw_signal(self, _state=None) -> None:
         """A redraw-only signal fired — coalesce a redraw of the visible scope."""
         from review.core.fold_change_scopes import redraw_scopes_or_defer
-        redraw_scopes_or_defer(self._app)
+        redraw_scopes_or_defer(self._app._ctx)
 
     def _on_dataset_loaded(self, _state=None) -> None:
         """A dataset finished loading — redraw every plot.
@@ -65,6 +65,6 @@ class RedrawCoordinator(QObject):
         )
         line_scope = get_scope("line")
         redraw_scopes_after_load(
-            self._app,
+            self._app._ctx,
             default_redraw=line_scope.redraw if line_scope is not None else None,
         )

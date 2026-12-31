@@ -81,8 +81,8 @@ def test_brightness_follows_the_shared_window_and_typing_writes_it(qtbot, plate_
     from review.data.cell_crop import display_window
 
     viewer = _open(qtbot, plate_ctx, "A01", 2)
-    viewer._channel_dropdown.setCurrentText(next(c for c in viewer._crops.crops if c.lower() == "gfp"))
-    channel = viewer._channel_dropdown.currentText()
+    viewer._channel_dropdown.setCurrentIndex(viewer._channel_dropdown.findData("gfp"))
+    channel = viewer._channel_dropdown.currentData()
     # No shared window yet: the crop's own percentile window, said so.
     auto, _ = display_window(viewer._crops.crops[channel], None)
     assert viewer._lut_max_edit.text() == f"{auto[1]:.1f}"
@@ -299,8 +299,8 @@ def test_dragging_the_brightness_slider_previews_and_letting_go_shares_it(qtbot,
     from PySide6.QtCore import QPoint, Qt
 
     viewer = _open(qtbot, plate_ctx, "A01", 2)
-    viewer._channel_dropdown.setCurrentText(next(c for c in viewer._crops.crops if c.lower() == "gfp"))
-    channel = viewer._channel_dropdown.currentText()
+    viewer._channel_dropdown.setCurrentIndex(viewer._channel_dropdown.findData("gfp"))
+    channel = viewer._channel_dropdown.currentData()
     slider = viewer._lut_slider
     crop = viewer._crops.crops[channel]
     assert slider.isEnabled() and slider.extent() == (float(crop.min()), float(crop.max()))
@@ -416,7 +416,7 @@ def _outside_shown(viewer) -> list[str]:
 
 def _picture_height(viewer):
     """The height the picture's box has: the crop's own shape at the box's width, from 120 to 300 px."""
-    rows, cols = viewer._crops.crops[viewer._channel_dropdown.currentText()].shape
+    rows, cols = viewer._crops.crops[viewer._channel_dropdown.currentData()].shape
     return max(120, min(300, round(viewer._img_label.width() * rows / cols)))
 
 
@@ -428,7 +428,7 @@ def _picture_fits(viewer):
     pm = label.pixmap().deviceIndependentSize()
     assert pm.width() <= label.width() and pm.height() <= label.height(), (pm, label.size())
     assert abs(pm.width() - label.width()) <= 1 or abs(pm.height() - label.height()) <= 1, (pm, label.size())
-    rows, cols = viewer._crops.crops[viewer._channel_dropdown.currentText()].shape
+    rows, cols = viewer._crops.crops[viewer._channel_dropdown.currentData()].shape
     off = min(abs(pm.width() - pm.height() * cols / rows), abs(pm.height() - pm.width() * rows / cols))
     assert off <= 1, (pm, (cols, rows))
 
@@ -452,9 +452,10 @@ def test_every_part_of_the_viewer_is_inside_it_at_each_inspector_width_and_back(
         # The slider has a line of its own, at full width, and each caption keeps to its control's line.
         assert viewer._lut_slider.width() == viewer._img_label.width()
         fields = (viewer._channel_dropdown, viewer._source_dropdown, viewer._lut_min_edit, viewer._lut_max_edit)
-        for field, words in zip(fields, ("Channel", "Source", "min", "max")):
+        for field, words in zip(fields, ("Image channel", "Image source", "min", "max")):
             caption = field.parentWidget().layout().itemAt(0).widget()
             assert caption.text() == words and caption.parentWidget() is field.parentWidget()
+            assert caption.width() >= caption.sizeHint().width(), (width, words)        # whole, not squeezed
             assert abs(caption.geometry().center().y() - field.geometry().center().y()) <= 2
         # A caption that starts a line starts where the picture does.
         for field in (viewer._channel_dropdown, viewer._lut_min_edit):
@@ -470,7 +471,7 @@ def test_long_names_and_another_cell_do_not_widen_the_viewer(page, qtbot, qapp):
 
     ctx, viewer, set_width = page
     set_width(280)
-    crop = viewer._crops.crops[viewer._channel_dropdown.currentText()]
+    crop = viewer._crops.crops[viewer._channel_dropdown.currentData()]
     long_channel = "mCherry_" + "nucleoporin" * 6
     viewer._on_loaded(CellCrops(crops={long_channel: crop}, outline=viewer._crops.outline,
                                 missing={"gfp": "A01_" + "x" * 120 + ".tif is gone."}))
@@ -478,7 +479,7 @@ def test_long_names_and_another_cell_do_not_widen_the_viewer(page, qtbot, qapp):
     # A restyle (a change of UI scale or of layout) makes a list measure its names again.
     viewer.window().setStyleSheet(viewer.window().styleSheet() + " ")
     _settle(qapp)
-    assert viewer._channel_dropdown.currentText() == long_channel
+    assert viewer._channel_dropdown.currentData() == long_channel
     assert not _outside(viewer), _outside(viewer)
     _picture_fits(viewer)
 

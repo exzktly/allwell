@@ -6901,7 +6901,9 @@ cells it kept.
   on the canvas.
 - **Click a point to see that cell.** The cell opens in a panel on the right:
   one channel at a time, with the cell's boundary drawn in red, its well,
-  field, timepoint and nucleus number in the title, and **Source** to switch
+  field, timepoint and nucleus number in the title, **Image channel** to choose
+  which channel's image is shown (the figure's own channel is the **Data** tab's
+  **Channel**, and the two are set apart), and **Image source** to switch
   between the raw and the corrected image. Its brightness is the same as in the
   [Cell Browser](#cell-browser) and the Image Table — typing its **min** or
   **max**, or dragging the slider above those boxes and letting go, sets that
@@ -9132,8 +9134,9 @@ shows for the dataset. It cannot correct tracks.
 The viewer is in the inspector's **Detail** tab. It answers one question: *is this track really one cell?* It shows the
 track's own images, cut to one square window centred on the cell, with the nucleus outlined; the window is the same size at
 every timepoint (so the cell does not seem to grow or shrink), and the display range is one pair of numbers for the whole
-track (so a cell that gets brighter looks brighter). **Channel** and **Source** (*Raw*, or *Corrected*, the pipeline's
-top-hat output) choose the picture. The brightness controls are directly under the picture and its outline legend (on a
+track (so a cell that gets brighter looks brighter). **Image channel** and **Image source** (*Raw*, or *Corrected*, the pipeline's
+top-hat output) choose the picture; the figure's own channel is the **Data** tab's **Channel**, and changing one leaves the
+other as it is. The brightness controls are directly under the picture and its outline legend (on a
 phone, under the filmstrip). The brightness slider spans the track's own pixels: drag either end and every frame
 is redrawn as you go; **min** and **max** type an exact range, and **Auto** returns to the track's own. A
 scrubber with step-back, play and step-forward buttons moves through the track, and a filmstrip shows every frame of it;

@@ -157,6 +157,17 @@ def test_a_track_is_shown_frame_by_frame_with_the_cell_in_the_middle(ctx):
     assert drawn["brightness"]["in_words"] == "Brightness: the range you typed (100 to 2,100) for the whole track."
 
 
+def test_the_images_are_read_in_the_channel_asked_for_and_not_the_one_the_list_opens_on(ctx, monkeypatch):
+    from review.features.tracking import _film_load
+
+    asked: list[str] = []
+    real = _film_load.load_frames
+    monkeypatch.setattr(_film_load, "load_frames", lambda c, cache, well, frames, channel, *a, **k: (
+        asked.append(channel), real(c, cache, well, frames, channel, *a, **k))[1])
+    _picture, drawn = pictures(ctx, channel="dapi", window_low=100, window_high=2100)
+    assert set(asked) == {"dapi"} and drawn["channel"] == "dapi"
+
+
 def test_the_brightness_is_the_viewers_over_the_whole_track_whatever_frames_are_shown(ctx):
     _picture, every = pictures(ctx, channel="gfp")
     _picture, one = pictures(ctx, channel="gfp", timepoints_h=[2.5])

@@ -539,7 +539,7 @@ def test_a_change_of_channel_or_source_abandons_the_load_and_reads_again(qtbot, 
     qtbot.addWidget(viewer)
     viewer.set_track("A01", 6)
     request = viewer._request
-    assert viewer._channel.currentText() == "gfp"                           # the page's own channel (the list's spelling)
+    assert viewer._channel.currentData() == "gfp"                           # the page's own channel (the dataset's spelling)
     viewer._source.setCurrentIndex(1)
     assert viewer._request == request + 1 and len(worker) == 2
     _deliver(worker, 0)                                                      # the abandoned read lands: dropped

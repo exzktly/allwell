@@ -866,7 +866,7 @@ WALK_EXEMPT = {
                                      "tests/test_home_controls_are_specs.py presses both through the real Overview",
     "review.features.home.ratios.controls": "two action specs and no value; tests/test_ratios_controls_are_specs.py "
                                             "holds Remove selected's reason through the real panel",
-    "review.features.tracking.viewer_view": "the track viewer's Channel, Source and display-range specs are built "
+    "review.features.tracking.viewer_view": "the track viewer's Image channel, Image source and display-range specs are built "
                                             "unbound, their values held by the viewer, which appears only once a "
                                             "track is focused; tests/test_tracking_viewer.py drives each through "
                                             "set_focus and the real viewer (choices, typed range, bad text)",

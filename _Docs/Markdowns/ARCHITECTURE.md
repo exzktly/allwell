@@ -736,16 +736,19 @@ every entry and empties the tab.
 **An empty Detail tab says how to fill it.** A page a click fills Detail on declares its words from the module that
 builds it (`set_detail_hint(leaf, text, when=...)`, *leaf* being the name `current_leaf` returns), so a build without
 the feature declares none. While nothing is picked there, `_settle_hint` puts a word-wrapped `help` label with those
-words on the tab; `_fill_roots`, `_empty_detail` and `dataset_loaded` call it. The hint is not a pick: `picked_detail(ctx)`
-answers `None` for it (what `cell_inspector.open` asks before offering *Back*), a live pick is lent over it (also when
-the focus makes a remembered one current again), `_first_usable` passes it over, so it neither opens nor keeps open an
-inspector, and a user on **Detail** when the pick is cleared or the page changes is moved to the first tab with
-something of its own. *when(ctx)* withholds the hint, and with it the tab, while a click would not fill it: with no
-dataset; on Tracking while the page draws nothing or the viewer is popped out; on Nanowells while the page draws
-nothing; on the Scatter Plot in One per well mode or under Observations: Nanowells. Each of those pages calls
-`sync_hint` when its answer may have changed (`tr_redraw`, the Nanowells page's `_refresh_empty`, the per-cell scatter
-redraw, the track viewer popping out and back), and `retry` calls it too, for a section built on its first visit,
-after the page change that filled the inspector.
+words on the tab. The hint is not a pick: `picked_detail(ctx)` answers `None` for it (what `cell_inspector.open` asks
+before offering *Back*), a live pick is lent over it, and `_usable` does not count it, so it neither opens nor keeps open
+an inspector, and a user on **Detail** when the pick is cleared or the page changes is moved to the first tab with
+something of its own. On a page that declared a hint, a pick whose `pick_is_current()` says no leaves the tab for the
+hint (`_follow_pick`, on a focus change and from `sync_hint`) and comes back when it is current again; a widget with no
+such method, a nanowell's detail, stays. The Scatter viewer's also needs `plot_marks_cells`: a plot of cells with a
+point drawn. *when(ctx)* withholds the hint, and with it the tab, while a click would not fill it: with no dataset; on
+Tracking while the page draws nothing (a page still reading its wells keeps the hint), on Divisions with no division, or
+with the viewer popped out; on Nanowells with no usable nanowell table, whatever the view; on the Scatter Plot in One per
+well mode, under Observations: Nanowells or with no point drawn. Each of those pages calls `sync_hint` when its answer
+may have changed (`tr_redraw`, the Nanowells page's `_refresh_empty`, after the per-cell scatter redraw, the track viewer
+popping out and back), and `retry` calls it too, for a section built on its first visit, after the page change that
+filled the inspector.
 
 **Following a change made elsewhere opens nothing.** Only a click on a page opens
 the inspector, changes its tab or moves Split View's focus. A page that is shown

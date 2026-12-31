@@ -200,8 +200,7 @@ class InspectorHost(QObject):
         _notify(self._ctx)
 
     def _focus_moved(self, *_args) -> None:
-        if _is_hint(self.inspector.tabWidget("detail")):
-            _lend_pick(self, self.leaf)   # the page's pick is current again: the hint gives way to it
+        _follow_pick(self)
         _notify(self._ctx)
 
     def _on_layout(self, _on: bool) -> None:
@@ -356,11 +355,17 @@ def picked_detail(ctx) -> QWidget | None:
     return None if _is_hint(widget) else widget
 
 
+def _is_current(widget: QWidget) -> bool:
+    """Whether *widget* still shows what its page marks (``pick_is_current()``, which a widget may define)."""
+    current = getattr(widget, "pick_is_current", None)
+    return current is None or bool(current())
+
+
 def _settle_hint(ctx, h: InspectorHost) -> None:
-    """Put the served page's hint on an empty Detail tab, and take off one that no longer applies. Changes no tab but to
-    leave a tab that goes."""
+    """Put the served page's hint on an empty Detail tab, and take off one that no longer applies. On a page that declared
+    a hint, a pick its page marks no more counts as empty (it is still remembered)."""
     shown = h.inspector.tabWidget("detail")
-    if shown is not None and not _is_hint(shown):
+    if shown is not None and not _is_hint(shown) and (h.leaf not in _detail_hints or _is_current(shown)):
         return
     text = hint_for(ctx, h.leaf)          # "" while the inspector is filled from no page: no hint
     if text is None:
@@ -376,28 +381,24 @@ def _settle_hint(ctx, h: InspectorHost) -> None:
     h.inspector.setTabWidget("detail", h.hint)
 
 
-def _leave_hint(h: InspectorHost) -> None:
-    """A user on the Detail tab when its pick goes is taken to the first tab that has something: the hint is no reason
-    to stay."""
-    insp = h.inspector
-    if insp.currentTab() == "detail" and _is_hint(insp.tabWidget("detail")):
-        first = _first_usable(insp)
-        if first is not None:
-            insp.showTab(first)
+def _follow_pick(h: InspectorHost) -> None:
+    """What the served page marks may have changed: a pick marked no more gives way to the hint, and the page's pick that
+    is current again replaces it."""
+    _settle_hint(h._ctx, h)
+    if h.leaf and picked_detail(h._ctx) is None and (is_open(h._ctx) or _is_hint(h.inspector.tabWidget("detail"))):
+        _lend_pick(h, h.leaf)
+
+
+def _usable(insp: Inspector, key: str | None) -> bool:
+    """Whether tab *key* has something of the page's own: a Detail tab holding only the hint has not."""
+    return bool(key) and insp.isTabEnabled(key) and not (key == "detail" and _is_hint(insp.tabWidget(key)))
 
 
 def sync_hint(ctx) -> None:
-    """A page's answer to :func:`set_detail_hint`'s *when* may have changed, or the page declared its hint only now:
-    bring the Detail tab and the tab groups up to date."""
+    """A page's answer to :func:`set_detail_hint`'s *when* may have changed, what it marks may have, or it declared its
+    hint only now: bring the Detail tab and the tab groups up to date."""
     if ctx.widgets.has(KEY):
-        h = host(ctx)
-        if h.leaf and h.leaf == current_leaf(ctx):
-            was_on = h.inspector.currentTab() == "detail"
-            _settle_hint(ctx, h)
-            if was_on and h.inspector.tabWidget("detail") is None and is_open(ctx) and _first_usable(h.inspector) is None:
-                wanted = h.wanted
-                close(ctx)
-                h.wanted = wanted          # not the user's ✕: it returns on the next page with something to show
+        _follow_pick(host(ctx))
     _notify(ctx)
 
 
@@ -408,8 +409,7 @@ def _picked(h: InspectorHost, leaf: str) -> tuple[QWidget | None, bool]:
     widget = ref() if ref is not None else None
     if widget is None or not shiboken6.isValid(widget):
         return None, filled
-    current = getattr(widget, "pick_is_current", None)
-    return (widget if current is None or current() else None), filled
+    return (widget if _is_current(widget) else None), filled
 
 
 def _lend_pick(h: InspectorHost, leaf: str) -> None:
@@ -501,11 +501,10 @@ def sync(ctx) -> None:
     elif h.wanted and not is_open(ctx):
         _open_desk(h)                     # which lends the page's band as the Data tab, the first tab
         h.inspector.showTab(_first_usable(h.inspector))
-    elif was_on and h.inspector.isTabEnabled(was_on):
+    elif _usable(h.inspector, was_on):
         h.inspector.showTab(was_on)
-    elif not h.inspector.isTabEnabled(h.inspector.currentTab() or ""):
+    elif not _usable(h.inspector, h.inspector.currentTab()) and _first_usable(h.inspector):
         h.inspector.showTab(_first_usable(h.inspector))
-    _leave_hint(h)
     _notify(ctx)
 
 
@@ -541,6 +540,7 @@ def page_mode_changed(ctx) -> None:
     h = host(ctx)
     insp = h.inspector
     h.picks.pop(current_leaf(ctx), None)          # the pick was the other mode's
+    was_on = insp.currentTab() if is_open(ctx) else None
     # Appearance is the figure's own and Detail the thing picked on it, so both are the mode's and are replaced.
     # The Data tab stays where the user is: the mode is chosen on it (Points), from a row the modes share.
     if not _on_phone(h):
@@ -562,20 +562,20 @@ def page_mode_changed(ctx) -> None:
     _fill_roots(ctx, h)
     if not _on_phone(h):
         _sync_page_actions(h)
-        if is_open(ctx) and insp.depth() == 0 and not insp.isTabEnabled(insp.currentTab() or ""):
-            first = "data" if insp.isTabEnabled("data") else _first_usable(insp)
+        if was_on == "data" and insp.isTabEnabled("data"):
+            insp.showTab("data")          # sending the band home and lending it again moved the user off it
+        elif is_open(ctx) and insp.depth() == 0 and not _usable(insp, insp.currentTab()):
+            first = _first_usable(insp)
             if first is None:
                 _close_desk(h)
             else:
                 insp.showTab(first)
-    _leave_hint(h)
     _notify(ctx)
 
 
 def _first_usable(insp: Inspector) -> str | None:
-    """The first tab with something of the page's own: a Detail tab holding only the hint is not one."""
-    return next((k for k, _t in insp.tabs()
-                 if insp.isTabEnabled(k) and not (k == "detail" and _is_hint(insp.tabWidget(k)))), None)
+    """The first tab with something of the page's own, or ``None``."""
+    return next((k for k, _t in insp.tabs() if _usable(insp, k)), None)
 
 
 def _data_band(h: InspectorHost) -> ControlBand | None:

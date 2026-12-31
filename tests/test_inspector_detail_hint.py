@@ -18,10 +18,11 @@ from review.core import band_fixed_actions  # noqa: E402
 from review.core import inspector_service as svc  # noqa: E402
 from tests._minimal_shell import build_page, minimal_shell  # noqa: E402
 from tests._track_build import in_this_build  # noqa: E402
+from tests.fixtures.mini_dataset import TIMEPOINTS  # noqa: E402
 
-TRACKING_TEXT = "No track selected. Click a line, branch, cell or table row to see its images."
-SCATTER_TEXT = "No cell selected. Click a point to see its cell."
-NANOWELL_TEXT = "No nanowell selected. Click one on the array to see its cells."
+TRACKING_TEXT = "No track selected. Click a line, branch, point, cell or table row to see its images."
+SCATTER_TEXT = "Click a point to see its cell."
+NANOWELL_TEXT = "No nanowell selected. Click one on Distribution, Array or Extremes to see its cells."
 HINT = "Click a thing to see it."
 
 
@@ -197,18 +198,6 @@ def test_a_hint_that_stops_applying_goes_and_comes_back(desk):
     assert desk.hint() == HINT and desk.insp.currentTab() == "data"
 
 
-def test_a_hint_that_stops_applying_closes_an_inspector_that_held_nothing_else(desk):
-    applies = {"on": True}
-    svc.set_detail_hint("Bare", HINT, when=lambda _ctx: applies["on"])
-    desk.visit("Bare")
-    assert svc.open_tab(desk.ctx, "detail") and desk.hint() == HINT      # the user's own press
-    applies["on"] = False
-    svc.sync_hint(desk.ctx)
-    assert not svc.is_open(desk.ctx)
-    desk.visit("Hinted")                                                   # it was not the user's ✕
-    assert svc.is_open(desk.ctx)
-
-
 def test_a_page_that_declares_its_hint_after_the_page_change_still_shows_it(desk):
     """A section is built on its first visit, after ``sync`` has filled the inspector: ``retry``, which the build asks
     for, puts the hint on."""
@@ -309,15 +298,94 @@ def test_each_page_declares_its_hint_under_its_own_name(qtbot, monkeypatch, page
     assert svc._detail_hints[page][0] == text
 
 
-def test_scatter_offers_the_hint_only_where_a_point_is_a_cell(qtbot, monkeypatch, mini_dataset):
+def _scatter(qtbot, monkeypatch, dataset):
+    """The Scatter Plot's real page with well ``A01`` drawn, served by a desk inspector."""
+    from review.features.scatter.controller import redraw_scatter_orchestrate
+
     monkeypatch.setattr(svc, "_detail_hints", {})
-    ctx = build_page(qtbot, "Scatter Plot", mini_dataset)[0]
-    assert svc.hint_for(ctx, "Scatter Plot") == SCATTER_TEXT
+    ctx = build_page(qtbot, "Scatter Plot", dataset)[0]
+    monkeypatch.setattr(svc, "current_leaf", lambda _ctx: "Scatter Plot")
+    ctx.state.selection.selected_wells = {"A01"}
+    ctx.runtime.scatter.tp_selections = {f"{h:.1f}": True for _label, h in TIMEPOINTS}   # a window's load fills these
+    redraw_scatter_orchestrate(ctx)
+    svc.sync(ctx)
+    return ctx, redraw_scatter_orchestrate
+
+
+def _detail(ctx):
+    w = svc.inspector(ctx).tabWidget("detail")
+    return w.text() if w is not None and w.property("detailHint") else w
+
+
+def test_scatter_offers_the_hint_only_where_a_point_is_a_cell(qtbot, monkeypatch, mini_dataset):
+    ctx, redraw = _scatter(qtbot, monkeypatch, mini_dataset)
+    assert _detail(ctx) == SCATTER_TEXT
     ctx.state.scatter.mode = "aggregate"
     assert svc.hint_for(ctx, "Scatter Plot") is None
     ctx.state.scatter.mode = "cells"
     monkeypatch.setattr("review.core.observation_band.effective_observations", lambda _ctx, _leaf: "nanowells")
-    assert svc.hint_for(ctx, "Scatter Plot") is None
+    redraw(ctx)
+    assert _detail(ctx) is None
+
+
+@pytest.mark.parametrize("nothing", ["wells", "timepoints off", "no timepoints"])
+def test_scatter_offers_no_hint_with_no_point_drawn(qtbot, monkeypatch, mini_dataset, nothing):
+    ctx, redraw = _scatter(qtbot, monkeypatch, mini_dataset)
+    tps = dict(ctx.runtime.scatter.tp_selections)
+    assert _detail(ctx) == SCATTER_TEXT and tps
+    if nothing == "wells":
+        ctx.state.selection.selected_wells = set()
+    else:
+        ctx.runtime.scatter.tp_selections = {} if nothing == "no timepoints" else {t: False for t in tps}
+    redraw(ctx)
+    assert _detail(ctx) is None
+    ctx.state.selection.selected_wells = {"A01"}
+    ctx.runtime.scatter.tp_selections = tps
+    redraw(ctx)
+    assert _detail(ctx) == SCATTER_TEXT
+
+
+@pytest.mark.parametrize("unmarked", ["focus cleared", "nanowells", "timepoints off"])
+def test_a_scatter_pick_the_plot_marks_no_more_leaves_detail_and_comes_back(qtbot, monkeypatch, mini_dataset, unmarked):
+    from review.core import cell_focus
+    from review.features.scatter.cell_viewer_view import open_scatter_cell_viewer
+
+    ctx, redraw = _scatter(qtbot, monkeypatch, mini_dataset)
+    open_scatter_cell_viewer(ctx, "A01", "", "1", 0)
+    viewer = ctx.runtime.scatter.cell_viewer
+    assert _detail(ctx) is viewer and svc.inspector(ctx).currentTab() == "detail"
+    focus, tps = cell_focus.focused_cell(ctx), dict(ctx.runtime.scatter.tp_selections)
+    assert focus is not None
+    with monkeypatch.context() as m:
+        if unmarked == "focus cleared":
+            cell_focus.set_focused_cell(ctx, None)
+            assert _detail(ctx) == SCATTER_TEXT and svc.inspector(ctx).currentTab() == "detail"
+        else:
+            if unmarked == "nanowells":
+                m.setattr("review.core.observation_band.effective_observations", lambda _ctx, _leaf: "nanowells")
+            else:
+                ctx.runtime.scatter.tp_selections = {t: False for t in tps}
+            redraw(ctx)
+            assert _detail(ctx) is None
+    ctx.runtime.scatter.tp_selections = tps
+    cell_focus.set_focused_cell(ctx, focus)
+    redraw(ctx)
+    assert _detail(ctx) is viewer
+
+
+def test_a_pick_with_no_mark_of_its_own_stays_when_the_focus_moves(desk):
+    """A nanowell's detail: a cell focus is nothing to it."""
+    svc.show_detail(desk.ctx, desk.thing, "Thing")
+    desk.ctx.bus.focused_cell_changed.emit(None)
+    assert desk.insp.tabWidget("detail") is desk.thing
+
+
+def test_a_page_with_no_hint_keeps_a_card_its_focus_left(desk):
+    desk.visit("Plain")
+    desk.thing.pick_is_current = lambda: False
+    svc.show_detail(desk.ctx, desk.thing, "Thing")
+    desk.ctx.bus.focused_cell_changed.emit(None)
+    assert desk.insp.tabWidget("detail") is desk.thing and desk.insp.currentTab() == "detail"
 
 
 @pytest.mark.parametrize("page", _built(["Tracking", "Scatter Plot", "Nanowells"]))
@@ -327,10 +395,80 @@ def test_no_page_offers_the_hint_without_a_dataset(qtbot, monkeypatch, page):
     assert svc.hint_for(ctx, page) is None
 
 
-def test_nanowells_offers_no_hint_on_a_dataset_it_draws_nothing_of(qtbot, monkeypatch, mini_dataset):
+@pytest.mark.parametrize("view", ["distribution", "qc"])
+def test_nanowells_offers_no_hint_on_a_dataset_it_draws_nothing_of(qtbot, monkeypatch, mini_dataset, view):
+    from review.features.nanowell import controller as nwc
+
     monkeypatch.setattr(svc, "_detail_hints", {})
     ctx = build_page(qtbot, "Nanowells", mini_dataset)[0]
+    st = ctx.state.feature_slice("nanowell")
+    st.view = view
+    ctx.state.selection.selected_wells = {"A01"}
+    nwc.ensure_loaded(ctx)
+    qtbot.waitUntil(lambda: st.loaded_for is not None and not st.computing, timeout=20000)
     assert svc.hint_for(ctx, "Nanowells") is None
+
+
+@pytest.mark.parametrize("view", ["distribution", "qc"])
+def test_nanowells_keeps_the_hint_while_it_reads_its_tables(qtbot, monkeypatch, tmp_path, view):
+    from review.features.nanowell import controller as nwc
+    from tests.test_nanowell_page import _page, _write_nanowell_dataset
+
+    ctx = _page(qtbot, _write_nanowell_dataset(tmp_path))
+    st = ctx.state.feature_slice("nanowell")
+    st.view, st.data, st.loaded_for, st.computing = view, None, None, True
+    assert nwc.offers_pick(ctx)
+
+
+@pytest.mark.parametrize("view", ["distribution", "array", "extremes"])
+def test_a_click_on_each_view_the_nanowell_hint_names_fills_detail(qtbot, monkeypatch, tmp_path, view):
+    """The hint's sentence is true: a click on a nanowell on each view it names fills Detail."""
+    from PySide6.QtCore import QPoint
+    from PySide6.QtTest import QTest
+
+    from tests.test_nanowell_page import _click_dot, _loaded, _page, _write_nanowell_dataset
+    from tests.test_nanowell_page_views_ui import _choose_view, _click_site, _with_grids
+
+    monkeypatch.setattr(svc, "_detail_hints", {})
+    ctx = _page(qtbot, _with_grids(_write_nanowell_dataset(tmp_path)))     # grid records with a pitch, for the map
+    ctx.state.selection.selected_wells = {"A01", "B01"}
+    monkeypatch.setattr(svc, "current_leaf", lambda _ctx: "Nanowells")
+    st = _loaded(qtbot, ctx)
+    _choose_view(ctx, view, "map" if view == "array" else None)
+    svc.sync(ctx)
+    assert _detail(ctx) == NANOWELL_TEXT and svc.picked_detail(ctx) is None
+    qtbot.waitUntil(lambda: not st.computing and (st.hits is not None or bool(st.extreme_axes)), timeout=20000)
+    if view == "distribution":
+        _click_dot(qtbot, ctx, ("A01", 1, 0))
+    elif view == "array":
+        _click_site(qtbot, ctx, ("A01", 1, 0))
+    else:
+        canvas = ctx.widgets.get("_nw_canvas")
+        ax = next(iter(st.extreme_axes))
+        px, py = ax.transAxes.transform((0.5, 0.5))
+        ratio = canvas.devicePixelRatioF()
+        QTest.mouseClick(canvas, Qt.LeftButton, Qt.NoModifier,
+                         QPoint(int(px / ratio), int(canvas.height() - py / ratio)))
+    qtbot.waitUntil(lambda: svc.picked_detail(ctx) is not None, timeout=20000)
+
+
+def test_tracking_keeps_the_hint_while_it_reads_and_offers_none_on_an_empty_divisions_view(qtbot, monkeypatch, tmp_path):
+    pytest.importorskip("review.features.tracking")
+    pytest.importorskip("tifffile")
+    from review.features.tracking import controller
+    from tests.test_tracking_viewer import _open
+
+    ctx, st, _ds = _open(qtbot, tmp_path)
+    assert controller.offers_pick(ctx)
+    st.view = "divisions"
+    controller.tr_redraw(ctx)
+    assert controller.offers_pick(ctx) is (st.drawn.data.divisions > 0)
+    monkeypatch.setattr(st, "drawn", type("D", (), {"data": type("N", (), {"divisions": 0})})())
+    assert not controller.offers_pick(ctx)
+    st.drawn.data.divisions = 1
+    assert controller.offers_pick(ctx)
+    st.data = None                                  # reading: the reason is busy
+    assert controller.tracking_empty_reason(ctx).busy and controller.offers_pick(ctx)
 
 
 def test_tracking_s_hint_follows_what_there_is_to_click(qtbot, tmp_path, monkeypatch):
@@ -415,21 +553,18 @@ def test_nanowells_hint_comes_once_the_tables_are_read(qtbot, tmp_path, monkeypa
     monkeypatch.setattr(svc, "current_leaf", lambda _ctx: "Nanowells")
     ctx.state.selection.selected_wells = set(wells)
     svc.sync(ctx)
-    assert svc.inspector(ctx).tabWidget("detail") is None          # nothing read, nothing to click
     nwc.ensure_loaded(ctx)
     qtbot.waitUntil(lambda: nwc.nanowell_empty_reason(ctx) is None, timeout=20000)
     qtbot.waitUntil(lambda: svc.inspector(ctx).tabWidget("detail") is not None, timeout=5000)
     assert svc.inspector(ctx).tabWidget("detail").text() == NANOWELL_TEXT
 
 
-def test_scatter_s_redraw_takes_the_hint_off_under_nanowell_observations(qtbot, monkeypatch, mini_dataset):
-    from review.features.scatter.controller import redraw_scatter_orchestrate
-
-    monkeypatch.setattr(svc, "_detail_hints", {})
-    ctx = build_page(qtbot, "Scatter Plot", mini_dataset)[0]
-    monkeypatch.setattr(svc, "current_leaf", lambda _ctx: "Scatter Plot")
-    svc.sync(ctx)
-    assert svc.inspector(ctx).tabWidget("detail").text() == SCATTER_TEXT
-    monkeypatch.setattr("review.core.observation_band.effective_observations", lambda _ctx, _leaf: "nanowells")
-    redraw_scatter_orchestrate(ctx)
-    assert svc.inspector(ctx).tabWidget("detail") is None
+def test_switching_scatter_s_mode_keeps_a_user_on_data_both_ways(qtbot, monkeypatch, mini_dataset):
+    ctx, _redraw = _scatter(qtbot, monkeypatch, mini_dataset)
+    assert svc.open_tab(ctx, "data")
+    insp = svc.inspector(ctx)
+    for mode in ("aggregate", "cells", "aggregate"):
+        ctx.runtime.scatter.set_mode(mode)
+        QApplication.processEvents()
+        assert ctx.state.scatter.mode == mode and insp.isTabEnabled("data")
+        assert insp.currentTab() == "data", mode

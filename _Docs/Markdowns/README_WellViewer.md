@@ -5333,17 +5333,21 @@ edge to make it wider or narrower; the width is remembered. Its tabs are the sam
   deselected or the Scatter Plot's mode changed. Opening another dataset forgets the
   pick on every page. With nothing picked, three pages say how to pick:
 
-  - Tracking: *No track selected. Click a line, branch, cell or table row to see its images.*
-  - Scatter Plot: *No cell selected. Click a point to see its cell.*
-  - Nanowells: *No nanowell selected. Click one on the array to see its cells.*
+  - Tracking: *No track selected. Click a line, branch, point, cell or table row to see its images.*
+  - Scatter Plot: *Click a point to see its cell.*
+  - Nanowells: *No nanowell selected. Click one on Distribution, Array or Extremes to see its cells.*
 
   On every other page **Detail** is greyed out while empty. So it is on these three
-  where a click would not fill it: with no dataset open, on Tracking or Nanowells while
-  the page has nothing to draw, on Tracking while the track viewer is popped out into
-  its own window, and on the Scatter Plot in **One per well** mode or with
-  **Observations: Nanowells** (there a point opens the Nanowells page). The line of
-  text never opens the inspector, and if you are on **Detail** when your pick is
-  cleared, or go to a page with nothing picked, the inspector shows **Data**. There is
+  where a click would not fill it: with no dataset open; on Tracking while the page has
+  nothing to draw, on **Divisions** when it shows no division, or while the track viewer
+  is popped out into its own window; on Nanowells while there is no usable nanowell
+  table; and on the Scatter Plot in **One per well** mode, with **Observations:
+  Nanowells** (there a point opens the Nanowells page) or with no point drawn. A cell
+  that the plot no longer rings (its focus cleared, say) leaves **Detail** for the line
+  of text. The text never opens the inspector. If you are on **Detail** when your pick
+  is cleared, or go to a page with nothing picked, the inspector moves to the page's
+  first tab that has something (**Data** where there is one), and closes where there is
+  none. There is
   one cell inspector: it stays with the page you last used it on and shows the focused
   cell. A cell clicked on another page changes what **Detail** holds but never opens
   the inspector or takes you off the tab you are on.

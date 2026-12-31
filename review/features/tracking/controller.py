@@ -186,11 +186,19 @@ def _refresh_notice(ctx) -> None:
 
 
 def offers_pick(ctx) -> bool:
-    """Whether a click on the page as it stands fills the Detail tab, for the tab's hint: there are tracks drawn, and the
-    viewer is not popped out into a window of its own (a pick then shows there)."""
+    """Whether a click on the page as it stands fills the Detail tab, for the tab's hint: there are tracks drawn (or being
+    read), a division to click on Divisions, and the viewer is not popped out into a window of its own (a pick then shows
+    there)."""
     viewer = _viewer(ctx)
-    return (bool(ctx.state.dataset.data_dir) and tracking_empty_reason(ctx) is None
-            and not (viewer is not None and viewer.popped_out()))
+    if not ctx.state.dataset.data_dir or (viewer is not None and viewer.popped_out()):
+        return False
+    reason = tracking_empty_reason(ctx)
+    if reason is not None:
+        return reason.busy
+    st = _state(ctx)
+    if st is None or st.view != "divisions":
+        return True
+    return st.drawn is not None and st.drawn.data.divisions > 0
 
 
 def tr_redraw(ctx) -> None:

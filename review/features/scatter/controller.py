@@ -387,8 +387,23 @@ def redraw_scatter_orchestrate(ctx) -> None:
     """
     if (binder := ctx.widgets.get_or_none("_scatter_binder")) is not None:
         binder.refresh()        # the page's spec controls (``controls.SPECS``) follow every state change
+    _redraw_cells(ctx)
     from review.core import inspector_service
-    inspector_service.sync_hint(ctx)      # under Observations: Nanowells a point opens no cell
+    inspector_service.sync_hint(ctx)      # what there is to click, and what the plot marks, may have changed
+
+
+def plot_marks_cells(ctx) -> bool:
+    """Whether the Scatter Plot shows points that are cells: not in One per well mode, where a point is a well, nor under
+    Observations: Nanowells, where it opens the Nanowells page, nor with no point drawn."""
+    from review.core.observation_band import effective_observations
+    from review.domain.observation import NANOWELLS
+
+    return (bool(ctx.state.dataset.data_dir) and (ctx.state.scatter.mode or "cells") == "cells"
+            and effective_observations(ctx, "Scatter Plot") != NANOWELLS
+            and bool((ctx.runtime.scatter.interaction_cache or {}).get("points")))
+
+
+def _redraw_cells(ctx) -> None:
     if _observations.drew_nanowells(ctx, "cells"):
         return
     # Scatter Plot: Cells tab body is built lazily -- bail out if the
@@ -402,6 +417,7 @@ def redraw_scatter_orchestrate(ctx) -> None:
     scatter_canvas = ctx.widgets.get_or_none("_scatter_canvas")
     tp_selections = ctx.runtime.scatter.tp_selections
     if not tp_selections:
+        ctx.runtime.scatter.interaction_cache = {"points": []}
         if ax_scatter is not None:
             ax_scatter.clear()
             ax_scatter.text(
@@ -423,6 +439,7 @@ def redraw_scatter_orchestrate(ctx) -> None:
         except (TypeError, ValueError):
             continue
     if not tps_h:
+        ctx.runtime.scatter.interaction_cache = {"points": []}
         if ax_scatter is not None:
             ax_scatter.clear()
             ax_scatter.text(

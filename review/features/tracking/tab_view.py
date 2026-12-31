@@ -95,7 +95,7 @@ def build_tracking_tab(ctx, parent: QWidget) -> None:
     from review.core import inspector_service
 
     inspector_service.set_detail_hint(
-        "Tracking", "No track selected. Click a line, branch, cell or table row to see its images.", when=trc.offers_pick)
+        "Tracking", "No track selected. Click a line, branch, point, cell or table row to see its images.", when=trc.offers_pick)
     st = ctx.state.feature_slice("tracking")
     reg = ctx.widgets
     plot_area, plot_layout = make_plot_area(parent)

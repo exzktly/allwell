@@ -409,9 +409,33 @@ def _refresh_empty(ctx) -> None:
 
 
 def offers_pick(ctx) -> bool:
-    """Whether there are nanowells to click, for the Detail tab's hint: the page draws (it gives a reason with no
-    dataset too)."""
-    return nanowell_empty_reason(ctx) is None
+    """Whether there are nanowells to click, for the Detail tab's hint: a dataset is loaded and the page draws."""
+    return bool(ctx.state.dataset.data_dir) and nanowell_empty_reason(ctx) is None
+    from review.core import inspector_service
+
+    inspector_service.sync_hint(ctx)        # whether there is a nanowell to click may have changed
+
+
+def offers_pick(ctx) -> bool:
+    """Whether there are nanowells to click, for the Detail tab's hint: a dataset is loaded and the page draws."""
+    return bool(ctx.state.dataset.data_dir) and nanowell_empty_reason(ctx) is None
+    from review.core import inspector_service
+
+    inspector_service.sync_hint(ctx)        # whether there is a nanowell to click may have changed
+
+
+def offers_pick(ctx) -> bool:
+    """Whether there are nanowells to click, for the Detail tab's hint: the tables are loaded and usable, whatever the
+    view (QC draws without them), or are being read."""
+    reason = nanowell_empty_reason(ctx)
+    if reason is not None:
+        return reason.busy
+    st = _state(ctx)
+    if st is None or st.load_error:
+        return False
+    if st.data is None:
+        return st.computing or st.loaded_for is None
+    return bool(st.data.available)
 
 
 def _page_alive(ctx) -> bool:

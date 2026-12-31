@@ -893,7 +893,7 @@ class _BatchedRemoteProcess:
         see the request file and hand it straight back.
         """
         # This runs in a ``finally``, so also for a crash before `_start_driver`:
-        # each of these may still be the ``None`` that `__init__` gave it.
+        # `__init__` gives every field read here a value, ``None`` where nothing was started.
         heartbeat = self._heartbeat
         self._heartbeat = None
         if heartbeat is not None:

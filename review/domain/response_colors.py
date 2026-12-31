@@ -48,7 +48,7 @@ def response_color_mode(plot) -> str:
     the colours the app has always drawn rather than to a blank or arbitrary
     one — the same bargain the two sibling modules strike, and for the same
     reasons: a state object from an older build has no such field, and
-    ``persistence.view_state`` validates the on-disk value against
+    ``core.view_state_controller`` validates the on-disk value against
     :data:`RESPONSE_COLOR_MODES` before assigning, so an edited
     ``persistence.json`` is dropped rather than stored.
     """

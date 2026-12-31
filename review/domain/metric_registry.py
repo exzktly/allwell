@@ -176,7 +176,7 @@ def metric_has_own_cutoff(metric_key: str) -> bool:
 def cutoff_kind_for_column(col: str) -> str:
     """Which ON cutoff the value column *col* is measured against.
 
-    This is the single predicate; ``channel_state_controller.on_cutoff_for_column``
+    This is the single predicate; ``cutoffs.on_cutoff_for_column``
     is the single resolver that turns its answer into a number, and every
     aggregate plot path reaches its cutoff through that resolver rather than
     deciding for itself. ``tests/test_on_cutoff_sweep.py`` fails when a new path

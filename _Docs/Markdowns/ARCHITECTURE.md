@@ -3308,7 +3308,7 @@ layers:
 │           ── batch_models, ratio_models, selections_model,           │
 │              plate_layout, gating_state, sample_definitions,         │
 │              viewer_state, stats_compute, fold_change,               │
-│              fold_change_scopes, fold_change_state, control_ref,     │
+│              fold_change_state, control_ref, cutoffs,                │
 │              fold_change_series_cache, fold_change_pairing,          │
 │              plot_members, plot_order                                │
 ├──────────────────────────────────────────────────────────────────────┤
@@ -3319,6 +3319,12 @@ layers:
 runtime_app.ReviewApp  ← composition root that wires it all together
 viewer_context.ViewerContext  ← DI bundle (state / bus / widgets / runtime / collaborators + ctx.window)
 ```
+
+`domain/`, `data/` and `persistence/` sit under `core/` and `features/`. `domain/` and `persistence/` import nothing
+from either, and `data/` holds no Qt widget module, at any nesting and counting a module named in a string for a late
+import (`tests/test_layering.py`). A function there that needs something from above takes it as a value or returns what
+happened, and its caller in `core/` or a feature acts on it. Many `domain/` functions take `ctx` and read typed state
+off it; that is data handed down, not an import.
 
 ### 5.1 `runtime_app.ReviewApp`
 

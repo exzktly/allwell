@@ -416,7 +416,7 @@ def test_the_words_of_the_finishing_touches():
     assert ic.lost_title(ic.SummaryState(None, 0, 0, 0, (), (), (), 0, "", lost_timepoint="01h30m")) == "Lost after 01h30m"
 
 
-def test_a_lost_cell_s_swatch_is_a_dashed_square_in_the_warning_ink():
+def test_a_lost_cell_s_swatch_is_a_dashed_square_in_the_warning_ink(qapp):
     from review.features.tracking import editor_legend_compute as lc
     from review.features.tracking.editor_legend_view import entry_swatches
 

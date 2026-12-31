@@ -19576,11 +19576,15 @@ with a positive intensity as ON, which is how the channel is neutralised.
 sidecar, so all of this is a default the user can override — including the zero.
 
 After a batched remote run the pass is given its arguments by
-`remote_process._auto_threshold_args_from_argv`, which rebuilds the parsed
-namespace from the argv the GUI built. Besides the channel, schema and control-well
-flags it carries the four Z options (`z_handling`, `z_plane_index`,
-`z_range_index`, `z_step_every`, each `None` when absent), so a referenced phase
-channel is read on the plane the host measured rather than at page 0
+`remote_process._auto_threshold_args_from_argv`, which reads the argv the GUI
+built with the pipeline's own parser and normalisation
+(`pipeline.cli_args.run_options_from_argv`) and then clears
+`no_auto_threshold`, the batching layer's suppression. The pass therefore sees
+what a single-shot run sees: a label-free or nanowell run's segmented channel is
+its phase channel, a nanowell run says that no cutoff is estimated, and a
+referenced phase channel is read on the plane the host measured rather than at
+page 0. When the options cannot be read (the argv would be refused, or a volume
+run's input folder is gone) the run log says so and nothing is written
 (`tests/test_zstack_remote.py`).
 
 The control-well mode reads the per-well CSVs the run has just written, not the

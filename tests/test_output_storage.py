@@ -441,7 +441,7 @@ def test_the_remote_threshold_rerun_reads_the_input_dir_and_the_phase_choice():
 
     at_default = _auto_threshold_args_from_argv(
         _argv({}) + ["--phase_token", "BF"])
-    assert at_default.input_dir == "in"
+    assert str(at_default.input_dir) == "in"
     assert _referenced_channels(at_default) == ["bf"]
     # Not conditional on this run's choice: a copy-mode run over up-to-date
     # wells leaves archives with no phase tophat, so the input is still read

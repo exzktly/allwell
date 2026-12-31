@@ -1,12 +1,15 @@
 """A remote run carries the Z options and the larger members.
 
 The argv digest, the batch argv and the upload estimate need no Z rule of their own; tests 1, 3 and 4 pin that.
-The single-flag whitelist of the post-batch auto-threshold pass does, and the remote client's incremental refusal
+The post-batch auto-threshold pass reads the run's own options from that argv, and the remote client's incremental refusal
 accepts the page-0 key exactly where the local one does (``pipeline.settings_record``).
 """
 from __future__ import annotations
 
 import csv
+import json
+import logging
+import sys
 import zipfile
 from pathlib import Path
 
@@ -182,3 +185,102 @@ def test_the_page0_key_carries_the_host_s_extra_flags(tmp_path):
     _record_as(out, _argv(inp, out, *extras))
     argv = _argv(inp, out, "--incremental", "--z_handling", "max")
     refuse_remote_mixed_incremental(argv, inp, out, extras=extras)
+
+
+# ── the threshold pass after the last batch: the same answer as a single-shot run ────────────────
+
+def _local_pass(out, argv):
+    """``run_local_auto_threshold`` over *out*: ``(thresholds written, the pass's own lines, the whole log)``."""
+    from services.remote_process import run_local_auto_threshold
+
+    said = []
+    run_local_auto_threshold(out, argv, said.append)
+    info = json.loads((out / "pipeline_info.json").read_text())
+    written = info.get("cell_gating", {}).get("thresh_frac_on")
+    return written, [line.rstrip("\n") for line in said if line.startswith("Auto-threshold")], "".join(said)
+
+
+@pytest.mark.parametrize("nuclear", ["DAPI", "GFP"])
+def test_a_batched_nanowell_run_estimates_what_a_single_shot_run_does(tmp_path, nuclear):
+    """The pass after the last batch once ran without ``--nanowell_format``: it warned that no archive gave a
+    threshold and wrote 0 for the form's nuclear channel, which for a GFP that is read for fluorescence too makes
+    Review count every cell above zero as ON."""
+    from services.pipeline_service import build_pipeline_args
+    from services.remote_commands import batch_pipeline_argv
+
+    argv = build_pipeline_args(Path("process_microscopy.py"), tmp_path / "in", tmp_path / "out", {
+        "nuclear_token": nuclear, "phase_token": "PHASE", "fluor_tokens": ["PHASE", "GFP"], "csv_prefix": "m",
+        "filename_schema": "experiment:channel:well:fov:timepoint", "filename_sep": "_",
+        "segmentation_method": "cellpose_labelfree", "nanowell_format": "100um", "nanowell_cell_diameter_um": 19.5})
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "pipeline_info.json").write_text("{}")
+    with zipfile.ZipFile(out / "A01_out.zip", "w") as zf:
+        zf.writestr("exp_GFP_A01_F0_0h_tophat.tif", b"")          # a nanowell run keeps no _labels member
+    written, lines, log = _local_pass(out, batch_pipeline_argv(argv))
+    assert written == {"phase": 0.0}
+    assert lines == [
+        "Auto-threshold: no cutoff is estimated for GFP, because a nanowell run keeps no segmentation image of each "
+        "cell to estimate it from. The nanowells' own measurements do not use one.",
+        "Auto-threshold defaults written for 1 channel(s): PHASE=0"], log
+
+
+def test_a_batched_well_plate_run_estimates_what_a_single_shot_run_does(tmp_path, monkeypatch, caplog):
+    import pipeline.suspend as suspend
+    import process_microscopy as pm
+    from services.pipeline_service import build_pipeline_args
+    from services.remote_commands import batch_pipeline_argv
+
+    labels = np.zeros((96, 96), np.int32)
+    for i in range(16):
+        y, x = 4 + 23 * (i // 4), 4 + 23 * (i % 4)
+        labels[y:y + 12, x:x + 12] = i + 1
+    rng = np.random.default_rng(1)
+    plate = tmp_path / "plate"
+    (plate / "in").mkdir(parents=True)
+    with zipfile.ZipFile(plate / "in" / "B02.zip", "w") as zf:
+        for channel in ("DAPI", "GFP"):
+            image = rng.normal(100, 5, labels.shape)
+            for i in range(16):
+                image[labels == i + 1] += 4000 if channel == "DAPI" or i % 2 else 200
+            imwrite(str(tmp_path / "f.tif"), image.astype(np.uint16))
+            zf.write(tmp_path / "f.tif", f"exp_{channel}_B02_F001_0h.tif")
+
+    def _serial(*, well_zips, output_dir, shared_kwargs_template, nuclear_token, fluor_tokens, csv_prefix, schema, sep,
+                incremental, incremental_prior_dir, settings_key, force, **_ignored):
+        for label, zip_path in well_zips:
+            pm.process_well_zip_task(label, zip_path, output_dir, shared_kwargs_template, nuclear_token, fluor_tokens,
+                                     csv_prefix, schema, sep, incremental, incremental_prior_dir, settings_key, force)
+        return []
+
+    monkeypatch.setattr(pm, "process_well_zips", _serial)
+    monkeypatch.setattr(pm, "_segment_image_group", lambda **k: (labels, None, None, None, None))
+    monkeypatch.setattr(suspend, "install_handlers", lambda **k: None)
+    monkeypatch.setattr(suspend, "watch_parent", lambda *a, **k: None)
+    argv = build_pipeline_args(Path("process_microscopy.py"), plate / "in", plate / "out", {
+        "nuclear_token": "DAPI", "fluor_tokens": ["GFP", "DAPI"], "csv_prefix": "m",
+        "filename_schema": "experiment:channel:well:fov:timepoint", "filename_sep": "_"})
+    monkeypatch.setattr(sys, "argv", [*argv[1:], "--workers", "1"])
+    caplog.set_level(logging.INFO, logger=pm.log.name)
+    pm.main()
+
+    out = plate / "out"
+    info = json.loads((out / "pipeline_info.json").read_text())
+    single = info.pop("cell_gating")["thresh_frac_on"]
+    single_lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("Auto-threshold")]
+    assert single["gfp"] > 0 and single_lines, "the single-shot run estimated nothing to compare with"
+    (out / "pipeline_info.json").write_text(json.dumps(info))
+    written, lines, log = _local_pass(out, batch_pipeline_argv(argv))
+    assert written == single
+    assert lines == single_lines, log
+
+
+def test_settings_that_cannot_be_read_are_said_and_nothing_is_written(tmp_path):
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "pipeline_info.json").write_text("{}")
+    written, _lines, log = _local_pass(out, [*BASE, "--z_handling", "plane"])          # refused: no plane is named
+    assert written is None
+    assert log.splitlines()[1:] == [
+        "[remote] warn: local auto-threshold pass failed: this run's settings could not be read from its arguments, "
+        "or its input folder is no longer readable"]

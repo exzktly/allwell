@@ -770,10 +770,11 @@ def test_a_restore_names_no_missing_scale_before_the_scan_has_looked(tab, qtbot,
     assert tab._z_restore_lbl.text().startswith("This run asked for the 3-D watershed and the 3-D smFISH filter.")
 
 
-def test_the_remote_argv_keeps_the_four_flags():
+def test_the_remote_argv_keeps_the_four_flags(tmp_path):
     from services.remote_process import _auto_threshold_args_from_argv as _auto_threshold_args
 
-    ns = _auto_threshold_args(["--z_handling", "volume", "--z_volume_method", "linked", "--smfish_filter_z", "per_plane",
+    ns = _auto_threshold_args(["--input_dir", str(tmp_path), "--output_dir", "out", "--fluor_tokens", "GFP", "--smfish_tokens", "GFP",
+                               "--z_handling", "volume", "--z_volume_method", "linked", "--smfish_filter_z", "per_plane",
                                "--z_step_um", "0.5", "--pixel_size_um", "0.325"])
     assert (ns.z_handling, ns.z_volume_method, ns.smfish_filter_z, ns.z_step_um, ns.pixel_size_um) == (
         "volume", "linked", "per_plane", 0.5, 0.325)

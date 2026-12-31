@@ -39,7 +39,7 @@ from review.features.image_browser.playground.controller import (
 )
 from review.features.image_browser.playground import zbar_view
 from review.features.image_browser.playground import _side_views
-from review.features.image_browser.playground.renderer import render_playground_display
+from review.features.image_browser.playground.canvas_view import render_playground_display
 from review.features.image_browser.playground.nanowell_view import build_nanowell_section
 from ui import buttons
 from ui.controls.binding import Binder

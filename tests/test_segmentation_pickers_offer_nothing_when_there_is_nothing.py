@@ -11,7 +11,7 @@ pytest.importorskip("PySide6")
 def test_no_well_leaves_the_pickers_empty_and_disabled(qtbot):
     from PySide6.QtWidgets import QVBoxLayout, QWidget
 
-    from review.features.image_browser.review_image import renderer
+    from review.features.image_browser.review_image import display_view
     from review.features.preview.panel_view import build_review_image_panel
     from review.core.ui_helpers import set_combo_values
     from tests._minimal_shell import minimal_shell
@@ -24,10 +24,10 @@ def test_no_well_leaves_the_pickers_empty_and_disabled(qtbot):
     build_review_image_panel(ctx, frame)
     for name in ("_review_image_fov_menu", "_review_image_tp_menu"):
         menu = ctx.widgets.get(name)
-        assert menu.count() == 0 and not menu.isEnabled() and menu.placeholderText() == renderer.NONE_TO_PICK, name
+        assert menu.count() == 0 and not menu.isEnabled() and menu.placeholderText() == display_view.NONE_TO_PICK, name
     fov = ctx.widgets.get("_review_image_fov_menu")
-    renderer._offer(fov, ["0", "1"], set_combo_values)
+    display_view._offer(fov, ["0", "1"], set_combo_values)
     assert fov.isEnabled() and [fov.itemText(i) for i in range(fov.count())] == ["0", "1"]
     assert fov.currentText() == "0", "filled, the picker has no value current"
-    renderer._offer(fov, [], set_combo_values)
+    display_view._offer(fov, [], set_combo_values)
     assert fov.count() == 0 and not fov.isEnabled()

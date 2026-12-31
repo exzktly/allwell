@@ -117,7 +117,7 @@ SHARED_VIEW_SITES: dict[str, str] = {
 #: down (their door call cannot show ``z_view``). Each key must exist and still mention the shared view
 #: (``test_the_viewers_read_the_shared_view_at_its_source``).
 SHARED_VIEW_SOURCES: dict[str, str] = {
-    "review/features/image_browser/review_image/renderer.py::z_frame": (
+    "review/features/image_browser/review_image/display_view.py::z_frame": (
         "Segmentation reads ``state.image_view.z_view`` here and resolves the read its decode door is given from "
         "it; ``_decode_frame`` and the prefetch receive only that resolved ``z`` and cannot show where it came from."
     ),

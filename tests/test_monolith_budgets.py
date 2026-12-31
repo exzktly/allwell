@@ -253,7 +253,7 @@ BARPLOT_CONTROLLER_BUDGET = 403
 # one-time +17 for the ctx boundary — not god-logic growth.
 # 1022 -> 870: the canvas-gesture *actions* moved out — what a finished
 # rubber-band drag does (``review_image/callbacks.py``) and the jump-to-nucleus
-# view transform (``review_image/renderer.py``, next to the other zoom entry
+# view transform (``review_image/display_view.py``, next to the other zoom entry
 # points). The handlers left here decide only which gesture is in progress.
 REVIEW_IMAGE_CONTROLLER_BUDGET = 870
 # Ratcheted back to 1176: the loose-TIFs-in-``in/`` work centralized the

@@ -121,7 +121,7 @@ _MASK = np.array([[1, 1], [2, 2]], dtype=np.int32)
 
 
 def test_a_complete_scan_leaves_the_review_image_status_alone():
-    from review.features.image_browser.review_image import renderer as R
+    from review.features.image_browser.review_image import display_view as R
 
     ctx, status = _render_ctx(fluor=ScanResult({("1", "0"): "ref"}))
     R.draw_review_image(ctx, _ARR, _MASK, {})
@@ -129,7 +129,7 @@ def test_a_complete_scan_leaves_the_review_image_status_alone():
 
 
 def test_a_truncated_scan_says_so_on_the_review_image_status_line():
-    from review.features.image_browser.review_image import renderer as R
+    from review.features.image_browser.review_image import display_view as R
 
     truncated = ScanResult({("1", "0"): "ref"})
     truncated.mark_partial("scanning A01.zip failed: Bad CRC-32")
@@ -143,7 +143,7 @@ def test_a_truncated_scan_says_so_on_the_review_image_status_line():
 
 def test_the_mask_scan_being_truncated_is_reported_too():
     """Any of the four inventories being short makes the frame suspect."""
-    from review.features.image_browser.review_image import renderer as R
+    from review.features.image_browser.review_image import display_view as R
 
     ctx, status = _render_ctx(fluor=ScanResult({("1", "0"): "ref"}))
     ctx.state.preview.mask.mark_partial("scanning A01_out.zip failed: truncated")
@@ -193,7 +193,7 @@ def test_a_well_whose_scan_read_nothing_says_so_instead_of_the_previous_well(
     described the previous one — and "this well has no images" and "the scan
     failed before it read one" arrived as the same silence.
     """
-    from review.features.image_browser.review_image import renderer as R
+    from review.features.image_browser.review_image import display_view as R
 
     empty_but_failed = ScanResult()
     empty_but_failed.mark_partial("B02.zip could not be opened")
@@ -314,7 +314,7 @@ def _white_pixels(ctx) -> int:
 
 def test_a_measured_threshold_with_no_passing_cell_still_draws_black():
     """The case the all-black silhouette is the RIGHT answer for."""
-    from review.features.image_browser.review_image import renderer as R
+    from review.features.image_browser.review_image import display_view as R
 
     ctx, status = _render_ctx(binary=True)
     R.draw_review_image(ctx, _ARR, _MASK, {}, above_by_nid={1: False, 2: False})
@@ -323,7 +323,7 @@ def test_a_measured_threshold_with_no_passing_cell_still_draws_black():
 
 
 def test_an_unmeasured_threshold_does_not_draw_as_nothing_passing():
-    from review.features.image_browser.review_image import renderer as R
+    from review.features.image_browser.review_image import display_view as R
 
     measured, _ = _render_ctx(binary=True)
     R.draw_review_image(measured, _ARR, _MASK, {},
@@ -341,7 +341,7 @@ def test_an_unmeasured_threshold_does_not_draw_as_nothing_passing():
 
 
 def test_a_passing_cell_is_still_drawn_white():
-    from review.features.image_browser.review_image import renderer as R
+    from review.features.image_browser.review_image import display_view as R
 
     ctx, _status = _render_ctx(binary=True)
     R.draw_review_image(ctx, _ARR, _MASK, {}, above_by_nid={1: True, 2: False})

@@ -214,7 +214,7 @@ def follow_changed(ctx, on: bool) -> None:
 # ── the controls follow the field ────────────────────────────────────────────────────────────────────────────────
 
 def sync(ctx, zf) -> None:
-    """Keep the button's state to what the shown field allows (called with each refresh's :class:`~renderer.ZFrame`): no button for
+    """Keep the button's state to what the shown field allows (called with each refresh's :class:`~display_view.ZFrame`): no button for
     a dataset of 2-D images, a disabled one with the Z bar's sentence for a field of one plane."""
     from review.core.z_bar_view import ONE_PLANE
 

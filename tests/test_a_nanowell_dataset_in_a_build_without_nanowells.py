@@ -41,7 +41,7 @@ def _bar_footer(app) -> list[str]:
 def test_without_the_feature_a_nanowell_plate_loads_says_so_and_offers_no_nanowell_views(
         qtbot, monkeypatch, tmp_path):
     from review.core import observation_band as ob
-    from review.features.image_browser.review_image import renderer as rr
+    from review.features.image_browser.review_image import display_view as rr
     from tests.fixtures.nanowell_dataset import build_nanowell_dataset
 
     root = build_nanowell_dataset(tmp_path / "nw")

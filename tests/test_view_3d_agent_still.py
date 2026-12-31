@@ -19,7 +19,7 @@ from PIL import Image
 pytest.importorskip("PySide6")
 
 from agent.protocol import METHODS, Refused, encode_result, read_params  # noqa: E402
-from review.features.image_browser.review_image import renderer  # noqa: E402, F401 (it gives the stack's services their functions)
+from review.features.image_browser.review_image import display_view  # noqa: E402, F401 (it gives the stack's services their functions)
 from review.features.view_3d import _agent_still, controller  # noqa: E402
 from review.features.view_3d import probe_compute as pc  # noqa: E402
 from tests.fixtures import smfish_dataset as plate  # noqa: E402

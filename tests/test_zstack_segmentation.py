@@ -265,7 +265,7 @@ def _boundary_pixels(mask):
 
 
 def _painted_outline(ctx, mask):
-    from review.features.image_browser.review_image import renderer as R
+    from review.features.image_browser.review_image import display_view as R
 
     arr, _ = _square_frame()
     R.draw_review_image(ctx, arr, mask, {1: True})
@@ -305,7 +305,7 @@ def test_every_look_only_view_dashes_the_outline(view):
 
 def test_binary_is_not_drawn_while_look_only():
     _arr, mask = _square_frame()
-    from review.features.image_browser.review_image import renderer as R
+    from review.features.image_browser.review_image import display_view as R
 
     arr, _ = _square_frame()
 
@@ -373,7 +373,7 @@ def _tool_buttons():
 
 
 def test_edit_tools_say_switch_show():
-    from review.features.image_browser.review_image import renderer as R
+    from review.features.image_browser.review_image import display_view as R
 
     buttons = _tool_buttons()
     ctx = _render_ctx(widgets=buttons)
@@ -403,7 +403,7 @@ def test_edit_tools_say_switch_show():
 # ── Stage coupled to Show ────────────────────────────────────────────────────────────────────────────────────────
 
 def test_stage_follows_show_and_comes_back():
-    from review.features.image_browser.review_image import renderer as R
+    from review.features.image_browser.review_image import display_view as R
 
     ctx = _render_ctx()
     ctx.state.review_image.image_source = "flatfield"
@@ -488,7 +488,7 @@ def test_the_binary_switch_is_disabled_under_a_plane_with_the_reason():
 
 def test_every_look_only_outline_is_dashed_each_in_its_own_ink(monkeypatch):
     """Kept, excluded (the layer's ink) and focused outlines: the painted set of each ink, under a plane view."""
-    from review.features.image_browser.review_image import renderer as R
+    from review.features.image_browser.review_image import display_view as R
 
     mask = np.zeros((96, 96), np.int32)
     mask[8:39, 8:39] = 1                              # kept
@@ -523,7 +523,7 @@ def test_every_look_only_outline_is_dashed_each_in_its_own_ink(monkeypatch):
 
 def test_an_ordinary_refresh_leaves_the_threshold_tip_the_quick_edit_wrote():
     from review.core.channel_state_controller import ON_COUNT_TIP
-    from review.features.image_browser.review_image import renderer as R
+    from review.features.image_browser.review_image import display_view as R
     from widgets.stepper import Stepper
 
     stepper = Stepper(None)
@@ -547,7 +547,7 @@ def test_a_refresh_that_returns_early_greys_the_stepper_and_the_tools_under_a_lo
     """No well is selected, so the refresh returns before it draws anything. Under a plane view the stepper and the cell tools
     are greyed with their reasons whatever the last frame left them; under the measured view a tool that a look-only view
     greyed is put back saying nothing of it, and one disabled for another reason (no label map) is left as it was."""
-    from review.features.image_browser.review_image import renderer as R
+    from review.features.image_browser.review_image import display_view as R
 
     buttons = _tool_buttons()
     ctx = _render_ctx(widgets=buttons)
@@ -578,7 +578,7 @@ def test_every_early_return_greys_the_tools_under_a_look_only_view(early):
     """The refresh's three other early returns, each reached for real: with no FOV on the picker, and with no image for
     the frame."""
     from review.core.ui_helpers import set_combo_values
-    from review.features.image_browser.review_image import renderer as R
+    from review.features.image_browser.review_image import display_view as R
     from PySide6.QtWidgets import QComboBox
 
     buttons = _tool_buttons()
@@ -732,7 +732,7 @@ class _World:
         from PySide6.QtWidgets import QVBoxLayout
 
         from review.core.ui_helpers import set_combo_values
-        from review.features.image_browser.review_image import renderer as R
+        from review.features.image_browser.review_image import display_view as R
         from review.features.preview.panel_view import build_review_image_panel
         from tests._minimal_shell import minimal_shell
 

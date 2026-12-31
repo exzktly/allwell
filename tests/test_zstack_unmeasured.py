@@ -105,7 +105,7 @@ def test_an_unmeasured_plane_draws_no_outlines(qtbot, tmp_path):
 
 
 def test_draw_review_image_paints_nothing_for_an_unmeasured_plane():
-    from review.features.image_browser.review_image import renderer as R
+    from review.features.image_browser.review_image import display_view as R
 
     arr, mask = _square_frame()
     boundary = _boundary_pixels(mask)

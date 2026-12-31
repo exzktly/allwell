@@ -66,7 +66,7 @@ def test_correct_single_frame_none_is_passthrough_float32():
 # ── pure renderer ────────────────────────────────────────────────────────────
 
 def test_build_playground_rgb_shapes_and_overlay():
-    from review.features.image_browser.playground.renderer import build_playground_rgb
+    from review.features.image_browser.playground.canvas_view import build_playground_rgb
     arr = np.zeros((10, 10), dtype=np.float32)
     arr[2:8, 2:8] = 500.0
     mask = np.zeros((10, 10), dtype=np.int32)
@@ -79,7 +79,7 @@ def test_build_playground_rgb_shapes_and_overlay():
 
 
 def test_build_playground_rgb_binary_whitens_cells():
-    from review.features.image_browser.playground.renderer import build_playground_rgb
+    from review.features.image_browser.playground.canvas_view import build_playground_rgb
     arr = np.zeros((8, 8), dtype=np.float32)
     mask = np.zeros((8, 8), dtype=np.int32)
     mask[2:5, 2:5] = 7

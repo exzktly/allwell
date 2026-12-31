@@ -103,7 +103,7 @@ def test_a_table_without_an_area_column_is_unclassified_not_empty():
 
 
 def test_the_painter_re_inks_only_the_classed_kept_cells():
-    from review.features.image_browser.review_image.renderer import _paint_size_class_outlines
+    from review.features.image_browser.review_image.display_view import _paint_size_class_outlines
 
     center = _band_mask()
     boundary = center > 0                      # every cell pixel counts as outline here; the colours are the point
@@ -116,7 +116,7 @@ def test_the_painter_re_inks_only_the_classed_kept_cells():
 
 
 def test_the_key_names_each_class_its_colour_and_its_count_and_says_when_nothing_could_be_classed():
-    from review.features.image_browser.review_image.renderer import _size_class_legend_html
+    from review.features.image_browser.review_image.display_view import _size_class_legend_html
     from ui import theme
 
     kept = {n: n != 6 for n in range(1, 7)}
@@ -138,7 +138,7 @@ def seg(qtbot, tmp_path, monkeypatch):
     pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QVBoxLayout, QWidget
 
-    from review.features.image_browser.review_image import renderer as rr
+    from review.features.image_browser.review_image import display_view as rr
     from review.features.preview.panel_view import build_review_image_panel
     from tests._minimal_shell import load_dataset, minimal_shell
     from tests.fixtures.mini_dataset import build_mini_dataset
@@ -168,7 +168,7 @@ def _status(ctx) -> str:
 
 
 def test_setting_the_classes_on_cell_gating_redraws_segmentation_with_each_class_in_its_colour(seg):
-    from review.features.image_browser.review_image import renderer as rr
+    from review.features.image_browser.review_image import display_view as rr
     from review.features.qc.controller import get_qc_params, set_size_classes
 
     rr.refresh_review_image_ctx(seg)
@@ -185,7 +185,7 @@ def test_setting_the_classes_on_cell_gating_redraws_segmentation_with_each_class
 
 
 def test_an_incomplete_rule_draws_every_kept_cell_alike(seg):
-    from review.features.image_browser.review_image import renderer as rr
+    from review.features.image_browser.review_image import display_view as rr
     from review.features.qc.controller import get_qc_params, set_size_classes
 
     set_size_classes(seg, replace(get_qc_params(seg), size_classes=SizeClassRule.of(("Large", 245, None))))
@@ -237,7 +237,7 @@ def test_the_class_inks_stand_apart_from_every_other_outline_the_overlay_draws()
     """The two class inks share the picture with the kept-cell red, the focused-cell yellow and, with Why removed
     on, every exclusion layer's ink: each must be told from all of them and from each other at the same floor the
     exclusion inks are held to, and be bright enough as a one-pixel stroke."""
-    from review.features.image_browser.review_image.renderer import _layer_inks
+    from review.features.image_browser.review_image.display_view import _layer_inks
     from tests.test_exclusion_layers_overlay import _MIN_LAYER_DE, _MIN_LAYER_LUM, _delta_e, _rel_luminance
     from ui import theme
 

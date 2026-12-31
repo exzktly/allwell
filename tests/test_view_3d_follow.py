@@ -35,7 +35,7 @@ from tests.test_view_3d_window_reads import (
 
 def _stage(w, mode):
     """The page's Stage control, as the preview panel sets it."""
-    from review.features.image_browser.review_image.renderer import set_review_image_source
+    from review.features.image_browser.review_image.display_view import set_review_image_source
 
     set_review_image_source(w.ctx, mode)
 

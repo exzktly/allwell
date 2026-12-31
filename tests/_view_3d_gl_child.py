@@ -216,7 +216,7 @@ def test_a_context_limit_below_the_field_shrinks_xy_and_says_so(volume_world):
 
 
 def test_the_angle_survives_a_new_read_of_the_field_and_an_open_resets_it(volume_world):
-    from review.features.image_browser.review_image.renderer import set_review_image_source
+    from review.features.image_browser.review_image.display_view import set_review_image_source
 
     w = volume_world
     win = _open(w)

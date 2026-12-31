@@ -505,13 +505,13 @@ def test_a_frame_the_door_answered_none_for_says_its_z_read_error_without_the_lo
     whose message carries a ``(read: ZRead(...))`` repr tail for the log; the frame's status line shows the sentence only."""
     from review.data.image_repository import ImageRepository
     from review.data.zip_members import ZReadError
-    from review.features.image_browser.review_image import renderer
+    from review.features.image_browser.review_image import display_view
 
     def refuse(*_a, **_k):
         raise ZReadError("Plane 7 is not in this stack of 5 planes. (read: ZRead(kind='plane', plane_index=7))")
 
     monkeypatch.setattr(ImageRepository, "array", staticmethod(refuse))
     ctx = viewer_ctx(state=app_state(images=SimpleNamespace(array=lambda *_a, **_k: None)))
-    arr, why = renderer._decode_frame(ctx, SimpleNamespace(name="A01_GFP.tif"), None)
+    arr, why = display_view._decode_frame(ctx, SimpleNamespace(name="A01_GFP.tif"), None)
     assert arr is None
     assert why == "Plane 7 is not in this stack of 5 planes."

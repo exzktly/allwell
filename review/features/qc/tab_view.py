@@ -443,7 +443,7 @@ def build_qc_gate_controls(ctx, parent: QWidget) -> QWidget:
 
     def _after_apply(counts: tuple[int, int]) -> None:
         try:
-            from review.features.image_browser.review_image.renderer import refresh_review_image_ctx
+            from review.features.image_browser.review_image.display_view import refresh_review_image_ctx
             refresh_review_image_ctx(ctx)  # reflect QC in the segmentation overlay
         except Exception:
             swallowed()  # was: pass (silent except)

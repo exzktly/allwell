@@ -139,7 +139,7 @@ def test_the_hover_readout_gives_the_track_editor_phrase():
 
 
 def test_the_track_editor_ink_is_its_own_theme_token():
-    from review.features.image_browser.review_image.renderer import _layer_inks
+    from review.features.image_browser.review_image.display_view import _layer_inks
     from ui import theme
 
     assert _layer_inks()["removed in the track editor"] == theme.Colors.exclusion_mask_edit == "#8CA50A"
@@ -222,7 +222,7 @@ def test_every_layer_has_an_ink_and_none_is_the_reserved_tint():
     """A layer with no colour draws nothing, which is a legend entry with no
     mark. ``accent2`` is reserved and forbidden for anomaly use by the plate's
     own invariant; this overlay borrows that rule rather than inventing one."""
-    from review.features.image_browser.review_image.renderer import _layer_inks
+    from review.features.image_browser.review_image.display_view import _layer_inks
     from ui import theme
 
     inks = _layer_inks()
@@ -242,7 +242,7 @@ def test_the_toggle_is_off_by_default_and_flips():
 
 
 def test_the_switch_reaches_the_state_and_carries_no_state_in_its_label():
-    from review.features.image_browser.review_image.renderer import (
+    from review.features.image_browser.review_image.display_view import (
         refresh_review_image_layers_btn, toggle_review_image_exclusion_layers,
     )
 
@@ -258,7 +258,7 @@ def test_the_switch_reaches_the_state_and_carries_no_state_in_its_label():
             show_exclusion_layers=False, preserve_view_on_refresh=False)),
         runtime=SimpleNamespace(review_image=SimpleNamespace(layers_btn=_Btn())))
 
-    import review.features.image_browser.review_image.renderer as rr
+    import review.features.image_browser.review_image.display_view as rr
     orig = rr.refresh_review_image_ctx
     try:
         rr.refresh_review_image_ctx = lambda _c: None
@@ -325,7 +325,7 @@ def test_no_two_layers_share_a_colour():
     one bit and be as unreadable as one. The floor is the palette's measured
     minimum, so it ratchets the way this repository's budgets do.
     """
-    from review.features.image_browser.review_image.renderer import (
+    from review.features.image_browser.review_image.display_view import (
         _layer_inks, _rgb_of,
     )
 
@@ -346,7 +346,7 @@ def test_every_layer_ink_is_bright_enough_to_see():
     """A one-pixel stroke on a dark fluorescence frame. The muted text ink, which
     two layers used, sits at 0.144 — the two that shared a colour were also
     the two least visible."""
-    from review.features.image_browser.review_image.renderer import (
+    from review.features.image_browser.review_image.display_view import (
         _layer_inks, _rgb_of,
     )
 
@@ -360,7 +360,7 @@ def test_no_layer_is_painted_in_the_apps_good_colour():
     """Every cell this overlay marks has been **removed**. ``success`` is the
     app's own "good" token — it said the opposite of what happened, and on a
     green-tinted channel a green outline is close to invisible besides."""
-    from review.features.image_browser.review_image.renderer import _layer_inks
+    from review.features.image_browser.review_image.display_view import _layer_inks
     from ui import theme
 
     assert theme.Colors.success not in _layer_inks().values()
@@ -386,7 +386,7 @@ def test_the_overlay_is_painted_outside_the_binary_branch():
     from tests._repo_scan import parse_source, REPO_ROOT
 
     path = (REPO_ROOT / "review" / "features" / "image_browser" /
-            "review_image" / "renderer.py")
+            "review_image" / "display_view.py")
     fn = next(n for n in ast.walk(parse_source(path))
               if isinstance(n, ast.FunctionDef) and n.name == "draw_review_image")
 
@@ -411,7 +411,7 @@ def test_the_overlay_is_painted_outside_the_binary_branch():
 def test_the_overlay_painter_inks_an_excluded_cell():
     """The painter itself, which the structural test above does not measure."""
     import numpy as np
-    from review.features.image_browser.review_image.renderer import (
+    from review.features.image_browser.review_image.display_view import (
         _layer_inks, _paint_exclusion_outlines, _rgb_of,
     )
 
@@ -427,7 +427,7 @@ def test_the_overlay_painter_inks_an_excluded_cell():
 
 def test_the_painter_is_a_no_op_when_the_overlay_is_off():
     import numpy as np
-    from review.features.image_browser.review_image.renderer import (
+    from review.features.image_browser.review_image.display_view import (
         _paint_exclusion_outlines,
     )
 
@@ -448,7 +448,7 @@ def test_the_legend_names_only_the_layers_present_in_this_field():
     can actually see. The Home plate refuses to draw its marker without a
     legend row; this borrows that invariant.
     """
-    from review.features.image_browser.review_image.renderer import (
+    from review.features.image_browser.review_image.display_view import (
         _exclusion_legend_html, _layer_inks,
     )
 
@@ -466,7 +466,7 @@ def test_the_legend_says_so_when_nothing_is_excluded():
     """**The defect.** With the toggle on and nothing excluded the picture is
     unchanged and no surface said why — indistinguishable from a feature that
     does not work (§0.5)."""
-    from review.features.image_browser.review_image.renderer import (
+    from review.features.image_browser.review_image.display_view import (
         _exclusion_legend_html,
     )
 
@@ -475,7 +475,7 @@ def test_the_legend_says_so_when_nothing_is_excluded():
 
 
 def test_there_is_no_legend_when_the_overlay_is_off():
-    from review.features.image_browser.review_image.renderer import (
+    from review.features.image_browser.review_image.display_view import (
         _exclusion_legend_html,
     )
 
@@ -560,7 +560,7 @@ def test_every_layer_ink_stands_apart_from_the_kept_and_focused_outlines():
     looked like the focused cell. Measured against the default outlines a user
     sees before choosing their own."""
     import review.features.image_browser.review_image.state as st
-    from review.features.image_browser.review_image.renderer import _layer_inks, _rgb_of
+    from review.features.image_browser.review_image.display_view import _layer_inks, _rgb_of
     from ui import theme
 
     defaults = st.ReviewImageState()

@@ -214,7 +214,7 @@ def _activate_segmentation(ctx) -> None:
         sync_preview_well_for_image_tabs,
     )
     from review.features.preview.preview_view import refresh_preview_picker
-    from review.features.image_browser.review_image.renderer import (
+    from review.features.image_browser.review_image.display_view import (
         refresh_review_image_ctx, update_preview_ctx,
     )
     sync_preview_well_for_image_tabs(ctx)
@@ -747,14 +747,14 @@ def _svc_cell_gating_start_worker():
 
 
 def _svc_review_image_refresh():
-    from review.features.image_browser.review_image.renderer import (
+    from review.features.image_browser.review_image.display_view import (
         refresh_review_image_ctx,
     )
     return refresh_review_image_ctx
 
 
 def _svc_review_image_update_preview():
-    from review.features.image_browser.review_image.renderer import (
+    from review.features.image_browser.review_image.display_view import (
         update_preview_ctx,
     )
     return update_preview_ctx

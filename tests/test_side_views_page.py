@@ -225,7 +225,7 @@ def test_the_plane_line_follows_the_z_bar(world):
 
 
 def test_zoom_narrows_the_region_the_strips_cover(world):
-    from review.features.image_browser.review_image.renderer import review_image_zoom_step
+    from review.features.image_browser.review_image.display_view import review_image_zoom_step
 
     w = world
     _turn_on(w)
@@ -930,10 +930,10 @@ def test_on_the_flat_field_stage_every_plane_is_divided_by_the_run_s_one_gaussia
 def test_a_stack_is_not_read_again_for_the_flat_field_but_is_when_the_stage_becomes_it(volume_world, monkeypatch):
     """Side views on at Raw, then the Stage becomes the flat-field: the strips are the flat-fielded planes, not the raw stack still
     held for the field. Wrong implementation: a stack key that does not name the flat-field."""
-    from review.features.image_browser.review_image import collect, renderer
+    from review.features.image_browser.review_image import collect, display_view
 
     field = np.tile(np.linspace(0.5, 1.5, W5, dtype=np.float32), (H5, 1))
-    for module in (collect, renderer):
+    for module in (collect, display_view):
         monkeypatch.setattr(module, "flatfield_field_async", lambda *a, **k: (field, False))
     w = volume_world
     w.ctx.state.dataset.pipeline_info["qc_options"] = {"flatfield": "basic"}
@@ -945,7 +945,7 @@ def test_a_stack_is_not_read_again_for_the_flat_field_but_is_when_the_stage_beco
     _turn_on(w)
     _click_image(w, 25, 5)
     raw_row = _strip(_drawn(w)["xz"])[2].copy()
-    renderer.set_review_image_source(w.ctx, "flatfield")
+    display_view.set_review_image_source(w.ctx, "flatfield")
     w.wait_for_frame()
     _until(w, lambda: not _bridges(w), "the read for the new Stage landed")
     w.qtbot.wait(60)
@@ -954,10 +954,10 @@ def test_a_stack_is_not_read_again_for_the_flat_field_but_is_when_the_stage_beco
 
 
 def test_on_the_flat_field_stage_the_strip_row_at_the_plane_line_is_the_image_row_built_field(volume_world, monkeypatch):
-    from review.features.image_browser.review_image import collect, renderer
+    from review.features.image_browser.review_image import collect, display_view
 
     field = np.tile(np.linspace(0.5, 1.5, W5, dtype=np.float32), (H5, 1))
-    for module in (collect, renderer):
+    for module in (collect, display_view):
         monkeypatch.setattr(module, "flatfield_field_async", lambda *a, **k: (field, False))
     w = _flatfield_world(volume_world, "basic")
     row = _flat_row_matches_the_image(w)
@@ -965,7 +965,7 @@ def test_on_the_flat_field_stage_the_strip_row_at_the_plane_line_is_the_image_ro
 
 
 def test_while_the_flat_field_is_built_the_strips_say_they_are_being_read_and_draw_when_it_lands(volume_world, monkeypatch):
-    from review.features.image_browser.review_image import collect, renderer
+    from review.features.image_browser.review_image import collect, display_view
 
     field = np.ones((H5, W5), np.float32)
     state = {"ready": False, "on_ready": None, "owners": set()}
@@ -977,7 +977,7 @@ def test_while_the_flat_field_is_built_the_strips_say_they_are_being_read_and_dr
         return (field, False) if state["ready"] else (None, True)
 
     monkeypatch.setattr(collect, "flatfield_field_async", build)
-    monkeypatch.setattr(renderer, "flatfield_field_async", build)
+    monkeypatch.setattr(display_view, "flatfield_field_async", build)
     w = _flatfield_world(volume_world, "basic")
     _button(w).click()
     _until(w, lambda: getattr(_canvas(w), "_side_drawn", None) is not None, "the figure was drawn")
@@ -1013,7 +1013,7 @@ def _gradient_stack(w):
 
 def _flat_strips(w):
     """The side views' flat-fielded stack once the field is built and the strips drawn. A run that reduced its stack has a
-    flat-field image only as measured (``renderer.couple_stage_to_z_view``), so the view is the measured one."""
+    flat-field image only as measured (``display_view.couple_stage_to_z_view``), so the view is the measured one."""
     w = _flatfield_world(w, "gaussian")
     w.ctx.state.image_view.set_z_view(ZView.MEASURED)
     w.refresh()

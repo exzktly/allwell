@@ -48,7 +48,7 @@ def _clean():
 
 def _outlined(ctx) -> np.ndarray:
     """The pixels of the picture Segmentation painted for A01 field 001 at ``00h00m`` that carry the boundary colour."""
-    from review.features.image_browser.review_image import renderer as rr
+    from review.features.image_browser.review_image import display_view as rr
 
     ctx.state.channel.active_image_channel = "DAPI"
     ctx.state.preview.selected_well = "A01"

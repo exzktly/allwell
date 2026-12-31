@@ -255,3 +255,21 @@ def test_a_widget_holding_more_than_such_a_button_is_not_taken_for_it(qtbot):
     row = next(row for row, item in form.rows("Data") if item is holder)
     assert _names(row) == [] and painter_of(button) is None
     assert _rings(row) == []
+
+
+@pytest.mark.parametrize("kind", ["QComboBox", "QLabel", "QPushButton"])
+def test_an_empty_widget_given_something_else_later_is_not_made_a_row(qtbot, kind):
+    from PySide6 import QtWidgets
+
+    band = ControlBand()
+    qtbot.addWidget(band)
+    holder = QWidget()
+    lay = QtWidgets.QHBoxLayout(holder)
+    band.add_scope("", holder)
+    row = next(row for row, item in _form(band).rows("Data") if item is holder)
+    added = getattr(QtWidgets, kind)()
+    if kind != "QComboBox":
+        added.setText("a: b")
+    lay.addWidget(added)
+    assert _names(row) == [] and _rings(row) == []
+    assert not added.property("ringOnRow") and added.property(LIST_ROW_PROPERTY) is None

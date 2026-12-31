@@ -119,6 +119,13 @@ def test_a_value_the_row_cannot_hold_is_whole_in_the_tooltip_until_it_fits(qtbot
     assert not [c for c in button.children() if type(c).__name__ == "_CutValue"]
 
 
+def test_an_ampersand_in_a_cut_value_reads_once_in_the_tooltip(qtbot):
+    host, _band, button, row, cap = _form(qtbot, "Axes", "Drug A & B with a very long name")
+    _width(qtbot, host, row, _needed(button, text_width(cap.font(), "Axes")) - 30)
+    qtbot.waitUntil(lambda: button.property("elidesText") is True)
+    assert button.toolTip() == f"Drug A & B with a very long name ›\n\n{OWN_TIP}"
+
+
 def test_the_row_asks_for_no_width_however_long_its_value(qtbot):
     """The inspector's column is 280 px: a long value must not widen the form."""
     host, band, _button, row, _cap = _form(qtbot, "Axes", VALUE * 4)

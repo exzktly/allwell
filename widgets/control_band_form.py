@@ -342,10 +342,11 @@ class _CutValue(QObject):
 
     def _check(self) -> None:
         from widgets.list_row import painter_of
+        from widgets.summary_button import plain_text
 
         button = self._button
         cut = painter_of(button) is not None and painter_of(button).value_cut(button)
-        tip = "\n\n".join(t for t in (button.text(), self._tip) if t) if cut else self._tip
+        tip = "\n\n".join(t for t in (plain_text(button.text()), self._tip) if t) if cut else self._tip
         self._shown = tip
         if button.toolTip() != tip:
             button.setToolTip(tip)
@@ -380,8 +381,7 @@ class _HeldRow(QObject):
     def _follow(self) -> None:
         if not (shiboken6.isValid(self._item) and shiboken6.isValid(self._row)):
             return                              # the form is going with its host
-        held = _held_widgets(self._item)
-        button = held[0] if held else None
+        button = _held_row_button(self._item)
         if button is self._button:
             return
         self._drop()
@@ -416,14 +416,20 @@ def _held_widgets(item: QWidget) -> list[QWidget]:
     return item.findChildren(QWidget, options=Qt.FindDirectChildrenOnly)
 
 
+def _held_row_button(item: QWidget) -> QAbstractButton | None:
+    """The panel row's button *item* holds, when it holds that and nothing else."""
+    held = _held_widgets(item)
+    if len(held) == 1 and isinstance(held[0], QAbstractButton) and held[0].property(PANEL_PROPERTY) == PANEL_ROW:
+        return held[0]
+    return None
+
+
 def _can_hold_a_row(item: QWidget) -> bool:
     """Whether *item* is a plain widget that holds a panel row's button and nothing else — or nothing at the moment,
     its button being elsewhere."""
     if type(item) is not QWidget or not isinstance(item.layout(), QBoxLayout):
         return False
-    held = _held_widgets(item)
-    return not held or (len(held) == 1 and isinstance(held[0], QAbstractButton)
-                        and held[0].property(PANEL_PROPERTY) == PANEL_ROW)
+    return not _held_widgets(item) or _held_row_button(item) is not None
 
 
 class BandForm:

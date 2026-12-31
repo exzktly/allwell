@@ -265,9 +265,10 @@ _CORRECTION_NAMES = {correction_shortfall.FLATFIELD: "flat-field correction",
 def _uncorrected_sentence(block: dict) -> str:
     """One sentence per correction and channel the run asked for and did not apply, else ``""``."""
     return "".join(
-        f" SEGMENTATION INPUT: the image given to segmentation for {channel} was not flat-field corrected on "
-        f"{frames:,} field frame(s). The saved image and measurements of that channel are reported separately: they are "
-        f"corrected unless the channel is also named in a NOT CORRECTED sentence."
+        f" SEGMENTATION INPUT: segmentation used an image of {channel} that was not flat-field corrected, on "
+        f"{frames:,} field frame(s). Cell outlines, and so cell counts, areas and every channel's per-cell values, can "
+        f"differ from a corrected run; region area and focus are read from that image. The saved image of {channel} is "
+        f"corrected unless {channel} is also named in a NOT CORRECTED sentence."
         if kind == correction_shortfall.SEGMENTATION_INPUT else
         f" NOT CORRECTED: {_CORRECTION_NAMES.get(kind, kind)} was requested and not applied to {channel} on "
         f"{frames:,} field frame(s)."

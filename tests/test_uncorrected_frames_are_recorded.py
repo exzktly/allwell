@@ -17,13 +17,16 @@ import zipfile
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
 import tifffile
 
 import process_microscopy as pm
 from pipeline import correction_shortfall
 from pipeline.empty_well import _POOLED_TP
-from pipeline.field_quality_record import block_of, finalize_field_quality, summarize, write_well_field_quality
+from pipeline.field_quality_record import (
+    block_of, collect_field_quality, finalize_field_quality, summarize, write_well_field_quality,
+)
 from pipeline.flatfield import apply_requested_flatfield
 from pipeline.io import _safe_atomic_text_write
 
@@ -60,9 +63,10 @@ def _group(tmp_path, flatfields, backgrounds, *, fov, flatfield_mode="empty_well
 _BOTH = {"dapi": {_POOLED_TP: _FIELD}, "gfp": {_POOLED_TP: _FIELD}}
 _MEASURED = "Field quality: 4 field(s) measured across 1 well(s)."
 _SEGMENTATION_SENTENCE = (
-    " SEGMENTATION INPUT: the image given to segmentation for DAPI was not flat-field corrected on 4 field frame(s). The "
-    "saved image and measurements of that channel are reported separately: they are corrected unless the channel is also "
-    "named in a NOT CORRECTED sentence.")
+    " SEGMENTATION INPUT: segmentation used an image of DAPI that was not flat-field corrected, on 4 field frame(s). Cell "
+    "outlines, and so cell counts, areas and every channel's per-cell values, can differ from a corrected run; region area "
+    "and focus are read from that image. The saved image of DAPI is corrected unless DAPI is also named in a NOT CORRECTED "
+    "sentence.")
 
 
 def _channel_sentence(channel):
@@ -225,7 +229,7 @@ def test_a_caller_with_no_channel_is_warned_every_time(caplog):
 
 
 def test_a_disabled_segmentation_copy_is_not_reported_as_an_uncorrected_channel(tmp_path, caplog):
-    """The quantified copy of DAPI was corrected, and it is the one saved and measured."""
+    """The quantified copy of DAPI was corrected, and it is the one saved and whose intensities are measured."""
     with caplog.at_level(logging.WARNING, logger="process_microscopy"):
         block = _combined_block(tmp_path, nuclear_tophat=False)
     assert block.get("uncorrected") == {"segmentation_input": {"DAPI": 4}}
@@ -233,6 +237,8 @@ def test_a_disabled_segmentation_copy_is_not_reported_as_an_uncorrected_channel(
     warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
     assert len(warnings) == 1 and warnings[0].startswith("Segmentation input (DAPI):"), warnings
     assert "the frame is NOT flat-field corrected" not in warnings[0], warnings
+    assert "every channel's per-cell values, can differ" in warnings[0], warnings
+    assert "region area and focus are read from that image" in warnings[0], warnings
 
 
 def test_disabled_quantified_copies_are_reported_as_uncorrected_channels(tmp_path):
@@ -269,25 +275,38 @@ def test_a_missing_field_counts_a_twice_corrected_channel_once_per_field_frame(t
     assert block["uncorrected"] == expected
 
 
+_CENTRES = tuple(itertools.product((30, 64, 98), repeat=2))
+_YY, _XX = np.mgrid[:128, :128]
+#: A left-to-right illumination steep enough that dim cells are outlined differently when it is not corrected.
+_RAMP = 0.6 + 0.8 * _XX / 127
+
+
+def _field(rng, peak):
+    """One field's image: nine round cells of *peak* counts on a background of 300, under :data:`_RAMP`."""
+    image = 300 + rng.normal(0, 5, (128, 128))
+    for cy, cx in _CENTRES:
+        image += peak * np.exp(-((_YY - cy) ** 2 + (_XX - cx) ** 2) / 72)
+    return (image * _RAMP).astype(np.uint16)
+
+
 def _write_plate(folder):
-    """Wells A01 and B02 with nine cells a field, and the blank H12, all under a left-to-right illumination ramp."""
+    """Wells A01 and B02 with nine cells a field, dim in DAPI and bright in GFP, and the blank H12."""
     folder.mkdir()
-    yy, xx = np.mgrid[:128, :128]
     rng = np.random.default_rng(0)
     for well in ("A01", "B02", "H12"):
         with zipfile.ZipFile(folder / f"{well}.zip", "w") as archive:
             for fov, channel in itertools.product(("F001", "F002"), ("DAPI", "GFP")):
-                image = 300 + rng.normal(0, 5, (128, 128))
-                if well != "H12":
-                    for cy, cx in itertools.product((30, 64, 98), repeat=2):
-                        image[(yy - cy) ** 2 + (xx - cx) ** 2 < 64] += 1500
+                peak = 0 if well == "H12" else {"DAPI": 150, "GFP": 1500}[channel]
                 buffer = io.BytesIO()
-                tifffile.imwrite(buffer, (image * (0.6 + 0.8 * xx / 127)).astype(np.uint16))
+                tifffile.imwrite(buffer, _field(rng, peak))
                 archive.writestr(f"exp_{channel}_{well}_{fov}_0h.tif", buffer.getvalue())
 
 
 def _run_plate(plate, out, *flags):
-    """The command line on *plate* with two worker processes: ``(uncorrected, {saved DAPI image: pixels})``."""
+    """The command line on *plate* with two worker processes.
+
+    ``(uncorrected, {saved image: pixels}, {label image: pixels}, per-cell rows of the two wells that hold cells)``.
+    """
     script = Path(pm.__file__)
     done = subprocess.run(
         [sys.executable, str(script), "--input_dir", str(plate), "--output_dir", str(out), "--nuclear_token", "DAPI",
@@ -300,22 +319,100 @@ def _run_plate(plate, out, *flags):
     for path in out.rglob("*_out.zip"):
         with zipfile.ZipFile(path) as archive:
             images |= {Path(n).name: tifffile.imread(io.BytesIO(archive.read(n)))
-                       for n in archive.namelist() if n.endswith("_tophat.tif") and "_DAPI_" in n}
+                       for n in archive.namelist() if n.endswith(".tif")}
+    saved, labels = ({n: pixels for n, pixels in images.items() if n.endswith(end)}
+                     for end in ("_tophat.tif", "_labels.tif"))
+    cells = pd.concat([pd.read_csv(out / f"measurements_{well}.csv.gz") for well in ("A01", "B02")])
     block = json.loads((out / "pipeline_info.json").read_text())["field_quality"]
-    return block.get("uncorrected"), images
+    return block.get("uncorrected"), saved, labels, cells
+
+
+def _differing_columns(cells, others):
+    """The columns whose sorted values differ in every field of the two wells, whatever numbers the cells were given."""
+    fields, other_fields = (dict(list(rows.groupby(["well", "fov"]))) for rows in (cells, others))
+    assert fields.keys() == other_fields.keys() and len(fields) == 4
+    return {column for column in cells.select_dtypes("number").columns
+            if all(sorted(fields[key][column]) != sorted(other_fields[key][column]) for key in fields)}
 
 
 def test_a_run_reports_the_saved_image_and_the_segmentation_input_separately(tmp_path):
-    """The records come back from real worker processes, and are held against the pixels each run saved."""
+    """The records come back from real worker processes, and are held against the pixels and the rows each run saved.
+
+    With only the segmentation copy disabled every saved image is the corrected one, and the cells are not: they were
+    outlined on the uncorrected copy, so a record that called the run's measurements corrected would be untrue.
+    """
     plate = tmp_path / "in"
     _write_plate(plate)
-    clean, reference = _run_plate(plate, tmp_path / "clean")
-    segmentation, same = _run_plate(plate, tmp_path / "segmentation", "--no_tophat_nir")
-    quantified, other = _run_plate(plate, tmp_path / "quantified", "--no_tophat_fluor")
+    clean, reference, outlines, cells = _run_plate(plate, tmp_path / "clean")
+    segmentation, same, moved, other_cells = _run_plate(plate, tmp_path / "segmentation", "--no_tophat_nir")
+    quantified, other, _, _ = _run_plate(plate, tmp_path / "quantified", "--no_tophat_fluor")
 
     assert clean is None
     assert segmentation == {"segmentation_input": {"DAPI": 6}}
     assert quantified == {"flatfield": {"DAPI": 6, "GFP": 6}}
-    assert len(reference) == 6 and reference.keys() == same.keys() == other.keys()
+    assert len(reference) == 12 and reference.keys() == same.keys() == other.keys()
     assert all(np.array_equal(reference[name], same[name]) for name in reference)
     assert not any(np.array_equal(reference[name], other[name]) for name in reference)
+
+    assert len(outlines) == 6 and outlines.keys() == moved.keys()
+    assert not any(np.array_equal(outlines[name], moved[name]) for name in outlines)
+    assert {"area_px", "dapi_mean_intensity", "gfp_mean_intensity", "qc_region_area", "qc_edge_focus"} <= (
+        _differing_columns(cells, other_cells))
+
+
+_PLATE_FIELDS = {token: {_POOLED_TP: (300 * _RAMP).astype(np.float32)} for token in ("dapi", "gfp")}
+_PLATE_FLATFIELDS = {token: {_POOLED_TP: (_RAMP / _RAMP.mean()).astype(np.float32)} for token in ("dapi", "gfp")}
+_SCHEMA = ["experiment", "channel", "well", "fov", "timepoint"]
+
+
+def test_region_area_and_focus_are_read_from_the_segmentation_copy():
+    """With one set of outlines, disabling the segmentation copy's correction moves those two columns and no other."""
+    raw = _field(np.random.default_rng(0), 150).astype(np.float32)
+    labels = np.zeros(raw.shape, np.int32)
+    for number, (cy, cx) in enumerate(_CENTRES, start=1):
+        labels[(_YY - cy) ** 2 + (_XX - cx) ** 2 < 64] = number
+    path = Path("exp_DAPI_A01_F001_0h.tif")
+
+    def rows(nuclear_tophat):
+        _, _, segmented, quantified, _ = pm._correct_image_group(
+            raw.copy(), [raw.copy(), raw.copy()], nuclear_path=path, nuclear_token="DAPI", fluor_tokens=["DAPI", "GFP"],
+            tophat_nir=nuclear_tophat, tophat_radius_nir=5, tophat_fluor=[True, True], tophat_radius_fluor=[5, 5],
+            fft_small_nir=0, fft_small_fluor=None, flatfield_mode="empty_well", flatfield_models=_PLATE_FLATFIELDS,
+            background_method="empty_well", background_models=_PLATE_FIELDS, smfish_tokens=[], mesh_ratio=3.0,
+            mesh_sigma=3.0, schema=_SCHEMA, sep="_")
+        return pm._quantify_image_group(
+            labels=labels, fluor_tophat=quantified, fluor_tokens=["DAPI", "GFP"], nir_corr=segmented, nuclear_path=path,
+            schema=_SCHEMA, sep="_", shape_features=[])
+
+    corrected, uncorrected = rows(True), rows(False)
+    assert len(corrected) == len(uncorrected) == len(_CENTRES)
+    assert {column for one, other in zip(corrected, uncorrected) for column in one if one[column] != other[column]} == {
+        "qc_region_area", "qc_edge_focus"}
+
+
+def test_a_resumed_field_still_counts_in_the_total(tmp_path, caplog):
+    """A field read back from its checkpoint is not corrected again, so its checkpoint must supply its shortfall."""
+    groups = []
+    for fov in ("F001", "F002", "F003"):
+        paths = [tmp_path / f"exp_{channel}_A01_{fov}_0h.tif" for channel in ("DAPI", "GFP")]
+        for path in paths:
+            tifffile.imwrite(path, _field(np.random.default_rng(0), 150))
+        groups.append((paths[0], paths))
+    staging, out = tmp_path / "staging", tmp_path / "out"
+    staging.mkdir()
+    settings = dict(
+        output_dir=staging, nuclear_token="DAPI", fluor_tokens=["DAPI", "GFP"], tophat_nir=False, tophat_radius_nir=5,
+        tophat_fluor=[True, True], tophat_radius_fluor=[5, 5], flatfield_mode="empty_well",
+        flatfield_models=_PLATE_FLATFIELDS, background_method="empty_well", background_models=_PLATE_FIELDS,
+        segmentation_method="classical_threshold", schema=_SCHEMA, sep="_")
+
+    def measure(wanted):
+        caplog.clear()
+        with caplog.at_level(logging.INFO):
+            _records, failed, _why, _skipped = pm._process_groups_in_worker(
+                wanted, dict(settings), "A01", errors_dir=out, settings_key="k")
+        assert failed == []
+        return collect_field_quality(out)["uncorrected"], caplog.text.count("resumed from checkpoint")
+
+    assert measure(groups[:2]) == ({"segmentation_input": {"DAPI": 2}}, 0)
+    assert measure(groups) == ({"segmentation_input": {"DAPI": 3}}, 2)

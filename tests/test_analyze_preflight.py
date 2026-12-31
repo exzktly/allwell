@@ -615,7 +615,7 @@ def test_a_scan_landing_with_neither_gate_set_still_shows_the_report(tab, plate)
 
 
 _FLATFIELD_SAID = "flat-field correction was requested and not applied to GFP on 1 field frame(s)"
-_SEGMENTATION_SAID = "the image given to segmentation for DAPI was not flat-field corrected on 1 field frame(s)"
+_SEGMENTATION_SAID = "segmentation used an image of DAPI that was not flat-field corrected, on 1 field frame(s)"
 
 
 @pytest.mark.parametrize("uncorrected, said", [

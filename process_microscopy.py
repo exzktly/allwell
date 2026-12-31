@@ -734,10 +734,11 @@ def _correct_image_group(
     """Flat-field + per-channel background correction (+ smFISH LoG).
 
     Returns ``(nir_raw, fluor_raws, nir_corr, fluor_tophat, fluor_corr)``. The
-    *raws* are returned because the flat-field step rewrites them in place — and
-    the (flat-fielded) raws are what segmentation (watershed/cellpose) and the
-    overlay image consume downstream, so the orchestrator must use these, not the
-    originals.
+    *raws* are returned because the flat-field step rewrites them, and they are
+    what segmentation (the watershed's cytoplasm, Cellpose's nuclei channel) and
+    the overlay image consume downstream, so the orchestrator must use these, not
+    the originals. In combined empty-well mode the flat-field rides in the
+    background step instead, so there the raws come back without it.
 
     *phase_token* designates the phase/brightfield channel: that channel skips
     BOTH flat-field and background subtraction, so its ``nir_corr`` /
@@ -807,14 +808,16 @@ def _correct_image_group(
         # _subtract_background_step.
         if not enabled:
             # In combined mode this step also carries the flat-field, so skipping it leaves that unapplied too. The
-            # segmentation channel comes here twice, once for the copy that is segmented and once, under its entry in
-            # *fluor_tokens*, for the copy that is measured and saved: only the second says what the channel's image is.
+            # segmentation channel comes here twice, once for the copy that is segmented (and read for region area and
+            # focus) and once, under its entry in *fluor_tokens*, for the copy that is saved and whose intensities are
+            # measured: only the second says what the channel's image is.
             if (combined_ew and segmentation_input
                     and correction_shortfall.note(correction_shortfall.SEGMENTATION_INPUT, token)):
                 log.warning(
                     "Segmentation input (%s): the background step is disabled for the segmentation channel, so the "
-                    "combined empty-well correction, which carries the flat-field, was not applied to the image given "
-                    "to segmentation. The saved image and measurements of that channel are reported separately.", token)
+                    "combined empty-well correction, which carries the flat-field, was not applied to the image "
+                    "segmentation used. Cell outlines, and so cell counts, areas and every channel's per-cell values, can "
+                    "differ from a corrected run; region area and focus are read from that image.", token)
             if (combined_ew and not (segmentation_input and token in fluor_tokens)
                     and correction_shortfall.note(correction_shortfall.FLATFIELD, token)):
                 log.warning(

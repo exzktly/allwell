@@ -267,7 +267,7 @@ def test_without_a_cover_the_pdf_keeps_its_title_page(tmp_path, drawn_text):
 
 
 _FLATFIELD_SAID = "flat-field correction was requested and not applied to GFP on 1 field frame(s)"
-_SEGMENTATION_SAID = "the image given to segmentation for DAPI was not flat-field corrected on 1 field frame(s)"
+_SEGMENTATION_SAID = "segmentation used an image of DAPI that was not flat-field corrected, on 1 field frame(s)"
 
 
 @pytest.mark.parametrize("uncorrected, said", [

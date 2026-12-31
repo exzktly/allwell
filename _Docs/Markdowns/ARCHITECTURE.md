@@ -28346,9 +28346,11 @@ drives `main` twice through the real well task.
 **The record also says what was not corrected.** A requested flat-field, or `empty_well` background, that is missing
 for a channel (or of another shape than the frame) leaves the frame as it was under the usual corrected filename, as
 does a combined `empty_well` run for a channel whose background step is disabled (the flat-field rides in that step).
-The segmentation channel is corrected twice, as the image given to segmentation (`--no_tophat_nir` disables it) and as
-its entry in `fluor_tokens`, whose image is the one saved and measured (`--no_tophat_fluor`). The second alone decides
-that disabled step's `flatfield` record; a disabled first copy has a kind of its own, `segmentation_input`. The
+The segmentation channel is corrected twice: as the copy cells are segmented from, which `qc_region_area`, `qc_edge_focus`
+and the field record's background level are also read from (`--no_tophat_nir` disables it), and as its entry in
+`fluor_tokens`, the copy that is saved and whose intensities are measured (`--no_tophat_fluor`). The second alone decides
+that disabled step's `flatfield` record; a disabled first copy has a kind of its own, `segmentation_input`, whose sentence
+says the outlines, and so every channel's per-cell values, can differ although the saved image is corrected. The
 step that does so calls `pipeline.correction_shortfall.note(kind, channel)`, which warns once per channel and correction
 per process,
 and `correction_shortfall.recording` around `process_image_group` puts `uncorrected: {kind: [channel]}` in that field's

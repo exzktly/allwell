@@ -12,8 +12,9 @@ import threading
 
 FLATFIELD = "flatfield"
 BACKGROUND = "background"
-#: The image given to segmentation went without its flat-field. Kept apart from ``FLATFIELD``, which is about the channel's
-#: saved and measured image: the segmentation channel is corrected once for each, and one can be skipped without the other.
+#: The copy of the segmentation channel that cells are segmented from went without its flat-field. Region area and focus are
+#: read from that copy too. Kept apart from ``FLATFIELD``, which is about the channel's saved image and the intensities
+#: measured on it: the segmentation channel is corrected once for each, and one can be skipped without the other.
 SEGMENTATION_INPUT = "segmentation_input"
 #: The field record's key: ``{kind: [channel, ...]}``, present only when something was left uncorrected.
 RECORD_KEY = "uncorrected"

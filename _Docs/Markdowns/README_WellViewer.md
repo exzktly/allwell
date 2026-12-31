@@ -1877,11 +1877,17 @@ in each worker process, appends a `NOT CORRECTED:` sentence naming the channel a
 the same in `pipeline_info.json`, under `field_quality` → `uncorrected` → `flatfield` or `background`.
 
 With both corrections from blank wells they are one step, so an image whose background step is disabled gets neither.
-The segmentation channel is corrected twice, once for the image given to segmentation and once for the image that is
-saved and measured, and each has its own **Disable** setting: the segmentation channel's setting covers the first, the
-other channels' setting covers the second. When only the first is disabled, the saved image and the measurements are
-corrected, so the channel is not named as `NOT CORRECTED`. The line says `SEGMENTATION INPUT:` instead, with the channel
-and the number of field frames, and the record is under `uncorrected` → `segmentation_input`.
+The segmentation channel is corrected twice: once for the image cells are segmented from, and once for the image that is
+saved and whose intensities are measured. The segmentation channel's **Disable** setting covers the first, the other
+channels' setting covers the second. The form does not show either setting when the background comes from blank wells, but
+one that was ticked under another background method, or that came with the settings of a loaded dataset, still applies. To
+clear it, choose a method that shows it (**Top-hat**, for example), untick it, and choose the blank-well method again.
+
+When only the segmentation channel's setting is on, the saved image is still corrected, and the channel is named as
+`NOT CORRECTED` only if the blank had no usable frame of it. The line says `SEGMENTATION INPUT:`, with the channel and the number of field frames, and the
+record is under `uncorrected` → `segmentation_input`. The run's numbers can still differ from those of a corrected run.
+Cells were outlined from an uncorrected image, so cell counts, areas and every channel's per-cell values can change, and
+the region area and focus columns are read from that uncorrected image.
 
 Multiple blank wells are **pooled** (their frames combined before the per-pixel
 median) for a cleaner, less noisy estimate. Each blank is read from its own

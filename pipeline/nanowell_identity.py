@@ -1073,27 +1073,6 @@ def montage_loaders(out_dir, well: str, timepoints) -> dict:
             if _MONTAGE_NAME.format(well=well, tp=tp) in names}
 
 
-def read_montages(out_dir, well: str, timepoints) -> dict:
-    """``timepoint -> uint8 montage`` from ``<well>_out.zip``; a timepoint without one is absent."""
-    from skimage.io import imread
-
-    archive = Path(out_dir) / f"{well}_out.zip"
-    out = {}
-    if not archive.is_file():
-        return out
-    try:
-        with zipfile.ZipFile(archive) as zf:
-            names = set(zf.namelist())
-            for tp in timepoints:
-                name = _MONTAGE_NAME.format(well=well, tp=tp)
-                if name in names:
-                    image = imread(io.BytesIO(zf.read(name)))
-                    out[tp] = image if image.ndim == 2 else image[..., 0]
-    except (OSError, zipfile.BadZipFile, ValueError) as exc:
-        log.warning("Well %s — the montage archive cannot be read for the identity check: %s", well, exc)
-    return out
-
-
 def _read_sites(path: Path) -> list[dict]:
     with path.open(newline="", encoding="utf-8") as fh:
         return list(csv.DictReader(fh))

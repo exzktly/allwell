@@ -395,21 +395,6 @@ def _localname(tag: str) -> str:
     return tag.rsplit("}", 1)[-1]
 
 
-def _find_all(root, name: str) -> list:
-    """Every descendant whose local name is *name*, namespace notwithstanding.
-
-    CZI metadata is namespace-free in every file seen so far, but that is a
-    property of the writers rather than of the format, and an ``ElementTree``
-    path match is exact: one namespaced document would silently yield no
-    channels and no scenes, which reads as a file that has none.
-
-    One lookup is one complete traversal, so anything asking the same document
-    more than one question goes through :class:`_DocIndex` instead. This
-    remains for the single-question case.
-    """
-    return [el for el in root.iter() if _localname(el.tag) == name]
-
-
 class _DocIndex:
     """A metadata document's elements, bucketed by local name in one pass.
 
@@ -1920,9 +1905,6 @@ class CziReader:
     @property
     def layout(self) -> CziLayout:
         return self._layout
-
-    def has_plane(self, scene: int, tile: int, t: int, c: int, z: int) -> bool:
-        return (scene, tile, t, c, z) in self._index
 
     def position_metadata(self, scene: int, tile: int, t: int, *,
                           channels=None) -> list[CziTileMetadata]:

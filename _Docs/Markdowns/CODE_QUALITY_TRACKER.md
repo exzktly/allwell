@@ -247,6 +247,7 @@ merged: it is absent from the integration branch.
 | A36 | A dataset whose load failed is saved over when it is left | A32 | open | Confirmed by the A32 review at `ea29c037a`: a saved `use_fov_replicates: true` became `false`. |
 | A37 | The end of a gating pass wipes the notes about incomplete wells and unusable field labels | A32 | open | Confirmed by the A32 review at `ea29c037a`. |
 | A38 | Restoring a Saved Plots record drops unusable gates without a word | A33 | open | Read by the A33 review at `ea29c037a`, not run: `restore_gating_block` discards the list of what was lost. |
+| A39 | The flat-field preview estimates its field from another plane of a stack cut to some planes | B1b | open | Confirmed by the B1b review at `f12cc46a6` with `_estimate_flatfield` on a 5-page file holding planes 3, 5, 7, 9 and 11 of 12. |
 | B1a | `getattr` with a default on declared fields: `pipeline`, `process_microscopy.py`, `services`, `analyze` | A1, A5 | in progress | PARTIAL. `getattr_with_default`: 2450 to 2291 app-wide, 159 converted (`process_microscopy.py` 4, `pipeline` 32, `services` 106, `analyze` 17); `hasattr_calls` 249, unchanged. Left in these packages: 170 on `self` in `analyze` (C9), 21 in the files other batches hold (`remote_transport` 8, `remote_fetch` 4, `remote_fetch_nanowells` 3, `remote_hold` 3, `remote_plate_grids` 2, `remote_upload` 1), and 169, by reason: 41 object may be `None`, 38 third-party object, 29 union, optional protocol or introspection, 17 platform attribute, 16 `args` built by a producer that can lack the flag, 15 computed name, 8 attribute set only later or by an optional section, 4 stand-in runner of `RunWindow`, 1 identity-rules digest (`Timepoint._loader`: declaring it would change the digest `IDENTITY_VERSION` pins). A classical-threshold plate run through `process_microscopy.py` in two settings gives identical CSVs and archives, and the same JSON apart from times and paths; the argument list from three Analyze form states is identical. |
 | B1b | `getattr` with a default on declared fields: `review` outside `features` | A2 | open |  |
 | B1c | `getattr` with a default on declared fields: `review/features` |  | in progress | PARTIAL. `getattr_with_default`: 3041 to 2452 app-wide, 1396 to 807 in `review/features` (589 converted). The 807 left, by reason: 612 untyped receiver, 55 computed name, 49 `ctx` may be `None`, 47 field not declared on the class, 31 `data` may be `None`, 9 feature slice (absent when its feature is disabled), 3 facade may be `None`, 1 not on `AppState`; they carry no per-site comment. A reviewer's sample of 30 untyped sites suggests about 490 of the 612 could be typed in a later round. Test stand-ins carry the fields the real classes declare, and `tests/_real_state.py` refuses a name a class does not declare. |
@@ -326,7 +327,7 @@ they depend on, or a row in the same files, is still being built.
 | 2 | `a30` | A30 | `review/features/home/cell_gating/controller.py`, `review/data/curation.py`, the callers of `invalidate_stats_cache`; it starts when `a-gating-2` has merged |
 | 2 | `a31` | A31 | `services/remote_process.py`; it starts when `b1a` has merged |
 | 2 | `a-report` | A32, A33 | `allwell.py`, `review/persistence/cell_gating.py`, `review/core/load_controller.py`; it starts when `a-curation` and `a30` have merged |
-| 2 | `a-report-2` | A35, A36, A37, A38, A34 | `allwell.py` (`_update_dataset_chip`), `review/core/load_controller.py`, `review/persistence/cell_gating.py`, `review/features/home/cell_gating/controller.py`, the Tracking editor; it starts when `a-report` has merged |
+| 2 | `a-report-2` | A36, A39, A35, A37, A38, A34 | `allwell.py` (`_update_dataset_chip`), `review/core/load_controller.py`, `review/persistence/cell_gating.py`, `review/features/home/cell_gating/controller.py`, `review/features/image_browser/review_image/collect.py`, the Tracking editor; it starts when `a-report` has merged |
 | 2 | `a21` | A21, C23 | `widgets/plot_card.py` (`_dispatch_saved_png`), `review/features/saved_plots/controller.py`, `review/features/tracking/editor_header_compute.py`, `editor_tools_view.py`; it starts when `c-tools` has merged |
 | 2 | `a22` | A22 | `agent/protocol.py`, `analyze/agent_run.py`, the *Run on* lines of `analyze/tab.py`, `scripts/allwell_remote.py`, `scripts/ssh_command_line_probe.py`, the scheduler's "job closed" line; it starts when `a-remote` has merged |
 | 2 | `c24` | C24 | Test files only: `tests/test_stop_signals_are_declared_object.py`, `tests/test_a_failed_copy_is_typed.py`, `tests/test_agent_tool_defaults.py`, `tests/test_progress_events.py`, `tests/test_run_wells.py`; it starts when `c-tools` has merged |
@@ -427,7 +428,7 @@ failed, and the nanowell lane passed. The three were stand-ins of tests, replace
 | `c9` | `claude/quality-c9`, on top of `a29` | none | C9: being built | to be run on the accepted head |
 | `a30` | `claude/quality-a30` `a17178791`, which holds `b1a` | A30, accepted on its first review at `c6f71d3c5`; its test gaps are closed | none | in the run of `a29` |
 | `d` | `claude/quality-d` `c25f9420e` | D1, D2 (first review) | none | in the run of `a29` |
-| `b1b` | `claude/quality-b1b`, on top of `a30` and `d` | none | B1b: being built | to be run on the accepted head |
+| `b1b` | `claude/quality-b1b` `1cb694239`, on top of `a30` and `d` | B1b (PARTIAL: 202 calls converted), accepted on its first review at `f12cc46a6`; four stale comments and two test stand-ins corrected after it | none | to be run once `a29` has merged |
 
 ## Extra sessions
 
@@ -1356,6 +1357,25 @@ these four notes on the main window's line either: add it.
 **Change.** Reproduce first. Then name what could not be used where the restore reports itself, in the words A33 uses.
 
 **Done when** a record with one bad gate among good ones restores the good ones and names the bad one.
+
+### A39 — the flat-field preview reads another plane
+
+**Where.** `review/features/image_browser/review_image/collect.py`, the snapshot that the worker gets (about line 392):
+it holds `pipeline_info` and `data_dir` only, and `review/data/dataset_dims.py::source_planes` therefore finds no
+acquisition record on that thread.
+
+**What is wrong.** For a stack that was cut to some planes, where only the acquisition record says which, with the
+`empty_well` or `basic` flat-field. A run measured on plane index 4 gets its field from another plane, silently; on
+plane index 8, or a range that holds a plane the files left out, the field is refused and the frame is drawn
+uncorrected. The image on screen is the right plane. The headless report takes the full context, so the window and
+the report can disagree.
+
+**Change.** Give the snapshot the dataset's `acquisition_record`, and read it in `source_planes` without a default.
+
+**Test.** `_estimate_flatfield` on such a file through the window's own path and through `flatfield_field_for`: equal
+fields, for a plane, a range and a stride.
+
+**Done when** the two paths agree for every Z setting.
 
 ### B1a, B1b, B1c — `getattr` with a default on objects whose fields are declared
 

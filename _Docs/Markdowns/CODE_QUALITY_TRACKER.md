@@ -30,14 +30,15 @@ The counts of rows in each state are derived from the State column and are delib
   each touch hundreds of call sites or a function of several hundred lines.
 - Choice: Full, every row, chosen by the user on 2026-12-30 when the two sizes above were put side by side.
 
-Estimate: about 60 h of wall time for the chosen, full version, with three workers and one reviewer. This figure is a
-plan, not a measurement: no row had finished when it was written. (At 2026-12-31 01:20 UTC, about seven hours in,
-no batch has merged, eleven rows are accepted by review and five have been rejected at least once, two of them twice;
-the plan's one build round and one fix round per row is already too low. The measured range is still owed.) It assumes one build round and one fix round per row
-(CLAUDE.md §6.2), and that each worker runs its own fast-lane selection, never the whole lane (CLAUDE.md §6.4 #3). The
-coordinator replaces it with a range taken from the measured duration of the rounds and the measured share of rows a
-first review rejects once round 1 has been reviewed, and says so to the user whenever the expected finish moves by
-more than half again (CLAUDE.md §6.3 #8, §6.4 #6).
+Estimate: 58 to 78 h of wall time in all for the chosen, full version, of which 23 h have passed. Measured at
+2026-12-31 17:00 UTC: 34 of 73 rows are merged and five more are accepted; about a third of the rows were rejected
+at least once, and three took four rounds. Since the user's ruling of 05:50 UTC two workers build at a time. A batch
+takes 3 to 6 h from its start to its merge: a build of 1 to 2 h, a review of 10 to 30 min, a fix round for one batch
+in three, and an hour or more of test runs, most of it spent waiting for the shared container. The rows left form a
+chain of about eight batches (B1b, then C4, C9 and C17, C16, C22, H1, H2, Z1), which is 35 to 55 h; the rows beside
+it fit in the second slot. The first figure, 60 h with three workers, was a plan. Each worker runs its own files, never the whole
+lane (CLAUDE.md §6.4 #3). The coordinator tells the user when the expected finish moves by more than half again
+(CLAUDE.md §6.3 #8, §6.4 #6).
 
 Critical path: A1 -> B1a -> C9 -> C16 -> C22 -> H1 -> H2 -> Z1
 

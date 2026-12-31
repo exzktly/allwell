@@ -50,6 +50,7 @@ from services.progress_events import (
     WellXfer,
     XferEnd,
     event_from,
+    event_of,
 )
 from core.safe import swallow
 
@@ -663,7 +664,7 @@ class AnalyzeProgressMixin:
             # by the (typically short) grouping phase.
             self._pipeline_started_at = self._now()
         elif kind == "stage_total":
-            count = StageTotal(*payload)  # type: ignore[misc]
+            count = event_of(StageTotal, payload)
             self._dashboard.set_stage_total(str(count.stage), int(count.total))
         elif kind == "stage":
             # The runner's own, around the local tracking check: every other ``stage`` event is parsed out of the
@@ -687,7 +688,7 @@ class AnalyzeProgressMixin:
         nothing rather than writing a guessed figure.
         """
         try:
-            xfer = RemoteXfer(*payload)  # type: ignore[misc]
+            xfer = event_of(RemoteXfer, payload)
             fraction = float(xfer.fraction)
         except (TypeError, ValueError):
             return

@@ -8,14 +8,15 @@ runner's queue and an agent's job files carry: it unpacks and indexes as the two
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, fields
-from typing import ClassVar
+from typing import ClassVar, TypeVar
 
 #: Kind name to event class, filled as each class is defined.
 _BY_KIND: dict[str, type[ProgressEvent]] = {}
 
 
+@dataclass(frozen=True, eq=False)
 class ProgressEvent:
     """The pair view of an event. A subclass is a frozen dataclass declared with ``eq=False``.
 
@@ -31,7 +32,7 @@ class ProgressEvent:
 
     @property
     def payload(self) -> object:
-        values = [getattr(self, f.name) for f in fields(self)]  # type: ignore[arg-type]
+        values = [getattr(self, f.name) for f in fields(self)]
         if len(values) == 1:
             return values[0]
         while values[-1] is None:
@@ -50,12 +51,23 @@ class ProgressEvent:
         return tuple(self) == other if isinstance(other, tuple) else NotImplemented
 
 
+_EventT = TypeVar("_EventT", bound=ProgressEvent)
+
+
+def event_of(cls: type[_EventT], payload: object) -> _EventT:
+    """The *cls* event whose :attr:`~ProgressEvent.payload` is *payload*; ``TypeError`` when it cannot hold the fields."""
+    build: Callable[..., _EventT] = cls
+    if len(fields(cls)) == 1:
+        return build(payload)
+    if not isinstance(payload, (tuple, list)):
+        raise TypeError(f"the payload of {cls.__name__} is a tuple of its fields, not {payload!r}")
+    return build(*payload)
+
+
 def event_from(kind: str, payload: object) -> ProgressEvent | None:
     """The event a ``(kind, payload)`` pair stands for; ``None`` for a kind that is not a progress event."""
     cls = _BY_KIND.get(kind)
-    if cls is None:
-        return None
-    return cls(payload) if len(fields(cls)) == 1 else cls(*payload)  # type: ignore[arg-type, misc, call-arg]
+    return None if cls is None else event_of(cls, payload)
 
 
 @dataclass(frozen=True, eq=False)

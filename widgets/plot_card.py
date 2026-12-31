@@ -583,17 +583,17 @@ if _HAVE_MPL:
                 # labels / ticks that fall inside the crop rectangle don't bleed
                 # into the exported panel.
                 with hidden_sibling_axes(self.figure, ax):
-                    status = copy_figure_to_clipboard(
+                    result = copy_figure_to_clipboard(
                         self.figure,
                         svg_kwargs={"bbox_inches": bbox},
                         pdf_kwargs={"bbox_inches": bbox},
                     )
-            failed = status.startswith("Copy failed")
+            failed = not result.ok
             # Neutral message: this is a clipboard copy, not tied to any one app.
             # It names what was copied, which on a one-axes figure is the whole
             # plot rather than a panel of it.
             copied = "panel" if len(self.figure.axes) > 1 else "plot"
-            msg = status if failed else f"Copied {copied} to clipboard"
+            msg = result.message if failed else f"Copied {copied} to clipboard"
             try:
                 from widgets.toast import Toast
                 Toast.show_message(self.window(), msg,

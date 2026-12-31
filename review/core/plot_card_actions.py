@@ -18,6 +18,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 
 from core.safe import swallowed
+from widgets.fig_clipboard import CopyResult
 
 #: Cards whose on-screen figure is drawn with deliberate shortcuts — a sampled
 #: CDF curve, a legend naming only the first few traces — because a plate-wide
@@ -161,9 +162,9 @@ def copy_active_card_as_svg(ctx, card_attr: str | None = None) -> None:
                 card.setPlotTheme("publication")
             # A build without the export-style library says so rather than
             # reporting a copy that never happened.
-            status = ctx.features.query(
+            result = ctx.features.query(
                 "export_style.copy_figure", fig,
-                default="Copying a figure is not available in this build.")
+                default=CopyResult(False, "Copying a figure is not available in this build."))
         finally:
             if (hasattr(card, "setPlotTheme")
                     and getattr(card, "_plot_theme", "screen") != prev_theme):
@@ -172,7 +173,7 @@ def copy_active_card_as_svg(ctx, card_attr: str | None = None) -> None:
                 except Exception:
                     swallowed()  # was: pass (silent except)
     # Status bar is a genuine app/window-level service — via the named accessor.
-    ctx.notify.set_status(status)
+    ctx.notify.set_status(result.message)
 
 
 def save_active_card_figure(ctx, card_attr: str | None = None) -> None:

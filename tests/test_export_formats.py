@@ -82,8 +82,7 @@ def test_copy_figure_to_clipboard_carries_vector(qapp):
     fig.add_subplot(1, 1, 1).plot([0, 1, 2], [0, 1, 4])
     try:
         status = copy_figure_to_clipboard(fig)
-        assert isinstance(status, str) and status
-        assert not status.startswith("Copy failed")
+        assert status.ok and status.message
         from PySide6.QtWidgets import QApplication
         mime = QApplication.clipboard().mimeData()
         assert mime.hasFormat("application/pdf")

@@ -125,8 +125,8 @@ def test_copy_figure_to_clipboard_status_on_fallback(monkeypatch):
     fig.add_subplot(1, 1, 1).plot([0, 1], [0, 1])
 
     status = fc.copy_figure_to_clipboard(fig)
-    assert isinstance(status, str)
-    assert not status.startswith("Copy failed")
+    assert status == fc.CopyResult(True, status.message)
+    assert status.message.startswith("Copied")
     assert QApplication.clipboard().mimeData() is not None
 
 

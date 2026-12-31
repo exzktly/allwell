@@ -82,7 +82,7 @@ def test_copy_sets_publication_theme_and_pushes_status(monkeypatch):
     # Stub the clipboard helper so the test stays Qt-free.
     import widgets.fig_clipboard as fig_clipboard
     monkeypatch.setattr(fig_clipboard, "copy_figure_to_clipboard",
-                        lambda fig: "Copied ✓")
+                        lambda fig: fig_clipboard.CopyResult(True, "Copied ✓"))
     statuses = []
     app = SimpleNamespace(_set_status=lambda s: statuses.append(s))
     card = _FakeCard("theFig")

@@ -243,6 +243,10 @@ merged: it is absent from the integration branch.
 | A32 | The main window replaces the load report on its status line at once | A20 | open | Confirmed in the real `AllWellApp` by the A20 review, the same at `7a2d30e2f` and `079ad347b`: after a load with one bad override and one bad threshold the line read `Loaded: d1`; only the 12-second toast carried the report. |
 | A33 | Bad gates and cutoffs vanish without a word, and a gating reload says what is not true | A20 | open | Confirmed by the A20 review at `079ad347b`: gates `"high"`, `"5"` and `true` load as nothing, 5.0 and 1.0; when `pipeline_info.json` becomes unreadable during a session, gates of 500 and a cutoff of 12 become empty and the screen says "Review now shows the saved values". |
 | A34 | The Tracking editor does not say what a deleted cell took out of the tracks | D2 | open | Found by the D1/D2 review: `review/data/track_store.py::removal_notes` words it and nothing calls it. |
+| A35 | The main window names the wrong dataset, and never shows its counts | A32 | open | Confirmed by the A32 review at `ea29c037a` in the real `AllWellApp`. |
+| A36 | A dataset whose load failed is saved over when it is left | A32 | open | Confirmed by the A32 review at `ea29c037a`: a saved `use_fov_replicates: true` became `false`. |
+| A37 | The end of a gating pass wipes the notes about incomplete wells and unusable field labels | A32 | open | Confirmed by the A32 review at `ea29c037a`. |
+| A38 | Restoring a Saved Plots record drops unusable gates without a word | A33 | open | Read by the A33 review at `ea29c037a`, not run: `restore_gating_block` discards the list of what was lost. |
 | B1a | `getattr` with a default on declared fields: `pipeline`, `process_microscopy.py`, `services`, `analyze` | A1, A5 | in progress | PARTIAL. `getattr_with_default`: 2450 to 2291 app-wide, 159 converted (`process_microscopy.py` 4, `pipeline` 32, `services` 106, `analyze` 17); `hasattr_calls` 249, unchanged. Left in these packages: 170 on `self` in `analyze` (C9), 21 in the files other batches hold (`remote_transport` 8, `remote_fetch` 4, `remote_fetch_nanowells` 3, `remote_hold` 3, `remote_plate_grids` 2, `remote_upload` 1), and 169, by reason: 41 object may be `None`, 38 third-party object, 29 union, optional protocol or introspection, 17 platform attribute, 16 `args` built by a producer that can lack the flag, 15 computed name, 8 attribute set only later or by an optional section, 4 stand-in runner of `RunWindow`, 1 identity-rules digest (`Timepoint._loader`: declaring it would change the digest `IDENTITY_VERSION` pins). A classical-threshold plate run through `process_microscopy.py` in two settings gives identical CSVs and archives, and the same JSON apart from times and paths; the argument list from three Analyze form states is identical. |
 | B1b | `getattr` with a default on declared fields: `review` outside `features` | A2 | open |  |
 | B1c | `getattr` with a default on declared fields: `review/features` |  | in progress | PARTIAL. `getattr_with_default`: 3041 to 2452 app-wide, 1396 to 807 in `review/features` (589 converted). The 807 left, by reason: 612 untyped receiver, 55 computed name, 49 `ctx` may be `None`, 47 field not declared on the class, 31 `data` may be `None`, 9 feature slice (absent when its feature is disabled), 3 facade may be `None`, 1 not on `AppState`; they carry no per-site comment. A reviewer's sample of 30 untyped sites suggests about 490 of the 612 could be typed in a later round. Test stand-ins carry the fields the real classes declare, and `tests/_real_state.py` refuses a name a class does not declare. |
@@ -322,6 +326,7 @@ they depend on, or a row in the same files, is still being built.
 | 2 | `a30` | A30 | `review/features/home/cell_gating/controller.py`, `review/data/curation.py`, the callers of `invalidate_stats_cache`; it starts when `a-gating-2` has merged |
 | 2 | `a31` | A31 | `services/remote_process.py`; it starts when `b1a` has merged |
 | 2 | `a-report` | A32, A33 | `allwell.py`, `review/persistence/cell_gating.py`, `review/core/load_controller.py`; it starts when `a-curation` and `a30` have merged |
+| 2 | `a-report-2` | A35, A36, A37, A38, A34 | `allwell.py` (`_update_dataset_chip`), `review/core/load_controller.py`, `review/persistence/cell_gating.py`, `review/features/home/cell_gating/controller.py`, the Tracking editor; it starts when `a-report` has merged |
 | 2 | `a21` | A21, C23 | `widgets/plot_card.py` (`_dispatch_saved_png`), `review/features/saved_plots/controller.py`, `review/features/tracking/editor_header_compute.py`, `editor_tools_view.py`; it starts when `c-tools` has merged |
 | 2 | `a22` | A22 | `agent/protocol.py`, `analyze/agent_run.py`, the *Run on* lines of `analyze/tab.py`, `scripts/allwell_remote.py`, `scripts/ssh_command_line_probe.py`, the scheduler's "job closed" line; it starts when `a-remote` has merged |
 | 2 | `c24` | C24 | Test files only: `tests/test_stop_signals_are_declared_object.py`, `tests/test_a_failed_copy_is_typed.py`, `tests/test_agent_tool_defaults.py`, `tests/test_progress_events.py`, `tests/test_run_wells.py`; it starts when `c-tools` has merged |
@@ -418,7 +423,7 @@ failed, and the nanowell lane passed. The three were stand-ins of tests, replace
 | Batch | Branch and head | Rows accepted by review | Rows not yet accepted | Whole selection on the head |
 |---|---|---|---|---|
 | `a29` | `claude/quality-a29` `d5cfc2a18`, which holds `b1a`, `a30` and `d` | A29 (second review) and A31 (first), both at `4dac4767e` | none | running, for the four batches |
-| `a-report` | `claude/quality-a-report` `ea29c037a`, on top of `a30` | none | A32, A33: built, under their first review | to be run on the accepted head |
+| `a-report` | `claude/quality-a-report` `ea29c037a`, on top of `a30` | A32 (first review) | A33: rejected once, for an edit that is lost at a channel switch when the file cannot be written; the fix round waits for a builder's slot | to be run on the accepted head |
 | `c9` | `claude/quality-c9`, on top of `a29` | none | C9: being built | to be run on the accepted head |
 | `a30` | `claude/quality-a30` `a17178791`, which holds `b1a` | A30, accepted on its first review at `c6f71d3c5`; its test gaps are closed | none | in the run of `a29` |
 | `d` | `claude/quality-d` `c25f9420e` | D1, D2 (first review) | none | in the run of `a29` |
@@ -1298,6 +1303,59 @@ dataset can be reshaped in the Tracking editor now, say its sentence after the r
 second cell and assert that the first is not reported again.
 
 **Done when** neither function is without a caller.
+
+### A35 — the main window names the wrong dataset
+
+**Where.** `allwell.py::_update_dataset_chip`.
+
+**What is wrong.** Three things, each seen in the real window. It reads `self._review._well_paths` and `_timepoints`,
+which do not exist on `ReviewApp`, so the title and the line never show the counts of wells and timepoints they were
+written to show. After a folder without results was opened, the title and the line name that folder while the dataset
+before it stays loaded. After a load that failed, the title still names the dataset that was closed.
+
+**Change.** Take the name and the counts from the dataset that Review holds (`ctx.state.dataset`), not from the folder
+that was asked for.
+
+**Test.** The real window: a load, a folder without results after it, a load that fails after it; the title's text each time.
+
+**Done when** the title names what is loaded, with its counts, in all three.
+
+### A36 — a dataset whose load failed is saved over when it is left
+
+**Where.** `review/core/load_controller.py`: the branch for a load that raises, and what leaving a dataset saves.
+
+**What is wrong.** The view is reset when a load fails, and opening another dataset then saves that reset view into the
+`persistence.json` of the dataset that failed. Saved with one replicate per field, it opens the next time with one per
+well, so `n`, the error bars and the p-values change without a word.
+
+**Change.** Leaving a dataset saves its view only when that view was restored from it, or was set by the user since.
+
+**Test.** Fail the load in each of its phases, open another dataset, and compare the first one's files byte for byte.
+
+**Done when** they are equal in every phase.
+
+### A37 — notes that the end of a gating pass wipes
+
+**Where.** The end of a gating pass in `review/features/home/cell_gating/controller.py`, which posts the load report and
+the refused-save notice again, and no other note of a load.
+
+**What is wrong.** The notes about incomplete wells, an unfinished dataset and field labels that cannot be used are
+replaced by "Cell gating applied."
+
+**Change.** Whatever a load has said beyond its own `Loaded N well(s)` outlives a pass, the way the load report does.
+
+**Test.** One dataset for each note, through a real pass; the text on the line. The A32 review found that no test holds
+these four notes on the main window's line either: add it.
+
+**Done when** no note of a load is lost to a pass.
+
+### A38 — unusable gates in a Saved Plots record
+
+**Where.** `restore_gating_block` and `_write_gating_block_to_slice` (`review/persistence/cell_gating.py`).
+
+**Change.** Reproduce first. Then name what could not be used where the restore reports itself, in the words A33 uses.
+
+**Done when** a record with one bad gate among good ones restores the good ones and names the bad one.
 
 ### B1a, B1b, B1c — `getattr` with a default on objects whose fields are declared
 

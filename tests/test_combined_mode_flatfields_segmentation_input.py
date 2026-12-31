@@ -404,6 +404,7 @@ def test_a_nanowell_well_names_the_rule_when_it_was_run_whole(tmp_path, monkeypa
     (True, False, True, False),        # added to rows an earlier version may have made
     (True, True, True, True),
     (True, True, False, False),
+    (True, False, False, False),
 ])
 def test_a_fetch_keeps_the_host_s_rule_only_when_it_is_true_of_the_rows_here(
         tmp_path, monkeypatch, merging, local_named, host_names, named, retry):

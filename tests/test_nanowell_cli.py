@@ -631,7 +631,8 @@ def test_the_key_the_app_computes_is_the_one_the_pipeline_records(tmp_path, monk
     argv = sys.argv[1:]
     recorded = recorded_well_settings(out, "A01")
     assert recorded and recorded == settings_key_from_argv(argv).split("~")[0]
-    assert json.loads((out / ".aw_settings" / "A01.json").read_text())["digest"] == recorded
+    written = json.loads((out / ".aw_settings" / "A01.json").read_text())
+    assert written["digest"] == recorded and written["segmentation_frames_rule"] == "flatfielded_in_combined_mode"
 
 
 def test_a_real_nanowell_well_reads_as_finished_and_a_new_timepoint_unfinishes_it(tmp_path, monkeypatch):

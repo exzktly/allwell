@@ -70,7 +70,7 @@ builders its eight rows run in two waves.
 | R19 | Clear the person's saved plots (all, or named), behind the person's approval | H0 | declined | Ruling S4 (no): an agent removes only the plots it saved. C1 rewrites the owed entry as the person's own, citing the ruling |
 | R20 | Draw the plate's distribution of focus scores (QC) | | open | Smallest |
 | R21 | Draw the Segmentation page's side views through a point; find the nanowell array in an archive or frame; take one channel's nanowell fold-change baseline; list the cells of a gate drawn on a nanowell value | H0 | open | Four small items, one row because each is a field or a variant of an existing request |
-| R22 | Clear the files All-Well keeps on this computer, and correct tracks by hand | H0 | open | Waiting on ruling S5 |
+| R22 | Clear the files All-Well keeps on this computer, and correct tracks by hand | H0 | open | Ruling S5 (c): both are built; clearing storage asks the person's approval |
 | C1 | Close: reconcile against the owed rosters, documents, the whole fast lane once, the pull request, this file deleted | every row chosen | open | |
 
 ## How the work is run
@@ -384,4 +384,9 @@ The answers to section 2, with the date, are recorded here as they arrive.
 - **S3, 2026-12-30: no.** An agent may not delete or crop cells across a scope (R11), nor copy another dataset's analysis
   over this one or reset it (R14). Both rows are declined.
 - **S4, 2026-12-30: no.** An agent removes only the plots it saved; `remove_saved_plot` stays as it is. R19 is declined.
-- **S5:** asked for more explanation; not yet answered.
+- **S5, 2026-12-30: (c), build both.** Clearing local storage (`ui.local_storage_view` `clear`, the areas of
+  `core.local_storage`) is a request behind the person's approval, marked destructive; it takes the areas to clear and
+  skips what is in use, as the window does. Track correction is built as requests that name cells by track and frame
+  (`link_cells`, `cut_link`, `merge_cells`, `erase_cell` or similar, matching the editor's Link, Cut, Merge and Erase),
+  through the editor's own code, each returning a "before" that undoes it. Split R22 into two rows if either proves
+  larger than half a row.

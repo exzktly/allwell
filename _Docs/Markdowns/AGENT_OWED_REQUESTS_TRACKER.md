@@ -388,5 +388,6 @@ The answers to section 2, with the date, are recorded here as they arrive.
   `core.local_storage`) is a request behind the person's approval, marked destructive; it takes the areas to clear and
   skips what is in use, as the window does. Track correction is built as requests that name cells by track and frame
   (`link_cells`, `cut_link`, `merge_cells`, `erase_cell` or similar, matching the editor's Link, Cut, Merge and Erase),
-  through the editor's own code, each returning a "before" that undoes it. Split R22 into two rows if either proves
+  through the editor's own code, each returning a "before" that undoes it. Track edits save without asking the
+  person's approval (confirmed by the user on 2026-12-30), like the other undoable changes inside the open dataset. Split R22 into two rows if either proves
   larger than half a row.

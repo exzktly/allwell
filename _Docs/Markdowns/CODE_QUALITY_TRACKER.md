@@ -317,6 +317,11 @@ next fix from the reviewer that found the defects, on Opus, and a fresh reviewer
 
 ## Extra sessions
 
+**No new extra session is started.** The user ruled on 2026-12-30 that once the two sessions already running
+(batches `c-shell` and `c-tools`) have finished, all further work stays in the coordinating session's own
+container, to save quota, until the user says otherwise. Those two sessions finish what they were given and are
+not handed a further batch. The rest of this section describes how they work.
+
 The shared container has four test slots, which is why three builders fit in it. A batch that depends on no
 unfinished row and owns files no other batch in flight touches can be built in a cloud session of its own, which has
 its own container and its own test queue. Such a session checks out the integration branch, builds its batch on

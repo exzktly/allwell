@@ -12,6 +12,7 @@ Measured through the real ``PlotCard`` capture, at the ``savefig`` the saved ima
 from __future__ import annotations
 
 import pytest
+from widgets.outcome import Outcome
 
 pytest.importorskip("PySide6")
 
@@ -44,7 +45,7 @@ def test_save_to_saved_plots_keeps_the_tick_label_size(qtbot):
         return real(*a, **k)
 
     card.figure.savefig = _spy
-    card._save_handler = lambda *a: "Saved plot"
+    card._save_handler = lambda *a: Outcome(True, "Saved plot")
     card.saveFigureToGallery()
     assert at_capture and at_capture[0] == {18.0}, "the saved image must carry the size the user chose"
     assert _tick_sizes(ax) == {18.0}, "and the plot on screen must keep it after the save"

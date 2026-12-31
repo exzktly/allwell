@@ -5460,7 +5460,8 @@ row, holding five actions:
   the whole figure, title included. Either way the
   figure is captured twice — once as a high-resolution image, once as vector —
   which is what later lets the gallery export it to PowerPoint as shapes you can
-  edit rather than as a picture.
+  edit rather than as a picture. A save that cannot be made, because no dataset
+  is loaded or the picture cannot be written, says *Save failed: …* in red.
 - **Appearance** — opens the Inspector's Appearance tab: the page's display
   options, then *Figure style*, which styles the active figure:
   axis label / tick / title sizes, grid on/off + alpha + linestyle, legend,

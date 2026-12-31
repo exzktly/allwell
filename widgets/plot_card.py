@@ -46,6 +46,7 @@ from ui import theme
 from widgets.canvas import make_canvas
 from widgets.icon_button import IconButton
 from widgets.mpl_toolbar import MplToolbar
+from widgets.outcome import Outcome
 from util.aw_safe import swallowed
 
 import matplotlib
@@ -596,9 +597,9 @@ class PlotCard(QFrame):
         """Enable the hover "save to Saved Plots" button.
 
         *handler* is called as ``handler(png_bytes: bytes, panel_label: str,
-        svg_bytes: bytes) -> str`` when the button is clicked and should
-        return a short status string (shown as a toast). Passing ``None``
-        disables the button.
+        svg_bytes: bytes, panel_only: bool) -> Outcome`` when the button is
+        clicked; the outcome's message is shown as a toast, in the danger tone
+        when it is not ``ok``. Passing ``None`` disables the button.
 
         The SVG is the same render as the PNG, in vector: it is what lets a
         saved plot be exported later as editable PowerPoint shapes rather
@@ -717,15 +718,13 @@ class PlotCard(QFrame):
         record that does not know it was a panel comes back as every panel.
         """
         try:
-            status = self._save_handler(
-                png_bytes, label, svg_bytes, panel_only) or "Saved plot"
-            failed = False
+            outcome = self._save_handler(png_bytes, label, svg_bytes, panel_only)
         except Exception as exc:  # surface to the user
-            status, failed = f"Save failed: {exc}", True
+            outcome = Outcome(False, f"Save failed: {exc}")
         try:
             from widgets.toast import Toast
-            Toast.show_message(self.window(), status,
-                               kind="danger" if failed else "success")
+            Toast.show_message(self.window(), outcome.message,
+                               kind="success" if outcome.ok else "danger")
         except Exception:
             swallowed()
 

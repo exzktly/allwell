@@ -2500,6 +2500,8 @@ allwell/
 │                                  and notice_badge.py (the "!" unread pip on the log button)
 │                                  and rc_lock.py (the one lock every save's matplotlib
 │                                  rc_context is entered under: rcParams are process-wide)
+│                                  and outcome.py (Outcome: whether an action succeeded and
+│                                  the sentence to show; callers decide by `ok`)
 │                                  and spin_box.py (SpinBox / DoubleSpinBox, the only spin
 │                                  boxes the app builds: no layout squeezes their number, and a
 │                                  typed value commits once, on Enter, focus-out or a
@@ -7726,7 +7728,13 @@ cell data…" (§ below), "Save figure…"
 (`core.plot_card_actions.save_card_to_gallery`, which calls the card's
 `saveFigureToGallery()` — a public wrapper around the hover-save button's
 whole-figure capture, added so a persistent menu action can trigger it without
-hover-axis context). **All three take the card's registry name**
+hover-axis context). A save answers with a `widgets.outcome.Outcome`
+(`ok`, `message`), from `saved_plots.controller.save_figure_to_gallery` through
+`save_plot_from_card` and the `saved_plots.save_figure` service: the card's
+toast, the Image Table's and the Cell Inspector's status line, Batch Export's
+count and an agent's refusal all read it, and decide by `ok`, never by the
+sentence. A figure copy answers with the same type (`widgets.fig_clipboard`).
+**All three take the card's registry name**
 (`copy_active_card_as_svg(ctx, "<card_attr>")` and so on), and a tab-local menu
 must pass its own: the alternative is resolving "the first visible card" from
 the `_CARDS` roster, and in Split View two cards are visible at once, so Bar

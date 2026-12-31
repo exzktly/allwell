@@ -15,10 +15,10 @@ from __future__ import annotations
 import logging
 import sys
 from contextlib import contextmanager
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from util.aw_safe import swallow, swallowed
+from widgets.outcome import Outcome
 from widgets.rc_lock import rc_overrides as locked_rc
 
 if TYPE_CHECKING:                                # matplotlib is imported lazily
@@ -26,14 +26,6 @@ if TYPE_CHECKING:                                # matplotlib is imported lazily
     from matplotlib.transforms import BboxBase
 
 _logger = logging.getLogger("review")
-
-
-@dataclass(frozen=True)
-class CopyResult:
-    """What a figure copy did: whether it reached the clipboard, and the sentence to show."""
-
-    ok: bool
-    message: str
 
 
 @contextmanager
@@ -527,7 +519,7 @@ def _png_to_tiff(png_bytes: bytes) -> bytes:
         return b""
 
 
-def copy_figure_to_clipboard(fig, *, svg_kwargs=None, pdf_kwargs=None) -> CopyResult:
+def copy_figure_to_clipboard(fig, *, svg_kwargs=None, pdf_kwargs=None) -> Outcome:
     """Copy *fig* to the clipboard as vector, returning what happened.
 
     On macOS the figure is written natively to ``NSPasteboard`` as PDF + SVG
@@ -554,10 +546,10 @@ def copy_figure_to_clipboard(fig, *, svg_kwargs=None, pdf_kwargs=None) -> CopyRe
     png_bytes = _render_figure(fig, "png", png_kw, {})
 
     if not (svg_bytes or pdf_bytes):
-        return CopyResult(False, "Copy failed: the figure could not be rendered.")
+        return Outcome(False, "Copy failed: the figure could not be rendered.")
 
     if _macos_pasteboard_write(pdf_bytes, svg_bytes, png_bytes):
-        return CopyResult(True, "Copied as vector (PDF/SVG) — paste into Illustrator.")
+        return Outcome(True, "Copied as vector (PDF/SVG) — paste into Illustrator.")
 
     from PySide6.QtCore import QByteArray, QMimeData
     from PySide6.QtGui import QImage
@@ -577,9 +569,9 @@ def copy_figure_to_clipboard(fig, *, svg_kwargs=None, pdf_kwargs=None) -> CopyRe
             mime.setImageData(img)
     QApplication.clipboard().setMimeData(mime)
     if sys.platform == "darwin":
-        return CopyResult(True, "Copied as raster — native vector clipboard unavailable "
+        return Outcome(True, "Copied as raster — native vector clipboard unavailable "
                                 "(install pyobjc-framework-Cocoa for vector paste).")
-    return CopyResult(True, "Copied figure to clipboard (PDF/SVG/PNG).")
+    return Outcome(True, "Copied figure to clipboard (PDF/SVG/PNG).")
 
 
 def axis_tight_bbox_inches(ax, *, pad_in: float = 0.04):

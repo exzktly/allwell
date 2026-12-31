@@ -543,7 +543,7 @@ def test_a_record_saved_without_vector_never_claims_to_have_one(tmp_path,
     monkeypatch.setattr(C, "refresh_saved_plots_gallery", lambda ctx_: None)
     status = C.save_plot_from_card(ctx, "Image Table", _png_bytes(), "grid")
 
-    assert status.startswith("Saved")
+    assert status.ok
     rec = get_store(ctx).records[-1]
     assert rec.svg_filename == ""
     assert get_store(ctx).vector_path(ctx, rec) is None

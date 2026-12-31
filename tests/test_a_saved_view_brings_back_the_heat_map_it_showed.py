@@ -76,7 +76,7 @@ def test_a_saved_plot_is_drawn_again_with_its_aggregation_grid_and_error_bars(he
     ctx.state.heatmap.aggregation = METRIC_MEAN
     before = _drawn(ctx)
     assert before != counted and any("±" in words for words, _at in before[1])
-    assert save_plot_from_card(ctx, TAB, b"\x89PNG", "mine").startswith("Saved")
+    assert save_plot_from_card(ctx, TAB, b"\x89PNG", "mine").ok
     record = ctx.runtime.saved_plots.store.records[-1]
 
     _change_everything(ctx)

@@ -253,7 +253,7 @@ def test_restore_lands_on_the_saved_tab_in_the_real_app(loaded_app):
     view_state._activate_tab(ctx, "Bar Plots")
     ctx.state.plot.use_sem = True
     ctx.state.plot.time_scale = 4.0
-    assert save_plot_from_card(ctx, "Bar Plots", b"\x89PNG", "Panel A").startswith("Saved")
+    assert save_plot_from_card(ctx, "Bar Plots", b"\x89PNG", "Panel A").ok
 
     # Walk away and undo both settings, as a user would before restoring.
     view_state._activate_tab(ctx, "Home")

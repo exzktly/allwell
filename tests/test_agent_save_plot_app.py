@@ -163,7 +163,7 @@ def test_what_is_filed_says_what_it_shows_and_what_cannot_be_is_refused(viewer_a
 
         with monkeypatch.context() as patch:
             patch.setattr(type(get_store(ctx)), "images_dir", lambda self, ctx: folder / "persistence.json" / "in a file")
-            refused("The figure could not be saved: Save failed", "save_plot", SavePlot(figure, "x"))
+            refused("The figure could not be saved: Save failed: could not write image.", "save_plot", SavePlot(figure, "x"))
         with monkeypatch.context() as patch:
             patch.setattr("review.persistence.checked_update.update_json_atomic", lambda *a, **k: False)
             refused("persistence.json could not be written, so nothing was saved", "save_plot", SavePlot(figure, "x"))

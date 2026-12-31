@@ -5343,7 +5343,8 @@ edge to make it wider or narrower; the width is remembered. Its tabs are the sam
   is popped out into its own window; on Nanowells while there is no usable nanowell
   table; and on the Scatter Plot in **One per well** mode, with **Observations:
   Nanowells** (there a point opens the Nanowells page) or with no point drawn. A cell
-  that the plot no longer rings (its focus cleared, say) leaves **Detail** for the line
+  that the plot no longer rings (its focus cleared or its well
+  deselected, say) leaves **Detail** for the line
   of text. The text never opens the inspector. If you are on **Detail** when your pick
   is cleared, or go to a page with nothing picked, the inspector moves to the page's
   first tab that has something (**Data** where there is one), and closes where there is

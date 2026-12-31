@@ -348,12 +348,14 @@ def test_scatter_offers_no_hint_with_no_point_drawn(qtbot, monkeypatch, mini_dat
     assert _detail(ctx) == SCATTER_TEXT
 
 
-@pytest.mark.parametrize("unmarked", ["focus cleared", "nanowells", "timepoints off"])
+@pytest.mark.parametrize("unmarked", ["focus cleared", "nanowells", "timepoints off", "its well deselected"])
 def test_a_scatter_pick_the_plot_marks_no_more_leaves_detail_and_comes_back(qtbot, monkeypatch, mini_dataset, unmarked):
     from review.core import cell_focus
     from review.features.scatter.cell_viewer_view import open_scatter_cell_viewer
 
     ctx, redraw = _scatter(qtbot, monkeypatch, mini_dataset)
+    ctx.state.selection.selected_wells = {"A01", "B01"}
+    redraw(ctx)
     open_scatter_cell_viewer(ctx, "A01", "", "1", 0)
     viewer = ctx.runtime.scatter.cell_viewer
     assert _detail(ctx) is viewer and svc.inspector(ctx).currentTab() == "detail"
@@ -363,6 +365,11 @@ def test_a_scatter_pick_the_plot_marks_no_more_leaves_detail_and_comes_back(qtbo
         if unmarked == "focus cleared":
             cell_focus.set_focused_cell(ctx, None)
             assert _detail(ctx) == SCATTER_TEXT and svc.inspector(ctx).currentTab() == "detail"
+        elif unmarked == "its well deselected":
+            ctx.state.selection.selected_wells = {"B01"}
+            redraw(ctx)
+            assert _detail(ctx) == SCATTER_TEXT
+            ctx.state.selection.selected_wells = {"A01", "B01"}
         else:
             if unmarked == "nanowells":
                 m.setattr("review.core.observation_band.effective_observations", lambda _ctx, _leaf: "nanowells")

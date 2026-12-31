@@ -741,7 +741,8 @@ before offering *Back*), a live pick is lent over it, and `_usable` does not cou
 an inspector, and a user on **Detail** when the pick is cleared or the page changes is moved to the first tab with
 something of its own. On a page that declared a hint, a pick whose `pick_is_current()` says no leaves the tab for the
 hint (`_follow_pick`, on a focus change and from `sync_hint`) and comes back when it is current again; a widget with no
-such method, a nanowell's detail, stays. The Scatter viewer's also needs `plot_marks_cells`: a plot of cells with a
+such method, a nanowell's detail, stays. The Scatter viewer's also needs its cell to be one the plot draws and rings (`plot_rings_focus`) and
+`plot_marks_cells`: a plot of cells with a
 point drawn. *when(ctx)* withholds the hint, and with it the tab, while a click would not fill it: with no dataset; on
 Tracking while the page draws nothing (a page still reading its wells keeps the hint), on Divisions with no division, or
 with the viewer popped out; on Nanowells with no usable nanowell table, whatever the view; on the Scatter Plot in One per

@@ -297,10 +297,10 @@ class ScatterCellViewer(QWidget):
         """Whether the cell on show is the app's focused cell, the one the plot rings, on a plot that has cells to ring: the
         page shows the viewer only then (``inspector_service``)."""
         from review.core.cell_focus import focused_nucleus_in
-        from review.features.scatter._cell_rings import plot_marks_cells
+        from review.features.scatter._cell_rings import plot_marks_cells, plot_rings_focus
 
         a = self.address
-        return a is not None and plot_marks_cells(self.ctx) and focused_nucleus_in(self.ctx, a.well, a.fov, a.tp) == a.nucleus_id
+        return a is not None and plot_marks_cells(self.ctx) and plot_rings_focus(self.ctx) and focused_nucleus_in(self.ctx, a.well, a.fov, a.tp) == a.nucleus_id
 
     def resizeEvent(self, event):
         super().resizeEvent(event)

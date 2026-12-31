@@ -29,7 +29,7 @@ import numpy as np
 from core.safe import swallowed
 from review.core.cell_picking import RING_GID, PlottedCells, clear_rings, draw_ring, focused_indices
 
-__all__ = ["RING_GID", "SET_GID", "paint_focus_ring", "plot_marks_cells", "plotted_cells_for",
+__all__ = ["RING_GID", "SET_GID", "paint_focus_ring", "plot_marks_cells", "plot_rings_focus", "plotted_cells_for",
            "store_interaction_points"]
 
 #: The highlighted set's artist and note.
@@ -74,6 +74,11 @@ def plotted_cells_for(ctx, points) -> PlottedCells:
 def _cells_on_axes(ctx):
     cache = ctx.runtime.scatter.interaction_cache or {}
     return cache.get("cells") or []
+
+
+def plot_rings_focus(ctx) -> bool:
+    """Whether the focused cell is one of the points drawn, so has a ring."""
+    return any(len(focused_indices(ctx, cells)) for _ax, cells in _cells_on_axes(ctx))
 
 
 def paint_focus_ring(ctx, *, draw: bool = True) -> int:

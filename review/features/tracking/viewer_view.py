@@ -4,8 +4,8 @@
 square window with the nucleus outlined, and a filmstrip of every frame of the track. It answers one question, *is this
 track really one cell?*, and it has no editing tools. It is built so that an editor can be added without changing it
 (tracker section 5.12 point 5): it knows the cell under the scrubber (:meth:`TrackViewer.current_cell`) and which track
-is on show (:meth:`TrackViewer.focused_track`), and it holds an empty, hidden row (``TrackViewerEditRow``) beneath the
-filmstrip for an editor's buttons.
+is on show (:meth:`TrackViewer.focused_track`), and it holds an empty, hidden row (``TrackViewerEditRow``) in its$
+*Go to* section for an editor's buttons.
 
 The filmstrip, the relatives and the ways out to other places are three folding sections, *Frames*, *Relatives* and *Go
 to* (:mod:`_viewer_sections`).

@@ -256,7 +256,7 @@ class AnalyzeSuspendMixin:
         half-written output folder to Review as a finished dataset. Review then
         loaded it from a timer callback and failed on the wells the run had
         never reached, which took the window down. So this path leaves
-        ``_run_ok`` false — nothing downstream treats the plate as done, the
+        ``RunProgress.ok`` false — nothing downstream treats the plate as done, the
         suspend record survives ``_on_run_settled``, and the queue sees a
         suspend — and it never calls ``_on_pipeline_complete``.
         """

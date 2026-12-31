@@ -18,7 +18,7 @@ one is guarded here:
   image work. A run that died seconds in rendered a "Last run ·" card
   indistinguishable from a successful plate.
 
-These assert the outbound state a user can see, not the private ``_run_error``:
+These assert the outbound state a user can see, not the ``RunProgress.error``:
 the old code set that field correctly and still showed nothing.
 """
 
@@ -251,7 +251,7 @@ def test_a_refusal_unfolds_the_section_it_names(tab, tmp_path, monkeypatch):
 
 def test_only_the_first_error_reaches_the_dashboard(tab):
     """A dying pipeline can emit more than one error line, and the first is the
-    cause — everything after it is that cause's fallout. ``_run_error`` latches
+    cause — everything after it is that cause's fallout. ``RunProgress.error`` latches
     the first, so painting a later one would leave the headline naming
     something other than the message ``runFinished`` carries."""
     tab._run_progress.ok = False

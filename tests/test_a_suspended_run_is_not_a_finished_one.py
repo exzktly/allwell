@@ -5,7 +5,7 @@ end-of-well path, so it exits **0**. The runner read every exit of 0 as "the
 plate is done" and queued ``("done", "Pipeline completed successfully.")``, and
 from there the whole completion path ran against a half-finished plate:
 
-* the tab printed "Processing Complete" and set ``_run_ok``;
+* the tab printed "Processing Complete" and latched the run as ok;
 * ``_on_pipeline_complete`` handed the output folder to Review, whose load ran
   inside a ``QTimer`` callback in ``allwell.py`` — the crash reported as
   "complained about the location of the timer";

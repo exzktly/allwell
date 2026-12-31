@@ -8855,3 +8855,227 @@ def test_autouse_seam_guard_clears_a_roster_that_describes_the_conftest(monkeypa
     for test_name in ("test_every_name_the_autouse_fixtures_touch_is_declared_as_it_is_used",
                       "test_no_row_outlives_the_fixture_it_describes"):
         assert _seam_guard(monkeypatch, "pass", _SEAM_ROSTER, test_name) is None
+
+
+def _agent_gate(monkeypatch, edit) -> AssertionError | None:
+    module = importlib.import_module("tests.test_the_agent_job_runs_for_agent_code")
+    ci = edit(module._ci_text())
+    monkeypatch.setattr(module, "_ci_text", lambda: ci)
+    try:
+        module.test_every_path_of_the_agent_server_runs_the_agent_job()
+    except AssertionError as exc:
+        return exc
+    return None
+
+
+def test_agent_job_gate_guard_catches_a_pattern_without_the_mcp_window(monkeypatch):
+    def drop(ci):
+        assert "ui/mcp_window/|" in ci
+        return ci.replace("ui/mcp_window/|", "")
+    error = _agent_gate(monkeypatch, drop)
+    assert error is not None, "the guard passed a gate that misses the MCP window"
+    assert "ui/mcp_window/controller.py" in str(error)
+
+
+def test_agent_job_gate_guard_clears_the_workflow_as_it_is(monkeypatch):
+    assert _agent_gate(monkeypatch, lambda ci: ci) is None
+
+
+@pytest.mark.parametrize("exclusion", [
+    'changed=$(echo "$changed" | grep -v "^ui/")',
+    'changed=$(git diff --name-only HEAD -- . ":(exclude)ui/")',
+    'changed=$(grep "^agent" <<< "$changed")',
+])
+def test_agent_job_gate_guard_catches_an_exclusion_beside_the_pattern(monkeypatch, exclusion):
+    def add(ci):
+        marker = "            if grep -qE '^(agent/|"
+        assert ci.count(marker) == 1
+        return ci.replace(marker, f"            {exclusion}\n{marker}")
+    error = _agent_gate(monkeypatch, add)
+    assert error is not None, f"the guard passed a gate step with {exclusion}"
+    assert "Does this change touch the agent server?" in str(error)
+
+
+@pytest.mark.parametrize("entry, named", [
+    ((("image_grd",), "offered by the images"), "Image Table: 'image_grd' is no request"),
+    ((("image_grid",), "offered by image_grid and image_movie"), "Image Table: the sentence names image_movie"),
+    (((), "offered by image_grid, which draws it"), "Image Table: the sentence names image_grid"),
+    (((), "  "), "Image Table: no sentence"),
+    ((("read_cells", "shutdown"), "read_cells gives rows"), "Image Table: its requests hold shutdown"),
+    (((), "offered by image-grid"), "Image Table: the sentence names image_grid"),
+    (((), "offered by Image_Grid"), "Image Table: the sentence names image_grid"),
+])
+def test_roster_request_guard_catches_a_name_that_parts_from_its_sentence(entry, named):
+    from tests import _agent_settings_scan as scan
+
+    wrong = scan.misnamed_requests({"Image Table": entry}, {"image_grid", "image_movie", "read_cells", "shutdown"})
+    assert len(wrong) == 1 and wrong[0].startswith(named), wrong
+
+
+def test_roster_request_guard_clears_requests_that_back_their_sentence():
+    from tests import _agent_settings_scan as scan
+
+    # A name inside a longer word, such as a test file's, is no naming of the request.
+    assert scan.misnamed_requests({"a": (("image_grid",), "Image-grid; test_agent_image_movie holds it"), "b": ((), "a table")},
+                                  {"image_grid", "image_movie"}) == []
+
+
+_NEW_BUTTON = 'B = ControlSpec(id="rebuild", kind=k.ACTION)\nH = _row("by_helper")\n' \
+    'def _row(spec_id):\n    return ControlSpec(id=spec_id, kind=k.PAGE_ROW)'
+
+
+def _command_faults(listed):
+    from tests import _agent_settings_scan as scan
+
+    ids = {i for i, valued in scan.specs_made(ast.parse(_NEW_BUTTON)).items() if not valued}
+    return scan.command_faults({"a.controls": ids}, listed)
+
+
+def test_command_button_guard_catches_a_new_button_and_an_entry_that_is_gone():
+    assert _command_faults({"a.controls": {"by_helper": 1}}) == (["a.controls: rebuild"], [])
+    assert _command_faults({}) == (["a.controls: by_helper", "a.controls: rebuild"], [])
+    assert _command_faults({"a.controls": {"by_helper": 1, "rebuild": 1, "old": 1}, "b.controls": {"*": 1}}) == (
+        [], ["a.controls: old", "b.controls: *"])
+
+
+def test_command_button_guard_clears_listed_buttons():
+    assert _command_faults({"a.controls": {"by_helper": 1, "rebuild": 1}}) == ([], [])
+
+
+def test_command_button_guard_takes_a_star_for_one_computed_id_and_never_for_every_button():
+    from tests import _agent_settings_scan as scan
+
+    assert scan.command_faults({"ui.dataset_tools": {"reset_view", "copy"}}, {"ui.dataset_tools": {"*": 1}}) == (
+        ["ui.dataset_tools: copy", "ui.dataset_tools: reset_view"], ["ui.dataset_tools: *"])
+    assert scan.command_faults({"a": {"*", "go"}}, {"a": {"*": 1}}) == (["a: go"], [])
+    assert scan.command_faults({"a": {"*", "go"}}, {"a": {"*": 1, "go": 1}}) == ([], [])
+
+
+def test_owed_sentence_guard_catches_a_request_that_is_none_and_clears_one_that_is():
+    from tests import _agent_settings_scan as scan
+
+    assert scan.unknown_requests({"a: x": "no request does it; save_group only adds."}, {"save_groups"}) == [
+        "a: x: 'save_group' is no request"]
+    assert scan.unknown_requests({"a: x": "no request does it; save_groups only adds a group."}, {"save_groups"}) == []
+    methods = {"save_groups", "plan_run", "read_cells"}
+    for word in ("save-group", "Save_Group", "plan_run2"):
+        assert scan.unknown_requests({"a: x": f"{word} does it."}, methods) == [f"a: x: {word!r} is no request"]
+    # The same request spelled another way, and English that joins words with a hyphen.
+    assert scan.unknown_requests({"a: x": "Save-Groups and PLAN_RUN keep All-Well's read-only, by-hand set-up."}, methods) == []
+
+
+# ── inputs with no spec, and what an agent has of them ─────────────────────
+def test_the_input_scan_catches_a_slider_built_in_a_function_and_clears_a_type_check():
+    import ast
+
+    from tests import _agent_settings_scan as scan
+
+    built = "from PySide6.QtWidgets import QSlider\n\n\ndef strip(parent):\n    return QSlider(parent)\n"
+    checked = "from PySide6.QtWidgets import QSlider\n\n\ndef strip(w: QSlider):\n    return isinstance(w, QSlider)\n"
+    classes = scan.input_classes()
+    assert scan.inputs_built(ast.parse(built), classes) == {("strip", "QSlider")}
+    assert scan.inputs_built(ast.parse(checked), classes) == set()
+
+
+def test_the_answer_of_an_input_is_held_to_what_it_names():
+    from agent.protocol import METHODS
+    from tests._agent_inputs_roster import answer, unbacked
+
+    specs = {"review.features.barplot.controls": {"smooth"}, "review.features.heatmap.controls": {"cmap", "aggregation"},
+             "review.features.tracking.controls": {"lineage"}, "review.features.agent._quality_page": {"nanowell_focus"},
+             "analyze.controls": {"analyze_flatfield"},
+             "review.features.image_browser.image_table._output_controls": {"image_table_movie_fmt"}}
+
+    def said(module="review.features.barplot.tab_view", **kw):
+        return unbacked({f"{module} w": answer(**kw)}, METHODS, specs)
+
+    assert said(adopted=("smooth",)) == [] and said(why="the log") == [] and said(owed="nothing does it") == []
+    # A field of the request, one nested in it (CellRules under draw_plot), and a setting it takes.
+    assert said(offered=("channel", "on_cutoffs", "smooth"), by=("draw_plot",)) == []
+    assert said(offered=("analyze_flatfield",), by=("plan_run",)) == []
+    assert said(adopted=("gone",)) == ["review.features.barplot.tab_view w: 'gone' is no control spec's id"]
+    # A spec of another page: neither in the widget's package nor imported by it, and no exception names it.
+    assert said(adopted=("cmap",)) == ["review.features.barplot.tab_view w: 'cmap' is a spec of review.features.heatmap.controls, "
+                                       "which is not this widget's"]
+    # One the widget's module imports, from another package, and one an exception names.
+    assert unbacked({"ui.phone_shell w": answer(adopted=("shell_present",))}, METHODS, {"ui.shell_controls": {"shell_present"}}) == []
+    assert unbacked({"allwell w": answer(adopted=("shell_present",))}, METHODS, {"ui.shell_controls": {"shell_present"}}) == []
+    # A field of another request than the one named, and a plot's setting offered to a run.
+    wrong = "review.features.barplot.tab_view w: {!r} is no field or setting of those requests"
+    assert said(offered=("destination",), by=("draw_plot",)) == [wrong.format("destination")]
+    assert said(offered=("cmap",), by=("plan_run",)) == [wrong.format("cmap")]
+    # A request that takes no setting by name.
+    assert said(offered=("cmap",), by=("save_groups",)) == [wrong.format("cmap")]
+    assert said(offered=("channel",)) == ["review.features.barplot.tab_view w: offers a name by no request"]
+    # The Image Table's output row is read for a movie alone.
+    movie = "image_table_movie_fmt"
+    assert said(offered=(movie,), by=("image_movie",)) == []
+    assert said(offered=(movie,), by=("image_grid",)) == [wrong.format(movie)]
+    # cells as a list of addresses, settings of a dataclass of their own, cells as rules (the quality filters alone), and a
+    # dict of settings that is another page's: none takes a heat map's or a tracking page's setting.
+    assert said(offered=("aggregation",), by=("cell_images",)) == [wrong.format("aggregation")]
+    assert said(offered=("aggregation",), by=("plan_conversion",)) == [wrong.format("aggregation")]
+    assert said(offered=("aggregation",), by=("save_cell_rules",)) == [wrong.format("aggregation")]
+    assert said(offered=("nanowell_focus",), by=("save_cell_rules",)) == []
+    assert said(offered=("lineage",), by=("image_grid",)) == [wrong.format("lineage")]
+    assert said(offered=("lineage",), by=("draw_plot",)) == [wrong.format("lineage")]
+    assert said(offered=("aggregation",), by=("draw_plot",)) == []
+    assert answer(offered=("fov",), by=("field_image",), owed="the rest").why == "offered as fov by field_image; owed to AC1: the rest"
+
+
+def test_an_exception_for_a_spec_elsewhere_that_nothing_needs_is_named():
+    from tests._agent_inputs_roster import answer, unused_exceptions
+
+    needed = {"allwell w": answer(adopted=("shell_present",))}
+    specs = {"ui.shell_controls": {"shell_present"}}
+    assert "allwell: ui.shell_controls" not in unused_exceptions(needed, specs)
+    assert "allwell: ui.shell_controls" in unused_exceptions({}, specs)
+    # One of two modules that both hold the only id adopted is not needed while the other is listed.
+    from tests import _agent_inputs_roster as roster
+
+    two = {"review.core.inspector_pages w": answer(adopted=("series",))}
+    held = {"review.features.response.controls": {"series"}, "review.features.scatter.controls": {"series"}}
+    assert [u for u in roster.unused_exceptions(two, held) if u.startswith("review.core")] == ["review.core.inspector_pages: review.features.response.controls",
+                                                   "review.core.inspector_pages: review.features.scatter.controls"]
+
+
+def test_a_page_named_besides_is_one_its_reader_names_by_the_package():
+    from tests._agent_inputs_roster import names_package
+
+    assert names_package({"review.features.batch_export.tab_view"}, "review.features.batch_export")
+    assert names_package({"review.features.batch_export"}, "review.features.batch_export")
+    # A sentence that mentions it, and another package whose name starts the same way.
+    assert not names_package({"see review.features.batch_export for it", "review.features.batch_export_old.x"},
+                             "review.features.batch_export")
+
+
+def test_a_reader_that_only_mentions_a_package_does_not_name_it(monkeypatch):
+    from tests import _agent_inputs_roster as roster
+
+    monkeypatch.setattr(roster, "SETTINGS_READ", {"draw_plot": (("no.reader",), ("a.page.controls",), "")})
+    specs, said = {"a.page.controls": {"x"}}, "draw_plot: no reader names a.page.controls or its package"
+    monkeypatch.setattr(roster, "names_in", lambda _module: frozenset({"see a.page for it"}))
+    assert said in roster.stale_settings_rows({}, specs)
+    monkeypatch.setattr(roster, "names_in", lambda _module: frozenset({"a.page"}))
+    assert said not in roster.stale_settings_rows({}, specs)
+
+
+def test_a_request_that_takes_settings_has_a_row_saying_whose():
+    import dataclasses
+
+    from tests._agent_inputs_roster import stale_settings_rows
+
+    @dataclasses.dataclass(frozen=True)
+    class Dicted:
+        settings: dict = dataclasses.field(default_factory=dict)
+
+    @dataclasses.dataclass(frozen=True)
+    class Typed:
+        settings: int = 0
+
+    wrong = stale_settings_rows({"draw_plot": Dicted, "a_new_one": Dicted}, {"review.features.barplot.controls": {"smooth"}})
+    assert "a_new_one: takes settings, and SETTINGS_READ has no row for it" in wrong
+    assert not [w for w in wrong if w.startswith("draw_plot")], wrong
+    assert "draw_plot: has a row in SETTINGS_READ and takes no dict of settings" in stale_settings_rows({"draw_plot": Typed}, {})
+    # A reader that reads no page, given nothing besides.
+    assert "draw_plot: its readers name no spec module" in stale_settings_rows({"draw_plot": Dicted}, {"x.y": {"z"}})

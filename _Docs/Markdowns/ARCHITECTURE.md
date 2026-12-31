@@ -5669,11 +5669,39 @@ pages' controls read it again. Nothing is saved: a cutoff given here is that fig
 | adds a control to one of the six plots' `SPECS`, or changes a label, a help text, a range or the choices | at once, with no edit in `agent/` or `features/agent/` | nothing |
 | adds a control to the Analyze form | at once: `plan_run` takes it in `settings.other` | `test_agent_run_every_setting.py`, until it has a value to be compared with the form under |
 | adds a control to a converter's page | when it is a field of `ConversionSettings` | `test_agent_dataset_tools.py` |
-| adds a control to any other page | when a row offers the page | `test_agent_settings_cover_the_app.py`, until the control is in `tests/_agent_settings_roster.py`: owed, or with the reason no request needs it |
-| builds an input on a plot's page by hand, with no spec | when it is made a spec, or described in `_settings_extra.py` | the same file, until it is one of them or its reason is in `WITHOUT_A_SPEC` |
-| adds a page to the feature registry | when a row offers it | the same file, until `PAGES` says which row, or why none |
+| adds a control to any other page | when a request offers the page | `test_agent_settings_cover_the_app.py`, until the control is in `tests/_agent_settings_roster.py`: owed, or with the reason no request needs it and the requests that reason names |
+| builds an input by hand, with no spec, anywhere in the app (not under `tests/`, `scripts/`, `widgets/` or `ui/controls/`) | when it is made a spec, or described in `_settings_extra.py` | the same file, until `tests/_agent_inputs_roster.py::WITHOUT_A_SPEC` says what an agent has of it |
+| adds a page to the feature registry | when a request offers it | the same file, until `PAGES` names the requests that give its settings, or says why none does |
 | adds a Plotting leaf | when `PlotKind`, `KINDS` and `READERS` have the plot, and `_settings_pages.page_for` its sources | the same file (its leaves are the registry's) |
+| adds a button (a spec that holds no value) | when a request does what it does | the same file, until `tests/_agent_settings_roster.py::COMMANDS` names the requests that do it or says why none should, or `OWED_COMMANDS` says what an agent lacks |
 | adds a statistical test to a page | when the request that runs that page's tests offers it; one that is a choice of a spec on an offered page is there at once | nothing by itself |
+
+**What the rosters hold.** Each is data that `test_agent_settings_cover_the_app.py` checks against the tree, so that a
+sentence cannot part from what it claims.
+
+| Roster | An entry | Held to |
+|---|---|---|
+| `PAGES` (in the test) | each page of the feature registry: the requests that give its settings, and a sentence | `agent.protocol.METHODS`, and the registry |
+| `NO_REQUEST` | the controls of a module that no request offers: a sentence, their ids, the requests the sentence relies on | `METHODS`, and the specs of the tree |
+| `OWED` | the ids of controls an agent lacks | the specs of the tree |
+| `COMMANDS` | each command button (a spec of kind `ACTION` or `PAGE_ROW`): the requests that do what it does, or `()`, and a sentence | every such spec of the tree, and `METHODS` |
+| `OWED_COMMANDS` | the same, for a button an agent lacks | the same |
+| `_agent_inputs_roster.py::WITHOUT_A_SPEC` | each input built by hand, by `(function, class)`: the specs that adopt it, the request fields or setting ids that take it, what is owed, and any other reason | the inputs the source builds, the specs, the dataclasses of the protocol |
+
+A request a sentence names is in the entry's tuple, and every request in the tuple is named. Names are matched in any
+case, with `-` read as `_`; a word of an owed sentence that is spelled like a request and is none fails. `AC1` is the key
+under which `OWED`, `OWED_COMMANDS` and the answers of `WITHOUT_A_SPEC` hold what a person can do in the window that no
+request does.
+
+An offered setting id is held to the pages its request reads. `SETTINGS_READ` names, for each request that takes a
+dict of `settings`, the agent code that applies them; the spec modules that code imports or names are the ids the request
+takes. A reader's import of another page's helper module counts as reading that page. The derivation follows one module
+deep, so a page reached only through `_settings_pages` or `_page_figure` (a `style_source` page) is refused, and the test
+fails on it until `SETTINGS_READ` names the module besides.
+
+The MCP side of the same question, a tool, an argument or a default that changes, is held by the committed
+`tests/fixtures/agent_mcp_surface.json`, and the CI job that runs it by `tests/test_the_agent_job_runs_for_agent_code.py`
+(both in *The agent side*, §6c).
 
 **That an answer is the page's** is held by `tests/test_agent_is_the_page_app.py` (slow lane): every plot, every test of the Statistics
 page and every view and test of the Nanowells page that a request offers, each taken from the app's own rosters, is asked for with nothing
@@ -5690,7 +5718,7 @@ widget the app paints itself, and one that a menu's action writes. Give such a c
 they may follow the state), the store its binder has, and `why_hidden` in words where a spec has a `visible`. `FIELDS` maps a spec to the
 field of the request that sets it, and `WITHHELD` gives the reason for one that cannot be offered. Hold the state, `apply`, draw or
 start, read back, `not_default`. A store that can only be driven through its widgets is built with them, offscreen. Then take the page out
-of `OWED` in the roster.
+of `OWED` in the roster, and add the request to `SETTINGS_READ` if it takes `settings`.
 
 **Renaming a spec's id renames the setting.** A request under the old name is refused with the nearest names, and nothing is drawn. A saved
 plot is not affected: its record holds the state (`view_state` keys), not the names of settings.
@@ -29536,6 +29564,7 @@ alone, or to change only what it meant to:
 
 ```
 PYTHONPATH=. <agent env>/bin/python scripts/agent_mcp_surface.py dump <out.json>
+PYTHONPATH=. <agent env>/bin/python scripts/agent_mcp_surface.py snapshot <out.json>
 PYTHONPATH=. <agent env>/bin/python scripts/agent_mcp_surface.py compare <a.json> <b.json> [--descriptions-only]
 PYTHONPATH=. <agent env>/bin/python scripts/agent_mcp_surface.py size [--json]
 ```
@@ -29552,6 +29581,13 @@ but that text changed; `meta`, the text of prompts and resources and `INSTALL_IN
 counts the characters of `tools/list`, of the tool and argument descriptions, of `$defs` (in all, and each model once)
 and of `INSTRUCTIONS`, and names the ten largest tools. The server read is the one on `PYTHONPATH`, so one checkout's
 script can dump another's server.
+
+`snapshot` writes the structure of a dump with no wording: no description, title, examples or instructions, no resource
+text and no text of a prompt's messages, with each `$defs` model written once in a top-level list that the schemas name.
+`tests/fixtures/agent_mcp_surface.json` is the committed one, and `test_agent_mcp_server.py` rebuilds it and compares
+the two, so a change of a tool, an argument, a default or a prompt fails that test until the file is rewritten
+(`snapshot tests/fixtures/agent_mcp_surface.json`) and shows as a diff in the pull request that makes it. A change of
+wording leaves it alone.
 
 **The parts together.** Two files run in the suite's environment and start a real client, the real server and the real
 worker, each in a process of its own (`tests/_real_agent.py`; the client is `tests/_mcp_client_process.py`, in the
@@ -29571,10 +29607,24 @@ scripts/test.sh tests/test_agent_mcp_real_worker.py -m ""         # slow lane
 - `test_agent_mcp_real_worker.py` is reading, refusals in the app's own words, a worker killed between requests and in the
   middle of one, and a person who says no or cannot be asked.
 - `test_agent_anchor_workflow.py` is a session with the first file's stand-ins over a plate with one lost and one mistaken central square.
-  The `agent` job does not name it, and the nanowell end-to-end lane skips it without a second Python, so it runs locally only.
 
-The CI job `agent` runs the first three files, and the bundle's in the server's environment, where `jsonschema` can hold the
-manifest to the MCPB project's schema (`tests/fixtures/`), when a change touches the agent's code or tests, and on every push to `main`.
+**What keeps this side in step with the app.** `tests/test_agent_settings_cover_the_app.py` holds every control, command
+button, hand-built input and feature page to a request, a written reason, or an entry saying that an agent lacks it
+(*Every setting, for an agent*). `test_agent_run_every_setting.py` does the same for the settings of the Analyze form,
+`test_agent_dataset_tools.py` for the Datasets tools, the snapshot above for what a client is sent, and the gate below for
+when these tests run.
+
+The CI job `agent` runs `test_agent_mcp_server.py` and `test_agent_mcpb.py` in the server's environment, where
+`jsonschema` can hold the manifest to the MCPB project's schema (`tests/fixtures/`), then
+`test_agent_mcp_real_worker.py`, `test_agent_workflow.py` and `test_agent_anchor_workflow.py` in the suite's. It runs
+when a change touches the agent's code or tests, and on every push to `main`.
+On a pull request the job decides by one pattern of paths written in its gate step (`.github/workflows/ci.yml`);
+`tests/test_the_agent_job_runs_for_agent_code.py` requires it to match `agent/`, the root files of the server, every
+module that imports `agent`, every module the feature registry names as the home of an `agent.*` service, every module
+`allwell_agent.py` imports, what the job's two test steps name, every module under `tests/` those test files import
+(through other helpers too), every file under `tests/` with `agent` or `mcp` in its path, and the few paths the test
+names in `NAMED`. It also requires each alternative of the pattern to be needed by one of those paths, and the step to
+decide by a single `grep` that only includes.
 Two scripts put a language model in the client's place. They are no tests: each session costs its use and differs from
 the last. Their docstrings say how they are run. Both start Claude Code through `scripts/agent_session.py`, which gives it
 All-Well's tools and no others, answers the approval forms by a hook that writes down what was asked, and reads the

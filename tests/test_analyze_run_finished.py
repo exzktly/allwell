@@ -150,7 +150,7 @@ def test_rail_denominators_are_per_stage_not_one_shared_total(qtbot):
     the numerators counted the plate while the divisor counted the run — and
     Download, which includes the wells that were already current locally, came
     out ahead of an Upload that hadn't started."""
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
 
     plate = [f"{r}{c:02d}" for r in "ABCDE" for c in range(1, 9)]   # 40 wells
     uploaded, already_local = plate[:6], plate[6:]                  # 6 + 34

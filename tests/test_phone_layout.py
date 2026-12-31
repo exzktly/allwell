@@ -355,7 +355,7 @@ def test_canvas_dpi_scales_from_its_own_base_and_returns(qapp):
 
 def test_run_dashboard_stacks_and_unstacks(qapp):
     from PySide6.QtWidgets import QBoxLayout
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
     d = RunDashboard()
     d.show()
     rail_w = d._rail_host.maximumWidth()
@@ -386,7 +386,7 @@ def test_a_stacked_run_dashboard_keeps_a_key_to_its_well_colours(qapp):
     phone showed a coloured plate nobody could read. The legend stays as
     chips under the plate, with every row the desk legend has — including
     the rows a remote run adds when the dashboard is reset for one."""
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
     d = RunDashboard()
     d.show()
     d.setStacked(True)
@@ -404,7 +404,7 @@ def test_the_colour_key_follows_the_dashboard_s_body_not_only_the_stacking(qapp)
     """The chips show only while the plate they explain does: not in the
     compact strip Analyze's Settings view shows above its form. (The dashboard
     no longer folds: tests/test_one_collapse_implementation.py.)"""
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
     d = RunDashboard()
     d.show()
     d.setStacked(True)
@@ -425,7 +425,7 @@ def test_sideways_the_colour_key_sits_above_the_plate_inside_the_dashboard(qapp)
     back under the body at the body size. The size is the label's text role at
     the small size (``text_roles.set_small``), never a style sheet of its own;
     what the role draws is ``tests/test_text_roles.py``'s."""
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
     d = RunDashboard()
     d.reset(remote=True, total=4)
     d.show()
@@ -459,7 +459,7 @@ def test_sideways_the_colour_key_sits_above_the_plate_inside_the_dashboard(qapp)
 
 
 def test_run_dashboard_stage_columns_follow_the_scale(qapp):
-    from widgets.run_dashboard import _NM_W, RunDashboard
+    from analyze.run_dashboard import _NM_W, RunDashboard
     d = RunDashboard()
     theme.apply_ui_scale(2.0)
     d._aw_rescale()
@@ -778,7 +778,7 @@ def test_drawer_takes_a_live_width_and_a_scrim(qapp):
 
 
 def test_a_stacked_dashboard_is_the_page_and_says_what_a_tapped_well_is(qapp):
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
     d = RunDashboard()
     d.reset(total=96)
     d.set_well_stage("C05", "error")
@@ -2795,3 +2795,46 @@ def test_a_follower_is_dropped_when_its_owner_is_destroyed_without_a_toggle(qapp
     assert len(phone_layout._listeners) == before
     assert ref() is None
     assert calls == []
+
+
+def test_phone_layout_hides_the_rows_of_the_sections_it_does_not_offer(qapp, app_sheet):
+    """``phone_hidden_sections`` hides those rail rows and no other, and they come back at the desk."""
+    from widgets.rail_nav import RailNav
+    qapp.setStyleSheet(theme.qss())
+    win = _window()
+    QVBoxLayout(win)
+    nav = RailNav(win)
+    for key in ("Home", "Review CSV", "Statistics", "Batch Export"):
+        nav.addItem(key)
+    win.layout().addWidget(nav)
+    shell = _shell(win, rail_nav=nav, phone_hidden_sections=("Review CSV", "Batch Export", "Not a section"))
+    hidden = lambda: {k for k in ("Home", "Review CSV", "Statistics", "Batch Export") if nav.rowWidget(k).isHidden()}
+    shell.set_on(True)
+    _pump(qapp)
+    assert hidden() == {"Review CSV", "Batch Export"}
+    shell.set_on(False)
+    _pump(qapp)
+    assert hidden() == set()
+
+
+def test_the_sheet_spaces_the_band_s_controls_by_the_touch_gap_and_gives_it_back(qapp, app_sheet, monkeypatch):
+    """Opening the sheet sets the band's flow gap to the touch gap; closing it restores the style's own (-1)."""
+    from PySide6.QtTest import QTest
+
+    win, shell, _page, band, _panel = _inspector_window(qapp)
+    set_spacing, asked = band.set_flow_spacing, []
+
+    def spy(px):
+        set_spacing(px)
+        asked.append((px, band.scope_host.layout().horizontalSpacing()))
+
+    monkeypatch.setattr(band, "set_flow_spacing", spy)
+    shell.set_on(True)
+    _pump(qapp)
+    assert shell.open_controls() is True
+    QTest.qWait(300)
+    shell.close_controls(now=True)
+    _pump(qapp)
+    gap = shell.pt(phone_layout.TOUCH_GAP_PT)
+    assert [px for px, _ in asked] == [gap, -1]
+    assert asked[0][1] == gap

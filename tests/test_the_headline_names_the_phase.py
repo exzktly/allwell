@@ -30,7 +30,7 @@ def _host(qapp, *, remote: bool = True, total: int = 40):
     from PySide6.QtWidgets import QWidget
 
     from analyze.progress import AnalyzeProgressMixin
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
 
     class _Host(AnalyzeProgressMixin, QWidget):
         def __init__(self):

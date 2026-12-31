@@ -336,6 +336,10 @@ class RailNav(QFrame):
     def currentKey(self) -> str | None:
         return self._current
 
+    def rowWidget(self, key: str) -> QWidget | None:
+        """The row of *key*, for a layout that hides a section's row, or ``None``."""
+        return self._rows.get(key)
+
     def setCount(self, key: str, n: int | None) -> None:
         row = self._rows.get(key)
         if row is not None:

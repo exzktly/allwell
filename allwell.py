@@ -276,7 +276,7 @@ class _ModeBarWidthSync(QObject):
 
     def eventFilter(self, _obj, event) -> bool:  # Qt naming
         if event.type() in (QEvent.Resize, QEvent.Show, QEvent.Hide):
-            self._window._sync_mode_bar()
+            self._window.sync_mode_bar()
         return False
 
 def _log_line_tone(line: str) -> str:
@@ -397,7 +397,7 @@ class AllWellApp(QMainWindow):
         self._mode_seg.addSegment("Analyze", icon="sliders-horizontal", data="analyze")
         self._mode_seg.addSegment("Datasets", icon="boxes", data="datasets")
         # Width tracks the left panel of whichever mode is showing, so the bar
-        # and the panel under it are one column — see ``_sync_mode_bar``.
+        # and the panel under it are one column — see ``sync_mode_bar``.
         # The rail's width is only the starting value, for the first paint
         # before any panel has been laid out.
         self._mode_seg.setFixedWidth(theme_v2.Metrics.rail_w)
@@ -635,7 +635,7 @@ class AllWellApp(QMainWindow):
 
         def _set_navigator(open_: bool) -> None:
             set_sidebar_collapsed(review._ctx, not open_)
-            self._sync_mode_bar()
+            self.sync_mode_bar()
             if self._phone is not None:
                 self._phone.refresh()
 
@@ -949,10 +949,10 @@ class AllWellApp(QMainWindow):
             card = getattr(review, attr, None)
             if card is None or not card.isVisible():
                 continue
-            nav = getattr(card, "_nav", None)
-            if nav is not None and hasattr(nav, "save_figure"):
+            toolbar = getattr(card, "toolbar", None)
+            if toolbar is not None:
                 try:
-                    nav.save_figure()
+                    toolbar.save()
                 except Exception:
                     swallowed()  # was: pass (silent except)
             return
@@ -1079,12 +1079,8 @@ class AllWellApp(QMainWindow):
         review._load_path = _patched  # type: ignore[assignment]
 
     def _update_dataset_chip(self, path) -> None:
-        """The titlebar's dataset chip + stats labels were retired (the OS
-        window title now carries that information). This setter survives as a
-        back-compat shim — every call sets the QMainWindow title (which the host
-        OS renders at the top of the window) and refreshes the in-window status
-        bar string.
-        """
+        """Name the loaded dataset and its well and timepoint counts in the window title (which the host OS renders
+        at the top of the window) and in the status bar."""
         if path is None:
             self.setWindowTitle("All-Well")
             if hasattr(self, "_status_lbl_app"):
@@ -1469,7 +1465,7 @@ class AllWellApp(QMainWindow):
         return cur
 
     # ── mode bar ─────────────────────────────────────────────────────────
-    def _sync_mode_bar(self) -> None:
+    def sync_mode_bar(self) -> None:
         """Size the mode bar for where it is.
 
         At the desk it is the header's pill beside the application's name (window style W1, design language,
@@ -1572,7 +1568,7 @@ class AllWellApp(QMainWindow):
         for panel in panels:
             if panel is not None:
                 panel.installEventFilter(watcher)
-        self._sync_mode_bar()
+        self.sync_mode_bar()
 
     # ── Phase 10 / 11 handlers ───────────────────────────────────────────
     def _on_titlebar_mode_seg(self, idx: int) -> None:
@@ -1593,7 +1589,7 @@ class AllWellApp(QMainWindow):
             stack.setCurrentIndex(idx)
         # The new mode's left panel is a different width from the old one's,
         # and the action cluster belongs to Review alone.
-        self._sync_mode_bar()
+        self.sync_mode_bar()
         self._sync_review_actions()
         if self._phone is not None:
             self._phone.refresh()
@@ -1604,7 +1600,7 @@ class AllWellApp(QMainWindow):
         shell = getattr(self, "_shell", None)
         if shell is not None:
             shell.note(mode=mode)
-        self._sync_mode_bar()
+        self.sync_mode_bar()
         self._sync_review_actions()
         if self._phone is not None:
             self._phone.refresh()
@@ -2044,7 +2040,7 @@ class AllWellApp(QMainWindow):
 
         The stack watcher installed by ``_install_mode_bar_sync`` re-syncs the
         mode bar off the index change, which is why this needs no explicit
-        ``_sync_mode_bar()`` (and why ``_open_dataset_in_analyze`` needs none
+        ``sync_mode_bar()`` (and why ``_open_dataset_in_analyze`` needs none
         either).
         """
         if self._analyze is None:
@@ -2323,8 +2319,7 @@ class AllWellApp(QMainWindow):
         from widgets.toast import Toast
 
         toast = Toast.show_message(self, text, kind="warn", msec=60_000)
-        toast._fade.stop()
-        toast.setWindowOpacity(1.0)
+        toast.hold_opaque()
         QApplication.setOverrideCursor(Qt.WaitCursor)
         QApplication.processEvents()
 
@@ -2383,9 +2378,9 @@ def _install_combobox_popup_widener() -> None:
     widest item text instead of inheriting the field's width — dropdown
     items elsewhere in the app were being clipped at the field width."""
     from PySide6.QtWidgets import QComboBox, QStyleOptionComboBox
-    if getattr(QComboBox, "_aw_popup_widened", False):
+    if getattr(QComboBox, "aw_popup_widened", False):
         return
-    QComboBox._aw_popup_widened = True
+    QComboBox.aw_popup_widened = True
     _original_show = QComboBox.showPopup
 
     def _wide_show(self) -> None:  # Qt API name

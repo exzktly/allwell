@@ -4,6 +4,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from ui.phone_shell import PhoneShell
+from widgets.control_band import ControlBand
 
 
 class _DeadBand:
@@ -39,16 +40,17 @@ def test_the_inspector_gets_its_pages_back_when_the_band_is_gone():
     assert shell._sheet_band is None
 
 
-def test_a_live_band_still_goes_through_every_step():
-    """The same sequence with a living band: the form is undone, the pages go home, the band is shown or hidden."""
+def test_a_live_band_still_goes_through_every_step(qapp, monkeypatch):
+    """The same sequence with a living band: the form is undone and its flow spacing restored, the pages go home, the
+    band is shown or hidden."""
     steps: list[str] = []
-    band = SimpleNamespace(
-        setForm=lambda on: steps.append(f"form {on}"),
-        hide=lambda: steps.append("hide"),
-        show=lambda: steps.append("show"),
-    )
+    band = ControlBand()
+    monkeypatch.setattr(band, "setForm", lambda on: steps.append(f"form {on}"))
+    monkeypatch.setattr(band, "set_flow_spacing", lambda px: steps.append(f"spacing {px}"))
+    monkeypatch.setattr(band, "hide", lambda: steps.append("hide"))
+    monkeypatch.setattr(band, "show", lambda: steps.append("show"))
     inspector = SimpleNamespace(giveBackAll=lambda: steps.append("home"))
 
     PhoneShell._give_band_back(_stub(band, inspector))
 
-    assert steps[:2] == ["form False", "home"] and steps[2] in ("hide", "show")
+    assert steps[:3] == ["form False", "spacing -1", "home"] and steps[3] in ("hide", "show")

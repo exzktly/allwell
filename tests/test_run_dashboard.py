@@ -66,7 +66,7 @@ def test_tracker_coarse_stage_and_finalize_once():
 # ── RunDashboard widget ──────────────────────────────────────────────────────
 
 def test_dashboard_per_stage_counts_and_tooltip(qapp):
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
     d = RunDashboard()
     d.reset(remote=True, total=4)
     for well, stage in [("A01", "upload"), ("A02", "upload"), ("A01", "active"),
@@ -74,9 +74,9 @@ def test_dashboard_per_stage_counts_and_tooltip(qapp):
                         ("A01", "threshold"), ("A03", "error")]:
         d.set_well_stage(well, stage)
     # stages tracked independently — each counts only the wells that hit it
-    assert d._count("upload") == 2            # A01, A02
-    assert d._count("process") == 1           # A01
-    assert d._count("download") == 1          # A01
+    assert d.run.count("upload") == 2            # A01, A02
+    assert d.run.count("process") == 1           # A01
+    assert d.run.count("download") == 1          # A01
     assert "fetched" in d._well_tooltip("A01")
     assert "failed" in d._well_tooltip("A03")
     assert "pending" in d._well_tooltip("H12")
@@ -98,7 +98,7 @@ def test_uploaded_and_computing_are_different_colours(qapp):
     while their colour still claimed they were the same state.
     """
     from ui import theme
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
 
     d = RunDashboard()
     d.reset(remote=True, total=2)
@@ -121,7 +121,7 @@ def test_an_upload_fills_the_dial_and_leaves_it_full(qapp):
     waits for next is its turn to compute, not more transfer. Emptying it here
     made the transfer appear to undo itself the moment it finished.
     """
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
 
     d = RunDashboard()
     d.reset(remote=True, total=1)
@@ -138,7 +138,7 @@ def test_an_upload_fills_the_dial_and_leaves_it_full(qapp):
 def test_the_legend_names_uploaded_on_remote_runs_only(qapp):
     from PySide6.QtWidgets import QLabel
 
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
 
     d = RunDashboard()
     d.reset(remote=True, total=1)
@@ -152,22 +152,22 @@ def test_the_legend_names_uploaded_on_remote_runs_only(qapp):
 def test_remote_threshold_does_not_count_as_download(qapp):
     # the bug: on a remote run the server thresholds before the client downloads;
     # "threshold" must NOT make Download read N/N before anything is fetched.
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
     d = RunDashboard(); d.reset(remote=True, total=3)
     for w in ("A01", "A02", "A03"):
         d.set_well_stage(w, "process")
         d.set_well_stage(w, "threshold")      # server finished all wells
-    assert d._count("threshold") == 3
-    assert d._count("download") == 0          # nothing fetched yet
+    assert d.run.count("threshold") == 3
+    assert d.run.count("download") == 0          # nothing fetched yet
     from ui.theme import Colors
     assert d._well_color("A01") == Colors.run_on_server      # blue: computed, awaiting fetch
     d.set_well_stage("A01", "download")
-    assert d._count("download") == 1
+    assert d.run.count("download") == 1
     assert d._well_color("A01") == Colors.run_done  # green only once data is local
 
 
 def test_dashboard_error_wins(qapp):
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
     from ui.theme import Colors
     d = RunDashboard(); d.reset(remote=True, total=1)
     d.set_well_stage("A01", "process")
@@ -176,7 +176,7 @@ def test_dashboard_error_wins(qapp):
 
 
 def test_dashboard_rail_local_vs_remote(qapp):
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
     d = RunDashboard()
     d.reset(remote=False, total=8)
     assert list(d._rail) == ["group", "process", "threshold"]
@@ -193,7 +193,7 @@ def test_the_dashboard_does_not_fold(qapp):
     the app folds a section only through ``CollapsibleSection``."""
     from PySide6.QtWidgets import QToolButton
 
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
     d = RunDashboard()
     assert not hasattr(d, "_toggle") and not hasattr(d, "_on_toggle")
     assert not any(b.text() in ("▾", "▸") for b in d.findChildren(QToolButton))
@@ -248,7 +248,7 @@ def test_dashboard_fov_sub_progress(qapp):
     on the well itself carries the same information in the place the eye is
     already looking, so the rail is gone and this asserts the dial instead.
     """
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
     d = RunDashboard(); d.reset(remote=True, total=2)
     d.set_well_stage("A01", "active"); d.set_well_stage("B02", "active")
     d.set_well_fov("A01", 0, 12); d.set_well_fov("B02", 0, 8)
@@ -271,7 +271,7 @@ def test_no_per_well_progress_bars_beneath_the_plate(qapp):
     """
     from PySide6.QtWidgets import QProgressBar
 
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
     d = RunDashboard(); d.reset(remote=False, total=8)
     for i, w in enumerate(["A01", "B02", "C03", "D04", "E05", "F06", "G07", "H08"]):
         d.set_well_stage(w, "active"); d.set_well_fov(w, i, 12)
@@ -285,7 +285,7 @@ def test_no_per_well_progress_bars_beneath_the_plate(qapp):
 def test_the_counts_behind_a_dial_are_in_its_tooltip(qapp):
     """A proportion cannot be counted off a circle, and the per-well progress
     bars that used to carry the numbers are gone — so the hover text does."""
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
     d = RunDashboard(); d.reset(remote=True, total=2)
     d.set_well_stage("A01", "active"); d.set_well_fov("A01", 7, 12)
     assert "FOV 7/12" in d._well_tooltip("A01")
@@ -311,7 +311,7 @@ def test_a_transfer_is_painted_in_the_colour_it_is_heading_toward(qtbot):
     should be the arrival.
     """
     from ui import theme
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
 
     dash = RunDashboard()
     qtbot.addWidget(dash)
@@ -335,7 +335,7 @@ def test_an_upload_in_flight_reads_as_heading_to_the_remote(qtbot):
     so it takes the colour of a well that has landed there rather than the
     grouped-and-queued grey it is leaving."""
     from ui import theme
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
 
     dash = RunDashboard()
     qtbot.addWidget(dash)
@@ -423,7 +423,7 @@ def _colour_spy(d):
 
 def test_a_download_repaints_the_well_green_not_just_the_dial(qapp):
     from ui import theme
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
 
     d = RunDashboard()
     d.reset(remote=True, total=1)
@@ -438,7 +438,7 @@ def test_a_download_repaints_the_well_green_not_just_the_dial(qapp):
 
 def test_an_upload_repaints_the_well_too(qapp):
     from ui import theme
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
 
     d = RunDashboard()
     d.reset(remote=True, total=1)
@@ -458,7 +458,7 @@ def test_a_finished_zip_freezes_the_ring_instead_of_reverting_to_blue(qapp):
     "finished".
     """
     from ui import theme
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
 
     d = RunDashboard()
     d.reset(remote=True, total=1)
@@ -472,20 +472,20 @@ def test_a_finished_zip_freezes_the_ring_instead_of_reverting_to_blue(qapp):
     d.set_well_stage("A01", "download")           # CSVs landed: now it is fetched
     assert d._well_color("A01") == theme.Colors.run_done
     assert d._well_fraction("A01") == 1.0
-    assert "A01" not in d._xfer, "the frozen ring should be dropped once fetched"
+    assert d.run.well("A01").xfer is None, "the frozen ring should be dropped once fetched"
 
 
 def test_a_closing_download_with_no_prior_tick_invents_nothing(qapp):
     """A well whose remote size probe failed never had a dial. The heartbeat
     still closes its window on the way out, and that lone 1.0 must not conjure a
     full ring for a transfer whose progress was never measured."""
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
 
     d = RunDashboard()
     d.reset(remote=True, total=1)
     d.set_well_stage("A01", "process")
     d.set_well_transfer("A01", "down", 1.0)
-    assert "A01" not in d._xfer
+    assert d.run.well("A01").xfer is None
 
 
 def test_a_finished_upload_still_ends_its_transfer(qapp):
@@ -501,21 +501,21 @@ def test_a_finished_upload_still_ends_its_transfer(qapp):
     handover, which ``test_a_finished_upload_hands_the_dial_back_to_the_stages``
     covers. This asserts only that the transfer itself ended.
     """
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
 
     d = RunDashboard()
     d.reset(remote=True, total=1)
     d.set_well_stage("A01", "upload")
     d.set_well_transfer("A01", "up", 0.5)
-    assert d._xfer["A01"] == ("up", 0.5)
+    assert d.run.well("A01").xfer == ("up", 0.5)
     d.set_well_transfer("A01", "up", 1.0)
-    assert "A01" not in d._xfer, "an upload's 1.0 ends it"
+    assert d.run.well("A01").xfer is None, "an upload's 1.0 ends it"
 
     # ...where a download's does not.
     d.set_well_stage("B02", "process")
     d.set_well_transfer("B02", "down", 0.5)
     d.set_well_transfer("B02", "down", 1.0)
-    assert d._xfer["B02"] == ("down", 0.5), "the zip is done; the CSVs are not"
+    assert d.run.well("B02").xfer == ("down", 0.5), "the zip is done; the CSVs are not"
 
 
 def test_the_stage_rail_paints_no_state_colour(qapp):
@@ -527,7 +527,7 @@ def test_the_stage_rail_paints_no_state_colour(qapp):
     filled with a colour, whatever stage a run is in."""
     from PySide6.QtWidgets import QWidget
 
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
 
     for remote in (False, True):
         d = RunDashboard()
@@ -544,7 +544,7 @@ def test_an_idle_phone_dashboard_spends_no_row_on_an_empty_header(qtbot):
     header row: a line of nothing above the headline, 35 px of a 432 px page that could not hold the plate. The
     headline is the first thing drawn while idle, and an ETA shows once a
     run has one. Wrong implementations: the ETA always shown (the row stays), or never (a run's ETA is lost)."""
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
 
     d = RunDashboard(title="")
     qtbot.addWidget(d)
@@ -561,3 +561,28 @@ def test_an_idle_phone_dashboard_spends_no_row_on_an_empty_header(qtbot):
     assert d._headline.geometry().top() > top
     d.set_eta("")
     assert d._eta.isHidden()
+
+
+def test_an_unknown_reanchor_word_changes_nothing(qapp):
+    from analyze.run_dashboard import RunDashboard
+
+    d = RunDashboard()
+    d.reset(remote=True)
+    d.set_well_stage("A01", "process")
+    d.set_well_reanchor("A01", "startt", "T05")
+    assert d.run.well("A01").reanchoring is None and d._well_tooltip("A01") == "A01: processed"
+
+
+def test_the_plate_goes_back_to_the_well_s_own_colour_when_the_run_ends_mid_re_anchoring(qapp):
+    from analyze.run_dashboard import RunDashboard
+    from ui import theme
+
+    d = RunDashboard()
+    d.reset(remote=True)
+    painted = []
+    d._plate.setWellColor = lambda w, c: painted.append((w, c))
+    d.set_well_stage("A01", "download")
+    d.set_well_reanchor("A01", "start", "T05")
+    assert painted[-1] == ("A01", theme.Colors.run_processing)
+    d.finish_run()
+    assert painted[-1] == ("A01", theme.Colors.run_done)

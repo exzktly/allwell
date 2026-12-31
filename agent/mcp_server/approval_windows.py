@@ -22,6 +22,7 @@ import subprocess
 import time
 from dataclasses import dataclass
 
+from agent.mcp_server.detach import detached_kwargs
 from agent.mcp_server.supervisor import REPO, with_conda_folders
 
 #: What starts the window instead of the worker, after the worker's own command.
@@ -72,13 +73,9 @@ class ApprovalWindows:
         return answer
 
     async def _show(self, window: _Window, text: str, yes: str) -> str:
-        kwargs: dict = {"cwd": REPO}
-        if os.name == "posix":
-            kwargs["start_new_session"] = True
-        else:
+        kwargs: dict = {"cwd": REPO, **detached_kwargs()}
+        if os.name != "posix":
             kwargs["env"] = with_conda_folders(self._command[0])
-            kwargs["creationflags"] = (getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-                                       | getattr(subprocess, "CREATE_NO_WINDOW", 0))
         window.proc = await asyncio.create_subprocess_exec(
             *self._command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **kwargs)
         # Its input stays open for as long as this server lives: the window closes itself when that ends.

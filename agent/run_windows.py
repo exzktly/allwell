@@ -15,6 +15,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from agent.mcp_server.detach import detached_kwargs
 from agent.protocol import Refused
 from util.aw_safe import swallowed
 from util.json_write import try_write_json_atomic
@@ -80,18 +81,13 @@ def open_for(job_id: str) -> str:
     before = jobs.read(folder / WINDOW)
     if before and still_running(before["pid"], before["started"]):
         return OPEN_ALREADY
-    kwargs: dict = {}
-    if os.name == "posix":
-        kwargs["start_new_session"] = True
-    else:
-        kwargs["creationflags"] = (getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(subprocess, "CREATE_NO_WINDOW", 0))
     env = {name: value for name, value in os.environ.items() if name != "QT_QPA_PLATFORM"}
     # Where this job is: the app's own folder is another, when the app opens the window from its MCP window.
     env[STATE_DIR_ENV] = str(gui_state_dir())
     _opened[:] = [p for p in _opened if p.poll() is None]
     try:
         _opened.append(subprocess.Popen(_command(folder), env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                        stderr=subprocess.DEVNULL, **kwargs))
+                                        stderr=subprocess.DEVNULL, **detached_kwargs()))
     except OSError:
         swallowed("opening a job's window")
         return NOT_OPENED

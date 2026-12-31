@@ -219,9 +219,9 @@ merged: it is absent from the integration branch.
 | C3 | Twenty-four functions sit at or above the complexity threshold | C1, C2 | open |  |
 | C4 | `renderer.py` files that read `ctx` and Qt; the barplot import cycle |  | open |  |
 | C5 | `state.py` files that hold logic |  | open |  |
-| C6 | `widgets/run_dashboard.py` is Analyze's run state machine |  | open |  |
-| C7 | `ui/phone_shell.py` recognises widgets by class and by duck type |  | open |  |
-| C8 | `allwell.py` reaches into the panes' private attributes |  | open |  |
+| C6 | `widgets/run_dashboard.py` is Analyze's run state machine |  | review | claude/quality-c-shell: widget moved to `analyze/run_dashboard.py`, per-well state to the Qt-free `analyze/domain/run_wells.py` (`Well`, `RunWells`, `Reanchor`, `Tone`); `tests/test_run_wells.py`, two new cases in `tests/test_run_dashboard.py`. Not done: sharing the identical `set_wells` of the Concatenate and Import Loose dashboards (`datasets/` belongs to batch c-tools), and three docstrings in `datasets/` and `analyze/progress.py` still name `widgets.run_dashboard`. |
+| C7 | `ui/phone_shell.py` recognises widgets by class and by duck type |  | review | claude/quality-c-shell: the shell has no `hasattr` and no `isinstance` against an app widget (guard `widget_probes` in `tests/test_phone_mode_stays_in_views.py`); `ControlBand` declares `declare_sheet_form`; `set_flow_spacing`, `RailNav.rowWidget`; one `_form_host`. Not done: `_handles_own_drag` still walks the MRO for `mouseMoveEvent`, because replacing it needs `declare_drag_owner` in three `review/features` widgets outside this batch. |
+| C8 | `allwell.py` reaches into the panes' private attributes |  | open | Partly done on claude/quality-c-shell. Made public: Toast.hold_opaque(); figure export goes through card.toolbar.save(); the popup-widener flag is aw_popup_widened; _sync_mode_bar is sync_mode_bar (tests/test_export_active_figure.py, tests/test_mode_bar_collapse.py). Not done: about 88 private reads remain in allwell.py, because they need public members (and the hand-off method and dataset-loaded signal) in review/runtime_app.py and analyze/tab.py, which another worker finishes later. _nb has test users. |
 | C9 | The Analyze mixins share state through undeclared attributes | B1a | open |  |
 | C10 | `PipelineRunner` resets its per-run state field by field |  | open |  |
 | C11 | Progress events and cancellation are decided by strings |  | open |  |
@@ -232,8 +232,8 @@ merged: it is absent from the integration branch.
 | C16 | Function-local imports that avoid no cycle | C4, C9, C17 | open |  |
 | C17 | `review/persistence` and `review/domain` import upward; a widget in `review/data` |  | open |  |
 | C18 | Widgets and callbacks are looked up by string | B1c | open |  |
-| C19 | Agent tool parameters are declared three times |  | open |  |
-| C20 | Guards for an optional matplotlib; demo blocks in `widgets/` |  | open |  |
+| C19 | Agent tool parameters are declared three times |  | review | Partly done. Every tool default whose name is a field of the request the tool sends is read from that request's dataclass, except None and the empty list of a default_factory field, which has no class attribute to read (tests/test_agent_tool_defaults.py, which finds every wrapper that sends a request and rejects any other literal, equal or drifted); the MCP surface dump is byte-identical to the one of the tracker's base commit; the detach keywords of the processes left to run are in agent/mcp_server/detach.py, and hand mutations of the helper, of all five call sites and of defaults each fail a test. Not done: the forwarding functions of allwell_agent.py stay, because METHODS_HERE string targets name feature-registry services only, and module-path strings would hide imports from PyInstaller. |
+| C20 | Guards for an optional matplotlib; demo blocks in `widgets/` |  | review | claude/quality-c-shell: both `_HAVE_MPL` guards removed (definitions identical to before apart from indentation, checked by AST). Demo blocks declined: ARCHITECTURE.md §7 documents running a widget standalone with `python widgets/foo.py`. |
 | C21 | `AggPoint` is read by position, with `0.0` for a missing field |  | open |  |
 | C22 | `BatchExportPanel` is one class of 2,892 lines | C16 | open |  |
 | D1 | Definitions that nothing references |  | open |  |

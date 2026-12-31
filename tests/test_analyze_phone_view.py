@@ -389,7 +389,7 @@ def test_sideways_the_stage_rail_sits_beside_the_plate_without_its_bars(qtbot):
     minimum width — its per-stage bars go, the dot and count saying the same —
     and the plate the rest of the row. Upright, all of it comes back."""
     from PySide6.QtWidgets import QBoxLayout
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
     dash = RunDashboard()
     qtbot.addWidget(dash)
     dash.resize(440, 300)
@@ -426,7 +426,7 @@ def test_a_taller_stage_rail_beside_the_plate_is_room_the_plate_may_take(qtbot):
     ``rail_height_beside_plate``: the rail's height above the plate's, beside
     it only — above the plate (upright) the rail's height is not the plate's
     to take."""
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
     dash = RunDashboard()
     qtbot.addWidget(dash)
     dash.reset(remote=True, total=4)

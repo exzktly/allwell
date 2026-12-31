@@ -171,7 +171,7 @@ def test_a_widget_with_its_own_phone_form_takes_it(qtbot):
     rail above the plate, the legend and dividers hidden). Overflowing, it is
     given that form rather than the generic row stacking, and the undo gives
     the desk form back."""
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
 
     area = QScrollArea()
     qtbot.addWidget(area)
@@ -195,7 +195,7 @@ def test_a_dashboard_in_a_column_narrower_than_the_page_takes_its_phone_form(qtb
     """A Datasets tool page is a column held to ``Metrics.tool_page_w`` inside a page that may be much wider: a 1280 px
     tablet on its side. Wrong implementation: a room measured against the page alone, which judged a converter's
     dashboard 759 px wide to fit the 1280 px page while its 720 px column laid it out under its least."""
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
 
     area = QScrollArea()
     qtbot.addWidget(area)

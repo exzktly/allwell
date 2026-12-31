@@ -54,7 +54,7 @@ def test_plate_has_a_matching_width_cap(qapp):
 def test_run_dashboard_still_exposes_every_test_facing_attribute(qapp):
     """Regression guard for the PlateProgress extraction: every attribute
     tests/test_run_dashboard.py pokes must still resolve on RunDashboard."""
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
     d = RunDashboard()
     # The ``_fov_*`` scroll area that once held a progress bar per computing
     # well is deliberately absent from this list: the per-well rail is gone,
@@ -62,7 +62,7 @@ def test_run_dashboard_still_exposes_every_test_facing_attribute(qapp):
     for attr in ("_plate", "_body",
                  "_rail", "_headline", "_bar"):
         assert hasattr(d, attr), f"RunDashboard lost attribute {attr!r}"
-    assert callable(d._count)
+    assert callable(d.run.count)
     assert callable(d._well_color)
     assert callable(d._well_tooltip)
 

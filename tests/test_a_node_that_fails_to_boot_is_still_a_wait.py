@@ -65,7 +65,7 @@ def _progress_host(qapp):
     from PySide6.QtWidgets import QWidget
 
     from analyze.progress import AnalyzeProgressMixin
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
 
     class _Host(AnalyzeProgressMixin, QWidget):
         def __init__(self):

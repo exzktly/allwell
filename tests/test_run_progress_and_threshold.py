@@ -43,7 +43,7 @@ def test_iter_well_tokens_from_zips(tmp_path):
 
 
 def test_grouped_well_is_pending_not_processing(qapp):
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
     from ui.theme import Colors
     d = RunDashboard()
     d.reset(remote=False, total=3)
@@ -64,7 +64,7 @@ def test_grouped_well_is_pending_not_processing(qapp):
 
 
 def test_grouped_well_is_pending_remote(qapp):
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
     from ui.theme import Colors
     d = RunDashboard()
     d.reset(remote=True, total=2)
@@ -189,7 +189,7 @@ def _progress_host(qapp):
     from PySide6.QtWidgets import QWidget
 
     from analyze.progress import AnalyzeProgressMixin
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
 
     class _Host(AnalyzeProgressMixin, QWidget):
         def __init__(self):
@@ -246,7 +246,7 @@ def test_finalizing_survives_the_transfer_clear(qapp):
 
 def test_a_reset_forgets_the_transfer(qapp):
     """A second run must not start wearing the first run's percentage."""
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
 
     d = RunDashboard()
     d.reset(remote=True, total=1)
@@ -260,7 +260,7 @@ def test_clearing_an_absent_transfer_leaves_other_status_text_alone(qapp):
     """A compute event arrives on local runs too, where no transfer ever ran.
     Clearing must be a no-op there rather than wiping whatever the status is
     legitimately showing."""
-    from widgets.run_dashboard import RunDashboard
+    from analyze.run_dashboard import RunDashboard
 
     d = RunDashboard()
     d.reset(total=1)

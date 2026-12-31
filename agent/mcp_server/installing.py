@@ -24,6 +24,8 @@ import sys
 import time
 from pathlib import Path
 
+from agent.mcp_server.detach import detached_kwargs
+
 REPO = Path(__file__).resolve().parents[2]
 REQUIREMENTS = REPO / "requirements.txt"
 #: Whether this is a copy of the source. The extension brings only the server, and there the person installs the app.
@@ -272,10 +274,8 @@ def start(app_python: str | None) -> None:
     free = shutil.disk_usage(home()).free / 1e9
     if free < DISK_GB + 2:
         raise CannotInstall(f"There is too little room: {home()} has {free:.0f} GB free, and this takes up to {DISK_GB} GB.")
-    kwargs: dict = {"start_new_session": True} if os.name == "posix" else {
-        "creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(subprocess, "CREATE_NO_WINDOW", 0)}
     command = [sys.executable, "-m", "agent.mcp_server.installing", *(["--app-python", app_python] if app_python else [])]
-    child = subprocess.Popen(command, cwd=REPO, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **kwargs)
+    child = subprocess.Popen(command, cwd=REPO, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **detached_kwargs())
     until = time.monotonic() + 15
     while time.monotonic() < until:        # until it has said so itself, so that the next look at it finds it
         if state().get("pid") == child.pid:

@@ -10,6 +10,7 @@ from mcp.types import CallToolResult
 from pydantic import Field
 
 from agent.mcp_server.questions import explain
+from agent import protocol
 from agent.mcp_server.schemas import Answer, Cells, Folder, Hours, PictureAnswer, SettingValue, rules
 from agent.mcp_server.tools.kit import CHANGES_SAVED, Kit, said, with_its_pictures
 from agent.protocol import NoteTopic, Refused, Statistic
@@ -73,12 +74,12 @@ def add(kit: Kit) -> None:
         channel: Annotated[str, Field(description="The channel, ratio or shape.")],
         timepoint_h: Hours,
         statistic: Annotated[Statistic, Field(description="How its cells become one value, as in compare_groups. Use the one that the plot in question "
-                                                          "shows.")] = "mean_all",
+                                                          "shows.")] = protocol.ExplainValue.statistic,
         compare_with: Annotated[list[str], Field(description="The wells to hold it against. Empty: the others of its saved group, else of "
                                                              "the whole plate.")] = [],
         settings: Annotated[dict[str, SettingValue], Field(description='property, by the name list_settings("Statistics") gives.')] = {},
         cells: Cells = None,
-        picture: Annotated[bool, Field(description="Show the cells behind the value, or the array of a nanowell plate.")] = True,
+        picture: Annotated[bool, Field(description="Show the cells behind the value, or the array of a nanowell plate.")] = protocol.ExplainValue.picture,
     ) -> Annotated[CallToolResult, PictureAnswer]:
         """Find out why a well is high or low: its fields, its cells and the images behind the number.
 
@@ -96,7 +97,7 @@ def add(kit: Kit) -> None:
         files: Annotated[list[str], Field(description="Paths from picture_files of earlier answers, all to be seen together, in order. Empty: the "
                                                       "newest answer's.")] = [],
         captions: Annotated[list[str], Field(description="A line above each file, in the same order: what it shows.")] = [],
-        title: Annotated[str, Field(description="A heading for the page.")] = "",
+        title: Annotated[str, Field(description="A heading for the page.")] = protocol.ShowPictures.title,
     ) -> Annotated[CallToolResult, Answer]:
         """Open pictures All-Well drew in the person's own browser, on one page.
 
@@ -146,7 +147,7 @@ def add(kit: Kit) -> None:
     @tool
     async def run_errors(
         path: Folder,
-        limit: Annotated[int, Field(description="The most causes to list, up to 40.")] = 20,
+        limit: Annotated[int, Field(description="The most causes to list, up to 40.")] = protocol.RunErrors.limit,
     ) -> Annotated[CallToolResult, Answer]:
         """List why wells or fields of a dataset failed, one entry a cause: its wells and fields, the exception, the
         message and the end of the traceback.

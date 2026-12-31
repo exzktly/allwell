@@ -2,7 +2,7 @@
 
 Review / Analyze / Datasets sat at the head of the left column, pinned to that column's width and hidden when the
 rail collapsed. In W1 it is a pill beside the application's name in the one top bar: shown whatever the rail does,
-in every mode, at the width its three segments need. ``AllWellApp._sync_mode_bar`` owns that, exercised here
+in every mode, at the width its three segments need. ``AllWellApp.sync_mode_bar`` owns that, exercised here
 against a stub rather than a live window (building the real one is a slow-lane affair).
 """
 
@@ -18,7 +18,7 @@ from allwell import AllWellApp
 
 
 def _shell(qapp, *, collapsed: bool, mode_index: int = 0):
-    """A stand-in carrying only what ``_sync_mode_bar`` reads."""
+    """A stand-in carrying only what ``sync_mode_bar`` reads."""
     from PySide6.QtWidgets import QWidget
 
     from widgets.mode_bar import ModeBar
@@ -40,7 +40,7 @@ def _shell(qapp, *, collapsed: bool, mode_index: int = 0):
 @pytest.mark.parametrize("mode_index", [0, 1, 2])
 def test_the_pill_is_shown_at_its_own_width_whatever_the_rail_does(qapp, collapsed, mode_index):
     shell, host, bar = _shell(qapp, collapsed=collapsed, mode_index=mode_index)
-    AllWellApp._sync_mode_bar(shell)
+    AllWellApp.sync_mode_bar(shell)
     assert bar.isVisibleTo(host)
     assert bar.width() == bar.sizeHint().width() < 600
 
@@ -48,4 +48,4 @@ def test_the_pill_is_shown_at_its_own_width_whatever_the_rail_does(qapp, collaps
 def test_missing_bar_is_safe(qapp):
     shell, _host, _bar = _shell(qapp, collapsed=False)
     shell._mode_seg = None
-    AllWellApp._sync_mode_bar(shell)  # must not raise
+    AllWellApp.sync_mode_bar(shell)  # must not raise

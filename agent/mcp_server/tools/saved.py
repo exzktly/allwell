@@ -10,6 +10,7 @@ from mcp.server.mcpserver.resolve import AcceptedElicitation, Elicit, Elicitatio
 from mcp.types import CallToolResult
 from pydantic import Field
 
+from agent import protocol
 from agent.mcp_server.schemas import (
     Answer,
     Cells,
@@ -71,7 +72,7 @@ def add(kit: Kit) -> None:
         rename: Annotated[list[RenameGroup], Field(
             description="Variables to rename, by the names an earlier answer gave, when the person says what one is.")] = [],
         blanks_in_groups: Annotated[bool, Field(description="Make groups of the \"likely_blanks\" too: when the person says they "
-                                                            "have cells, or wants them in the plots.")] = False,
+                                                            "have cells, or wants them in the plots.")] = protocol.ReadPlateMap.blanks_in_groups,
     ) -> Annotated[CallToolResult, Answer]:
         """Read a plate map file: what each well was given, and the replicate groups that would follow. Saves nothing.
 
@@ -101,9 +102,9 @@ def add(kit: Kit) -> None:
                                                       "no raw images.")],
         plots: Annotated[list[str], Field(description="Ids from saved_plots in open_dataset's answer, in page order. Empty "
                                                       "means all.")] = [],
-        title: Annotated[str, Field(description="The report's heading. Empty gives \"Saved Plots Report\".")] = "",
+        title: Annotated[str, Field(description="The report's heading. Empty gives \"Saved Plots Report\".")] = protocol.ExportReport.title,
         replace: Annotated[bool, Field(description="Write over an earlier All-Well report at this path. The person is "
-                                                   "asked first. No other file is ever written over.")] = False,
+                                                   "asked first. No other file is ever written over.")] = protocol.ExportReport.replace,
         *, approval,
     ) -> Annotated[CallToolResult, Answer]:
         """Write the open dataset's saved plots to one PDF: a cover, then each plot with its title and settings.
@@ -148,9 +149,9 @@ def add(kit: Kit) -> None:
                         '{"property": "Total Intensity", "fmt": "pdf", "axes_frac_included": false}.')] = {},
         cells: Cells = None,
         rules: Annotated[NanowellRules | None, Field(description="Nanowells only.")] = None,
-        deck: Annotated[bool, Field(description="Also a PowerPoint deck of each kind and channel, beside its files.")] = False,
+        deck: Annotated[bool, Field(description="Also a PowerPoint deck of each kind and channel, beside its files.")] = protocol.BatchExport.deck,
         saved_plots: Annotated[bool, Field(description="Also put every figure in the dataset's Saved Plots, as a picture. "
-                                                       "export_report then makes one PDF of them.")] = False,
+                                                       "export_report then makes one PDF of them.")] = protocol.BatchExport.saved_plots,
     ) -> Annotated[CallToolResult, Answer]:
         """Make many figures of the open dataset, as All-Well's Batch Export does, each with its numbers in a CSV file.
 
@@ -292,9 +293,9 @@ def add(kit: Kit) -> None:
         name: Annotated[str | None, Field(description="The name under the square in nanowell_anchor_view's picture.")] = None,
         x_um: Annotated[float | None, Field(description="Instead of a name: the middle of the square, in the picture's um.")] = None,
         y_um: Annotated[float | None, Field(description="The same, downwards.")] = None,
-        clear: Annotated[bool, Field(description="Take the anchor of this well and timepoint away.")] = False,
+        clear: Annotated[bool, Field(description="Take the anchor of this well and timepoint away.")] = protocol.SetNanowellAnchor.clear,
         replace_the_persons: Annotated[bool, Field(
-            description="Replace or clear an anchor a person set. Only when the person asked for just that.")] = False,
+            description="Replace or clear an anchor a person set. Only when the person asked for just that.")] = protocol.SetNanowellAnchor.replace_the_persons,
         restore: Annotated[SavedAnchor | None, Field(
             description='Puts back the anchor "before" had. With nothing else.')] = None,
     ) -> Annotated[CallToolResult, Answer]:
@@ -315,7 +316,7 @@ def add(kit: Kit) -> None:
         leave_out: Annotated[list[str], Field(description="Findings whose field is to be left out. Only rows whose "
                                                           "\"the_page_offers\" has exclude_field.")] = [],
         reopen: Annotated[list[str], Field(description="Decided findings to make open again. A field left out counts again.")] = [],
-        reason: Annotated[str, Field(description="Why, in the person's words. Needed for leave_out.")] = "",
+        reason: Annotated[str, Field(description="Why, in the person's words. Needed for leave_out.")] = protocol.SaveTriage.reason,
         restore: Annotated[SavedTriage | None, Field(
             description='Puts every decision back as "before" had it. With nothing else.')] = None,
     ) -> Annotated[CallToolResult, Answer]:
@@ -333,7 +334,7 @@ def add(kit: Kit) -> None:
 
     async def save_nanowell_settings(
         kind: Annotated[NanowellKind, Field(description="Which of the page's pictures or tests the settings are of, as in "
-                                                        "list_settings.")] = "Nanowells",
+                                                        "list_settings.")] = protocol.SaveNanowellSettings.kind,
         settings: Annotated[dict[str, SettingValue], Field(
             description="What to set, by the names list_settings gives for this kind. What a tool has an argument for goes here too, "
                         'by the name "set_by_a_field" gives: metric, channel, axis.')] = {},

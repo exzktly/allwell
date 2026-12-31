@@ -47,7 +47,7 @@ from PySide6.QtCore import QEvent, QObject, QRect, Qt, QTimer
 from PySide6.QtGui import QAction, QFont, QGuiApplication
 from PySide6.QtWidgets import (
     QAbstractButton, QAbstractSpinBox, QApplication, QComboBox, QLabel,
-    QLineEdit, QMenu, QToolButton, QVBoxLayout, QWidget,
+    QLineEdit, QMainWindow, QMenu, QToolButton, QVBoxLayout, QWidget,
 )
 import shiboken6
 
@@ -59,7 +59,6 @@ from widgets import form_registry, touch_glyph
 from widgets.canvas import PINNED_MIN_HEIGHT
 from widgets.list_row import literal_ampersands
 from widgets.menu_marks import mark_current
-from widgets.control_band import ControlBand
 from ui import buttons
 
 
@@ -1660,7 +1659,7 @@ class PhoneShell(QObject):
         if band is None:
             return None
         # While the Controls sheet is open the band's items are in its form, which has a page of its own.
-        form = band.form() if hasattr(band, "form") else None
+        form = band.form() if form_registry.has_sheet_form(band) else None
         found = band.findChildren(QToolButton) + (form.host.findChildren(QToolButton) if form is not None else [])
         for b in found:
             if (b.property("bandRole") == "share" and not b.isHidden() and b.isEnabled()
@@ -1767,7 +1766,7 @@ class PhoneShell(QObject):
                     swallowed()  # gone with a page torn down meanwhile
             self._hid = []
         bar = self._h.mode_bar
-        if bar is not None and hasattr(bar, "setCompact"):
+        if bar is not None:
             bar.setCompact(on, pad=self.pt(MODE_PAD_PT))
         self._options_badge.setInset(self.pt(HALF_STEP_PT) if on else 0)
         for w in self._phone_only():
@@ -1777,7 +1776,7 @@ class PhoneShell(QObject):
         nav = self._h.rail_nav
         if nav is not None:
             for key in self._h.phone_hidden_sections:
-                row = getattr(nav, "_rows", {}).get(key)
+                row = nav.rowWidget(key)
                 if row is not None:
                     if on:
                         self._hide(row)
@@ -1922,7 +1921,7 @@ class PhoneShell(QObject):
     @staticmethod
     def _adapt_stepper(w: QWidget, on: bool) -> None:
         """A stepper takes its touch form (− / + beside the field)."""
-        if hasattr(w, "setTouchMode") and w.isTouchMode() != on:
+        if w.isTouchMode() != on:
             w.setTouchMode(on)
 
     def _set_watching(self, on: bool) -> None:
@@ -2256,8 +2255,7 @@ class PhoneShell(QObject):
             # Sideways the column is short, so the stage rail sits beside the
             # plate; the plate's size is then fitted to what the column leaves
             # (analyze/phone_view.py), by width and height together.
-            if hasattr(d, "setRailBeside"):
-                d.setRailBeside(two)
+            d.setRailBeside(two)
             # Its width is then a share of the row, up to the cap, rather than
             # its size hint, which follows the fitted plate and would only
             # ever shrink it. Upright it takes its hint, the log the rest.
@@ -2437,7 +2435,7 @@ class PhoneShell(QObject):
         self._banner.show()
 
     def _banner_host(self):
-        central = self._win.centralWidget() if hasattr(self._win, "centralWidget") else None
+        central = self._win.centralWidget() if isinstance(self._win, QMainWindow) else None
         return central.layout() if central is not None else None
 
     def _hide_banner(self) -> None:
@@ -2468,7 +2466,7 @@ class PhoneShell(QObject):
                 continue
             if not home.isVisible() and not (lent and not self.is_docked()):
                 continue
-            if not isinstance(w, ControlBand):
+            if not form_registry.has_sheet_form(w):
                 marked = w
             elif lent or (w.scope_count() + w.action_count()) > 0:
                 # Lent, its controls are in the sheet's form rather than its
@@ -2636,21 +2634,7 @@ class PhoneShell(QObject):
         # row held its sheet 769 px wide in a 414 px viewport — so the sheet
         # scrolled sideways. The fit stacks what overflows; it is undone before
         # the controls go back to their page (``_give_band_back``).
-        def _form_host() -> QWidget | None:
-            # A control band is fitted through its form, never itself (the
-            # fit would give the band a phone form of its own on top of the
-            # form, and turn its row); a page's own block of controls (the
-            # Image Table's shelf) is stacked by the sheet already, and is
-            # fitted as it stands.
-            band = self._sheet_band
-            if band is None:
-                return None
-            if hasattr(band, "form"):
-                form = band.form()
-                return form.host if form is not None else None
-            return band
-
-        fit = _FitOnShow(scroll, target=_form_host)
+        fit = _FitOnShow(scroll, target=self._form_host)
         scroll.installEventFilter(fit)
         sheet._aw_fit = fit
         if not land and not docked:
@@ -2664,6 +2648,18 @@ class PhoneShell(QObject):
         sheet.closed.connect(on_closed)
         return sheet
 
+    def _form_host(self) -> QWidget | None:
+        """What a sheet's fit is applied to. A control band is fitted through its form, never itself (the fit would
+        give the band a phone form of its own on top of the form, and turn its row); a page's own block of controls (the
+        Image Table's shelf) is stacked by the sheet already, and is fitted as it stands."""
+        band = self._sheet_band
+        if band is None:
+            return None
+        if form_registry.has_sheet_form(band):
+            form = band.form()
+            return form.host if form is not None else None
+        return band
+
     def _finish_inspector_sheet(self, sheet, inspector, land: bool, on_closed):
         """The Controls sheet: the inspector is its content, and the page's
         band — the inspector's Data tab — is what is fitted to its width."""
@@ -2674,27 +2670,13 @@ class PhoneShell(QObject):
         slot = inspector.tabSlot("data")
         sheet._aw_holder = slot.widget()
 
-        def _form_host() -> QWidget | None:
-            # A control band is fitted through its form, never itself (the fit
-            # would give the band a phone form of its own on top of the form,
-            # and turn its row); a page's own block of controls (the Image
-            # Table's shelf) is stacked by the sheet already, and is fitted as
-            # it stands.
-            band = self._sheet_band
-            if band is None:
-                return None
-            if hasattr(band, "form"):
-                form = band.form()
-                return form.host if form is not None else None
-            return band
-
         fit = getattr(inspector, "_aw_phone_fit", None)
         if fit is None:
             # Fitted like a Datasets page (``ui/phone_fit``): a form row holds
             # its label beside a group of controls kept on one line, and
             # several were wider than the sheet, so the sheet scrolled
             # sideways. One fit per inspector, which outlives its sheets.
-            fit = _FitOnShow(slot, target=_form_host)
+            fit = _FitOnShow(slot, target=self._form_host)
             slot.installEventFilter(fit)
             inspector._aw_phone_fit = fit
         sheet._aw_fit = fit
@@ -2740,7 +2722,7 @@ class PhoneShell(QObject):
         # the sheet, on the page's binder (``ui/controls/sheet``); a hand-built item moves into the form and back
         # (``_give_band_back`` undoes the form before the page goes). A page's own block of controls (declared as
         # ``controls``) has no form: it is lent as the Data tab and takes its own stacked form.
-        if hasattr(band, "setForm"):
+        if form_registry.has_sheet_form(band):
             from ui.controls.sheet import rebuild_for_sheet
 
             page = QWidget()
@@ -2757,9 +2739,8 @@ class PhoneShell(QObject):
         self._fill_inspector()
         insp.showTab("data")
         self._offer_pin()
-        scope = getattr(band, "_scope", None)       # a ControlBand's flow
-        if scope is not None:
-            scope.setSpacing(self.pt(phone_layout.TOUCH_GAP_PT))
+        if form_registry.has_sheet_form(band):
+            band.set_flow_spacing(self.pt(phone_layout.TOUCH_GAP_PT))
         self._sweep(force=False)    # the sheet's own scroll area, if new
         sheet.open()
         fit = getattr(sheet, "_aw_fit", None)
@@ -2925,13 +2906,11 @@ class PhoneShell(QObject):
         except RuntimeError:
             swallowed()  # the sheet went too
         try:
-            if hasattr(band, "setForm"):
+            if form_registry.has_sheet_form(band):
                 band.setForm(False)
+                band.set_flow_spacing(-1)
             else:
                 band.setStacked(False)
-            scope = getattr(band, "_scope", None)
-            if scope is not None:
-                scope.setSpacing(-1)
         except RuntimeError:
             swallowed()  # the band is gone
         # Every page and every tab's widget goes home, the band to the
@@ -3092,13 +3071,11 @@ class PhoneShell(QObject):
     def _sections(self) -> list[tuple[str, str]]:
         """Review's sections a user can pick now, as the rail offers them."""
         nav = self._h.rail_nav
-        shown = getattr(nav, "shownItems", None)
-        return shown() if callable(shown) else []
+        return nav.shownItems() if nav is not None else []
 
     def _current_section(self) -> str | None:
         nav = self._h.rail_nav
-        key = getattr(nav, "currentKey", None)
-        return key() if callable(key) else None
+        return nav.currentKey() if nav is not None else None
 
     def _current_section_label(self) -> str:
         current = self._current_section()

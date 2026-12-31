@@ -28,9 +28,6 @@ SPACING: dict[str, int] = {
     # The margin round the Image Table's tiles and their gap read from the user's settings: the figure's own
     # layout, not chrome.
     "review/features/image_browser/image_table/controller.py": 2,
-    # Qt's -1 "use the style's spacing" sentinel, restored when phone layout ends: not a gap. (The touch points
-    # are spacing tokens times the phone unit since #1375.)
-    "ui/phone_shell.py": 1,
     # The run plate's column gap (14), plate-to-caption gap (6) and legend dot-to-label gap (7, twice), each named
     # with its measured reason beside it: the scale's neighbours crowd the plate or wrap the rail's text. Seen once
     # the guard read numbers held in constants (#1385 review row D3).

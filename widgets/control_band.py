@@ -573,8 +573,9 @@ class ControlBand(QWidget):
 
         For a narrow host that shows the controls as a list to read down —
         phone layout's Controls sheet. The same widgets move; nothing is
-        rebuilt, and they go back to the row in their order, trailing items
-        last, with whatever visibility the page gave them meanwhile. *rebuild*
+        rebuilt, and they go back to the row in their order, an item the page
+        added meanwhile after them and trailing items last, with whatever
+        visibility the page gave them meanwhile. *rebuild*
         (``BandForm``'s) gives the form a control of its own for an item it
         would otherwise move; that item waits in the band, out of sight.
         *host* is a widget of the caller's to lay the form out in — the phone
@@ -618,7 +619,8 @@ class ControlBand(QWidget):
             form.undo()
             scope, actions = self._form_items
             self._form_items = ([], [])
-            for w in scope:
+            late = [_take_widget(self._scope, 0) for _ in range(self._scope.count())]       # built while the form stood
+            for w in [*scope, *(w for w in late if w is not None)]:
                 hidden = w.isHidden()
                 w.setParent(self._scope_host)
                 self._scope.addWidget(w)

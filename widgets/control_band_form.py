@@ -32,6 +32,12 @@ Data tab holds and nothing else:
 
   Every row has a hairline under it (``ControlSheetRow`` in the application
   sheet), as the design's sheet divides its rows.
+  A row whose control carries a heading (:data:`HEADING_PROPERTY`) has it
+  above it, in the style of the *Actions* heading, unless the row shown before
+  it is under the same one: one heading over each run of shown rows, none over
+  a run that is all hidden. A row with no heading of its own that follows a
+  titled one reads as part of it, so a page that titles some of its rows
+  titles every one that can follow them.
 * **Actions** — what is left of the action zone: commands and toggles a page
   keeps in its band. A grid of equal-width buttons, enabled ones first, under
   an *Actions* heading below the rows: the rows are the page's settings, which
@@ -63,7 +69,7 @@ import re
 from PySide6.QtCore import QEvent, QObject, Qt
 from PySide6.QtGui import QFontMetrics, QTextDocument
 from PySide6.QtWidgets import (
-    QAbstractButton, QBoxLayout, QCheckBox, QComboBox, QGridLayout, QHBoxLayout, QLabel,
+    QAbstractButton, QBoxLayout, QCheckBox, QComboBox, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
     QSizePolicy, QStyle, QStyleOptionButton, QStyleOptionToolButton,
     QStylePainter, QToolButton, QVBoxLayout, QWidget,
 )
@@ -82,6 +88,12 @@ ROLE_PROPERTY = "bandRole"
 PANEL_PROPERTY = "bandPanel"
 PANEL_ROOT = "root"
 PANEL_ROW = "row"
+#: Property a builder sets on a scope item to file it under a heading of the form (``render_band``'s
+#: ``group_titles``). The band's own row draws no heading.
+HEADING_PROPERTY = "bandHeading"
+#: Property a band's text field carries while it is moved into the form: its row's width is the form's to give, so
+#: whoever holds it to a least width of its own (``ui.controls.build._FitPlaceholder``) lets that go meanwhile.
+IN_FORM_PROPERTY = "inForm"
 #: Given to ``setMinimumWidth`` by a row that asks for no width. A statement to Qt, not a size: 0 means "not set", and
 #: the layout then uses the least width of the row's text.
 _ASKS_FOR_NONE = 1
@@ -294,6 +306,7 @@ class BandForm:
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(gap)
         self._sections: dict[str, dict] = {}
+        self._headings: dict[QWidget, QLabel] = {}      # by the Data row each stands above
         for name in SECTIONS:
             self._sections[name] = self._section(name)
         # The tabs above the form already say "Data"; a second heading is noise.
@@ -386,6 +399,9 @@ class BandForm:
         if isinstance(face, QAbstractButton) and face.property(PANEL_PROPERTY) == PANEL_ROW:
             presser = _PressThrough(row, face)      # the whole row opens the page
             row.installEventFilter(presser)
+            from widgets.list_row import ring_the_row
+
+            self._undo.append(ring_the_row(row, face))
         if isinstance(label, QLabel):       # the page's own caption, moved
             self._seat_caption(label, row, rl)
         elif label:
@@ -400,6 +416,7 @@ class BandForm:
                 if not isinstance(child, QLabel):
                     self._stretch(child)
         self._let_combos_shrink(item)
+        self._let_fields_shrink(item)
         rl.addWidget(item, 1)
         item.setHidden(hidden)
         sec["body"].addWidget(row)
@@ -589,6 +606,14 @@ class BandForm:
             self._undo.append(lambda c=c, p=pol, n=n: (
                 c.setSizeAdjustPolicy(p), c.setMinimumContentsLength(n)))
 
+    def _let_fields_shrink(self, item: QWidget) -> None:
+        """A text field held as wide as its placeholder held the whole form wider than the inspector; in a row it
+        takes the column and Qt cuts the placeholder short with an ellipsis."""
+        fields = [item] if isinstance(item, QLineEdit) else item.findChildren(QLineEdit)
+        for field in fields:
+            field.setProperty(IN_FORM_PROPERTY, True)
+            self._undo.append(lambda i=field: i.setProperty(IN_FORM_PROPERTY, None))
+
     def _adopt_button(self, w: QWidget) -> None:
         # Fills its cell both ways, so every cell in a row is one size; the
         # grid's rows are at least a touch row tall (``_pack``).
@@ -667,7 +692,9 @@ class BandForm:
             for name, sec in self._sections.items():
                 for row, item in sec["rows"]:
                     row.setVisible(not item.isHidden())
-                if name != "Data":
+                if name == "Data":
+                    self._sync_headings()
+                else:
                     self._pack(name)
                 any_shown = (any(not i.isHidden() for _r, i in sec["rows"])
                              or any(not w.isHidden() for w in sec["buttons"])
@@ -677,6 +704,23 @@ class BandForm:
             self._packing = False
 
     _packing = False
+
+    def _sync_headings(self) -> None:
+        """Stand each heading above the first shown row of its run, and hide it where its rows are."""
+        sec = self._sections["Data"]
+        above = ""                  # the heading the last shown row is under
+        for row, item in sec["rows"]:
+            title = item.property(HEADING_PROPERTY) or ""
+            starts = False
+            if not item.isHidden():
+                starts, above = bool(title) and title != above, title
+            head = self._headings.get(row)
+            if head is None and starts:
+                head = self._headings[row] = QLabel(title.upper(), sec["box"])
+                head.setObjectName("ControlSheetSectionTitle")
+                sec["body"].insertWidget(sec["body"].indexOf(row), head)
+            if head is not None:
+                head.setVisible(starts)
 
     def rows(self, section: str) -> list[tuple[QWidget, QWidget]]:
         """``(row, item)`` for every Data row — for tests and the shell."""

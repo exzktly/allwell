@@ -8996,7 +8996,11 @@ The band holds the view tabs, the controls of the open view and, at its end, **C
 view is open. Every group statistic takes the **well** as the unit: a group's value is taken across its wells, never
 across a pool of its cells, so a well of 20 cells counts as much as one of 2. Lengths are shown in micrometres when the
 acquisition record gives one pixel size that is the same at every timepoint, otherwise in pixels; durations are shown in
-hours when the frame interval is known, otherwise in frames, and a box that sets a length of time is in the same unit. The
+hours when the frame interval is known, otherwise in frames, and a box that sets a length of time is in the same unit. In
+the inspector's **Data** tab (on a phone, the Controls sheet) the open view's controls are under headings, in this order: **Measure**
+(Channel, Property, Color by), **Axis** (Time axis), **Which tracks** (Tracks, Shortest track, Shortest cycle counted,
+Start, Fate, Search), **Displacement** (Shortest for displacement, Displacement up to) and, on a phone with a
+whole-volume run while a track is followed, **Track film** (Show). A view shows only the headings it has controls for; the row above the plot has none. The
 interval is taken from the acquisition record's clock, else from the hours in the timepoint labels, and only as a last
 resort from the value typed in **Frame interval (min)** on the Analyze form (the record keeps that value, or none).
 
@@ -9039,8 +9043,10 @@ page says that instead of drawing.
   and, when fewer than half were seen whole, that the estimate is biased short because the end of the movie cut the rest
   off. **Shortest cycle counted** leaves out a cycle shorter than it, most often one division linked as two.
 - **Motility** — **Speed**, **Straightness** (net distance over path length) and **Displacement** against lag, with a panel of
-  **Paths**, each drawn from its own start. **Shortest track**, **Shortest track for displacement** (both counted in frames seen, as above) and **Longest lag** set
-  what is counted; displacement is never drawn beyond half the movie, and the caption says when that cut it short. The caption
+  **Paths**, each drawn from its own start. **Shortest track**, **Shortest for displacement** (the displacement panel's own
+  shortest track, both counted in frames seen, as above) and **Displacement up to** set what is counted. *Lag* is the time
+  difference between the two positions of one track that a displacement is measured over, and **Displacement up to** is the
+  longest one drawn. Displacement is never drawn beyond half the movie, and the caption says when that cut it short. The caption
   says whether positions are drift-corrected.
 
   On a whole-volume run the Tracking page measures in three dimensions where the run recorded the Z step and the pixel size:

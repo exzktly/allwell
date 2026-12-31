@@ -250,6 +250,15 @@ class Worker:
         finally:
             ctx.persistence.flush_all()
 
+    def kept_copies(self) -> list[str]:
+        """What has been said since the last answer about files copied aside before a save wrote over them."""
+        if self._app is None:
+            return []
+        said = self._app._ctx.state.dataset.kept_said
+        taken = list(said)
+        said.clear()
+        return taken
+
     def open_dataset(self, params) -> dict:
         """Open ``params.path`` in place of whatever is open, and describe it."""
         # Whatever happens from here, the previous dataset is not the answer to a later question.
@@ -677,6 +686,8 @@ def answer(worker: Worker, methods: dict[str, Callable | str], line: str) -> str
         method, how = request.method, methods[request.method]
         preferences.refuse_a_change(method)
         result = how(worker, request.params) if callable(how) else worker.ask(how, request.params)
+        if kept := worker.kept_copies():
+            result = {**result, "kept_copies": kept}
         if "png" in result:
             from agent import pictures
 

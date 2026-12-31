@@ -293,7 +293,7 @@ def set_section(ctx, key: str, value: Any) -> bool:
     path = path_for(ctx.state)
     # A section that was not all read is replaced only once the file holding it has been kept.
     if (path is not None and not getattr(ds, "persistence_doc_foreign", False)
-            and not keep_copy.may_replace_sections(ctx, path, doc)):
+            and not keep_copy.may_replace_sections(ctx, path, doc, key)):
         return False
     written = write(ctx.state, doc)
     _say_what_became_of_the_unreadable_file(ctx)
@@ -310,7 +310,7 @@ def set_section(ctx, key: str, value: Any) -> bool:
 def _say_what_became_of_the_unreadable_file(ctx) -> None:
     """After a write of a document that could not be read when it was opened: where the file went, or why it stayed."""
     ds = ctx.state.dataset
-    kept_as, not_kept = getattr(ds, "persistence_doc_kept_as", ""), getattr(ds, "persistence_doc_not_kept", False)
+    kept_as, not_kept = ds.persistence_doc_kept_as, ds.persistence_doc_not_kept
     ds.persistence_doc_kept_as, ds.persistence_doc_not_kept = "", False
     if kept_as:
         keep_copy.say_kept(ctx, PERSISTENCE_FILENAME, keep_copy.UNREAD, kept_as)

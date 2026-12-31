@@ -19,6 +19,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from review.persistence import keep_copy
 from review.persistence._io import update_json_atomic, writes_allowed
 
 #: A key the file does not have, which is not the same as one holding ``null``.
@@ -54,6 +55,7 @@ def replace_blocks(ctx, path: Path, new: dict[str, Any], read: dict[str, Any], *
     # A save still pending, or one the background writer has not done yet, may be aimed at this very file, and has to meet
     # the suspension.
     ctx.persistence.flush_all()
+    keep_copy.before_replacing(ctx, path, new, ABSENT)
     with writes_allowed(path):
         written = update_json_atomic(path, mutate, create_missing=create_missing)
     if changed:

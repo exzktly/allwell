@@ -9142,16 +9142,24 @@ from `on_tab_change`); a page nobody opened keeps its saved block. *Reset view* 
 **A curation file that was not all read is copied before it is saved over** (`persistence/keep_copy.py`). The load
 notes it: `_read_layer` when a curation loader raises or answers anything but `True`, `_doc.unread_sections` for a
 section of the wrong type, the load for a saved view that did not all come back, and the failure handler
-(`note_unread_by_a_failed_load`) for every curation layer a load that stopped had not read. `cell_overrides.json` and
+(`note_unread_by_a_failed_load`) for every file and every section of `_doc.SECTION_TYPES` and curation layer whose
+loader had not run. `PersistenceRegistry.load` records the loaders that ran (`DatasetState.layers_read`), so one run
+later, as a page's is when it is first shown, settles its section. Saved Plots are read from the file each time they are
+used and are not noted this way. `_clear_the_last_dataset` empties the ratios, heat-map layouts, Batch Export groups and
+the Multivariate and Nanowells settings, and the failure handler puts an unread heat map's settings at their defaults,
+so no save writes the last dataset's into this one. `cell_overrides.json` and
 `cell_sets.json` are noted by file (`DatasetState.damaged_files`), and their savers ask `may_replace` first.
 `persistence.json` is noted by section with the value it held (`damaged_sections`): `_doc.set_section` asks
 `may_replace_sections`, which needs a copy only when the write would change a noted section, and one copy settles
-them all. A copy is `<name>.unreadable-<n>.json`, the names an unreadable `persistence.json` is moved to; it is never
-written over, and a copy already holding the same bytes is used again. With no copy, nothing is written, through
-`registry.say_not_saved`. A message is put on the status line again after the handler that made the edit returns,
+them all. While a section is noted the file is compared with what was noted: one repaired on disk since is carried into
+the write as repaired. A copy is `<name>.unreadable-<n>.json`, the names an unreadable `persistence.json` is moved to; it
+is never written over, and a copy already holding the same bytes is used again. An `fsync` that fails for any reason but
+the filesystem lacking it is a copy not made. With no copy, nothing is written, through `registry.say_not_saved`. The
+agent's writer, `checked_update.replace_blocks`, asks `before_replacing` first; what was kept is in the worker's answer
+as `kept_copies` (`DatasetState.kept_said`). A message is put on the status line again after the handler that made the edit returns,
 is left for a running gating pass to post (`CellGatingState.load_notice`), and one raised while a dataset is being
-left or loaded waits in `DatasetState.kept_notices` for the load's last line. Every check is made against what the
-load noted: no save reads the file it is about to write unless it is one of these.
+left or loaded waits in `DatasetState.kept_notices` for the load's last line. A save reads the file it is about to
+write only while something in it is noted.
 
 
 Every "save state into the dataset folder" path lives under

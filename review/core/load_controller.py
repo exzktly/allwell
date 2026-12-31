@@ -38,6 +38,7 @@ from review.domain.dataset_name import dataset_display_name
 from review.domain.gating_state import CUTOFF_BANKS
 from review.domain.viewer_state import mistyped_blocks, pipeline_info_is_unreadable
 from review.persistence import _doc, failed_load, keep_copy
+from review.persistence.reset_scopes import restore_slice_defaults
 from review.persistence.cell_gating import unusable_entries
 from review.persistence.view_state import default_replicate_unit, say_gaps
 
@@ -747,6 +748,8 @@ def _load_directory_held(ctx, d: Path, label=None) -> None:
             if not app._app_state.dataset.view_restored:
                 default_replicate_unit(ctx)
             refresh_inclusion_controls(ctx)
+        with swallow("reset the heat map settings that were not read"):
+            _reset_unread_heat_map(ctx)
         with swallow("keep the saved view of the dataset that did not finish loading"):
             failed_load.hold(ctx)
         with swallow("note what the load had not read"):
@@ -756,6 +759,8 @@ def _load_directory_held(ctx, d: Path, label=None) -> None:
 
 def _clear_the_last_dataset(ctx, app) -> None:
     """Drop what the screen and the state hold of the dataset being left, before the new one's is read."""
+    # First: a load that stops before the new dataset's settings are read must not save the last one's into it.
+    _clear_saved_settings(ctx)
     # Let this dataset speak for itself about a missing ``area_px``. The
     # warning is deduplicated per entry point so it is one line rather than one
     # per redraw, and a set never cleared makes the *second* dataset a session
@@ -827,6 +832,38 @@ def _clear_the_last_dataset(ctx, app) -> None:
             smfish_cancel.set()
         except Exception:
             swallowed()  # was: pass (silent except)
+
+
+def _clear_saved_settings(ctx) -> None:
+    """The last dataset's ratios, heat-map layouts, Batch Export groups and page settings."""
+    ctx.state.channel.set_ratio_metrics([])
+    ctx.runtime.heatmap.layouts = []
+    heatmap = ctx.state.feature_slice("heatmap")
+    if heatmap is not None:
+        heatmap.persisted_settings = None
+        heatmap.restored_layout = None
+    ctx.runtime.batch_export.export_groups_doc = {}
+    for panel in ((ctx.runtime.batch_export.inline_state or {}).get("panels") or {}).values():
+        with swallow("drop the last dataset's Batch Export groups"):
+            panel._reload_persisted_groups()
+    multivariate = ctx.state.feature_slice("multivariate")
+    if multivariate is not None:
+        restore_slice_defaults(multivariate, "multivariate")
+    nanowell = ctx.state.feature_slice("nanowell")
+    if nanowell is not None:
+        nanowell.apply_config({})
+
+
+def _reset_unread_heat_map(ctx) -> None:
+    """After a load that stopped before the heat-map settings were read: its defaults, not the last dataset's.
+
+    A load that finishes leaves them, so a dataset that saved none keeps the ones on screen."""
+    from review.persistence.heatmap_layouts import sync_widgets_to_slice
+
+    heatmap = ctx.state.feature_slice("heatmap")
+    if heatmap is not None and "heatmap_layouts" not in ctx.state.dataset.layers_read:
+        restore_slice_defaults(heatmap, "heatmap")
+        sync_widgets_to_slice(ctx)
 
 
 def _save_the_outgoing_dataset(ctx, app, incoming: Path) -> str:
@@ -903,7 +940,6 @@ def _read_layer(ctx, persistence, domain: str, name: str, unread: list[_Gap]) ->
     except Exception:
         keep_copy.note_layer(ctx.state, domain)
         raise
-    ctx.state.dataset.layers_read.add(domain)
     if said is not None and said is not True:
         # Before anything can save over it: what was not read is kept beside the new file then.
         keep_copy.note_layer(ctx.state, domain)

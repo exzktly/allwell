@@ -141,6 +141,8 @@ class DatasetState:
     layers_read: set = field(default_factory=set)
     #: What a load has still to say about those files, after its own lines.
     kept_notices: list = field(default_factory=list)
+    #: Every "kept as" line said, until a caller with no status line takes them (``allwell_agent.answer``).
+    kept_said: list = field(default_factory=list)
     #: Set by a write of an unreadable ``persistence.json``: the name it was moved to, or that it could not be.
     persistence_doc_kept_as: str = ""
     persistence_doc_not_kept: bool = False
@@ -219,6 +221,7 @@ class DatasetState:
         self.damaged_sections.clear()
         self.layers_read.clear()
         self.kept_notices.clear()
+        self.kept_said.clear()
         self.persistence_doc_kept_as = ""
         self.persistence_doc_not_kept = False
         self.acquisition_record, self.acquisition_record_why = read_acquisition_record(data_dir)

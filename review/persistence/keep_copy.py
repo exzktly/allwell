@@ -12,6 +12,7 @@ value it held: a write that carries a section on as it was replaces nothing and 
 from __future__ import annotations
 
 import copy
+import errno
 import logging
 import os
 from collections.abc import Iterator
@@ -33,6 +34,11 @@ CURATION_SECTIONS = {"field_exclusions": "field exclusions", "triage_decisions":
 #: Why a file is noted: the load read it and could not use all of it, or the load stopped before reading it.
 UNREAD = "could not be read in full when {dataset} was opened"
 NOT_LOADED = "was not read, because {dataset} did not finish loading"
+
+#: What ``fsync`` answers on a filesystem that has no such call. Anything else means the bytes may not be on disk.
+_NO_FSYNC = {errno.EINVAL, errno.ENOTSUP, errno.EOPNOTSUPP, errno.ENOSYS}
+#: A section read from the file each time it is used, so a load that stopped has not left it unread.
+_READ_WHEN_USED = "saved_plots"
 
 
 class Noted(NamedTuple):
@@ -64,8 +70,12 @@ def keep_copy(p: Path) -> Path:
             with fh:
                 fh.write(data)
                 fh.flush()
-                with swallow("fsync unsupported on this filesystem", level=logging.DEBUG):
+                try:
                     os.fsync(fh.fileno())
+                except OSError as exc:
+                    if exc.errno not in _NO_FSYNC:
+                        raise
+                    _logger.debug("fsync unsupported for %s: %s", alt, exc)
         except OSError:
             # A copy cut short must not pass for one.
             with swallow(f"removing the part-written {alt}"):
@@ -92,16 +102,31 @@ def note_section(state, key: str, name: str, why: str = UNREAD) -> None:
         state.dataset.damaged_sections.setdefault(key, Noted(why, name, copy.deepcopy(value)))
 
 
+def note_read(state, domain: str) -> None:
+    """Note that *domain*'s loader has run: what is saved for it is on screen, however late after a failed load."""
+    state.dataset.layers_read.add(domain)
+    noted = state.dataset.damaged_sections.get(domain)
+    if noted is not None and noted.why == NOT_LOADED:
+        del state.dataset.damaged_sections[domain]
+
+
 def note_unread_by_a_failed_load(state) -> None:
-    """Note every curation layer a load that stopped had not read: what it holds is not on screen either."""
-    for domain in [*OWN_FILES, *CURATION_SECTIONS]:
+    """Note everything a load that stopped had not read: it is not on screen, so a save would write over it."""
+    from review.persistence import _doc
+
+    _doc.unread_sections(state)             # notes the sections of the wrong type, read or not
+    names = {key: name for key, (_type, name) in _doc.SECTION_TYPES.items() if key != _READ_WHEN_USED}
+    for domain in OWN_FILES:
         if domain not in state.dataset.layers_read:
             note_layer(state, domain, NOT_LOADED)
+    for key, name in {**names, **CURATION_SECTIONS}.items():
+        if key not in state.dataset.layers_read:
+            note_section(state, key, name, NOT_LOADED)
 
 
 def may_replace(ctx, path: Path) -> bool:
     """Whether *path*, a file of its own, may be written: it was read, or a copy of it has been kept just now."""
-    noted = getattr(ctx.state.dataset, "damaged_files", {}).get(path.name)
+    noted = ctx.state.dataset.damaged_files.get(path.name)
     if noted is None or is_suspended(path):
         return True
     if not path.exists():
@@ -117,25 +142,88 @@ def may_replace(ctx, path: Path) -> bool:
     return True
 
 
-def may_replace_sections(ctx, path: Path, doc: dict) -> bool:
-    """:func:`may_replace` for ``persistence.json`` about to be written as *doc*. One copy of the file holds every
-    section that was not read, so it settles them all."""
-    damaged = getattr(ctx.state.dataset, "damaged_sections", {})
-    changed = [noted for key, noted in damaged.items() if doc.get(key) != noted.held]
-    if not changed or is_suspended(path):
+def may_replace_sections(ctx, path: Path, doc: dict, saving: str) -> bool:
+    """:func:`may_replace` for ``persistence.json`` about to be written as *doc*, for the save of section *saving*. One
+    copy of the file holds every section that was not read, so it settles them all.
+
+    A noted section is compared with the file as it stands: one repaired there since is carried on as repaired, and a
+    change to it keeps a copy of the repaired file.
+    """
+    damaged = ctx.state.dataset.damaged_sections
+    if not damaged or is_suspended(path):
         return True
     if not path.exists():
         damaged.clear()
         return True
-    what = f"{path.name} ({', '.join(noted.name for noted in changed)})"
+    on_disk = _on_disk(path)
+    changed = {}
+    for key, noted in damaged.items():
+        if doc.get(key) != noted.held:
+            changed[key] = noted
+        elif on_disk is not None and on_disk.get(key) != noted.held:
+            _carry(doc, key, on_disk.get(key))
+            damaged[key] = noted._replace(held=copy.deepcopy(on_disk.get(key)))
+    if on_disk is None:
+        changed = dict(damaged)             # the file has stopped parsing: whatever is written replaces all of it
+    if not changed:
+        return True
+    names = [noted.name for noted in changed.values()]
     try:
         alt = keep_copy(path)
     except OSError as exc:
-        say_refused(ctx, what, changed[0].why, str(exc))
+        from review.persistence import _doc
+
+        if saving not in changed and saving in _doc.SECTION_TYPES:
+            names.append(_doc.SECTION_TYPES[saving][1])         # what this save was for is not saved either
+        say_refused(ctx, f"{path.name} ({', '.join(names)})", next(iter(changed.values())).why, str(exc),
+                    edited=saving != "view_state" or set(changed) != {"view_state"})
         return False
     damaged.clear()
-    say_kept(ctx, what, changed[0].why, alt.name)
+    say_kept(ctx, f"{path.name} ({', '.join(names)})", next(iter(changed.values())).why, alt.name)
     return True
+
+
+def before_replacing(ctx, path: Path, new: dict, absent: object) -> None:
+    """For a writer that changes named blocks of a file as it stands (``checked_update``): keep the copy the file is owed
+    before *new* replaces a section, or the whole file, that was not read. Raises ``OSError`` when none can be made."""
+    ds = ctx.state.dataset
+    if path.name in OWN_FILES.values():
+        noted = ds.damaged_files.get(path.name)
+        settled = [noted] if noted is not None else []
+        what = path.name
+    else:
+        from review.persistence import _doc
+
+        if path.name != _doc.PERSISTENCE_FILENAME:
+            return
+        settled = [noted for key, noted in ds.damaged_sections.items()
+                   if key in new and (new[key] is absent or new[key] != noted.held)]
+        what = f"{path.name} ({', '.join(noted.name for noted in settled)})"
+    if not settled or not path.exists():
+        return
+    try:
+        alt = keep_copy(path)
+    except OSError as exc:
+        raise OSError(f"{what} {settled[0].why.format(dataset='this dataset')}, and no copy of it could be made: {exc}") from exc
+    if path.name in OWN_FILES.values():
+        del ds.damaged_files[path.name]
+    else:
+        ds.damaged_sections.clear()
+    say_kept(ctx, what, settled[0].why, alt.name)
+
+
+def _on_disk(path: Path) -> dict | None:
+    """``persistence.json`` as it stands, ``None`` when it cannot be read."""
+    from review.persistence import _doc
+
+    return _doc._parsed(path)
+
+
+def _carry(doc: dict, key: str, value: object) -> None:
+    if value is None:
+        doc.pop(key, None)
+    else:
+        doc[key] = copy.deepcopy(value)
 
 
 def _dataset_words(ds) -> str:
@@ -145,19 +233,26 @@ def _dataset_words(ds) -> str:
 
 def say_kept(ctx, what: str, why: str, kept_as: str) -> None:
     msg = f"{what} {why.format(dataset=_dataset_words(ctx.state.dataset))}. It was kept as {kept_as} before saving over it."
+    ctx.state.dataset.kept_said.append(msg)
     _logger.warning("%s", msg)
     _show(ctx, msg)
 
 
-def say_refused(ctx, what: str, why: str, error: str) -> None:
-    """The refused-save warning, for a file left as it is because no copy of it could be made."""
+def say_refused(ctx, what: str, why: str, error: str, edited: bool = True) -> None:
+    """The refused-save warning, for a file left as it is because no copy of it could be made. *edited* is false when
+    all that was to be saved is the view, which a load left unread."""
     from review.persistence.registry import say_not_saved
 
     ds = ctx.state.dataset
     dataset = _dataset_words(ds)
     detail = f"it {why.format(dataset=dataset)}, and no copy of it could be made: {error}"
-    then = (f"The file is left as it is, and the changes made to it in {dataset} were not saved." if ds.persistence_doc_leaving
-            else "The file is left as it is. The edit is lost when you open a dataset or quit.")
+    if not ds.persistence_doc_leaving:
+        then = "The file is left as it is. A later save tries again; the edit is lost if none succeeds before you open a " \
+               "dataset or quit."
+    elif edited:
+        then = f"The file is left as it is, and the changes made to it in {dataset} were not saved."
+    else:
+        then = f"The file is left as it is, and the saved view of {dataset} was not updated."
     _logger.warning("Not writing over %s: %s", what, detail)
     if ds.persistence_doc_leaving or ds.opening is not None:
         ds.kept_notices.append(f"WARNING — {what} could not be saved to disk ({detail}). {then} See the log.")

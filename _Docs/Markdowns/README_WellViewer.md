@@ -3756,9 +3756,14 @@ file, in the same folder, as `cell_overrides.unreadable-1.json`, `cell_sets.unre
 `persistence.unreadable-1.json` (then `-2`, and so on for later damage), and the status line says so, for example
 *cell_overrides.json could not be read in full when this dataset was opened. It was kept as
 cell_overrides.unreadable-1.json before saving over it.* All-Well never writes to a kept copy or deletes one. If no
-copy can be made, for example on a full disk, nothing is saved over the file and a warning says why; the change is
-lost when you open a dataset or quit. The same copy is kept when you edit one of these after a dataset *Could not
-finish loading*, for the files it had not read.
+copy can be made, for example on a full disk, nothing is saved over the file and a warning says why. A later save
+tries again; the change is lost if none succeeds before you open a dataset or quit.
+
+After a dataset *Could not finish loading*, the same copy is kept before you save over anything it had not read, which
+can also be your ratios, saved selections, line order, heat map layouts, Batch Export groups, Nanowells or Multivariate
+settings or saved view. Those start empty or at their defaults; nothing is taken over from the dataset you had open
+before. If you correct a damaged part of `persistence.json` while its dataset is open, Review leaves your correction in
+place; open the dataset again to see it. An AI agent's save keeps the same copy, and its answer names it.
 
 To repair a file, quit All-Well first, correct the copy in a text editor, rename it to the file's own name in place
 of the new one, and open the dataset again. A `persistence.json` that cannot be read at all is moved to the copy's

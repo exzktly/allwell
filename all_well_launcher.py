@@ -282,7 +282,7 @@ def _dispatch() -> None:
         # way to check a dataset analysed before the check existed, or one a
         # Datasets tool rewrote; in a frozen bundle there is no interpreter to
         # run ``python -m``, so the view names this sentinel instead
-        # (``nanowell_identity.audit_argv``). The rest of argv is the audit's
+        # (``nanowell_identity.FROZEN_SENTINEL``). The rest of argv is the audit's
         # own (output folder, --well, --numbers); it prints to the terminal
         # it was started from and exits with the audit's status.
         from util.frozen_io import ensure_std_streams

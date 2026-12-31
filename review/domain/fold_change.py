@@ -1752,6 +1752,12 @@ def build_cell_scaling(
       * t0_mean — each well's own baseline from :func:`member_baseline_value`
         (honouring ``baseline_tp``), resolved once per well.
 
+    With both axes on, the two denominators are the bars' stacked ones, so
+    that a cell ``x`` reads ``(x ∘ C(t)) ∘ (X(b) ∘ C(b))`` under *Control
+    first* and ``(x ∘ X(b)) ∘ (C(t) ∘ C(b))`` under *Baseline first*: the
+    control's value at the member's baseline timepoint ``b`` goes into
+    ``t0_mean`` in the first case and into ``control_mean`` in the second.
+
     *control_by_member* maps a member key to its own control reference. Without
     it every member shares ``fc_state.control``, which is what a single global
     control means. **With** per-sample controls it is not optional: the bars
@@ -1763,18 +1769,6 @@ def build_cell_scaling(
     fc_vs_ctrl = _fc_req.vs_control_on
     fc_ctrl_lbl = _fc_req.control
     fc_vs_t0 = _fc_req.vs_t0_on
-
-    # t0 baseline is per-well and tp-independent — resolve once up front.
-    t0_by_well: dict[str, float | None] = {}
-    t0_tp_by_well: dict[str, float] = {}
-    if fc_vs_t0:
-        for w in wells:
-            t0_by_well[w] = member_baseline_value(
-                ctx, w, baseline_tp=baseline_tp,
-                threshold=threshold, val_col=val_col, use_sem=use_sem,
-                per_fov_spread=per_fov_spread, fluor_gates=fluor_gates,
-                op=op_t0, resolved=t0_tp_by_well,
-            )
 
     control_cache: dict = {}
 
@@ -1796,6 +1790,29 @@ def build_cell_scaling(
             )
         return control_cache[key]
 
+    # t0 baseline is per-well and tp-independent — resolve once up front.
+    # With both axes on, as the bars resolve it: the raw value is never refused
+    # here (what divides is its stacked form), and under *Control first* only a
+    # timepoint the control can normalise is a candidate.
+    both = fc_vs_ctrl and fc_vs_t0
+    t0_by_well: dict[str, float | None] = {}
+    t0_tp_by_well: dict[str, float] = {}
+    if fc_vs_t0:
+        for w in wells:
+            control_series = None
+            ref = _control_ref(w)
+            if both and order != "t0_first" and ref is not None:
+                control_series = {t: (m,) for t, m in member_mean_series(
+                    ctx, ref, threshold=threshold, val_col=val_col, use_sem=use_sem,
+                    per_fov_spread=per_fov_spread, fluor_gates=fluor_gates).items()}
+            t0_by_well[w] = member_baseline_value(
+                ctx, w, baseline_tp=baseline_tp,
+                threshold=threshold, val_col=val_col, use_sem=use_sem,
+                per_fov_spread=per_fov_spread, fluor_gates=fluor_gates,
+                op="subtract" if both else op_t0, resolved=t0_tp_by_well,
+                control_series=control_series, op_ctrl=op_ctrl,
+            )
+
     def scale_for(well: str, tp: float) -> CellScaleSpec:
         missing = False
         cm: float | None = None
@@ -1804,16 +1821,17 @@ def build_cell_scaling(
             # the same answer its bar gets. Falling through to "no control
             # requested" would draw the raw distribution on a fold-change axis.
             cm = _control_at(well, float(tp))
-            if cm is None:
-                missing = True
-            elif op_ctrl == "ratio" and (not math.isfinite(cm) or cm == 0):
-                missing = True
-        t0: float | None = None
-        if fc_vs_t0:
-            t0 = t0_by_well.get(well)
-            if t0 is None:
-                missing = True
-            elif op_t0 == "ratio" and (not math.isfinite(t0) or t0 == 0):
+        t0: float | None = t0_by_well.get(well) if fc_vs_t0 else None
+        if both and cm is not None and t0 is not None:
+            at_baseline = _control_at(well, t0_tp_by_well[well])
+            if order == "t0_first":
+                cm = (float("nan") if at_baseline is None
+                      else _apply_axis(cm, 0.0, at_baseline, 0.0, op_t0)[0])
+            elif at_baseline is not None:
+                t0 = _apply_axis(t0, 0.0, at_baseline, 0.0, op_ctrl)[0]
+        for on, divisor, op in ((fc_vs_ctrl, cm, op_ctrl), (fc_vs_t0, t0, op_t0)):
+            if on and (divisor is None or not math.isfinite(divisor)
+                       or (op == "ratio" and divisor == 0)):
                 missing = True
         return CellScaleSpec(
             control_mean=cm if fc_vs_ctrl else None,
@@ -1836,6 +1854,8 @@ def member_baseline_value(
     fluor_gates,
     op: str = "ratio",
     resolved: dict[str, float] | None = None,
+    control_series: dict | None = None,
+    op_ctrl: str = "ratio",
 ) -> float | None:
     """Member baseline honouring *baseline_tp* (audit S1).
 
@@ -1864,7 +1884,8 @@ def member_baseline_value(
     # under *op* (zero, for a ratio) makes the member undefined — ``NaN``, which
     # ``scale_for`` reads as missing — rather than taken against an earlier
     # timepoint under a "vs t0" axis whose bar reads undefined.
-    pt = _baseline_point([(float(t), m) for t, m in series.items()], baseline_tp, lambda q: q[1])
+    points = where_control_divides([(float(t), m) for t, m in series.items()], control_series, op_ctrl)
+    pt = _baseline_point(points, baseline_tp, lambda q: q[1])
     if pt is None:
         return None
     if resolved is not None:

@@ -398,11 +398,11 @@ def test_build_cell_scaling_t0_only(mock_app):
 
 
 def test_build_cell_scaling_both(mock_app):
-    # control_mean (100) then t0_mean (100), both ratio: 10000 / 100 / 100 = 1.0.
+    # The bars' formula, both ratio: (10000 / C(1)=100) / (B01(0)=100 / C(0)=100) = 100.
     resolver = build_cell_scaling(
         mock_app._ctx, ["B01"], fc_state=(True, "CTRL", True), **_kw(),
     )
-    assert math.isclose(_apply_one(resolver, "B01", 1.0, 10000.0), 1.0)
+    assert math.isclose(_apply_one(resolver, "B01", 1.0, 10000.0), 100.0)
 
 
 def test_build_cell_scaling_control_missing_is_blank(mock_app):

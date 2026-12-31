@@ -149,3 +149,112 @@ def test_a_control_that_names_nothing_loaded_blanks_all_three(shell):
     for bars in (_tab(ctx), _batch(ctx, group)):
         bar = bars["A02", 48.0]
         assert all(math.isnan(v) for v in _three(bar)) and bar.baseline_ts == (None, None, None)
+
+
+# ── 2. The cells of a violin, beeswarm or histogram, with both axes on ──────────────────────────
+
+
+def _moving_control(well, t, fov, cell):
+    """Every well differs at every timepoint, the control by a factor of its own; all cells ON but one of B01's."""
+    if well == "B01" and cell == 1:
+        return 7
+    return {"A01": 40 + t // 4, "A02": 55 + t, "B01": 70 + t // 2, "B02": 90 + t // 3}[well] + 3 * cell + fov
+
+
+def _cells_mean(ctx, plate, well: str, t: int, *, scale_for) -> float | None:
+    spec = scale_for(well, float(t))
+    if spec.missing:
+        return None
+    on = np.array([v for v in _values(plate, well, t) if v > CUT])
+    return float(np.mean(fc.apply_cell_scale(on, spec)))
+
+
+def _cell_scale(ctx, *wells):
+    from review.core.channel_state_controller import get_all_fluor_gates
+
+    plot, state = ctx.state.plot, fc.fold_change_state(ctx)
+    control = state.control
+    return fc.build_cell_scaling(
+        ctx, list(wells), fc_state=state, threshold=ctx.state.cell_gating.thresh_frac_on["gfp"], val_col="gfp_mean_intensity", use_sem=True,
+        per_fov_spread=plot.use_fov_replicates, fluor_gates=get_all_fluor_gates(ctx),
+        op_ctrl=plot.fc_op_ctrl, op_t0=plot.fc_op_t0, order=plot.fc_order,
+        baseline_tp=fc.parse_baseline_tp(ctx), control_by_member={w: control for w in wells})
+
+
+def _mean_on(plate, well, t) -> float:
+    return float(np.mean([v for v in _values(plate, well, t) if v > CUT]))
+
+
+@pytest.mark.parametrize("order", ["ctrl_first", "t0_first"])
+@pytest.mark.parametrize("op_t0", ["ratio", "subtract"])
+@pytest.mark.parametrize("op_ctrl", ["ratio", "subtract"])
+def test_with_both_axes_the_cells_mean_is_the_wells_bar(shell, order, op_ctrl, op_t0):
+    ctx, plate, _group = shell(_moving_control, wells=("A01", "A02", "B01"), fc_vs_t0_on=True, fc_baseline_tp="24",
+                               fc_op_ctrl=op_ctrl, fc_op_t0=op_t0, fc_order=order)
+    scale_for = _cell_scale(ctx, "A02", "B01")
+    bars = _tab(ctx)
+    for well in ("A02", "B01"):
+        x, xb = _mean_on(plate, well, 48), _mean_on(plate, well, 24)
+        c, cb = _mean_on(plate, "A01", 48), _mean_on(plate, "A01", 24)
+
+        def step(a, b, op):
+            return a / b if op == "ratio" else a - b
+
+        if order == "ctrl_first":
+            want = step(step(x, c, op_ctrl), step(xb, cb, op_ctrl), op_t0)
+        else:
+            want = step(step(x, xb, op_t0), step(c, cb, op_t0), op_ctrl)
+        got = _cells_mean(ctx, plate, well, 48, scale_for=scale_for)
+        assert c != cb and x != xb
+        assert got == pytest.approx(want), well
+        assert got == pytest.approx(bars[well, 48.0].mean), well
+
+
+def test_a_raw_zero_baseline_is_usable_once_the_control_is_subtracted_from_it(shell):
+    def rule(well, t, fov, cell):
+        if well == "A02" and t == 24:
+            return 0
+        return _moving_control(well, t, fov, cell)
+
+    ctx, plate, _group = shell(rule, fc_vs_t0_on=True, fc_baseline_tp="24", fc_op_ctrl="subtract")
+    ctx.state.cell_gating.thresh_frac_on["gfp"] = -1.0
+    bar = collect_bar_items(ctx, TPS)[1]
+    got = {(i.key, i.tp): i.mean for i in bar}["A02", 48.0]
+    spec = _cell_scale(ctx, "A02")("A02", 48.0)
+    assert not spec.missing
+    assert spec.t0_mean == pytest.approx(-np.mean(_values(plate, "A01", 24)))
+    assert np.mean(fc.apply_cell_scale(np.array(_values(plate, "A02", 48)), spec)) == pytest.approx(got)
+
+
+@pytest.mark.parametrize("order", ["ctrl_first", "t0_first"])
+def test_a_control_with_no_value_at_the_baseline_leaves_the_cells_as_it_leaves_the_bar(shell, order):
+    """Control first takes the baseline at a timepoint the control has; Baseline first cannot, and draws nothing."""
+    def rule(well, t, fov, cell):
+        return 10 if well == "A01" and t == 24 else _moving_control(well, t, fov, cell)
+
+    ctx, plate, _group = shell(rule, fc_vs_t0_on=True, fc_baseline_tp="24", fc_op_t0="subtract", fc_order=order)
+    spec = _cell_scale(ctx, "A02")("A02", 48.0)
+    bar = _tab(ctx)["A02", 48.0]
+    if order == "t0_first":
+        assert spec.missing and math.isnan(bar.mean)
+        return
+    assert not spec.missing and spec.baseline_t == 0.0 == bar.baseline_ts[0]
+    assert _cells_mean(ctx, plate, "A02", 48, scale_for=_cell_scale(ctx, "A02")) == pytest.approx(bar.mean)
+
+
+@pytest.mark.parametrize("order", ["ctrl_first", "t0_first"])
+def test_a_stacked_divisor_of_zero_blanks_the_cells(shell, order):
+    """The control moves exactly as A02 does, or not at all: the divisor of the second step is zero."""
+    def rule(well, t, fov, cell):
+        if order == "t0_first" and well == "A01":
+            return 40 + 3 * cell + fov                      # C(t) - C(b) == 0, the divisor under a ratio
+        if order == "ctrl_first" and t == 24 and well in ("A01", "A02"):
+            return 50 + 3 * cell + fov                      # X(b) - C(b) == 0
+        return _moving_control(well, t, fov, cell)
+
+    ctx, _plate_dir, _group = shell(
+        rule, fc_vs_t0_on=True, fc_baseline_tp="24", fc_order=order,
+        fc_op_ctrl="ratio" if order == "t0_first" else "subtract",
+        fc_op_t0="subtract" if order == "t0_first" else "ratio")
+    assert _cell_scale(ctx, "A02")("A02", 48.0).missing
+    assert math.isnan(_tab(ctx)["A02", 48.0].mean)

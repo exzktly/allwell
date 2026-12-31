@@ -5995,9 +5995,14 @@ control's / baseline's value for that same quantity (in FOV-spread mode
 the N panel uses per-FOV mean counts).
 
 The Bar Plots tab applies normalization in all three view modes — bar,
-violin, and beeswarm. In violin and beeswarm, each well's per-cell
-values are divided by the resolved denominator before plotting, so the
-distribution lives on the fold-change axis.
+violin, beeswarm and histogram. In the last three, each cell's value is
+divided by (or has subtracted from it) the same denominators as its column's
+bar, with both axes on too, so the distribution lives on the fold-change axis:
+the mean of a well's drawn cells is its bar. It is not where a column or a
+denominator pools several things. A set of replicate wells draws all their
+cells in one column, while its bar is the mean of the wells' means; with
+**Aggregate FOVs** on a bar is a mean of field means; and a column drawing a
+sample of its cells draws the sample.
 
 State is shared between the Bar Plots and Line Graphs tabs — toggling
 on one is reflected on the other when you switch back. The

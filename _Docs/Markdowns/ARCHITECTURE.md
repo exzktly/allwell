@@ -31647,11 +31647,16 @@ Bar tab — barplot_controller.collect_bar_items(ctx, target_t,
    mutation pass found unpinned: an unpooled well taking its set's
    colour, and a well's Events panel stacking both fold-change axes.
 
-Bar tab violin / beeswarm — barplot.renderer.draw_per_cell_bar_mode →
-fold_change.build_cell_scaling(…) → {well: factor}, where each cell
-value is divided by factor before plotting. factor = control_mean ×
-t0_mean (per-well). NaN factor → that well's column rendered as a
-placeholder. Title gains the suffix when scaling is active.
+Bar tab violin / beeswarm / histogram — barplot.renderer.draw_per_cell_bar_mode →
+fold_change.build_cell_scaling(…) → scale_for(well, tp) → CellScaleSpec;
+``apply_cell_scale`` divides or subtracts each cell by the spec's two
+denominators in ``order``. With both axes on they are the bars' stacked ones:
+under *Control first* ``t0_mean`` is the member's baseline less or over the
+control's value at that timepoint (and only a timepoint the control can
+normalise is a candidate), and under *Baseline first* ``control_mean`` is
+``C(t)`` over or less ``C(baseline)``. So the mean of a well's drawn cells is
+its bar. A divisor that is undefined, or zero under a ratio, sets ``missing``
+and that column is a placeholder. Title gains the suffix when scaling is active.
 
 Both renderers append a "(fold change vs <ctrl>, vs <baseline>)" suffix to all
 three panels' titles / ylabels via fold_change.fold_change_suffix_for. The

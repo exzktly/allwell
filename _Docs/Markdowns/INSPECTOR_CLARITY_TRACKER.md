@@ -19,6 +19,7 @@ commit as its work. The pull request that closes the last row deletes this file.
 - Full: every row, adding the redesign's parts that do not contradict the first fourteen: about 10 hours.
 - Added later: T22, by the user on 2026-12-31: about 1 hour, beside other rows, so it does not lengthen the critical path.
 - Added later: T23, by the user on 2026-12-31: about 1 hour 30 minutes, beside other rows. Unlike every other row it changes plotted and exported numbers, which the user approved.
+- Added later: T24 and T25, by the user on 2026-12-31: about 1 hour 30 minutes each with a review, side by side, before T21. T25's fix cannot be estimated until its cause is known.
 - Choice: Full. The user asked on 2026-12-30 for all the findings and recommendations. Where two recommendations exclude each other (keep the tab names, or rename them) the expert's own preference was taken, and the other is declined with its reason (T19).
 
 Estimate: 10 hours of wall time with three workers, from about 40 minutes for each row's build, its own test selection and one review, and one bounce for every second row. It has not been measured on these rows.
@@ -47,10 +48,10 @@ States: `open`, `building`, `review`, `done` (with evidence), `held` (waits for 
 | T0 | The Lineage list said "Of the focused track" with nothing focused, and went out of sight with the Data tab | `review/features/tracking/` | — | done | Commit `e364168`: `tests/test_tracking_lineage.py::test_the_row_stays_on_screen_while_the_track_viewer_has_the_inspector` and `::test_the_lineage_control_lists_the_lineages_and_shows_the_one_drawn` |
 | T1 | Detail is emptied by visiting another page while its thing is still picked | `inspector_service.py`, tracking `controller.py`, nanowell `tab_view.py`, `cell_viewer_view.py` | — | done | Branch `inspector-t1` up to its last commit, `A nanowell of a well not read never opens another one's detail`: `tests/test_inspector_hosts.py` (a pick stays with its page), `tests/test_nanowell_page_on_a_phone.py` (every case of `settle_ask`'s table) and `tests/test_tracking_pick_split_view_app.py` |
 | T2 | An empty Detail tab gives a wrong reason and no help | `inspector_service.py`, `band_fixed_actions.py`, `cell_inspector/controller.py`, `viewer_view.py`, and the tab builders of Tracking, Scatter Plot and Nanowells | T1 | done | Head `d59f119`: `tests/test_inspector_detail_hint.py` and `tests/test_scatter_cell_popup.py`, 74 cases; every view offers the hint only while a click there fills the tab, and each new condition was broken and caught |
-| T3 | Nothing says that Data is about the whole figure and Detail about one thing | `widgets/inspector.py`, `inspector_service.py` | T2 | review | |
+| T3 | Nothing says that Data is about the whole figure and Detail about one thing | `widgets/inspector.py`, `inspector_service.py` | T2 | done | Commits `5a5bbf0` and `0d40167`: `tests/test_inspector_tab_notes.py`, 15 cases; the review drove the real app through every page and found no wrong or stale line |
 | T4 | Scatter Plot's Detail is wider than the inspector and is cut off | `cell_viewer_view.py` | T1 | done | Commits `ab358eb`, `937b11e` and `b303e3f`: `tests/test_scatter_cell_popup.py` (the least width, the picture's shape at every width from 280 to 400 px and back, each control driven, Tab's order) |
 | T5 | "Channel" means the measured channel in Data and the picture's in Detail | `cell_viewer_view.py`, `viewer_view.py` | T2, T4 | done | Commits `e3c97b9` and `a8fde51`: `tests/test_image_channel_lists.py` and `tests/test_tracking_image_channel.py`; a small row, reviewed by the coordinator, who found no reader of the lists' text left |
-| T6 | One cell carries two "#" numbers, a track's and a nucleus's | `focus_state.py`, `cell_viewer_view.py`, `viewer_view.py` | T5 | building | |
+| T6 | One cell carries two "#" numbers, a track's and a nucleus's | `focus_state.py`, `cell_viewer_view.py`, `viewer_view.py` | T5 | done | Commit `a49456f`: `tests/test_cell_focus.py`, `test_scatter_cell_popup.py` and `test_tracking_viewer.py` (track 3, nucleus 7, field 001); text only, reviewed by the coordinator |
 | T7 | The Data tab opens with ACTIONS above every setting | `control_band_form.py` | — | done | Commit `3928f94`, merged in `488ab9d`: `tests/test_control_band_form.py::test_the_form_is_the_data_tab_panel_rows_are_rows_and_a_tab_s_root_is_not_in_it` and `::test_a_page_of_actions_alone_starts_at_the_top_and_one_of_none_has_no_heading`; the first fails with the old order, the second with an empty section left showing |
 | T8 | "Edit in All-Well…" does not say what it does, in All-Well | `editor_view.py` | — | done | Commits `2fb836b` and `43fa854`: `tests/test_tracking_editor.py::test_the_viewers_edit_row_holds_the_entry_and_it_opens_the_editor_at_the_frame_on_show`; and, at a frame where the track has a gap, which used to open the field's first frame, `tests/test_tracking_viewer.py::test_at_a_gap_the_entry_opens_the_editor_at_the_frame_on_show` |
 | T9 | The track viewer's brightness is far from the picture it changes | `_viewer_phone.py` | — | done | Commits `d62b02a` and `af44062`: `tests/test_tracking_viewer.py::test_the_brightness_is_under_the_legend_at_a_desk_and_under_the_filmstrip_on_a_phone`, `::test_tab_order_follows_what_is_seen_at_a_desk_and_on_a_phone` and `tests/test_zstack_tracking_film_side_views.py::test_the_z_bar_and_side_views_fall_under_the_scrubber_for_the_eye_and_for_tab` |
@@ -59,15 +60,17 @@ States: `open`, `building`, `review`, `done` (with evidence), `held` (waits for 
 | T12 | Labels that say nothing: "Viz", Nanowells' "Settings", a bare "A01" | spatial `controls.py`, nanowell `tab_view.py`, review_image `renderer.py` | T2 | done | Commits `0fb04e9`, `4ec7d8e` and `69c8a35`; the Nanowells page is named *Subset & baseline*, because the brief's longer name took three lines on a phone: `tests/test_spatial_controls_are_specs.py::test_the_visualisation_picker_is_captioned_plot_type`, `tests/test_segmentation_controls_are_specs.py::test_the_band_says_the_well_on_show_is_a_well`, `tests/test_nanowell_display_page.py::test_the_data_tab_is_the_band_and_its_data_page_row_opens_the_data_page` |
 | T13 | Tracking's settings are not grouped by what they affect | `control_band_form.py`, `ui/controls/build.py`, tracking `controls.py`, `list_row.py` | T11 | done | Commits `aeb676c`, `d4d31a4`, `b7bf860`, `f5236eb`, `83b5ff3`, `cf30194` and `39d04a4`: `tests/test_tracking_settings_headings.py`, `tests/test_a_focused_list_row_shows_a_ring.py`, and in `tests/test_inspector_hosts.py` the tests of where the focus goes when a page is shown over another |
 | T14 | On Cells, two panels describe one cell and call the next frame a daughter | `inspector_compute.py`, `editor_inspector_view.py` | — | done | Commits `f7572a7`, `a89d36f` and `0411d8a`: `tests/test_tracking_inspector_compute.py::test_a_link_is_named_for_what_it_is_a_frame_of_the_same_track_or_a_division`, `tests/test_tracking_strip_proposal_compute.py::test_a_relative_is_a_parent_or_a_daughter_only_across_a_division`, `::test_a_waiting_link_that_cuts_nothing_names_parents_only_at_a_division` and `tests/test_tracking_editor_inspector_look.py::test_a_cells_page_fits_the_column_with_its_sections_open_folded_and_with_a_long_status` |
-| T15 | Segmentation rings the clicked cell but Detail stays empty on an ordinary run | `cell_viewer_view.py` (moved), image_browser `_navigate.py` and `controller.py` | T2, T6 | open | |
-| T16 | The track viewer is one long ungrouped stack | `viewer_view.py`, `_viewer_phone.py` | T5, T6, T8, T9 | open | |
-| T17 | The cell viewer and the track viewer each build their own brightness row | the moved cell viewer, `viewer_view.py` | T15, T16 | open | |
+| T15 | Segmentation rings the clicked cell but Detail stays empty on an ordinary run | `cell_viewer_view.py` (moved), image_browser `_navigate.py` and `controller.py` | T2, T6 | done | Commits `64353e7` to `5e1477c`: `tests/test_segmentation_clicked_cell.py` and `_app.py`; the user accepted on 31 December that a click stays on Segmentation and a button makes the jump to Review CSV |
+| T16 | The track viewer is one long ungrouped stack | `viewer_view.py`, `_viewer_phone.py` | T5, T6, T8, T9 | done | Commits `c7a73b2` to `b380714`: `tests/test_tracking_viewer_sections.py`, `tests/test_overflow_row.py` and the phone cases in `tests/test_tracking_fits_a_phone.py`; two reviews rejected it and their reviewer wrote the last fix |
+| T17 | The cell viewer and the track viewer each build their own brightness row | the moved cell viewer, `viewer_view.py` | T15, T16 | review | |
 | T18 | No way to make the picture follow the figure's channel | `viewer_view.py`, tracking `state.py` | T17 | open | |
 | T19 | Rename the tabs to Figure / Style / Track, Cell or Nanowell | — | — | declined | It excludes T3, which keeps the names and says what each affects. The expert preferred that: names that differ by page undo the documented rule that the tabs are the same on every page (README, *The inspector*) |
 | T20 | Statistics has no inspector, so its controls stand in the top row | `review/features/stats/` | — | declined | The user ruled on 2026-12-30 that Statistics keeps its controls in the top row; the reason is in its brief |
 | T22 | Fold change can name a baseline timepoint its numbers did not use | `domain/fold_change.py`, `fold_change_specs.py`, `fold_change_controls_view.py` | T10 | done | Commits `138c7af`, `10e1b61`, `087101f`, `1f4e7a5`, `f2dfcd6` and `2091344`: `tests/test_the_title_names_the_baseline_the_numbers_use.py`, 48 cases; the first review drew its own plate 1,520 ways and found no number changed |
-| T23 | Bar figures are divided by the wrong baseline in two cases | `barplot/collect.py`, `batch_export/bar_panel.py` | T22 | building | |
-| T21 | Reconcile: every finding against the tree, the page tour, the documents | documents | T3, T7, T10, T12, T13, T14, T18, T22, T23 | open | |
+| T23 | Bar figures are divided by the wrong baseline in two cases | `barplot/collect.py`, `batch_export/bar_panel.py` | T22 | done | Commits `598a5d1`, `22c1da0`, `530292e`: `tests/test_bar_figures_divide_by_the_chosen_baseline.py`; the user accepted the third case (control subtracted, ratio to a baseline where the sample reads zero) on 31 December |
+| T24 | Line Graphs stops with an error when the control has no positive cells, and other older fold-change faults are not measured | `domain/fold_change.py`, `lineplot/controller.py` | T23 | building | |
+| T25 | After a mask is corrected in the track editor, Segmentation's outlines lack some pixels | cause not known | T15 | building | |
+| T21 | Reconcile: every finding against the tree, the page tour, the documents | documents | T3, T7, T10, T12, T13, T14, T18, T22, T23, T24, T25 | open | |
 
 ## Running the rows in parallel
 
@@ -87,6 +90,7 @@ that waits on one unfinished row may start from that row's branch head, and merg
 | 4 | T6, T23 | T5 for T6; T22 for T23 |
 | 5 | T15, T16 | T2 and T6 for T15; T5, T6, T8 and T9 for T16 |
 | 6 | T17, then T18 | T15 and T16 |
+| 6 | T24, T25 | T23 for T24; T15 for T25 |
 | 7 | T21, the coordinator's | everything else |
 
 **What the workers share, and what keeps it safe.**
@@ -126,8 +130,13 @@ names a row's branch once it is there. Until then the row's work is only in the 
 | T13 | `.claude/worktrees/t13`, `inspector-t13` | `wip/inspector-t13-handoff` |
 | T22 | `.claude/worktrees/t22`, `inspector-t22` | `wip/inspector-t22-handoff` |
 | T23 | `.claude/worktrees/t23`, `inspector-t23` | `wip/inspector-t23-handoff` |
+| T24 | `.claude/worktrees/t24`, `inspector-t24` | `wip/inspector-t24-handoff` |
+| T25 | `.claude/worktrees/t25`, `inspector-t25` | `wip/inspector-t25-handoff` |
 | T2 | `.claude/worktrees/t2`, `inspector-t2` (from T1's unmerged head) | `wip/inspector-t2-handoff` |
 | T3 | `.claude/worktrees/t3`, `inspector-t3` (from T2's unmerged head) | `wip/inspector-t3-handoff` |
+| T15 | `.claude/worktrees/t15`, `inspector-t15` (with T3's unmerged head) | `wip/inspector-t15-handoff` |
+| T16 | `.claude/worktrees/t16`, `inspector-t16` | `wip/inspector-t16-handoff` |
+| T17 | `.claude/worktrees/t17`, `inspector-t17` (with T15's and T16's unmerged heads) | `wip/inspector-t17-handoff` |
 | T6 | `.claude/worktrees/t6`, `inspector-t6` | `wip/inspector-t6-handoff` |
 | T5 | `.claude/worktrees/t5`, `inspector-t5` (from T2's unmerged head) | `wip/inspector-t5-handoff` |
 | T4 | `.claude/worktrees/t4`, `inspector-t4` (from T1's unmerged head) | `wip/inspector-t4-handoff` |
@@ -255,7 +264,8 @@ ARCHITECTURE, the paragraph that quotes the old tooltip.
 **Build.** One line at the top of a tab's first page, above the content and scrolling with it, in the `help` text role:
 
 - Data: `What this page shows, and what changes its numbers.`
-- Detail, when something is picked: `Only what you clicked. Changing the picture here does not change the figure.`
+- Detail, when something is picked: `Only what you clicked.` On Scatter Plot, the one page where it is true, also `Changing the picture here does not change the figure.`
+  (measured while building: Tracking's player moves the time cursor on Traces, and two of the nanowell detail's controls redraw the figure)
 - Appearance: no line.
 
 Give `widgets/inspector.py` a generic `setTabNote(key, text)`. It must not know the words, and the line is hidden on a pushed page
@@ -586,6 +596,43 @@ plate: a well without the baseline timepoint, a control without it, a control wi
 defects, put back, fails it. A second comparison, of the code before and after, shows that no number moves outside the two cases, and the report lists which moved. README and
 ARCHITECTURE say which baseline an exported bar uses. An existing test that asserts the old exported value (`96, 96`) is asserting the defect: rewrite it and say so.
 
+### T24 — Line Graphs' error, and the other older fold-change faults measured
+
+**Added by the user, 2026-12-31**, from what T23's reviews found. The user's ruling: **fix the error; measure the rest; no other number changes without asking them.** The reviewers' measurements are in T21, step 5.
+
+**Build: the error only.** With wells not grouped (one line per well), **vs control** on and a control with no positive cell at any timepoint, `collect_line_series` raises `TypeError: float() argument must be … not 'NoneType'`:
+`blank_point` (`review/domain/fold_change.py`) pads the point with `None` and `lineplot/controller.py` calls `float()` on it. The line of a well whose value is undefined is left out or broken there, exactly as an undefined
+point is drawn today, never as 0, and the page says what it says today for a control without values. Check every caller that reads such a point (the page, its CSV, Batch Export's lines, the headless report, the agent).
+
+**Measure, and change nothing.** For each, a short script on an uneven plate, the settings that show it, the numbers now, the numbers it should give and why, how many ordinary settings it reaches, and the smallest fix with
+the files it would touch:
+
+1. A control with no mean at the bar's own timepoint blanks all three bar panels, where Line Graphs keeps the fraction and the events.
+2. Violin, beeswarm and histogram cells with **vs control** and **vs baseline** both on: `build_cell_scaling` appears to divide by the control at the bar's timepoint and the well's raw baseline. Compare the median or mean of the drawn cells with the bar.
+3. A divisor that is only rounding error away from zero is not refused, on bars or lines (`_apply_axis`, `_scale_pt`): 0.5 with a spread of 5.4e14 was drawn. Propose the tolerance and what it is relative to.
+4. A title says `first timepoint` when the control rules that one out and a later one was used, on Bar Plots, Batch Export and Line Graphs.
+5. With a single replicate at the baseline, the bars' spread includes the control's error and Line Graphs' does not. Say which is right, with the propagation written out.
+6. A well with no rows at a timepoint has 0 events on the Bar tab and nothing in the export, with fold change off too.
+
+**Done when.** The error's settings draw on the page and export, each with a test that fails without the fix; a comparison of the code before and after shows that no number moved; and the six measurements are in the report, each
+ready to be put to the user as one question.
+
+### T25 — Segmentation's outlines after a mask correction
+
+**Added by the user, 2026-12-31.** Older than this tracker: it fails at the commits T15 and T16 started from.
+
+**Problem.** `tests/test_tracking_editor_app.py::test_a_mask_edit_made_in_the_editor_reaches_every_page`, `[2d]` and `[volume]`, stops at its first assertion on Segmentation's picture after the editor is closed
+(`np.array_equal(seg & ~before_seg, _perimeter()) and np.array_equal(seg & before_seg, before_seg)`): outline pixels that should be there are not, or others are.
+
+**Find the cause before changing anything.** Print which pixels differ, which cells they belong to and what colour they have now. The picture is drawn differently for more than one reason: the correction itself, the cell or
+track in focus (the test focuses track 1 between the two pictures, and a focused cell is ringed in another colour), and the zoom. Say which it is with a run that changes one of them at a time, and find the commit that made the
+test fail with `git log` on the files concerned and a run on both sides of it in a worktree of your own.
+
+**Then.** If a person sees a wrong outline, fix the drawing and keep the test as it is. If the picture is right and the test asserts something that is no longer meant to hold, correct the test so that it still fails when the
+correction does not reach the page, prove that by breaking it, and say in the commit which change made the old assertion wrong. If two readings are defensible, stop and report both.
+
+**Done when.** Both cases pass, the later parts of the same test pass too (it has never got past this line lately), and the report names the cause, the commit and what a person would have seen.
+
 ### T21 — Reconcile and close
 
 For the coordinator, not a worker. Check each finding against the running app and the tree, not against this file:
@@ -597,5 +644,14 @@ For the coordinator, not a worker. Check each finding against the running app an
 5. Settle with the user what was found on the way and is older than these rows, none of it built: in Split View with both Scatter Plot and Nanowells open, Scatter's link to a
    nanowell opens nothing and says the build has no Nanowells page (`show_nanowell` in `_plot_links.py`: a page in Split View is not in the notebook); there too, the first click on
    Distribution in the pane not in use only changes pane.
+   Found while building T23, all older than it: Line Graphs raises `TypeError` (`float(None)`, `lineplot/controller.py` near line 204) for ungrouped wells whose control has no positive cells at any timepoint;
+   a control with no mean at the bar's own timepoint blanks all three bar panels where Line Graphs keeps the fraction and the events; and violin, beeswarm and histogram cells take another formula than
+   the bars with both axes on (`build_cell_scaling`, read and not measured).
+   T23's review confirmed the first two on a plate of its own and added: titles say `first timepoint` when the control rules it out and a later one was used (on Line Graphs too); with a single replicate at the
+   baseline the bars' spread includes the control's error and Line Graphs' does not; and a well with no rows at a timepoint has 0 events on the Bar tab where the export leaves it empty.
+   Its second review added: a divisor that is only rounding error away from zero (a sample equal to its control at the baseline, subtracted, about 1e-15) is not refused, on bars or on Line Graphs, and
+   draws a meaningless number (0.5 with a spread of 5.4e14); the place is `_apply_axis` and `_scale_pt`, for both together.
+   T15's review found that in Split View (Image Browser beside Multivariate) the jump to Review CSV highlights the page in the rail and moves the inspector to Data while neither pane changes; the click
+   it replaces did the same by reading, and was not run.
    `test_nanowell_page_app.py::test_group_by_and_colour_by_are_one_setting_on_the_page_and_the_plotting_band` fails now and then with and without T1 (a legend label wraps); make it steady.
 6. Delete this file in the pull request that closes the last row, and say so in its description.

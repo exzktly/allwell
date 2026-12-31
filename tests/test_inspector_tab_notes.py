@@ -94,6 +94,7 @@ def test_the_height_of_the_content_counts_the_note_as_it_wraps(qtbot):
     note = insp._notes["a"]
     assert note.height() > 2 * note.fontMetrics().height()     # it wrapped
     assert insp.contentHeight(280) >= bare + note.height()
+    assert insp.contentHeight(280) > insp.contentHeight(640) + note.fontMetrics().height()     # wider, it wraps less
 
 
 def test_new_tabs_start_with_no_note(qtbot):

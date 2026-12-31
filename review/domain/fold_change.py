@@ -338,8 +338,30 @@ def _series_at(
     return None
 
 
+def where_control_divides(points, control_series: dict | None, op_ctrl: str):
+    """The part of a member's *points* (AggPoints, or a ``{t: …}`` series) that *control_series* can normalise.
+
+    With *Control first* a member's baseline is one of its values **against its control**, so a timepoint where the
+    control has no value, or a zero under a ratio, cannot be it. Line Graphs gets that from normalising the points
+    before it picks the baseline; the bar collectors pick it from the raw points and ask here first. When no point is
+    left, all of them are returned: the bar is then undefined, or the control has no value anywhere.
+    """
+    def divides(t: float) -> bool:
+        at = _series_at(control_series, t)
+        return at is not None and is_number(at[0]) and (op_ctrl == "subtract" or at[0] != 0)
+
+    if not control_series:
+        return points
+    if isinstance(points, dict):
+        kept = {t: v for t, v in points.items() if divides(float(t))}
+    else:
+        kept = [pt for pt in points if divides(float(pt[0]))]
+    return kept or points
+
+
 def _series_baseline(
     series: dict[float, tuple[float, float]], baseline_tp: float | None,
+    control_series: dict | None = None, op_ctrl: str = "ratio",
 ) -> tuple[float, float, float] | None:
     """``(tp, value, spread)`` for a member's baseline timepoint.
 
@@ -348,10 +370,11 @@ def _series_baseline(
     correct post-control baseline stacking when ops are mixed. Falls through to
     the earliest timepoint when no baseline is given, when it is non-finite, or
     when the series has no sample near it. Returns ``None`` only for an empty
-    series.
+    series. *control_series* restricts the choice (:func:`where_control_divides`).
     """
     if not series:
         return None
+    series = where_control_divides(series, control_series, op_ctrl)
     if baseline_tp is not None and math.isfinite(baseline_tp):
         tgt = float(baseline_tp)
         for t, vs in series.items():
@@ -1139,6 +1162,7 @@ def member_first_tp_n_resolved(
     per_fov_spread: bool,
     fluor_gates,
     baseline_tp: float | None = None,
+    control_series: dict | None = None, op_ctrl: str = "ratio",
 ) -> tuple[float, float, float] | None:
     """``(tp, n_above, n_above_spread)`` for the member's baseline timepoint.
 
@@ -1150,7 +1174,7 @@ def member_first_tp_n_resolved(
         threshold=threshold, val_col=val_col, use_sem=use_sem,
         per_fov_spread=per_fov_spread,
         fluor_gates=fluor_gates,
-    ), baseline_tp)
+    ), baseline_tp, control_series, op_ctrl)
 
 
 def parse_fc_op_ctrl(ctx) -> str:
@@ -2016,6 +2040,7 @@ def member_first_tp_stats_resolved(
     per_fov_spread: bool,
     fluor_gates,
     baseline_tp: float | None = None,
+    control_series: dict | None = None, op_ctrl: str = "ratio",
 ) -> tuple[float, float, float] | None:
     """Like :func:`member_first_tp_stats` but also returns the resolved tp.
 
@@ -2029,7 +2054,7 @@ def member_first_tp_stats_resolved(
         threshold=threshold, val_col=val_col, use_sem=use_sem,
         per_fov_spread=per_fov_spread,
         fluor_gates=fluor_gates,
-    ), baseline_tp)
+    ), baseline_tp, control_series, op_ctrl)
 
 
 # ── Bar-plot fraction-on FC helpers ─────────────────────────────────────────
@@ -2098,6 +2123,7 @@ def member_first_tp_frac_resolved(
     per_fov_spread: bool,
     fluor_gates,
     baseline_tp: float | None = None,
+    control_series: dict | None = None, op_ctrl: str = "ratio",
 ) -> tuple[float, float, float] | None:
     """``(tp, frac, frac_spread)`` for the member's baseline timepoint —
     the frac counterpart of :func:`member_first_tp_stats_resolved`."""
@@ -2106,7 +2132,7 @@ def member_first_tp_frac_resolved(
         threshold=threshold, val_col=val_col, use_sem=use_sem,
         per_fov_spread=per_fov_spread,
         fluor_gates=fluor_gates,
-    ), baseline_tp)
+    ), baseline_tp, control_series, op_ctrl)
 
 
 # ── Bar-plot scaling ────────────────────────────────────────────────────────

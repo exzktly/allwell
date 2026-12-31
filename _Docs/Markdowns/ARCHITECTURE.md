@@ -31553,8 +31553,16 @@ Bar tab — barplot_controller.collect_bar_items(ctx, target_t,
    2. For each bar's (mean, spread): scale_bar_value(…), with the
       user's per-axis operator and, when both axes are on, ``_stack_axes``
       composing one onto the other's denominator. The batch collector
-      ``collect_bar_items_for_group`` reads the same operator, order and
-      stacking, so its figure and the tab's cannot diverge.
+      ``collect_bar_items_for_group`` reads the same operator, order,
+      baseline timepoint and stacking, so its figure, its CSV and the tab
+      cannot diverge. With *Control first* the collectors pick each panel's
+      baseline only among the timepoints the control can normalise
+      (``fold_change.where_control_divides``), which is what Line Graphs
+      gets by normalising a member's points before it picks one; with
+      *Baseline first* a control with no value at the baseline leaves the
+      bar undefined. The baseline resolvers never refuse a raw zero
+      (``collect._RAW_BASELINE_OP``): under a subtracted control the divisor is
+      ``baseline - control``, and ``_apply_axis`` refuses a divisor of zero.
    3. t0 baseline = member_first_tp_value(ctx, member_label, …) for
       rep-sets (same stat) or first_tp_value(pts) for per-well bars.
    4. If vs-control was requested but a panel's denominator came back
@@ -31823,9 +31831,8 @@ baseline was resolved at while the panel's values were computed (`BarItem.baseli
 `CellScaleSpec.baseline_t`, the sink of the Response normaliser; `normalize_pts(baseline_sink=…)` fills them), so
 nothing is computed twice and each panel counts its own (`baseline_fallbacks`). The Line tab and the batch line
 figure title their panels before the series are collected and reword them afterwards
-(`lineplot.controller.retitle_fallbacks`). The batch bar path (`collect_bar_items_for_group` as
-`batch_export/bar_panel.py` calls it) is taken against each member's first timepoint whatever is chosen, and says
-*first timepoint*. `fold_change_suffix_for(ctx, scope)` needs the scope because the
+(`lineplot.controller.retitle_fallbacks`), and the batch bar figure does the same once its bars are collected.
+`fold_change_suffix_for(ctx, scope)` needs the scope because the
 member list differs per tab; a caller that names none gets the single-control
 reading rather than a guess.
 

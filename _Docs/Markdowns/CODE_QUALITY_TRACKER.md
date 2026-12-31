@@ -74,7 +74,11 @@ These are decisions of the user. A worker follows them and does not reopen them.
    out the flat-field when both corrections come from blank wells. The tick applies exactly as it does today, so no
    saved job's numbers change. The pre-flight strip says before the run which channels will be left uncorrected.
    The alternative, a hidden box that does not apply, was declined because it changes what saved jobs compute.
-
+5. **A15, scoring a merged plate (ruled by the user):** Merge plates keeps both plates' field-quality records, and
+   each plate's fields are scored only against their own plate, so every record carries the plate it came from and
+   the plate-relative metrics are compared within one source plate and timepoint. Pooling two plates imaged with
+   different focus flagged 43 of 48 good fields on a small second plate and hid a truly soft field on each of two
+   equal plates, in the review's simulation at `cb89e5697`.
 
 ## Rules for every worker
 

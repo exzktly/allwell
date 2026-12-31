@@ -18,6 +18,7 @@ commit as its work. The pull request that closes the last row deletes this file.
 - Middle: rows T1 to T14, every finding fixed within today's design: about 6 hours.
 - Full: every row, adding the redesign's parts that do not contradict the first fourteen: about 10 hours.
 - Added later: T22, by the user on 2026-12-31: about 1 hour, beside other rows, so it does not lengthen the critical path.
+- Added later: T23, by the user on 2026-12-31: about 1 hour 30 minutes, beside other rows. Unlike every other row it changes plotted and exported numbers, which the user approved.
 - Choice: Full. The user asked on 2026-12-30 for all the findings and recommendations. Where two recommendations exclude each other (keep the tab names, or rename them) the expert's own preference was taken, and the other is declined with its reason (T19).
 
 Estimate: 10 hours of wall time with three workers, from about 40 minutes for each row's build, its own test selection and one review, and one bounce for every second row. It has not been measured on these rows.
@@ -65,7 +66,8 @@ States: `open`, `building`, `review`, `done` (with evidence), `held` (waits for 
 | T19 | Rename the tabs to Figure / Style / Track, Cell or Nanowell | — | — | declined | It excludes T3, which keeps the names and says what each affects. The expert preferred that: names that differ by page undo the documented rule that the tabs are the same on every page (README, *The inspector*) |
 | T20 | Statistics has no inspector, so its controls stand in the top row | `review/features/stats/` | — | declined | The user ruled on 2026-12-30 that Statistics keeps its controls in the top row; the reason is in its brief |
 | T22 | Fold change can name a baseline timepoint its numbers did not use | `domain/fold_change.py`, `fold_change_specs.py`, `fold_change_controls_view.py` | T10 | building | |
-| T21 | Reconcile: every finding against the tree, the page tour, the documents | documents | T3, T7, T10, T12, T13, T14, T18, T22 | open | |
+| T23 | Bar figures are divided by the wrong baseline in two cases | `barplot/collect.py`, `batch_export/bar_panel.py` | T22 | open | |
+| T21 | Reconcile: every finding against the tree, the page tour, the documents | documents | T3, T7, T10, T12, T13, T14, T18, T22, T23 | open | |
 
 ## Running the rows in parallel
 
@@ -82,7 +84,7 @@ that waits on one unfinished row may start from that row's branch head, and merg
 | 1 | T1, T7, T10, then T8, T9, T14 as places free up | at once |
 | 2 | T2, T4, T11 | T1 for T2 and T4; T7 for T11 |
 | 3 | T3, T5, T12, T13, T22 | T2 for T3 and T12; T2 and T4 for T5; T11 for T13; T10 for T22 |
-| 4 | T6 | T5 |
+| 4 | T6, T23 | T5 for T6; T22 for T23 |
 | 5 | T15, T16 | T2 and T6 for T15; T5, T6, T8 and T9 for T16 |
 | 6 | T17, then T18 | T15 and T16 |
 | 7 | T21, the coordinator's | everything else |
@@ -551,6 +553,35 @@ The title prints hours through the time correction (`format_scaled(…, rescale_
 **Done when.** One test for each case above compares the words with the value the bars were divided by, on input where the earliest value and the chosen timepoint's value differ. One more has every member
 measured at the chosen timepoint, and its title is unchanged from today's. README's Fold change text and ARCHITECTURE's say what happens in the three cases.
 
+### T23 — Bar figures divide by the baseline that was chosen
+
+**Added by the user, 2026-12-31**, from what T22's review measured. Both defects are older than this tracker. This row **changes plotted and exported numbers**, in the two cases below and in no other.
+
+**Problem A: Batch Export's bar figure and its CSV ignore the chosen Baseline timepoint.** `collect_bar_items_for_group` (`review/features/barplot/collect.py`) takes `fc_baseline_tp=None`, no
+caller in `batch_export/bar_panel.py` passes it, and it never reads the stored one, so each member is divided by its first timepoint. Measured with baseline 24 h and bars at 48 h: a well that
+reads 1.28487 on the Bar tab is exported as 1.79668, and under *subtract* 48.0 is exported as 96.0. A well with nothing at 24 h agrees in both places.
+
+**Problem B: a control with nothing at the baseline timepoint.** With **vs control** and **vs baseline** both on, Bar Plots chooses each member's baseline from its raw points and then
+`_stack_axes` divides that baseline by the control *at that timepoint*. Where the control has no value there it returns the baseline undivided, so the bar is a value over the control, divided by a
+raw value: another quantity. Measured with a control that has no positive cells at 24 h and baseline 24 h: the control's own bar at 0 h reads 0.0068 on Bar Plots and 1.0 on Line Graphs.
+
+**Build.**
+
+1. A: `if fc_baseline_tp is None: fc_baseline_tp = _fc.parse_baseline_tp(ctx)`, as the sibling collectors do (`collect.py` near line 466, `lineplot/controller.py`,
+   `batch_export/_line_series_runner.py`). The figure and the CSV both call this function: check both, and the raw columns, which must not change.
+2. A: the figure's title says which baseline was used, in T22's words and with T22's count (`vs 24 h; first timepoint for 1 of 2`). `_scale_group_bar` has the three resolved timepoints; carry them
+   out on `BarItem.baseline_ts`, as the tab's bars do, and title the panels as the exported line figure does.
+3. B: Line Graphs is the reference (`_normalize_field` and `_normalize_field_t0_first` in `review/domain/fold_change.py`). With *Control first*, a member's point where the control has no value is
+   undefined, so its baseline is resolved among the points where the control has one: the chosen timepoint, else the earliest of those. With *Baseline first*, a control without a value at the baseline
+   timepoint leaves the bar undefined, and an undefined bar is drawn as one is today, never as 0. Do this once, where both the tab's collector (`_BarRequest`'s baselines) and `_scale_group_bar` get it,
+   for the mean, the fraction and the events panels, each with its own baseline.
+4. A control that has no value at any timepoint keeps what it does today.
+
+**Done when.** One test compares every value and spread of three figures at the same settings, the Bar tab, Batch Export's bars and its CSV, with Line Graphs' point at that timepoint, on an uneven
+plate: a well without the baseline timepoint, a control without it, a control with a zero there, ratio and subtract, *Control first* and *Baseline first*, by field and by well, grouped and not. Each of the two
+defects, put back, fails it. A second comparison, of the code before and after, shows that no number moves outside the two cases, and the report lists which moved. README and
+ARCHITECTURE say which baseline an exported bar uses. An existing test that asserts the old exported value (`96, 96`) is asserting the defect: rewrite it and say so.
+
 ### T21 — Reconcile and close
 
 For the coordinator, not a worker. Check each finding against the running app and the tree, not against this file:
@@ -561,8 +592,6 @@ For the coordinator, not a worker. Check each finding against the running app an
 4. Read README *The inspector* and ARCHITECTURE's inspector section from top to bottom as one text: nine rows edited them separately.
 5. Settle with the user what was found on the way and is older than these rows, none of it built: in Split View with both Scatter Plot and Nanowells open, Scatter's link to a
    nanowell opens nothing and says the build has no Nanowells page (`show_nanowell` in `_plot_links.py`: a page in Split View is not in the notebook); there too, the first click on
-   Distribution in the pane not in use only changes pane; Batch Export's bar figure and CSV ignore the chosen
-   baseline (measured by T22's review: baseline 24 h, bars at 48 h, a well reads 1.28 on the Bar tab and 1.80 exported; two lines in `collect_bar_items_for_group` correct the numbers); and Bar
-   Plots, with a control that has nothing at the baseline timepoint, divides the baseline by nothing (the control reads 0.0068 at its own first timepoint where Line Graphs reads 1.0).
+   Distribution in the pane not in use only changes pane.
    `test_nanowell_page_app.py::test_group_by_and_colour_by_are_one_setting_on_the_page_and_the_plotting_band` fails now and then with and without T1 (a legend label wraps); make it steady.
 6. Delete this file in the pull request that closes the last row, and say so in its description.

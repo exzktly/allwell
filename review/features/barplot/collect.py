@@ -295,7 +295,7 @@ def _scale_group_bar(mean_pair, frac_pair, n_pair, *, pts, ctrl, outcome,
     nan_mean, nan_frac, nan_n = panel_nan_flags(
         fc_vs_ctrl, outcome, eff_mean, eff_frac, eff_n)
 
-    if nan_mean:
+    if nan_mean and nan_frac and nan_n:
         # The tab's collector NaNs a bar whose control did not resolve; this
         # one used to hand ``scale_bar_value`` a None denominator, which
         # returns the value untouched — a raw number on a fold-change axis, in
@@ -344,6 +344,8 @@ def _scale_group_bar(mean_pair, frac_pair, n_pair, *, pts, ctrl, outcome,
         fs = _fc.spread_at_baseline(f, fs, target_t, rtp_f)
         ns = _fc.spread_at_baseline(n, ns, target_t, rtp_n)
     # Each panel drops on its own denominator, as on the tab.
+    if nan_mean:
+        m, s = float("nan"), 0.0
     if nan_frac:
         f, fs = float("nan"), 0.0
     if nan_n:
@@ -581,13 +583,15 @@ def _fold_panels(raw: _Panels, d: _Denominators, nan_flags: tuple,
                  req: _BarRequest, target_t: float) -> _Panels:
     """Apply fold-change to one bar's three panels, or say it cannot be done.
 
-    *nan_flags* is ``panel_nan_flags``' answer: the whole bar undefined because
-    its control did not resolve, or only the Fraction / Events panel because
-    that panel's own denominator did not. Undefined is NaN with a zero spread,
-    which the renderer draws as the "could not be computed" placeholder.
+    *nan_flags* is ``panel_nan_flags``' answer, one per panel: a panel is
+    undefined because its own denominator is, and the whole bar when the control
+    did not resolve. A control with cells but none ON has a Fraction and an
+    Events count and no Value, so only the Value panel is blank, as on Line
+    Graphs. Undefined is NaN with a zero spread, which the renderer draws as the
+    "could not be computed" placeholder.
     """
-    force_nan, nan_frac, nan_n = nan_flags
-    if force_nan:
+    nan_mean, nan_frac, nan_n = nan_flags
+    if all(nan_flags):
         return _NAN_PANELS
     if not (req.fc_vs_ctrl or req.fc_vs_t0):
         return raw
@@ -606,6 +610,8 @@ def _fold_panels(raw: _Panels, d: _Denominators, nan_flags: tuple,
         s = _fc.spread_at_baseline(m, s, target_t, d.t0_mean_tp)
         fs = _fc.spread_at_baseline(f, fs, target_t, d.t0_frac_tp)
         ns = _fc.spread_at_baseline(n, ns, target_t, d.t0_n_tp)
+    if nan_mean:
+        m, s = float("nan"), 0.0
     if nan_frac:
         f, fs = float("nan"), 0.0
     if nan_n:
@@ -767,10 +773,9 @@ class _BarCollector:
         d = _Denominators.from_control(ctrl_stats_t, ctrl_frac_t, ctrl_n_t)
         nan_flags = panel_nan_flags(req.fc_vs_ctrl, fc_outcome,
                                     d.ctrl_mean, d.ctrl_frac, d.ctrl_n)
-        # Guarded on the control having resolved, as the per-well bars are.
-        # Without it the stacking runs first and divides a None control by the
-        # baseline.
-        if req.fc_vs_t0 and not nan_flags[0]:
+        # Not for a bar with no denominator on any panel: there is nothing to
+        # stack a baseline onto, as on the per-well bars.
+        if req.fc_vs_t0 and not all(nan_flags):
             self._rset_baselines(d, rset.name, rset_per_fov, fc_ref)
         panels = _fold_panels(raw, d, nan_flags, req, target_t)
         gk = rset_disp if req.group_mode == "well" else tp_str
@@ -903,7 +908,7 @@ class _BarCollector:
                 tp=float(target_t), group_key=gk,
             )
         raw = _well_panels(matched[0], req.per_fov_spread)
-        if req.fc_vs_t0 and not nan_flags[0]:
+        if req.fc_vs_t0 and not all(nan_flags):
             self._well_baselines(d, pts, label, fc_ref)
         panels = _fold_panels(raw, d, nan_flags, req, target_t)
         # ``n_above_total`` stays ``None`` here: it means "the cross-well total

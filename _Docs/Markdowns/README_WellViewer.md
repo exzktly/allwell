@@ -5954,7 +5954,12 @@ When the control is **subtracted** there, a member that reads zero at that timep
 its baseline, because what divides is zero minus the control; it is undefined only where that difference is zero, that
 is where the member equals the control.
 With *Baseline first* the control is read at the baseline timepoint, and where it has no value there the bar or point
-is undefined. Then:
+is undefined.
+
+Each panel needs only its own number from the control. A control with cells but none ON at a timepoint has no value
+there and a fraction and an event count of 0: with the control **subtracted** the Value panel is blank and Fraction and
+N(above) are drawn, on Bar Plots, Batch Export and Line Graphs alike. Under a ratio all three are blank, since nothing
+is divided by 0. Then:
 
 - when no well of the run has measurements at the timepoint (a saved view from another dataset, or a time the run
   lists and never imaged), the row and the *Baseline* list read `earliest` and the titles `vs first timepoint`. The

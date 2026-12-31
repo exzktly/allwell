@@ -350,7 +350,7 @@ def file_detail(ctx, leaf: str, widget: QWidget) -> None:
     inspector is still filled from *leaf* (the whole Review pane is hidden, and no page change will follow its return)."""
     h = host(ctx)
     _record_pick(h, leaf, widget, False)
-    if h.leaf == leaf == current_leaf(ctx):
+    if h.leaf == leaf:
         h.inspector.setTabWidget("detail", widget)
     _notify(ctx)
 
@@ -376,6 +376,7 @@ def sync(ctx) -> None:
     h = host(ctx)                         # at the desk a window's inspector starts wanted, so it is made here
     leaf = current_leaf(ctx)
     if leaf == h.leaf:
+        _notify(ctx)                      # its Detail may have been filled while no page was on screen (``file_detail``)
         return
     if _on_phone(h):
         # The shell lends the band and closes its sheet on a page change; the

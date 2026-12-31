@@ -508,3 +508,35 @@ def test_a_redraw_in_the_other_pane_of_split_view_is_kept_for_it_and_leaves_the_
     _visit(ctx, leaf, "Tracking")
     assert svc.inspector(ctx).tabWidget("detail") is labels["c"]
     ctx.runtime.split.active = False
+
+
+def test_a_quiet_redraw_with_no_anchor_is_the_page_on_screen_s(desk):
+    ctx, _win, _split, _rail, _page, labels, _leaf = desk
+    svc.host(ctx)
+    svc.close(ctx)
+    assert svc.show_detail(ctx, labels["a"], "Cell", reveal=False)
+    assert not svc.is_open(ctx) and svc.remembered_pick(ctx, "Bar Plots") is labels["a"]
+
+
+def test_a_pane_holding_several_pages_keeps_the_pick_for_the_page_it_shows(desk, monkeypatch):
+    from review.core import tab_controller
+
+    ctx, _win, _split, _rail, page, labels, _leaf = desk
+    other = QWidget(page.parentWidget())
+    other.show()
+    monkeypatch.setattr(tab_controller, "_resolve_leaf", lambda _ctx, top: {"Plotting": "Heat Map"}.get(top, top))
+    split = ctx.runtime.split
+    split.active, split.pane_widgets, split.focused = True, {"Plotting": other, "Bar Plots": page}, "Bar Plots"
+    svc.show_detail(ctx, labels["c"], "Cell", anchor=other, reveal=False)
+    assert svc.remembered_pick(ctx, "Heat Map") is labels["c"] and svc.remembered_pick(ctx, "Plotting") is None
+    split.active = False
+
+
+def test_a_quiet_redraw_off_screen_leaves_the_page_its_pick(desk):
+    ctx, _win, _split, _rail, _page, labels, leaf = desk
+    svc.show_detail(ctx, labels["a"], "Cell", anchor=labels["b"])
+    _visit(ctx, leaf, "Line Graphs")
+    labels["b"].hide()
+    assert not svc.show_detail(ctx, labels["a"], "Cell", anchor=labels["b"], reveal=False)
+    _visit(ctx, leaf, "Bar Plots")
+    assert svc.inspector(ctx).tabWidget("detail") is labels["a"]

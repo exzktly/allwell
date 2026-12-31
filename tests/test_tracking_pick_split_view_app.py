@@ -44,8 +44,7 @@ def test_the_track_viewer_stays_tracking_s_across_panes_and_pages(qtbot, viewer_
         focus_cell(ctx, "A01", str(row["fov"]), str(row["timepoint"]), int(row["nucleus_id"]))
         assert st.focus == ("A01", track)
 
-    def detail_button():
-        bfa.refresh(ctx)
+    def detail_button():                                                # as it stands: nothing here refreshes it
         return bfa.group_of(svc._page_actions[0](ctx)).segment("detail").isEnabled()
 
     # Split View: the other pane takes the focus and the inspector, and a track followed there never takes them back.

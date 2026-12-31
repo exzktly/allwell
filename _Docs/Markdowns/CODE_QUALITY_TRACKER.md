@@ -455,7 +455,7 @@ merged together at `9586baa4c`: 18,974 in the resumed selection, 210 in the remo
 | Batch | Branch and head | Rows accepted by review | Rows not yet accepted | Whole selection on the head |
 |---|---|---|---|---|
 | `a18` | `claude/quality-a18`, on top of `a-report` | none yet | A36 and A18, being built | none |
-| `c4` | `claude/quality-c4` `d2eee2ced`, on top of `b1b` | none yet | C4 built and in its first review | none |
+| `c4` | `claude/quality-c4` `b42651fb2`, with the integration branch merged in | C4, on its first review | none | going on at `b42651fb2` |
 | `a22` | `claude/quality-a22`, on top of the integration branch | none yet | A22 and A28, being built | none |
 
 ## Extra sessions
@@ -1784,6 +1784,11 @@ values it read, and the controller that calls it should apply them. Move each ca
 the persistence module to its caller. Move the pure function `stats_compute` needs out of the controller into
 `review/domain/`. Move `crop_tool.py` to the feature or `review/core/` module that uses it. Leave the 83 `ctx`-taking
 domain functions for a later tracker, and say so in the row's Evidence.
+
+**Also, left by C4.** `review/features/home/cell_gating/renderer.py` imports two controllers, listed in
+`RENDERER_IMPORT_EXCEPTIONS` (`tests/test_architecture_contracts.py`). Its five callers (four in the feature's
+`controller.py`, one in `tab_view.py`) can work out each channel's ON cutoff and the QC rule's smallest area and hand
+them in; four test files call the drawing function. Remove both rows of the list with it.
 
 **Done when** `review/persistence/` imports no controller, view or feature, `review/domain/` imports nothing from
 `review/core/`, and `tests/test_layering.py` holds both.

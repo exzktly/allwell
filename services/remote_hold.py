@@ -560,16 +560,17 @@ def _job_gres(scontrol: dict[str, str]) -> str:
 _JOB_ID = re.compile("[0-9]+")
 
 
-def parse_state(text: str) -> HoldState:
+def parse_state(text: str, job_file: str = "") -> HoldState:
     """:class:`HoldState` from :func:`state_script`'s output. ``HoldError`` when the job id in the host's record is
-    not a number."""
+    not a number; it names *job_file*, the record, when given."""
     s = _sections(text)
     job = s.get("job", "")
     if not job:
         return HoldState()
     if not _JOB_ID.fullmatch(job):
+        record = f"the file {job_file}" if job_file else "the file 'job' in the staging folder's 'holds' folder"
         raise HoldError(f"the job id recorded for this host's granted node is not a number: {job!r}. Delete that "
-                        "record on the host (the file 'job' in the staging folder's 'holds' folder) if no node is held.")
+                        f"record on the host ({record}) if no node is held.")
     sc_text = s.get("scontrol", "")
     sc = dict(re.findall(r"(\w+)=(\S*)", sc_text))
     granted = _pairs(s.get("granted", ""))
@@ -759,7 +760,7 @@ class GrantedNode:
             said = (result.stderr or "").strip().splitlines()
             raise HoldError(f"could not read the granted node's state (ssh exit {result.returncode}): "
                             f"{said[-1] if said else 'no output'}")
-        state = parse_state(result.stdout or "")
+        state = parse_state(result.stdout or "", self.paths.job)
         self._remember(state)
         self.last_state = state
         if state.phase == "ended":
@@ -864,6 +865,7 @@ class GrantedNode:
                                 f"{(submitted.stderr or submitted.stdout or '').strip() or 'no reason given'}")
             answer = submitted.stdout.strip()
             if not _JOB_ID.fullmatch(answer):          # every later look would refuse it, and the wait would not end
+                self._forget_answer()                  # or every later request is refused over the record of it
                 raise HoldError(f"the scheduler's answer to the request is not a job id: {answer!r}")
             self.job_id = answer
             self.transcript.add(f"{sent}  →  job {self.job_id}")
@@ -879,6 +881,15 @@ class GrantedNode:
                 failed_nodes.append(boot_failed)
             self._log(f"[remote] granted node: node {boot_failed} failed to boot; asking for another.\n")
             self._nap(BOOT_RETRY_PAUSE_S)
+
+    def _forget_answer(self) -> None:
+        """Remove the record of a submit whose answer is not a job id (:func:`submit_script` wrote it as it came). Only
+        a record that is not a number goes: one another window has written since stays."""
+        job = _remote_quote(self.paths.job)
+        removed = self._script(f'case "$(cat {job} 2>/dev/null)" in *[!0-9]*) rm -f {job} ;; esac\n')
+        if removed.returncode != 0:
+            self._log(f"[remote] granted node: WARN could not remove the record of that answer ({self.paths.job}); "
+                      "delete it before asking again.\n")
 
     def _nap(self, seconds: float) -> None:
         if self._cancelled.is_set():

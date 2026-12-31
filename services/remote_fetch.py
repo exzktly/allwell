@@ -108,7 +108,7 @@ from services.remote_wire import (
 )
 from services.remote_transport import (
     guard_script,
-    _fmt_secs, _remote_quote, _rsync_ssh_transport,
+    _fmt_secs, _remote_quote, _rsync_ssh_transport, rsync_remote,
     _rsync_with_retry,
     delete_remote_paths,
     pull_small_file,
@@ -858,7 +858,7 @@ class Fetcher:
         # volume no longer stops a run whose output volume has room.
         tmp_zip = (_transit_dir(self.run.local_output_dir, log_fn=self._log)
                    / f"allwell-{self.run.run_id}-{well}_out.zip")
-        zip_src = f"{self.host.ssh_alias}:{self.run.remote_output_dir}/{well}_out.zip"
+        zip_src = f"{self.run.remote_output_dir}/{well}_out.zip"
         csv_glob_src = f"{self.host.ssh_alias}:{remote_csv_globs(self.run.remote_output_dir, well)}"
         if well not in self.run.fetched_wells:     # not transferred yet: shrink it first
             compress_remote_csvs(self.host, self.run.remote_output_dir, well, self._log)
@@ -918,7 +918,8 @@ class Fetcher:
                 # whole transfer blocking until the 5-min subprocess deadline —
                 # which used to leave the final fetch sitting there for minutes.
                 [resolve_rsync_binary(), *_rsync_ssh_transport(self.host),
-                 "-a", "--partial", "--timeout=120", zip_src, to_rsync_path(tmp_zip)]
+                 "-a", "--partial", "--timeout=120",
+                 *rsync_remote(self.host.ssh_alias, zip_src), to_rsync_path(tmp_zip)]
             )
         # rsync can report a non-zero exit (timeout / connection reset on close)
         # *after* the zip is fully across. Don't throw away a complete file and
@@ -1353,7 +1354,7 @@ class Fetcher:
         tmp = dest.with_name(f".{dest.name}.midrun.tmp")
         result = _rsync_with_retry(
             [resolve_rsync_binary(), *_rsync_ssh_transport(self.host),
-             "-a", src, to_rsync_path(tmp)],
+             "-a", *rsync_remote(self.host.ssh_alias, src.removeprefix(f"{self.host.ssh_alias}:")), to_rsync_path(tmp)],
             log_fn=None, timeout=60, stop_event=self._stop,
         )
         if result.returncode != 0 or not tmp.exists():
@@ -1424,7 +1425,7 @@ class Fetcher:
         for f in files:
             if self._rsync(
                 [resolve_rsync_binary(), *_rsync_ssh_transport(self.host),
-                 "-a", "--timeout=120", f"{host}:{f}", dest_str]
+                 "-a", "--timeout=120", *rsync_remote(host, f), dest_str]
             ):
                 pulled += 1
         return pulled
@@ -1669,7 +1670,8 @@ class FetchedOutputVerifier:
         dest.parent.mkdir(parents=True, exist_ok=True)
         result = _rsync_with_retry(
             [resolve_rsync_binary(), *_rsync_ssh_transport(self.host),
-             "-a", "--partial-dir=.allwell-partial", "--timeout=120", src, to_rsync_path(dest)],
+             "-a", "--partial-dir=.allwell-partial", "--timeout=120",
+             *rsync_remote(self.host.ssh_alias, src.removeprefix(f"{self.host.ssh_alias}:")), to_rsync_path(dest)],
             log_fn=log_fn, timeout=None, stop_event=self._cancelled,
         )
         if result.returncode != 0:
@@ -1727,7 +1729,7 @@ class FetchedOutputVerifier:
             result = _rsync_with_retry(
                 [resolve_rsync_binary(), *_rsync_ssh_transport(host),
                  "-a", "--partial-dir=.allwell-partial", "--timeout=120",     # never a half file under its name
-                 f"{host.ssh_alias}:{remote_src}",
+                 *rsync_remote(host.ssh_alias, remote_src),
                  to_rsync_path(run.local_output_dir).rstrip("/") + "/"],
                 log_fn=log, timeout=None, stop_event=self._cancelled,
             )

@@ -48,6 +48,7 @@ from services.remote_transport import (
     _remote_join,
     _rsync_progress_flags,
     _rsync_ssh_transport,
+    rsync_remote,
     _rsync_supports_append_verify,
     end_transfer,
     names_ssh_failure,
@@ -137,7 +138,7 @@ class DatasetCache:
                 f"[remote] $ {' '.join(shlex.quote(c) for c in cmd)} … → {dest} "
                 f"({len(sources)} file(s))\n"
             )
-        cmd += [*sources, dest]
+        cmd += [*sources, *rsync_remote(self.host.ssh_alias, f"{remote_path}/")]
 
         # Bounded retry on transient network failures (v5.1.1). The
         # ``--partial`` flag means each retry resumes where the previous
@@ -259,7 +260,7 @@ class DatasetCache:
                 f"[remote] $ {' '.join(shlex.quote(c) for c in cmd)} … → {dest} "
                 f"({len(sources)} file(s))\n"
             )
-        cmd += [*sources, dest]
+        cmd += [*sources, *rsync_remote(self.host.ssh_alias, f"{remote_path}/")]
         # Shared streaming retry loop (audit A11).
         sent_bytes, elapsed, rc, _attempts = _stream_rsync_with_retry(
             cmd, log_fn=log_fn, progress_fn=progress_fn, stop_event=stop_event,

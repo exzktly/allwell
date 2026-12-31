@@ -27,7 +27,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from services.remote_config import resolve_rsync_binary, to_rsync_path
-from services.remote_transport import _remote_quote, _rsync_ssh_transport
+from services.remote_transport import _remote_quote, _rsync_ssh_transport, rsync_remote
 
 #: The folder of a run's output the tracking files are in, locally and on the host.
 TRACKS_DIR = "tracks"
@@ -84,7 +84,7 @@ def _fetch(fetcher, well: str) -> tuple[int | None, str]:
     dest = Path(run.local_output_dir) / TRACKS_DIR
     dest.mkdir(parents=True, exist_ok=True)
     argv = [resolve_rsync_binary(), *_rsync_ssh_transport(fetcher.host), "-a", "--timeout=120",
-            *[f"{host}:{f}" for f in files], to_rsync_path(dest).rstrip("/") + "/"]
+            *rsync_remote(host, *files), to_rsync_path(dest).rstrip("/") + "/"]
     if not fetcher._rsync(argv):
         return None, "pulled"
     _warn_of_a_record_without_links(fetcher, well, dest)

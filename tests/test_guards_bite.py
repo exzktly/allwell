@@ -8992,3 +8992,91 @@ def test_remote_text_quote_guard_clears_quoted_paths(tmp_path, monkeypatch):
                   "def g(cache, script):\n    return cache._ssh_script(script)\n")
     assert _run_scan(monkeypatch, "tests.test_remote_listings_are_quoted",
                      "test_every_remote_script_quotes_its_paths", [good]) is None
+
+
+# ── every rsync command names its remote side through rsync_remote ──────────
+
+_RSYNC_HEAD = "def f(host, run, d, files):\n"
+_RSYNC = "resolve_rsync_binary(), *_rsync_ssh_transport(host), '-a'"
+
+UNESCAPED_RSYNC_PATHS = {
+    "an_f_string": f"    go([{_RSYNC}, f'{{host.ssh_alias}}:{{run.out}}/', to_rsync_path(d)])\n",
+    "a_name": f"    src = f'{{host.ssh_alias}}:{{run.out}}'\n    go([{_RSYNC}, src, to_rsync_path(d)])\n",
+    "a_parameter": f"    go([{_RSYNC}, d, to_rsync_path(run.local)])\n",
+    "several_sources": f"    go([{_RSYNC}, *[f'{{host}}:{{p}}' for p in files], to_rsync_path(d)])\n",
+    "added_later": f"    cmd = [{_RSYNC}]\n    cmd += [*files, f'{{host.ssh_alias}}:{{run.out}}/']\n",
+    "appended": f"    cmd = [{_RSYNC}]\n    cmd.append(f'{{host.ssh_alias}}:{{run.out}}/')\n",
+    "spread_into_another": f"    cmd = [{_RSYNC}]\n    go([*cmd, f'{{host.ssh_alias}}:{{run.out}}/'])\n",
+    "concatenated": f"    cmd = [{_RSYNC}]\n    go(cmd + [f'{{host.ssh_alias}}:{{run.out}}/'])\n",
+    "after_the_upload_command": ("    cmd = _upload_rsync_cmd(host)\n"
+                                 "    cmd += [f'{host.ssh_alias}:{run.out}/']\n"),
+    "the_program_under_a_name": "    rsync = resolve_rsync_binary()\n    go([rsync, f'box:{run.out}', d])\n",
+    "the_bare_name": "    go(['rsync', '-a', f'box:{run.out}', d])\n",
+}
+
+
+def _rsync_scan(tmp_path, monkeypatch, body):
+    from tests import test_rsync_remote_paths as guard
+
+    path = _write(tmp_path, "bad_rsync.py", _RSYNC_HEAD + body)
+    monkeypatch.setattr(guard, "rel", str)
+    return guard._rsync_findings(path)
+
+
+@pytest.mark.parametrize("shape", sorted(UNESCAPED_RSYNC_PATHS))
+def test_rsync_path_guard_catches_a_path_that_is_not_escaped(tmp_path, monkeypatch, shape):
+    findings, _sites = _rsync_scan(tmp_path, monkeypatch, UNESCAPED_RSYNC_PATHS[shape])
+    assert findings and "bad_rsync.py" in findings[0], f"the {shape} command went uncaught"
+
+
+def test_rsync_path_guard_clears_and_counts_the_builder(tmp_path, monkeypatch):
+    body = (f"    go([{_RSYNC}, *rsync_remote(host.ssh_alias, run.out), to_rsync_path(d).rstrip('/') + '/'])\n"
+            "    sources = [to_rsync_path(p) for p in files]\n"
+            "    cmd = _upload_rsync_cmd(host)\n"
+            "    cmd += [*sources, *rsync_remote(host.ssh_alias, run.out)]\n")
+    assert _rsync_scan(tmp_path, monkeypatch, body) == ([], 2)
+
+
+# ── remote shell text: mapping-style templates and posixpath.join ───────────
+
+UNFOLLOWABLE_REMOTE_TEXT = {
+    "percent_by_name": "def f(cache, run):\n    cache._ssh_script('ls %(d)s' % {'d': run.out})\n",
+    "percent_by_name_from_a_local": ("def f(cache, run):\n    v = {'d': run.out}\n"
+                                     "    cache._ssh_script('ls %(d)s' % v)\n"),
+    "percent_a_named_template": ("T = 'ls %s'\n"
+                                 "def f(cache, run):\n    cache._ssh_script(T % {'d': run.out})\n"),
+    "format_a_splat": "def f(cache, run):\n    v = {'d': run.out}\n    cache._ssh_script('ls {d}'.format(**v))\n",
+    "format_an_attribute_field": "def f(cache, host):\n    cache._ssh_script('ls {h.field}'.format(h=host))\n",
+    "format_an_item_field": "def f(cache, v):\n    cache._ssh_script('ls {h[d]}'.format(h=v.paths))\n",
+    "dict_by_keyword": ("def f(cache, run):\n    v = dict(d=run.out)\n"
+                        "    cache._ssh_script(f\"ls {v['d']}\")\n"),
+    "posixpath_join_past_its_first_part": (
+        "import posixpath\ndef f(cache, run):\n    q = _remote_quote(run.a)\n"
+        "    cache._ssh_script('cd ' + posixpath.join(q, run.out))\n"),
+}
+
+
+@pytest.mark.parametrize("shape", sorted(UNFOLLOWABLE_REMOTE_TEXT))
+def test_remote_text_quote_guard_fails_on_a_shape_it_cannot_follow(tmp_path, monkeypatch, shape):
+    bad = _write(tmp_path, "bad_listing.py", _REMOTE_SENDERS + UNFOLLOWABLE_REMOTE_TEXT[shape])
+    exc = _run_scan(monkeypatch, "tests.test_remote_listings_are_quoted",
+                    "test_every_remote_script_quotes_its_paths", [bad])
+    assert exc is not None and "bad_listing.py" in str(exc), f"the {shape} text went uncaught"
+
+
+def test_remote_text_quote_guard_follows_every_part_of_a_quoted_posixpath_join(tmp_path, monkeypatch):
+    good = _write(tmp_path, "good_listing.py", _REMOTE_SENDERS +
+                  "import posixpath\ndef f(cache, run):\n"
+                  "    cache._ssh_script('cd ' + posixpath.join(_remote_quote(run.a), _remote_quote(run.b)))\n")
+    assert _run_scan(monkeypatch, "tests.test_remote_listings_are_quoted",
+                     "test_every_remote_script_quotes_its_paths", [good]) is None
+
+
+def test_remote_text_quote_guard_says_where_a_value_enters_the_script(tmp_path, monkeypatch):
+    bad = _write(tmp_path, "bad_listing.py", _REMOTE_SENDERS +
+                 "def script_of(folder):\n    return f'cd {folder}'\n"
+                 "def f(cache, run):\n    cache._ssh_script(script_of(run.out))\n")
+    exc = _run_scan(monkeypatch, "tests.test_remote_listings_are_quoted",
+                    "test_every_remote_script_quotes_its_paths", [bad])
+    line = (_REMOTE_SENDERS + "def script_of(folder):\n").count("\n") + 1
+    assert f"(enters the script at {bad}:{line})" in str(exc)

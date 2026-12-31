@@ -583,3 +583,44 @@ def test_a_host_that_does_not_answer_is_an_error_not_an_empty_log(cluster, nodes
         returncode=255, stdout="", stderr="ssh: connect to host login port 22: Connection timed out\n"))
     with pytest.raises(HoldError, match="could not read the hold job's log.*Connection timed out"):
         node.read_remote_log()
+
+
+def test_an_answer_that_is_no_job_id_leaves_no_record_to_refuse_the_next_request(cluster, nodes):
+    """Wrong implementation: leaving ``welcome`` in ``job``, which every later look refuses until a person deletes it."""
+    (cluster.fake / "next_id").write_text("welcome", encoding="utf-8")
+    node, host, lines = _node(cluster, nodes, _Script(cluster, []))
+    with pytest.raises(HoldError, match="is not a job id"):
+        node.request()
+    assert not (cluster.hold_dir(host) / "job").exists()
+    assert node.state().phase == "none"
+    assert not any("could not remove" in line for line in lines)
+
+
+@pytest.mark.parametrize("recorded, stays", [("4002", True), ("wel come", False), ("12a", False)])
+def test_only_a_record_that_is_not_a_number_is_forgotten(cluster, nodes, recorded, stays):
+    """A number written since is another window's job."""
+    node, host, _ = _node(cluster, nodes, _Script(cluster, []))
+    cluster.hold_dir(host).mkdir(parents=True)
+    (cluster.hold_dir(host) / "job").write_text(recorded, encoding="utf-8")
+    node._forget_answer()
+    assert (cluster.hold_dir(host) / "job").exists() is stays
+
+
+def test_a_record_that_cannot_be_removed_is_named(cluster, nodes, monkeypatch):
+    node, host, lines = _node(cluster, nodes, _Script(cluster, []))
+    monkeypatch.setattr(node, "_script", lambda script, **kw: types.SimpleNamespace(returncode=255, stdout="", stderr=""))
+    node._forget_answer()
+    assert lines == [f"[remote] granted node: WARN could not remove the record of that answer ({node.paths.job}); "
+                     "delete it before asking again.\n"]
+
+
+def test_a_record_that_is_not_a_number_is_named_by_its_path(cluster, nodes):
+    node, host, _ = _node(cluster, nodes, _Script(cluster, []))
+    cluster.hold_dir(host).mkdir(parents=True)
+    (cluster.hold_dir(host) / "job").write_text("welcome", encoding="utf-8")
+    with pytest.raises(HoldError) as said:
+        node.state()
+    assert str(said.value) == (
+        "the job id recorded for this host's granted node is not a number: 'welcome'. Delete that record on the host "
+        f"(the file {node.paths.job}) if no node is held.")
+    assert node.paths.job.endswith("/job") and node.paths.job.startswith(host.remote_staging_dir)

@@ -407,7 +407,8 @@ gave 16,144 passed and 2 failed (this file's format, and a new helper with the n
 | Batch | Branch and head | Rows accepted by review | Rows not yet accepted | Whole selection on the head |
 |---|---|---|---|---|
 | `a11` | `claude/quality-a11` `dd8d2d889` | A11, accepted on its second review; its follow-ups are item 4 of row A29 and item 11 of row C24 | none | running on the head, which holds the integration branch |
-| `a-curation` | `claude/quality-a-curation` | none | A26 and A20's reporting half: being built; A18: being reproduced, its change waits for the user | to be run on the accepted head |
+| `a-curation` | `claude/quality-a-curation` `079ad347b` | none | A26 and A20's reporting half: built, under their first review; A18: reproduced (an edit destroys an unreadable `cell_overrides.json` or `cell_sets.json`), its change waits for the user | to be run on the accepted head |
+| `a30` | `claude/quality-a30` | none | A30: being built | to be run on the accepted head |
 | `b1a` | `claude/quality-b1a` | B1a (PARTIAL: 159 calls converted), accepted on its first review at `9fcebd00b` | none | to be run once `a11` has merged |
 | `d` | `claude/quality-d` | none | D1, D2: being built, taken out of `c-datasets` | to be run on the accepted head |
 

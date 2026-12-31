@@ -436,8 +436,9 @@ lane, 293 in the nanowell lane, and the nanowell features lane passed; no test f
 | Batch | Branch and head | Rows accepted by review | Rows not yet accepted | Whole selection on the head |
 |---|---|---|---|---|
 | `a-report` | `claude/quality-a-report` `ea29c037a`, on top of `a30` | A32 (first review) | A33: rejected once, for an edit that is lost at a channel switch when the file cannot be written; the fix round waits for a builder's slot | to be run on the accepted head |
-| `c9` | `claude/quality-c9`, on top of `a29` | none | C9: being built | to be run on the accepted head |
+| `c9` | `claude/quality-c9` `5951ca10a`, on top of `a29` | none yet | C9 built and in its first review | none |
 | `b1b` | `claude/quality-b1b` `49beccb0b`, on top of the integration branch | B1b (PARTIAL: 202 calls converted), accepted on its first review at `f12cc46a6`; four stale comments and two test stand-ins corrected after it | none | going on at `49beccb0b` |
+| `c4` | `claude/quality-c4`, on top of `b1b` | none yet | being built | none |
 
 ## Extra sessions
 

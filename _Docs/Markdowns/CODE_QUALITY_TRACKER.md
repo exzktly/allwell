@@ -231,7 +231,9 @@ merged: it is absent from the integration branch.
 | A21 | "Save to Saved Plots" shows a failed save as a success toast | C11 | open | Reproduced by the second review of the c-tools batch at `b7d79e7c6`, offscreen: with no dataset the toast reads "Save failed: load a dataset first" in the success colour, and with an unwritable `saved_plots` folder "Save failed: could not write image" likewise. Whether the full app lets a user open those pages before loading was not checked. |
 | A22 | Four messages are untrue for a server left out of `remotes.toml` | A5 | open | Named by the A5 fixer at `2b5aeb2`, by reading and by its driven runs; none is a crash. |
 | A23 | The application aborts when a cancelled gating pass outlives the pass that replaces it | A2 | open | Reproduced by the fourth review of A2 at `9d57c1843` through the real load, with one well slowed (`QThread: Destroyed while thread is still running`, then `Fatal Python error: Aborted`); starting two passes in a row aborts the same way on the merge base with `main`. |
-| A24 | A gating pass run on the UI thread does not wait for the pass it cancels | A23 | open | Named by the A23 fixer at `c7f05a2e2`, by reading `_recompute_now_on_this_thread`; not reproduced. |
+| A24 | A gating pass run on the UI thread does not wait for the pass it cancels | A23 | open | Reproduced by the A23 review at `c7f05a2e2`: with the old pass held in A01, a recompute under a gate every cell passes returns True with 18 cells included in A01, and 0 once the old pass finishes. Wrong numbers with nothing said, so it is built first once its batch is free. |
+| A25 | Quitting while a gating pass is still inside a well aborts the process | A23 | open | Reproduced by the A23 review in a child process, at `c7f05a2e2` and at `9d57c1843` alike: exit code -6, `QThread: Destroyed while thread is still running`. The application's own `sys.exit` path was read, not run. |
+| A26 | A refused save is announced on the very reopen that repairs it, or over another dataset | A19 | open | Reproduced by the A19 review at `c7f05a2e2`: nothing is lost, but the notice tells the user to do what they have just done, or says "this dataset" of the one they left. |
 | B1a | `getattr` with a default on declared fields: `pipeline`, `process_microscopy.py`, `services`, `analyze` | A1, A5 | open |  |
 | B1b | `getattr` with a default on declared fields: `review` outside `features` | A2 | open |  |
 | B1c | `getattr` with a default on declared fields: `review/features` |  | review | PARTIAL. `getattr_with_default`: 3041 to 2452 app-wide, 1396 to 807 in `review/features` (589 converted). The 807 left, by reason: 612 untyped receiver, 55 computed name, 49 `ctx` may be `None`, 47 field not declared on the class, 31 `data` may be `None`, 9 feature slice (absent when its feature is disabled), 3 facade may be `None`, 1 not on `AppState`; they carry no per-site comment. A reviewer's sample of 30 untyped sites suggests about 490 of the 612 could be typed in a later round. Test stand-ins carry the fields the real classes declare, and `tests/_real_state.py` refuses a name a class does not declare. |
@@ -303,8 +305,8 @@ they depend on, or a row in the same files, is still being built.
 | 2 | `a-tests` | A13, A14 | `tests/test_home_plate_colors.py`, `tests/test_upload_rail_counts_wells.py`, and for A14 the widget that owns `OverflowRow` once the cause is found |
 | 2 | `a-datasets` | A15, A16 | `datasets/concatenate/concatenate_compute.py`, `datasets/subset/subset_compute.py` and the views that show their warnings, `pipeline/field_quality_record.py` for a function that merges or narrows a block; it starts when `a-pipeline` has merged |
 | 2 | `a17` | A17 | `process_microscopy.py` (`_correct_image_group` and its callers), `pipeline/correction_shortfall.py`, `pipeline/field_quality_record.py`; it starts when `a-pipeline` has merged, and `b1a` leaves `_correct_image_group` alone |
-| 2 | `a-curation` | A18, A20 | `review/persistence/` (the six loaders, their savers and `_doc.py`), `review/core/load_controller.py`; it starts when `a-review` has merged, and `b1b` leaves those files alone until it has merged |
-| 2 | `a-gating` | A24 | `review/features/home/cell_gating/controller.py`; it starts when `a-review` has merged |
+| 2 | `a-curation` | A18, A20, A26 | `review/persistence/` (the six loaders, their savers and `_doc.py`), `review/core/load_controller.py`; it starts when `a-review` has merged, and `b1b` leaves those files alone until it has merged |
+| 2 | `a-gating` | A24, A25 | `review/features/home/cell_gating/controller.py`, the quit path in `allwell.py`; it starts when `a-review` has merged |
 | 2 | `a21` | A21, C23 | `widgets/plot_card.py` (`_dispatch_saved_png`), `review/features/saved_plots/controller.py`, `review/features/tracking/editor_header_compute.py`, `editor_tools_view.py`; it starts when `c-tools` has merged |
 | 2 | `a22` | A22 | `agent/protocol.py`, `analyze/agent_run.py`, the *Run on* lines of `analyze/tab.py`, `scripts/allwell_remote.py`, `scripts/ssh_command_line_probe.py`, the scheduler's "job closed" line; it starts when `a-remote` has merged |
 | 2 | `c24` | C24 | Test files only: `tests/test_stop_signals_are_declared_object.py`, `tests/test_a_failed_copy_is_typed.py`, `tests/test_agent_tool_defaults.py`, `tests/test_progress_events.py`, `tests/test_run_wells.py`; it starts when `c-tools` has merged |
@@ -385,8 +387,8 @@ passed, 48 skipped and 1 failed: an exemption in `tests/test_track_feature_remov
 
 | Batch | Branch and head | Rows accepted by review | Rows not yet accepted | Whole selection on the head |
 |---|---|---|---|---|
-| `a-review` | `claude/quality-a-review-r5` `c7f05a2e2` | A2, A8, A10 | A19 (a refused save was said in the log only) and A23 are fixed and in review | to be run on the accepted head |
-| `a17` | `claude/quality-a17-r3` `bdfe1291d` | A17, accepted after three rejections | none | queued on the head |
+| `a-review` | `claude/quality-a-review-r5` `c7f05a2e2` | A2, A8, A10, A19, A23 | none | running on `claude/quality-merge-three`, which holds this batch, `a17` and `a12` |
+| `a17` | `claude/quality-a17-r3` `bdfe1291d` | A17, accepted after three rejections | none | as `a-review` |
 | `a12` | `claude/quality-a12` `699ec0d55` | A12, accepted at `1323e3e59` after one rejection; the head adds the reviewer's wording | none | running on the head |
 | `a11` | `claude/quality-a11` | none | A11: being built | to be run on the accepted head |
 | `a21` | `claude/quality-a21` | none | A21, C23: being built | to be run on the accepted head |
@@ -1029,7 +1031,8 @@ same way. The interface never waits longer than it does today.
 ### A24 — a gating pass on the UI thread does not wait for the pass it cancels
 
 **Where.** `review/features/home/cell_gating/controller.py::_recompute_now_on_this_thread`, used by the Saved Plots
-export and the headless report. It cancels the running worker, waits 50 ms, and gates every well itself. A worker still
+export (`saved_plots/controller.py:1217`), the headless report, and an agent's change of the cell rules
+(`agent/_cell_rules.py:115`). It cancels the running worker, waits 50 ms, and gates every well itself. A worker still
 inside one well at that moment can finish that well afterwards and write it by the old gates.
 
 **Reproduce first**, with one well slowed: start a pass, change a gate, call `cell_gating_recompute_now`, let the old
@@ -1040,9 +1043,48 @@ cannot write after its cancel, record that with the evidence and close the row a
 does today, so prefer making a cancelled worker unable to write over a longer wait; `GatingWorker` already checks for a
 cancel between wells. Keep the asynchronous path as row A23 left it.
 
+**Also here, two tests the A23 review found missing.** Three passes in a row, with two replacements started before the
+first is let go: skipping the wait of a pass that was itself cancelled (`if self.after is not None and not
+self._cancelled`) kills no test today. And `keep_until_finished` removed from the auto-threshold worker (~1539) kills no
+test.
+
 **Test.** The sequence above: after the old worker has finished, every well holds the new gates' values.
 
 **Done when** no order of an asynchronous pass followed by a synchronous one leaves a well with the old gates.
+
+### A25 — quitting during a gating pass aborts the process
+
+**Where.** `review/features/home/cell_gating/controller.py` waits a bounded time for a cancelled worker when the window
+closes, and `allwell.py` (~2580) then leaves through `sys.exit`. A worker still inside a well is destroyed while it runs.
+
+**Reproduce first** through the application's own quit path, in a child process with one well slowed. If the real path
+ends cleanly, record that and close the row as `declined`.
+
+**Change.** Quitting ends with exit code 0 and no abort, and saves nothing less than it does today. Quitting must not
+hang either: say in the Evidence how long it can wait at most. Look at what the other `QThread` owners do at exit
+(`review/core/progress_jobs.py` ~255-284) and use one way for all of them.
+
+**Test.** A child process that quits with a pass held inside a well: exit code 0, inside the stated limit; and an
+ordinary quit takes no longer than before.
+
+**Done when** no worker still running at quit can abort the process.
+
+### A26 — the notice of a refused save is shown where it is not true
+
+**Where.** `review/persistence/_doc.py` (~66, ~279) and `review/core/load_controller.py` (~695). A load first saves the
+outgoing dataset's view, and that save raises the notice of row A19.
+
+**Reproduce first**: open a dataset whose `persistence.json` is unreadable, repair the file, and without any edit open
+(a) the same folder again and (b) another folder. Record the toast and the status line.
+
+**Change.** Reopening the same folder shows no notice, because the reopening is what the notice asks for. Leaving for
+another folder names the dataset it speaks of instead of "this dataset". An edit made before the reopen is still said
+to be lost.
+
+**Test.** Both sequences, with and without an edit, asserting the whole text. Also a document that holds a section as
+`null` beside a repaired legacy file: `section in doc` in place of `doc.get(section) is not None` kills no test today.
+
+**Done when** the notice is true, and names the right dataset, each time it is shown.
 
 ### B1a, B1b, B1c — `getattr` with a default on objects whose fields are declared
 
@@ -1533,8 +1575,12 @@ Each item is a mutation or an evasion a reviewer saw survive. Close each with a 
    message that is exactly `"cancelled"`.
 7. `agent/detach.py`'s docstring: "A process the caller waits for is not detached" is not true of
    `agent/check/run.py` (~246), which waits and uses `child_kwargs()`. Make the sentence true.
+8. Two full-app tests in `tests/test_agent_worker_app.py` fail on the integration branch, and did before batch
+   `a-review`: `test_a_plot_drawn_by_the_worker_is_a_picture_and_what_it_shows`, and
+   `test_the_saved_gates_are_applied_before_the_open_is_answered`, whose last assertion meets an extra `metrics` key in
+   the nanowells reply. Run both on `origin/main` first, say what each is meant to hold, and fix the side that is wrong.
 
-**Done when** each of the seven has a test (or, for 7, a true sentence) and the Evidence names the mutation each
+**Done when** each of the eight has a test (or, for 7, a true sentence; for 8, a passing one for the right reason) and the Evidence names the mutation each
 test was seen to fail under.
 
 ### C25 — widgets that keep themselves alive

@@ -179,6 +179,15 @@ def test_an_end_beyond_the_other_waits_for_the_other_to_be_typed(qtbot, end, ste
     assert said == expected and _boxes(row) == boxes
 
 
+def test_a_box_already_passed_through_still_lets_the_pending_end_be_judged(qtbot):
+    row, said = _row(qtbot)
+    row.low.setFocus()
+    _keys(row, Qt.Key_Tab, Qt.Key_Tab)                    # both boxes left once: Qt says nothing for them again
+    row.low.setFocus()
+    _keys(row, "2000", Qt.Key_Tab, Qt.Key_Tab)
+    assert said == [("refused",)] and _boxes(row) == ("100.0", "900.0")
+
+
 def test_an_untouched_box_stands_for_the_range_in_force_when_asked(qtbot):
     force = [(100.4, 900.4)]
     row, said = _row(qtbot, 0, now=lambda: force[0])
@@ -224,6 +233,9 @@ def test_what_waits_is_dropped_when_it_is_overtaken(qtbot, how):
     row.show_range(force[0])
     pump(QApplication.instance(), 3, 10)
     assert said == [] and row.low.text() == "2"
+    type_box(row.low, "5", None)                           # nothing waits any more: a redraw overwrites a box not focused
+    row.show_range(force[0])
+    assert row.low.text() == "2"
 
 
 def test_another_window_taking_the_keyboard_is_not_leaving_the_boxes(qtbot):

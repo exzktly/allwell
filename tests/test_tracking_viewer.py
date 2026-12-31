@@ -1164,21 +1164,22 @@ def test_tabbing_through_the_boxes_leaves_the_track_its_own_range(qtbot, qapp, t
     assert viewer.display_range() == (own[0], 1800.0) and "the range you set" in row.sentence()
 
 
-def test_a_range_typed_while_the_new_source_is_read_waits_for_its_frames(qtbot, tmp_path, worker):
+def test_a_range_typed_while_the_new_source_is_read_waits_for_every_frame(qtbot, tmp_path, worker):
     from review.features.tracking import film_compute
 
     ctx, _st, _ds = _open(qtbot, tmp_path)
-    viewer = _focus_viewer(ctx, 6)
+    viewer = _focus_viewer(ctx, 1)                         # twelve frames, read in two batches
     _deliver(worker, 0)
-    before = viewer.display_range()
+    _deliver(worker, 1)
     viewer._source.setCurrentIndex(1 - viewer._source.currentIndex())
+    _deliver(worker, 2)                                    # the first batch of the new source
     type_box(viewer._brightness.low, "7")
     qtbot.wait(30)
     assert viewer._override is None and viewer._brightness.low.text() == "7"
-    _deliver(worker, 1)
+    _deliver(worker, 3)
     qtbot.waitUntil(lambda: viewer._override is not None)
     own = film_compute.track_window([v.crop for v in viewer._loaded.values()], [v.valid for v in viewer._loaded.values()])
-    assert viewer.display_range() == (7.0, own[1]) and before is not None
+    assert viewer.display_range() == (7.0, own[1])
 
 
 def test_a_range_spelled_another_way_is_written_as_the_track_writes_it(qtbot, tmp_path):

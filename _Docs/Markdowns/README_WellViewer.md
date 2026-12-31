@@ -5337,7 +5337,7 @@ edge to make it wider or narrower; the width is remembered. Its tabs are the sam
   other settings that open a page: its name, the current choice and **›**, and
   pressing anywhere on the row opens the list. The settings come first;
   a page's commands are buttons below them, under an **Actions** heading. On
-  Nanowells its first row, **Settings ›**, opens the page's settings that change
+  Nanowells its first row, **Subset, baseline & more ›**, opens the page's settings that change
   the numbers.
 
 A band button that ends in **›** reads its current choice under the setting's
@@ -7540,7 +7540,7 @@ beside the figure, in sections, each shown only on the views that use it:
   the open view's own section (**Array**, **QC**, **Identity**, **Extremes**), **Go to a nanowell** (see below) and
   **Pictures** (*Display range*).
 
-In phone layout the ⚙ Controls sheet's Data tab is the band itself; its first row, **Settings ›**, opens the Data
+In phone layout the ⚙ Controls sheet's Data tab is the band itself; its first row, **Subset, baseline & more ›**, opens the Data
 tab's sections.
 
 **Appearance** opens the Inspector's Appearance tab, whose

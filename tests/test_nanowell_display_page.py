@@ -20,10 +20,12 @@ import pytest
 pytest.importorskip("PySide6")
 
 from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtGui import QKeySequence  # noqa: E402
 
 from review.core import inspector_service as svc  # noqa: E402
 from review.features.nanowell import controller as nwc  # noqa: E402
 from review.features.nanowell.sections_panel import is_offered  # noqa: E402
+from widgets.summary_button import summary_of  # noqa: E402
 from tests.test_nanowell_page import _loaded, page  # noqa: E402,F401
 
 #: What each view offers on the Data page and on the Display page, by the registry name each control has always had.
@@ -82,7 +84,7 @@ def _open_display(page, qtbot):
 
 
 def _open_data(page):
-    """Open the Data page as a person does: the Data tab, which is the band, then its *Settings* row."""
+    """Open the Data page as a person does: the Data tab, which is the band, then its *Subset, baseline & more* row."""
     assert svc.open_tab(page, "data")
     data = page.widgets.get("_nw_data_panel")
     if not svc.is_showing(page, data):
@@ -114,9 +116,9 @@ def test_a_view_offers_its_controls_on_its_data_and_display_pages_and_none_on_th
             assert section.isVisibleTo(holder) == shown, (view, key, section.title)
 
 
-def test_the_data_tab_is_the_band_and_its_settings_row_opens_the_data_page(page, qtbot):  # noqa: F811
+def test_the_data_tab_is_the_band_and_its_data_page_row_opens_the_data_page(page, qtbot):  # noqa: F811
     """At the desk, as in phone layout, the inspector's Data tab is the band itself, laid out as a form, and the Data
-    page is one row of it away: *Settings*. In the band's own row (the inspector closed) the row is not offered."""
+    page is one row of it away: *Subset, baseline & more*. In the band's own row (the inspector closed) the row is not offered."""
     _loaded(qtbot, page)
     nwc.set_view(page, "distribution")
     data, settings = page.widgets.get("_nw_data_panel"), page.widgets.get("_nw_data_btn")
@@ -124,8 +126,13 @@ def test_the_data_tab_is_the_band_and_its_settings_row_opens_the_data_page(page,
     inspector = svc.inspector(page)
     assert inspector.tabWidget("data") is _band_of(page) and _band_of(page).isAncestorOf(page.widgets.get("_nw_metric_cb"))
     assert settings.isVisibleTo(inspector)
+    # The row says what the page holds. Its "&" is doubled in the button's text, so it is drawn and marks no shortcut.
+    assert summary_of(settings) == ("Subset, baseline & more", "")
+    assert settings.text() == "Subset, baseline && more ›" and QKeySequence.mnemonic(settings.text()).isEmpty()
     qtbot.mouseClick(settings, Qt.LeftButton)
     assert svc.is_showing(page, data)
+    assert inspector.title_label.text() == "Subset, baseline & more"
+    assert inspector.title_label.textFormat() == Qt.PlainText and inspector.title_label.buddy() is None
     svc.close(page)
     assert not settings.isVisibleTo(_band_of(page))
 

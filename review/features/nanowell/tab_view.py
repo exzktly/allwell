@@ -189,8 +189,8 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
 
     # The Data page: what changes the numbers (``sections_panel``). The inspector's Data tab at the desk, with no row
     # on the band; on a phone, where the Controls sheet's Data tab is the band itself, the band's first row,
-    # *Settings ›*, opens it.
-    data_btn, data_panel, data_lay = make_data_page("Settings", band, ctx=ctx)
+    # *Subset, baseline & more ›*, opens it.
+    data_btn, data_panel, data_lay = make_data_page("Subset, baseline & more", band, ctx=ctx)
     data_btn.setToolTip("The settings that change the numbers: the Subset, the cohort, the baseline, smoothing, the "
                         "statistical test and the wells left out.")
     reg.register("_nw_data_btn", data_btn)

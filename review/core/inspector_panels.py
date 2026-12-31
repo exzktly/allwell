@@ -32,7 +32,7 @@ pressing it shows ``content`` in the window's one inspector
   numbers, kept off a band that holds only what is plotted. At the desk the
   page *is* the inspector's Data tab, with no button on the band; on a phone,
   where the Controls sheet's Data tab is the band itself, it is a row of the
-  band that the phone alone shows (``Settings ›``), opening the page.
+  band that the phone alone shows (Nanowells' reads ``Subset, baseline & more ›``), opening the page.
 
 ``content`` is built hidden, parented to its button and in no layout; the
 inspector borrows it and gives it back there.

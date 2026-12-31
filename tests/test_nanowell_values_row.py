@@ -4,7 +4,7 @@ page's one **Display range** row (the surfaces work, then design language, #1375
 The six settings of which nanowells count and how their values are normalised — Baseline and its average, Rim
 focus, Fixed cohort, the moving average and Responding above — were a Values page behind a band row; the band is one
 row now (Metric, Channel, Where, Along x), and they are lines of the Data page's *Cohort*, *Baseline* and *Smoothing*
-sections — one row (*Settings*) into the inspector's Data tab, which is the band — each the control the page always had under the same registry name. The four
+sections — one row (*Subset, baseline & more*) into the inspector's Data tab, which is the band — each the control the page always had under the same registry name. The four
 *Range* buttons beside each picture became one row of the Display page's *Pictures* section. Driven through the real
 page builder in the minimal shell of ``test_nanowell_page.py``: the page is opened, its own controls are changed, and
 what the inspector shows is read back.
@@ -30,7 +30,7 @@ _VALUES = ("_nw_baseline_cb", "_nw_rim_focus_box", "_nw_cohort_box", "_nw_moving
 
 
 def test_the_data_page_one_row_into_the_data_tab_holds_the_settings(page, qtbot):  # noqa: F811
-    """The Data tab is the band, laid out as a form, and its *Settings* row opens the Data page that holds these."""
+    """The Data tab is the band, laid out as a form, and its *Subset, baseline & more* row opens the Data page that holds these."""
     _loaded(qtbot, page)
     nwc.set_view(page, "distribution")
     assert svc.open_tab(page, "data")

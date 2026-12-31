@@ -227,9 +227,9 @@ def test_a_redraw_with_the_editor_open_leaves_it_open(qtbot, page, monkeypatch):
     assert page.widgets.get("_nw_card").isVisibleTo(page.window)
 
 
-def test_on_a_phone_the_settings_row_opens_the_data_page_in_the_sheet(qtbot, page, monkeypatch):
+def test_on_a_phone_the_data_page_row_opens_the_data_page_in_the_sheet(qtbot, page, monkeypatch):
     """On a phone the sheet's Data tab is the band itself, so the Data page (Subset, Cohort, Baseline, Smoothing,
-    Statistics, Wells) is the band's *Settings ›* row; at the desk the row is not shown. The phone shell hands the
+    Statistics, Wells) is the band's *Subset, baseline & more ›* row; at the desk the row is not shown. The phone shell hands the
     row its mode through ``form_registry``; pressing it opens the page, with the Subset list on it, in the sheet."""
     from core import phone_layout
     from widgets import form_registry
@@ -240,7 +240,7 @@ def test_on_a_phone_the_settings_row_opens_the_data_page_in_the_sheet(qtbot, pag
     svc.set_phone_host(page, sheet)
     monkeypatch.setattr(phone_layout, "is_on", lambda: True)
     form_registry.custom_apply(btn)(True)
-    assert not btn.isHidden() and btn.text() == "Settings ›"
+    assert not btn.isHidden() and btn.text() == "Subset, baseline && more ›"
     btn.click()
     assert svc.is_showing(page, data) and sheet.holder.isAncestorOf(data)
     assert data.isAncestorOf(page.widgets.get("_nw_subset_cb"))

@@ -219,12 +219,16 @@ def test_scatter_gets_its_cell_back_only_while_it_is_the_one_the_plot_rings(qtbo
     plate_ctx.runtime.scatter.interaction_cache = {"points": [object()]}
     viewer = _open(qtbot, plate_ctx, "A01", 2)
     insp, a = svc.inspector(plate_ctx), viewer.address
-    drawn = PlottedCells(xs=np.zeros(1), ys=np.zeros(1), wells=np.array([a.well]), fovs=np.array([a.fov]),
-                         tps=np.array([a.tp]), nids=np.array([a.nucleus_id]))
-    plate_ctx.runtime.scatter.interaction_cache["cells"] = [(None, drawn)]
     held = FocusedCell(well=a.well, fov=a.fov, tp=a.tp, nucleus_id=a.nucleus_id)
-    for moved in (None, replace(held, nucleus_id=a.nucleus_id + 1), replace(held, well="A02"), replace(held, tp="99h"),
-                  replace(held, fov="F099")):
+    others = (replace(held, nucleus_id=a.nucleus_id + 1), replace(held, well="A02"), replace(held, tp="99h"),
+              replace(held, fov="F099"))
+    # Every cell the focus moves to is on the plot too, so it is ringed: the viewer leaves because it is another cell's.
+    on_plot = (held, *others)
+    drawn = PlottedCells(xs=np.zeros(5), ys=np.zeros(5), wells=np.array([c.well for c in on_plot]),
+                         fovs=np.array([c.fov for c in on_plot]), tps=np.array([c.tp for c in on_plot]),
+                         nids=np.array([c.nucleus_id for c in on_plot]))
+    plate_ctx.runtime.scatter.interaction_cache["cells"] = [(None, drawn)]
+    for moved in (None, *others):
         visit("Line Graphs")
         set_focused_cell(plate_ctx, moved)
         visit("Scatter Plot")

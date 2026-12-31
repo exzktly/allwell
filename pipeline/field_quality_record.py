@@ -196,7 +196,7 @@ def block_of(wells: dict) -> dict:
     Derived rather than merged, so they cannot disagree with the wells they
     summarise. ``uncorrected`` (present only when there is something to say) is
     ``{kind: {channel: field frames}}`` for the corrections the run asked for and
-    did not apply.
+    did not apply, a kind being one of :mod:`pipeline.correction_shortfall`'s.
     """
     uncorrected: dict[str, dict[str, int]] = {}
     for record in wells.values():
@@ -265,6 +265,10 @@ _CORRECTION_NAMES = {correction_shortfall.FLATFIELD: "flat-field correction",
 def _uncorrected_sentence(block: dict) -> str:
     """One sentence per correction and channel the run asked for and did not apply, else ``""``."""
     return "".join(
+        f" SEGMENTATION INPUT: the image given to segmentation for {channel} was not flat-field corrected on "
+        f"{frames:,} field frame(s). The saved image and measurements of that channel are reported separately: they are "
+        f"corrected unless the channel is also named in a NOT CORRECTED sentence."
+        if kind == correction_shortfall.SEGMENTATION_INPUT else
         f" NOT CORRECTED: {_CORRECTION_NAMES.get(kind, kind)} was requested and not applied to {channel} on "
         f"{frames:,} field frame(s)."
         for kind, channels in sorted((block.get("uncorrected") or {}).items())

@@ -614,8 +614,15 @@ def test_a_scan_landing_with_neither_gate_set_still_shows_the_report(tab, plate)
     assert "field group(s) already covered" in _text(tab), _text(tab)
 
 
-@pytest.mark.parametrize("uncorrected", [{"flatfield": ["GFP"]}, None], ids=["shortfall", "clean run"])
-def test_the_strip_quotes_an_uncorrected_frame_and_only_then(tab, plate, uncorrected):
+_FLATFIELD_SAID = "flat-field correction was requested and not applied to GFP on 1 field frame(s)"
+_SEGMENTATION_SAID = "the image given to segmentation for DAPI was not flat-field corrected on 1 field frame(s)"
+
+
+@pytest.mark.parametrize("uncorrected, said", [
+    ({"flatfield": ["GFP"]}, [_FLATFIELD_SAID]), ({"segmentation_input": ["DAPI"]}, [_SEGMENTATION_SAID]),
+    ({"flatfield": ["GFP"], "segmentation_input": ["DAPI"]}, [_FLATFIELD_SAID, _SEGMENTATION_SAID]), (None, [])],
+    ids=["channel", "segmentation input", "both", "clean run"])
+def test_the_strip_quotes_an_uncorrected_frame_and_only_then(tab, plate, uncorrected, said):
     from pipeline.field_quality_record import block_of
 
     field = {"fov": "F001", "timepoint": "T01", **({"uncorrected": uncorrected} if uncorrected else {})}
@@ -626,6 +633,5 @@ def test_the_strip_quotes_an_uncorrected_frame_and_only_then(tab, plate, uncorre
     _point_at(tab, plate)
 
     shown = _text(tab) + _sidebar_text(tab)
-    sentence = "flat-field correction was requested and not applied to GFP on 1 field frame(s)"
     assert "Field quality" in shown, shown
-    assert (sentence in shown) == bool(uncorrected), shown
+    assert [s for s in (_FLATFIELD_SAID, _SEGMENTATION_SAID) if s in shown] == said, shown

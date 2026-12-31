@@ -6,12 +6,19 @@ one. The record names the channel and counts the field frames; the warning is lo
 
 from __future__ import annotations
 
+import io
+import itertools
+import json
 import logging
+import subprocess
+import sys
 import threading
+import zipfile
 from pathlib import Path
 
 import numpy as np
 import pytest
+import tifffile
 
 import process_microscopy as pm
 from pipeline import correction_shortfall
@@ -30,18 +37,42 @@ def _unwarned(monkeypatch):
 
 
 def _group(tmp_path, flatfields, backgrounds, *, fov, flatfield_mode="empty_well", background_method="none",
-           gfp_tophat=True, phase_token=""):
-    """Run the real correction step for one field group of channels DAPI (nuclear, also quantified) and GFP."""
+           nuclear_tophat=True, dapi_tophat=True, gfp_tophat=True, phase_token="", quantify_nuclear=True, timepoint="0h"):
+    """Run the real correction step for one field group of channels DAPI (nuclear) and GFP.
+
+    DAPI is corrected twice, as a run does it: *nuclear_tophat* gates the copy given to segmentation and *dapi_tophat* the
+    quantified one, whose image is the one saved. *quantify_nuclear* off leaves only the segmentation copy.
+    """
+    quantified = {"DAPI": dapi_tophat, "GFP": gfp_tophat} if quantify_nuclear else {"GFP": gfp_tophat}
+
     def run(nuclear_path, fluor_paths, **_):
         pm._correct_image_group(
-            _FRAME.copy(), [_FRAME.copy(), _FRAME.copy()], nuclear_path=nuclear_path, nuclear_token="DAPI",
-            fluor_tokens=["DAPI", "GFP"], tophat_nir=True, tophat_radius_nir=5, tophat_fluor=[True, gfp_tophat],
-            tophat_radius_fluor=[5, 5], fft_small_nir=0, fft_small_fluor=None, flatfield_mode=flatfield_mode,
+            _FRAME.copy(), [_FRAME.copy() for _ in quantified], nuclear_path=nuclear_path, nuclear_token="DAPI",
+            fluor_tokens=list(quantified), tophat_nir=nuclear_tophat, tophat_radius_nir=5,
+            tophat_fluor=list(quantified.values()), tophat_radius_fluor=[5] * len(quantified), fft_small_nir=0, fft_small_fluor=None, flatfield_mode=flatfield_mode,
             flatfield_models=flatfields, background_method=background_method, background_models=backgrounds,
             smfish_tokens=[], mesh_ratio=3.0, mesh_sigma=3.0, schema=None, sep="_", phase_token=phase_token)
-        return [], {"fov": fov, "timepoint": "0h"}
+        return [], {"fov": fov, "timepoint": timepoint}
 
-    return correction_shortfall.recording(lambda: run(Path(f"exp_DAPI_A01_{fov}_0h.tif"), []))[1]
+    return correction_shortfall.recording(lambda: run(Path(f"exp_DAPI_A01_{fov}_{timepoint}.tif"), []))[1]
+
+
+_BOTH = {"dapi": {_POOLED_TP: _FIELD}, "gfp": {_POOLED_TP: _FIELD}}
+_MEASURED = "Field quality: 4 field(s) measured across 1 well(s)."
+_SEGMENTATION_SENTENCE = (
+    " SEGMENTATION INPUT: the image given to segmentation for DAPI was not flat-field corrected on 4 field frame(s). The "
+    "saved image and measurements of that channel are reported separately: they are corrected unless the channel is also "
+    "named in a NOT CORRECTED sentence.")
+
+
+def _channel_sentence(channel):
+    return f" NOT CORRECTED: flat-field correction was requested and not applied to {channel} on 4 field frame(s)."
+
+
+def _combined_block(tmp_path, **steps):
+    """The block of two fields at two timepoints of a combined empty-well run whose fields are all present."""
+    return _block(*[_group(tmp_path, _BOTH, _BOTH, fov=fov, timepoint=tp, background_method="empty_well", **steps)
+                    for fov in ("F001", "F002") for tp in ("0h", "4h")])
 
 
 def _block(*records):
@@ -191,3 +222,100 @@ def test_a_caller_with_no_channel_is_warned_every_time(caplog):
         for _ in range(2):
             apply_requested_flatfield(_FRAME, None)
     assert len([r for r in caplog.records if r.levelno == logging.WARNING]) == 2
+
+
+def test_a_disabled_segmentation_copy_is_not_reported_as_an_uncorrected_channel(tmp_path, caplog):
+    """The quantified copy of DAPI was corrected, and it is the one saved and measured."""
+    with caplog.at_level(logging.WARNING, logger="process_microscopy"):
+        block = _combined_block(tmp_path, nuclear_tophat=False)
+    assert block.get("uncorrected") == {"segmentation_input": {"DAPI": 4}}
+    assert summarize(block) == _MEASURED + _SEGMENTATION_SENTENCE
+    warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warnings) == 1 and warnings[0].startswith("Segmentation input (DAPI):"), warnings
+    assert "the frame is NOT flat-field corrected" not in warnings[0], warnings
+
+
+def test_disabled_quantified_copies_are_reported_as_uncorrected_channels(tmp_path):
+    block = _combined_block(tmp_path, dapi_tophat=False, gfp_tophat=False)
+    assert block.get("uncorrected") == {"flatfield": {"DAPI": 4, "GFP": 4}}
+    assert summarize(block) == _MEASURED + _channel_sentence("DAPI") + _channel_sentence("GFP")
+
+
+def test_both_copies_disabled_are_both_reported(tmp_path):
+    block = _combined_block(tmp_path, nuclear_tophat=False, dapi_tophat=False, gfp_tophat=False)
+    assert block.get("uncorrected") == {"flatfield": {"DAPI": 4, "GFP": 4}, "segmentation_input": {"DAPI": 4}}
+    assert summarize(block) == _MEASURED + _channel_sentence("DAPI") + _channel_sentence("GFP") + _SEGMENTATION_SENTENCE
+
+
+def test_a_segmentation_channel_that_is_not_quantified_is_saved_uncorrected_and_says_so(tmp_path):
+    """With no quantified copy, the image saved for DAPI is the one given to segmentation."""
+    block = _combined_block(tmp_path, nuclear_tophat=False, quantify_nuclear=False)
+    assert block.get("uncorrected") == {"flatfield": {"DAPI": 4}, "segmentation_input": {"DAPI": 4}}
+
+
+@pytest.mark.parametrize("quantify_nuclear", [True, False])
+def test_a_phase_channel_in_the_segmentation_slot_is_not_recorded(tmp_path, quantify_nuclear):
+    block = _combined_block(tmp_path, nuclear_tophat=False, dapi_tophat=False, phase_token="dapi",
+                            quantify_nuclear=quantify_nuclear)
+    assert "uncorrected" not in block
+
+
+@pytest.mark.parametrize("background_method", ["none", "empty_well"])
+def test_a_missing_field_counts_a_twice_corrected_channel_once_per_field_frame(tmp_path, background_method):
+    only_gfp = {"gfp": {_POOLED_TP: _FIELD}}
+    block = _block(*[_group(tmp_path, only_gfp, only_gfp, fov=fov, timepoint=tp, background_method=background_method)
+                     for fov in ("F001", "F002") for tp in ("0h", "4h")])
+    expected = {"flatfield": {"DAPI": 4}} | ({"background": {"DAPI": 4}} if background_method == "empty_well" else {})
+    assert block["uncorrected"] == expected
+
+
+def _write_plate(folder):
+    """Wells A01 and B02 with nine cells a field, and the blank H12, all under a left-to-right illumination ramp."""
+    folder.mkdir()
+    yy, xx = np.mgrid[:128, :128]
+    rng = np.random.default_rng(0)
+    for well in ("A01", "B02", "H12"):
+        with zipfile.ZipFile(folder / f"{well}.zip", "w") as archive:
+            for fov, channel in itertools.product(("F001", "F002"), ("DAPI", "GFP")):
+                image = 300 + rng.normal(0, 5, (128, 128))
+                if well != "H12":
+                    for cy, cx in itertools.product((30, 64, 98), repeat=2):
+                        image[(yy - cy) ** 2 + (xx - cx) ** 2 < 64] += 1500
+                buffer = io.BytesIO()
+                tifffile.imwrite(buffer, (image * (0.6 + 0.8 * xx / 127)).astype(np.uint16))
+                archive.writestr(f"exp_{channel}_{well}_{fov}_0h.tif", buffer.getvalue())
+
+
+def _run_plate(plate, out, *flags):
+    """The command line on *plate* with two worker processes: ``(uncorrected, {saved DAPI image: pixels})``."""
+    script = Path(pm.__file__)
+    done = subprocess.run(
+        [sys.executable, str(script), "--input_dir", str(plate), "--output_dir", str(out), "--nuclear_token", "DAPI",
+         "--fluor_tokens", "GFP", "--filename_schema", "experiment:channel:well:fov:timepoint", "--workers", "2",
+         "--background", "empty_well", "--flatfield", "empty_well", "--background_well", "H12",
+         "--segmentation_method", "classical_threshold", "--no_auto_threshold", *flags],
+        cwd=script.parent, capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0, (done.stdout + done.stderr)[-3000:]
+    images = {}
+    for path in out.rglob("*_out.zip"):
+        with zipfile.ZipFile(path) as archive:
+            images |= {Path(n).name: tifffile.imread(io.BytesIO(archive.read(n)))
+                       for n in archive.namelist() if n.endswith("_tophat.tif") and "_DAPI_" in n}
+    block = json.loads((out / "pipeline_info.json").read_text())["field_quality"]
+    return block.get("uncorrected"), images
+
+
+def test_a_run_reports_the_saved_image_and_the_segmentation_input_separately(tmp_path):
+    """The records come back from real worker processes, and are held against the pixels each run saved."""
+    plate = tmp_path / "in"
+    _write_plate(plate)
+    clean, reference = _run_plate(plate, tmp_path / "clean")
+    segmentation, same = _run_plate(plate, tmp_path / "segmentation", "--no_tophat_nir")
+    quantified, other = _run_plate(plate, tmp_path / "quantified", "--no_tophat_fluor")
+
+    assert clean is None
+    assert segmentation == {"segmentation_input": {"DAPI": 6}}
+    assert quantified == {"flatfield": {"DAPI": 6, "GFP": 6}}
+    assert len(reference) == 6 and reference.keys() == same.keys() == other.keys()
+    assert all(np.array_equal(reference[name], same[name]) for name in reference)
+    assert not any(np.array_equal(reference[name], other[name]) for name in reference)

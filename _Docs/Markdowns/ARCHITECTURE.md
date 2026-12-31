@@ -28321,7 +28321,9 @@ number that produced a measurement, so a well that failed or aborted part way
 is visibly partial in the artifact. The per-FOV checkpoint carries a group's
 quality in the same file as its records (`_FOV_CHECKPOINT_SCHEMA` 3; a
 checkpoint of an earlier version is refused rather than misread), so a resumed well is
-measured as completely as one that ran straight through.
+measured as completely as one that ran straight through. Nanowell timepoint checkpoints
+(`nanowell_task.TimepointCheckpoints`) share the schema, so one of an earlier version is
+measured again once too.
 
 An `--incremental` run — Resume — re-measures only the fields a well is
 missing, so its record is **added to** the well's earlier one rather than put
@@ -28343,14 +28345,17 @@ drives `main` twice through the real well task.
 
 **The record also says what was not corrected.** A requested flat-field, or `empty_well` background, that is missing
 for a channel (or of another shape than the frame) leaves the frame as it was under the usual corrected filename, as
-does a combined `empty_well` run for a channel whose background step is disabled (the flat-field rides in that step). The
+does a combined `empty_well` run for a channel whose background step is disabled (the flat-field rides in that step).
+The segmentation channel is corrected twice, as the image given to segmentation (`--no_tophat_nir` disables it) and as
+its entry in `fluor_tokens`, whose image is the one saved and measured (`--no_tophat_fluor`). The second alone decides
+that disabled step's `flatfield` record; a disabled first copy has a kind of its own, `segmentation_input`. The
 step that does so calls `pipeline.correction_shortfall.note(kind, channel)`, which warns once per channel and correction
 per process,
 and `correction_shortfall.recording` around `process_image_group` puts `uncorrected: {kind: [channel]}` in that field's
 record, so it travels through checkpoints, incremental merges and remote fetches with the rest. `block_of` totals it as
 the block's `uncorrected: {kind: {channel: field frames}}`. The key is absent when everything was applied, or when a
 well was measured by a build that did not record it (an `--incremental` run cannot re-measure a prior well). `summarize`
-says it in one sentence per channel, and the run log carries that line as a warning.
+says it in one sentence per kind and channel (`NOT CORRECTED:`, or `SEGMENTATION INPUT:` for that kind), and the run log carries that line as a warning.
 
 **On the Review side the subsystem reports, and only filters when asked.**
 `review/data/field_quality_cache.py` projects the verdicts onto the row cache

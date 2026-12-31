@@ -1871,10 +1871,17 @@ pairing map uses, so a rectangle means one thing wherever you write a set of
 wells.
 
 If a correction you asked for cannot be applied to a channel (the blank holds no frame of it, or was acquired at another
-binning or crop), that channel's images are left as they were. With both corrections from blank wells they are one
-step, so a channel whose background step is disabled gets neither. The run log warns once per channel and correction
+binning or crop), that channel's images are left as they were. The run log warns once per channel and correction
 in each worker process, appends a `NOT CORRECTED:` sentence naming the channel and the number of field frames to the
-`Field quality: …` line, and records the same under `field_quality` → `uncorrected` in `pipeline_info.json`.
+`Field quality: …` line (which begins `FIELD QUALITY PARTIAL:` when some wells were only partly measured), and records
+the same in `pipeline_info.json`, under `field_quality` → `uncorrected` → `flatfield` or `background`.
+
+With both corrections from blank wells they are one step, so an image whose background step is disabled gets neither.
+The segmentation channel is corrected twice, once for the image given to segmentation and once for the image that is
+saved and measured, and each has its own **Disable** setting: the segmentation channel's setting covers the first, the
+other channels' setting covers the second. When only the first is disabled, the saved image and the measurements are
+corrected, so the channel is not named as `NOT CORRECTED`. The line says `SEGMENTATION INPUT:` instead, with the channel
+and the number of field frames, and the record is under `uncorrected` → `segmentation_input`.
 
 Multiple blank wells are **pooled** (their frames combined before the per-pixel
 median) for a cleaner, less noisy estimate. Each blank is read from its own

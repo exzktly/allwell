@@ -801,13 +801,22 @@ def _correct_image_group(
     fft_small_fluor = fft_small_fluor if fft_small_fluor is not None else [0] * len(fluor_raws)
 
     def _correct(img: np.ndarray, token: str, radius: int, enabled: bool,
-                 small_px: int = 0) -> np.ndarray:
+                 small_px: int = 0, segmentation_input: bool = False) -> np.ndarray:
         # Flat-field is already applied up front (above); this is the background
         # half only, shared verbatim with the interactive Playground via
         # _subtract_background_step.
         if not enabled:
-            # In combined mode this step also carries the flat-field, so skipping it leaves that unapplied too.
-            if combined_ew and correction_shortfall.note(correction_shortfall.FLATFIELD, token):
+            # In combined mode this step also carries the flat-field, so skipping it leaves that unapplied too. The
+            # segmentation channel comes here twice, once for the copy that is segmented and once, under its entry in
+            # *fluor_tokens*, for the copy that is measured and saved: only the second says what the channel's image is.
+            if (combined_ew and segmentation_input
+                    and correction_shortfall.note(correction_shortfall.SEGMENTATION_INPUT, token)):
+                log.warning(
+                    "Segmentation input (%s): the background step is disabled for the segmentation channel, so the "
+                    "combined empty-well correction, which carries the flat-field, was not applied to the image given "
+                    "to segmentation. The saved image and measurements of that channel are reported separately.", token)
+            if (combined_ew and not (segmentation_input and token in fluor_tokens)
+                    and correction_shortfall.note(correction_shortfall.FLATFIELD, token)):
                 log.warning(
                     "Flat-field (%s): the background step is disabled for this channel, so the combined empty-well "
                     "correction, which carries the flat-field, was not applied — the frame is NOT flat-field "
@@ -828,7 +837,7 @@ def _correct_image_group(
                  nuclear_token)
     else:
         nir_corr = _correct(nir_raw, nuclear_token, tophat_radius_nir, tophat_nir,
-                            fft_small_nir)
+                            fft_small_nir, segmentation_input=True)
         log.info("  bg_nir:      %.1f s  (method=%s%s, radius %d, enabled=%s)",
                  time.perf_counter() - _t, background_method,
                  " +combined-empty_well" if combined_ew else "",

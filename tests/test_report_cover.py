@@ -266,13 +266,19 @@ def test_without_a_cover_the_pdf_keeps_its_title_page(tmp_path, drawn_text):
     assert "Saved Plots Report" in drawn_text[0]
 
 
-@pytest.mark.parametrize("uncorrected", [{"flatfield": ["GFP"]}, None], ids=["shortfall", "clean run"])
-def test_the_cover_quotes_an_uncorrected_frame_and_only_then(uncorrected):
+_FLATFIELD_SAID = "flat-field correction was requested and not applied to GFP on 1 field frame(s)"
+_SEGMENTATION_SAID = "the image given to segmentation for DAPI was not flat-field corrected on 1 field frame(s)"
+
+
+@pytest.mark.parametrize("uncorrected, said", [
+    ({"flatfield": ["GFP"]}, [_FLATFIELD_SAID]), ({"segmentation_input": ["DAPI"]}, [_SEGMENTATION_SAID]),
+    ({"flatfield": ["GFP"], "segmentation_input": ["DAPI"]}, [_FLATFIELD_SAID, _SEGMENTATION_SAID]), (None, [])],
+    ids=["channel", "segmentation input", "both", "clean run"])
+def test_the_cover_quotes_an_uncorrected_frame_and_only_then(uncorrected, said):
     from pipeline.field_quality_record import block_of
 
     field = {"fov": "1", "timepoint": "0h", **({"uncorrected": uncorrected} if uncorrected else {})}
     block = block_of({"A01": {"well": "A01", "fields": [field], "measured": 1, "measured_of": 1}})
-    said = str(_cover(None, [], {}, info={**_INFO, "field_quality": block}).to_json())
-    sentence = "flat-field correction was requested and not applied to GFP on 1 field frame(s)"
-    assert "Field quality" in said
-    assert (sentence in said) == bool(uncorrected)
+    shown = str(_cover(None, [], {}, info={**_INFO, "field_quality": block}).to_json())
+    assert "Field quality" in shown
+    assert [s for s in (_FLATFIELD_SAID, _SEGMENTATION_SAID) if s in shown] == said, shown

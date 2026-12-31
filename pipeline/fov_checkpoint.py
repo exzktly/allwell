@@ -42,6 +42,8 @@ log = logging.getLogger(__name__)
 #: 2 → 3: ``quality`` may hold ``uncorrected``, the corrections the group did
 #: not get. A version-2 quality has no such key whether or not one was skipped,
 #: so a resume that accepted it would report that field as fully corrected.
+#: Nanowell timepoint checkpoints (``pipeline.nanowell_task``) share this schema,
+#: so one written under version 2 is measured again once too.
 _FOV_CHECKPOINT_SCHEMA = 3
 
 
@@ -264,8 +266,8 @@ def _load_fov_checkpoint(tmp_images: Path, fov_id: str,
         return None
     quality = payload.get("quality")
     if not isinstance(quality, dict):
-        # The schema check above already refuses a version-1 payload, so this
-        # is a version-2 file whose quality is malformed rather than absent.
+        # The schema check above already refuses a payload of an earlier version,
+        # so this is a current file whose quality is malformed rather than absent.
         # An empty mapping keeps the tuple's shape; the well's ``measured``
         # count then falls short of ``measured_of`` and the block says partial,
         # which is exactly right — this field was not measured.

@@ -202,6 +202,7 @@ merged: it is absent from the integration branch.
 | A8 | `LoadProgress` is entered by hand with no `try`/`finally` |  | open |  |
 | A9 | The OME importer's default experiment name differs from the other importers' |  | open |  |
 | A10 | Docstrings pushed below a statement are no longer docstrings |  | open |  |
+| A11 | A remote folder is passed to rsync unquoted, and rsync older than 3.2.4 lets the remote shell split it | A5 | open | Found by the second review of A5, by reading; not run (no rsync in the review container). |
 | B1a | `getattr` with a default on declared fields: `pipeline`, `process_microscopy.py`, `services`, `analyze` | A1, A5 | open |  |
 | B1b | `getattr` with a default on declared fields: `review` outside `features` | A2 | open |  |
 | B1c | `getattr` with a default on declared fields: `review/features` |  | open |  |
@@ -265,6 +266,7 @@ they depend on, or a row in the same files, is still being built.
 | 1 | `a-pipeline` | A7, A6, A1, A3, A4 | `process_microscopy.py`, `pipeline/zstack_volume.py`, `pipeline/stardist.py`, `pipeline/region_areas.py`, `pipeline/flatfield.py`, `pipeline/background.py`, the region-area gate's readers in `review/` |
 | 1 | `a-review` | A10, A8, A2 | `review/core/load_controller.py`; for A10, the docstring line only of each function it finds |
 | 1 | `a-remote` | A5, A9 | `services/remote_*.py`, `pipeline/ome_explode.py` |
+| 2 | `a11` | A11 | The lines that build an rsync argument list in `services/remote_upload.py`, `remote_code_sync.py`, `remote_plate_grids.py`, `remote_transport.py`, `remote_fetch.py`, `remote_fetch_tracks.py`, `remote_fetch_nanowells.py`; it starts when `a-remote` has merged, and `b1a` leaves those lines alone |
 | 2 | `b1a` | B1a | `pipeline/`, `process_microscopy.py`, `services/`, `analyze/` (calls on objects other than `self`) |
 | 2 | `b1b` | B1b, then B3 for the same packages | `review/core`, `review/data`, `review/domain`, `review/persistence` |
 | 2 | `b1c` | B1c | `review/features/` |
@@ -611,6 +613,49 @@ whose first is not. Move the string above the statement so that it is the docstr
 
 **Done when** the script finds none. Add that script as a test in `tests/test_guards_bite.py`'s style only if a guard
 for it does not already exist; otherwise say which guard should have caught it.
+
+### A11 — remote folders reach rsync unquoted
+
+**Where.** Every rsync transfer names its remote side as `<alias>:<path>` with `-e ssh`, and nothing passes `-s`,
+`--protect-args` or `--secluded-args`, so the remote shell parses the path. The sites the second review of A5 listed
+at `dfefe34` (line numbers will have moved; find them again by searching for the argument lists handed to rsync, not
+for these numbers): `services/remote_upload.py` 129 and 255; `remote_code_sync.py` 89; `remote_plate_grids.py` 85 and
+130; `remote_transport.py` 657; `remote_fetch.py` 861, 1311, 1340, 1428 (`_pull_listed`), 1526, 1547 and 1730;
+`remote_fetch_tracks.py` 87 and 141; `remote_fetch_nanowells.py` 163-181. rsync 3.2.4 and later escapes remote
+arguments itself, so a space or `;` is safe there. Older versions do not, and `services/remote_transport.py`'s own
+comments say macOS ships 2.6.9: there a staging or output folder with a space is split into two arguments and the
+transfer fails or lands in the wrong folder, and `;` or `$(...)` in a folder name runs on the server. It covers the
+first upload as well as every download. Row A5 fixed script text; these are argument lists.
+
+**What is not established.** The reviewer reasoned from rsync's documented behaviour and did not run it. So the
+first step is to reproduce: install or locate two rsync builds, one older than 3.2.4 and one at or after it (a
+container image or a built binary; say which), and with a local stand-in for the remote side (`-e` pointed at a
+script that runs the remote command in a local shell, never a real host) transfer to and from a folder named with a
+space, with `;touch pwned`, and with `$(touch stray)`. Record what each version does. If the older version does not
+split the path as described, the row is `declined` with the measurement.
+
+**Change.** One function builds the remote argument for every site, and decides by the local rsync's version, which
+`_rsync_version()` in `services/remote_transport.py` already reads once and caches. The fix must depend on the
+version: quoting the path by hand on 3.2.4 and later escapes it twice, and `-s` stops `~` from expanding, which
+configured folders rely on. Decide from the measurement which of these is right for the old versions (hand quoting
+with a leading `~/` left outside the quotes, as `scratch_word` does for script text, or `-s` with the home folder
+resolved first), and say why in the function's docstring. Convert every site; search for the concept (an argument of
+the form `host:path` given to rsync, scp or sftp), because a site that never shared a helper is the one a sweep
+misses. Globs that the remote side must expand stay outside the quoting, as in the listing scripts.
+
+**Test.** (1) The builder, for each of: a plain path, a path with a space, `;`, `$(...)`, a quote, a leading `~/`, a
+trailing glob; at a version below 3.2.4, at 3.2.4, and at `(0, 0)` (rsync missing or unparseable: say which rule
+applies and why). Assert the exact argument. (2) A guard that fails when any rsync argument list in `services/`
+names a remote path without going through the builder, with bite cases in `tests/test_guards_bite.py`, and a count
+of the sites it sees that matches the count converted. (3) If two rsync builds can be had in the test container
+without the network, one test per version that really transfers through the local stand-in into a folder with a
+space and with `;touch pwned`, asserting the files arrived and no stray file was made; if they cannot, say so in the
+Evidence, keep the measurement script out of the repository, and paste its output in the report. No test starts a
+real `ssh`.
+
+**Done when** every site goes through the one builder, the guard holds it, the behaviour on an old and a new rsync
+is measured and written in the Evidence, and the README's remote section says what characters a staging folder may
+hold if any are still refused.
 
 ### B1a, B1b, B1c — `getattr` with a default on objects whose fields are declared
 

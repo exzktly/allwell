@@ -46,7 +46,7 @@ TABLE_FATES = ("", "divided", "present_at_end", "before_gap", "left_field", "los
 #: The fields that are not settings (see the module docstring).
 _NOT_STORED = frozenset({"data", "hits", "drawn", "request", "bridge", "summary", "restored", "refocus", "reveal_owed", "narrow_drawn",
                          "mask_request", "mask_latest", "mask_bridges", "film_side_views", "film_side_mode",
-                         "lineage_memo"})
+                         "lineage_memo", "film_folded"})
 
 
 def _one_of(value, allowed, default):
@@ -163,6 +163,8 @@ class TrackingState:
     #: ``review.domain.side_views.MODES``' keys).
     film_side_views: bool = False
     film_side_mode: str = "cut"
+    #: The names of the track viewer's sections that are folded (``_viewer_sections``), for as long as the app runs.
+    film_folded: set = field(default_factory=set)
     #: The last list of lineages and the wells' collections it was made from (``_lineage_reads.lineage_entries``).
     lineage_memo: tuple | None = None
 

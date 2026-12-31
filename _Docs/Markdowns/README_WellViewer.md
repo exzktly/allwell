@@ -9142,12 +9142,18 @@ every timepoint (so the cell does not seem to grow or shrink), and the display r
 track (so a cell that gets brighter looks brighter). **Image channel** and **Image source** (*Raw*, or *Corrected*, the pipeline's
 top-hat output) choose the picture; the figure's own channel is the **Data** tab's **Channel**, and changing one leaves the
 other as it is. The brightness controls are directly under the picture and its outline legend (on a
-phone, under the filmstrip). The brightness slider spans the track's own pixels: drag either end and every frame
+phone, under the scrubber and its side views). The brightness slider spans the track's own pixels: drag either end and every frame
 is redrawn as you go; **min** and **max** type an exact range, and **Auto** returns to the track's own. A
-scrubber with step-back, play and step-forward buttons moves through the track, and a filmstrip shows every frame of it;
-a timepoint in which the track has no cell is a named placeholder, never a black square. Under the filmstrip, a track that
-has a parent or daughters shows a card for each (`Parent #<id>`, `Daughter #<id>`); pressing a card focuses that track, and the
-card to look at next is lit at the track's first or last frame. **Open in Segmentation** (only in a build that has the
+scrubber with step-back, play and step-forward buttons moves through the track.
+
+The rest of the viewer is in three sections, **Frames**, **Relatives** and **Go to**. Each is open at first; press its
+heading (or Tab to it and press Space or Enter) to fold it away, and again to open it. A section you folded stays folded
+for other tracks, in the pop-out window and after a change of layout, until the app is closed.
+
+**Frames** is a filmstrip that shows every frame of the track; a timepoint in which the track has no cell is a named
+placeholder, never a black square. The scrubber still steps through the track while it is folded. **Relatives** is there
+for a track that has a parent or daughters, and shows a card for each (`Parent #<id>`, `Daughter #<id>`); pressing a card focuses that track, and the
+card to look at next is lit at the track's first or last frame. **Go to** holds **Correct this track…** and the ways out: **Open in Segmentation** (only in a build that has the
 Image Browser) opens the field at the current timepoint in the Image Browser, **Open in 3-D view** (on a dataset of stacks, at the desk) opens the same field at the frame on show in the [3-D view](#3-d-view) window, with the track's cell selected, and **Pop out** puts the viewer in a window of its own. The scrubber and the Traces
 view's cursor follow each other. Images load off the main window, and an image that cannot be found is named in the viewer.
 
@@ -9183,7 +9189,7 @@ is for the desk. Nothing is ever relinked for you: a cell you draw or split star
 **Opening it.** The editor is the Tracking page's **Cells** tab with **Edit** turned on. Open the tab and press **Edit** at
 the top right, press **Correct tracks** on the Tracking page's band and choose **Correct** *well* **· field** *field* **in
 All-Well…** (it is for the focused track's field, or, with no track focused, the first tracked field of the first selected well),
-or press **Correct this track…** under the track viewer's frame to open the field you are looking at, at the frame on show; both open
+or press **Correct this track…** in the track viewer's **Go to** section to open the field you are looking at, at the frame on show; both open
 the Cells tab with Edit on. With Edit off the tab is for looking: the tools, **Undo**, **Redo**, the saved-edits count and the
 auto-advance switch are hidden, the tools' letters do nothing, a click on a cell follows its track (see
 [The Tracking page](#the-tracking-page)), and the notice says *Click a cell to follow its track on every view of the page. Turn

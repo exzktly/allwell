@@ -679,7 +679,7 @@ not hold a short one up either.
 
 The inspector has two hosts and features never ask which is in use
 (`review/core/inspector_service.py`, the only thing a feature calls: `push`,
-`open_tab` / `toggle_tab`, `show_detail` / `clear_detail` / `forget_detail`, `close`). **At the desk** it is a
+`open_tab` / `toggle_tab`, `show_detail` / `forget_detail`, `close`). **At the desk** it is a
 column at the right of the splitter Review's pages sit in (`_h_pane`; the rail
 stays pane 0), a `widgets/docked_panel.DockedPanel` whose width the user drags
 and which is remembered (`review/inspector_width` in the settings). It is laid
@@ -709,7 +709,9 @@ focuses the pane a pressed control sits in before its page is shown.
 closing the inspector, so the host keeps, per page, the widget last given to
 `show_detail` and its `fill` (`InspectorHost.picks`, the widget held weakly).
 `_fill_roots` lends it to **Detail** whenever that page is served and the tab is
-empty, on the desk and in the Controls sheet alike. `band_fixed_actions._available`
+empty, on the desk and in the Controls sheet alike. A page change fills a sheet that
+stays up from `sync` itself: the shell fills it only on opening it, and the Plotting
+pages share a band, so a docked column is not opened again between them. `band_fixed_actions._available`
 asks for the same pick (`remembered_pick`), so the Detail segment is enabled when
 pressing it would show something, the inspector closed included. A widget belongs
 to one page, the last it was given for, since one widget shows one thing (the Cell
@@ -720,8 +722,9 @@ card's is "a cell is focused", and the card reads the focused cell when it is sh
 again. The host tells its listeners when the focused cell moves, so the segment
 follows.
 
-`clear_detail` forgets the entry of the page on screen, and so does
-`page_mode_changed` (the pick belongs to the mode left); `forget_page(ctx, leaf)`
+`page_mode_changed` forgets the entry of the page on screen (the pick belongs to
+the mode left), and so does `clear_detail`, which no feature calls: an owner
+forgets its widget; `forget_page(ctx, leaf)`
 forgets a named page's (the Scatter Plot's mode set from elsewhere by a restored
 saved view). `forget_detail(ctx, widget)` forgets a widget and empties the tab if
 it shows it: it is what an owner calls when a pick is dropped while its page may be
@@ -741,13 +744,20 @@ Review pane was hidden. Tracking catches up when shown (`tr_on_activate`) and wh
 collection lands (`_landed`): it drops a focus whose well was deselected and brings
 the viewer to a focus or frame moved without it (`_catch_up_viewer`). A focus in a
 well the page has not read shows no viewer, so Detail is empty until the well is
-selected. The one exception is a track asked for from another page (*Show track*)
-before its well was read: `TrackingState.reveal_owed` opens the inspector on it when
-the well lands, if Tracking is then the page being served.
+selected. There are two exceptions, each the delayed or indirect end of something
+the user did. What was asked for before its well was read opens the inspector when
+the well lands, if its page is then the one being served: a track asked for from
+another page (*Show track*, `TrackingState.reveal_owed`), and a nanowell
+(`site_asked`, below). And closing the track viewer's pop-out window with Tracking
+on show puts the viewer back on **Detail** and opens the inspector on it
+(`TrackViewer._popped_back`).
 The Nanowells page redraws its detail at every redraw, so what opens the inspector is
 `NanowellState.site_asked`, the nanowell a click, *Go to* or Scatter's link just asked
-for, used once; a selection the dataset was left with, or one whose well is selected
-again, only fills the tab.
+for, used once and only while Nanowells is the page being served. One that lands with
+the user elsewhere opens nothing, then or later: Nanowells has it on the tab when it is
+shown. Neither does one that was deselected, or whose well was, before its tables
+landed. A selection the dataset was left with, or one whose well is selected again,
+only fills the tab.
 
 A page's panels of live options are pages of the inspector
 (`review/core/inspector_panels.make_popover_button`, which returns the
@@ -1180,7 +1190,7 @@ it has no title, close or width of its own; and its sections are **rows**: a
 section's folded header opens its controls as a page
 (`CollapsibleSection.setOpener`), so the tab's first page is a list that fits
 one screen. The picked Scatter cell (`features/scatter/cell_viewer_view.py`) is
-the **Detail** tab (`inspector_service.show_detail` / `clear_detail`): one
+the **Detail** tab (`inspector_service.show_detail` / `forget_detail`): one
 viewer per window, updated in place when another point is picked. **Share** is
 the band's menu of commands (`ui_helpers.build_plot_save_menu`, and the Image
 Table's and Saved Plots' own menus, each carrying the `share` role); in phone

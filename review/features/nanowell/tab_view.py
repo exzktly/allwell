@@ -581,7 +581,7 @@ def _detail_tab(ctx, detail: QWidget, card, gate_page: QWidget):
     """``show_detail(on)``: the site detail as the inspector's Detail tab while a nanowell is selected.
 
     A nanowell **just asked for** (``state.site_asked``: a click, *Go to*, Scatter's link) opens the inspector on the tab,
-    once. A redraw of the one already picked — a setting changed, its crops arriving, its well selected again, the page
+    once, if this page is the one on show when its tables land. A redraw of the one already picked — a setting changed, its crops arriving, its well selected again, the page
     shown with the selection the dataset was left with — updates the detail in place and never re-opens an inspector the
     user closed: the detail is redrawn on every redraw of the page. With no nanowell selected the tab shows the window the Subset holds, when it holds one (*gate_page*,
     ``gate_view``), without opening the inspector; else it is emptied. Registers ``_nw_reveal_gate``, which shows
@@ -603,9 +603,13 @@ def _detail_tab(ctx, detail: QWidget, card, gate_page: QWidget):
             if not show_gate(reveal=False):
                 inspector_service.forget_detail(ctx, gate_page)
             inspector_service.forget_detail(ctx, detail)
+            asked = st.site_asked
+            if asked and (list(asked) not in st.selected_sites or asked[0] not in nwc.page_wells(ctx)):
+                st.site_asked = None                 # deselected, or its well was, before its tables landed
             return
         asked, st.site_asked = st.site_asked, None
-        fresh = asked is not None and asked in {tuple(site) for site in st.selected_sites}
+        fresh = (asked is not None and asked in {tuple(site) for site in st.selected_sites}
+                 and inspector_service.serves(ctx, card))        # its tables may land after the user left the page
         row_refresh = ctx.widgets.get_or_none("_nw_gate_row_refresh")
         if callable(row_refresh):
             row_refresh()

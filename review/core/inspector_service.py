@@ -39,7 +39,9 @@ the tab.
 
 **Only a click on a page opens the inspector, changes its tab or moves Split View's focus.** An owner that follows a change
 made elsewhere (its page shown again, a collection landing) calls :func:`show_detail` with ``reveal=False``, or
-:func:`file_detail` when its page is off screen, and neither does any of the three.
+:func:`file_detail` when its page is off screen, and neither does any of the three. Two things a user did count as the click:
+asking for a track or a nanowell whose well is still being read, when it lands with its page on show, and closing the track
+viewer's window with Tracking on show.
 
 The window's host object is registered in Review's widget registry under
 :data:`KEY`, the way the phone's rail drawer is, so nothing here is an
@@ -386,6 +388,10 @@ def sync(ctx) -> None:
             if key != "data":
                 h.inspector.setTabWidget(key, None)
         h.leaf = ""
+        if is_open(ctx):
+            # The sheet stays up (a docked column does): the shell fills it only when it opens it, and it does not open it
+            # again for a page that shares the last one's band (the Plotting pages).
+            _fill_roots(ctx, h)
         return
     # The tab the user was on, read before the last page's band (the Data tab) goes home and takes the tab with it.
     was_on = h.inspector.currentTab() if is_open(ctx) else None

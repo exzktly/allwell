@@ -227,6 +227,106 @@ def test_a_nanowell_asked_for_by_name_opens_its_detail_once(qtbot, page, monkeyp
     assert not svc.is_open(page)
 
 
+def _link_then(page, monkeypatch, leave):
+    """Scatter's link to a nanowell on a page whose tables are not read, then *leave()* before they land. Returns
+    ``(state, leaf)``, *leaf* naming the page on screen."""
+    from types import SimpleNamespace
+
+    from review.core import inspector_service as svc
+    from review.features.nanowell import _plot_links
+    from review.features.nanowell import controller as nwc
+
+    leaf = {"name": "Scatter Plot"}
+    monkeypatch.setattr(svc, "current_leaf", lambda _ctx: leaf["name"])
+    svc.host(page)
+    svc.close(page)
+
+    def show(name):
+        leaf["name"] = name
+        svc.sync(page)
+        nwc.nw_on_activate(page)
+        return True
+
+    page.window._notebook = SimpleNamespace(setCurrentByName=show)
+    assert _plot_links.show_nanowell(page, "A01", 1, 0)
+    st = page.state.feature_slice("nanowell")
+    assert st.metrics is None and st.computing and st.site_asked == ("A01", 1, 0)
+    leave(leaf)
+    return st, leaf
+
+
+def test_a_nanowell_that_lands_after_the_page_was_left_is_nanowells_and_opens_nothing(qtbot, page, monkeypatch):
+    from review.core import inspector_service as svc
+    from review.features.nanowell import controller as nwc
+
+    whole_page = page.window._h_pane.widget(0)
+
+    def leave(leaf):
+        leaf["name"] = "Scatter Plot"
+        whole_page.hide()
+        svc.sync(page)
+
+    st, leaf = _link_then(page, monkeypatch, leave)
+    qtbot.waitUntil(lambda: st.metrics is not None and not st.computing, timeout=20000)
+    insp = svc.inspector(page)
+    assert not svc.is_open(page) and insp.tabWidget("detail") is None and st.site_asked is None
+    assert svc.remembered_pick(page, "Scatter Plot") is None
+    leaf["name"] = "Nanowells"                                       # and back: lent, not opened
+    whole_page.show()
+    svc.sync(page)
+    nwc.nw_on_activate(page)
+    detail = page.widgets.get("_nw_detail_pane")
+    assert not svc.is_open(page) and svc.remembered_pick(page, "Nanowells") is detail
+    assert svc.open_tab(page, "detail") and insp.currentWidget() is detail
+
+
+def test_a_nanowell_that_lands_in_split_view_s_other_pane_takes_no_focus(qtbot, page, monkeypatch):
+    from PySide6.QtWidgets import QWidget
+
+    from review.core import inspector_service as svc
+    from review.core import split_view, tab_controller
+
+    split = page.runtime.split
+    other = QWidget()
+    page.window._h_pane.addWidget(other)
+    other.show()
+    focused = []
+    monkeypatch.setattr(split_view, "focus_split", lambda _ctx, top: focused.append(top))
+    monkeypatch.setattr(tab_controller, "_resolve_leaf", lambda _ctx, top: top)
+
+    def leave(leaf):
+        leaf["name"] = "Scatter Plot"
+        split.active, split.focused = True, "Scatter Plot"
+        split.pane_widgets = {"Nanowells": page.window._h_pane.widget(0), "Scatter Plot": other}
+        svc.sync(page)
+
+    st, _leaf = _link_then(page, monkeypatch, leave)
+    try:
+        qtbot.waitUntil(lambda: st.metrics is not None and not st.computing, timeout=20000)
+        assert focused == [] and not svc.is_open(page) and st.site_asked is None
+        assert svc.inspector(page).tabWidget("detail") is None and svc.remembered_pick(page, "Scatter Plot") is None
+        assert svc.remembered_pick(page, "Nanowells") is page.widgets.get("_nw_detail_pane")
+    finally:
+        split.active = False
+
+
+@pytest.mark.parametrize("dropped", ["the nanowell", "its well"])
+def test_a_nanowell_dropped_before_its_tables_land_opens_nothing_when_selected_again(qtbot, page, dropped):
+    from review.features.nanowell import controller as nwc
+
+    st = page.state.feature_slice("nanowell")
+    show = page.widgets.get("_nw_show_detail")
+    st.selected_sites, st.site_asked = [["A01", 1, 0]], ("A01", 1, 0)
+    show(False)                                                      # its tables are still being read
+    assert st.site_asked == ("A01", 1, 0)
+    if dropped == "the nanowell":
+        nwc.clear_selection(page)
+    else:
+        page.state.selection.selected_wells = {"B01"}
+    show(False)
+    assert st.site_asked is None
+
+
 def test_another_dataset_forgets_the_nanowell_asked_for(qtbot, page):
     from review.features.nanowell import controller as nwc
 

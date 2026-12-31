@@ -284,6 +284,7 @@ def test_a_batched_run_is_told_before_the_host_is_asked(spawned, monkeypatch):
 
 class _Remote:
     host = RemoteHost(name="h", ssh_alias="h")
+    run = None                          # no run was staged
 
     def __init__(self, *, launched=True, reachable=True):
         self.can_request_suspend = launched
@@ -427,6 +428,7 @@ class _Ask:
     """A remote whose answers a test releases one at a time."""
 
     host = RemoteHost(name="h", ssh_alias="h")
+    run = None
 
     def __init__(self, answers):
         import threading
@@ -512,6 +514,7 @@ def _drive_remote_run(monkeypatch, tmp_path, *, lines, suspend_flag, stop_flag=F
             return 0
 
     remote = types.SimpleNamespace(
+        run=None,
         host=RemoteHost(name="h", ssh_alias="h"),
         claim_granted_node=lambda **k: None,  # no granted node on this host
         estimate=lambda z: types.SimpleNamespace(format=lambda: "est"),

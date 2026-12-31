@@ -80,6 +80,7 @@ def _run_remote(tmp_path: Path, **opts_extra):
     r = pr.PipelineRunner()
     r._run.remote = types.SimpleNamespace(name="cluster")
     r._run.remote_runner = types.SimpleNamespace(
+        run=None,
         host=RemoteHost(name="h", ssh_alias="h"),
         claim_granted_node=lambda **k: None,  # no granted node on this host
         estimate=lambda z: types.SimpleNamespace(format=lambda: "est"),

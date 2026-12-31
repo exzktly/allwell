@@ -100,6 +100,7 @@ def _run(monkeypatch, tmp_path, zipped, *, only_wells, opts_extra=None):
         return _Proc()
 
     remote = types.SimpleNamespace(
+        run=None,
         host=RemoteHost(name="h", ssh_alias="h"),
         claim_granted_node=lambda **k: None,  # no granted node on this host
         estimate=lambda z: types.SimpleNamespace(format=lambda: "est"),

@@ -358,8 +358,12 @@ class OverflowRow(QWidget):
         self._fit()
 
     def _lay_out_if_hidden(self) -> None:
-        """Qt lays nothing out for a hidden row, so an item a fit just showed would keep the place and width it had when
-        the row last hid it: lay the items out now."""
+        """Lay the items out after a fit that changed what the row shows while the row is hidden. Qt lays nothing out for
+        a hidden row, so an item that fit showed would keep the place and width it had when the row last hid it.
+
+        Only after such a change: laying out here posts the row a ``LayoutRequest``, which :meth:`event` answers with
+        another fit for a row with a leading widget or a short text. That fit finds nothing to change and ends there;
+        laying out after every fit, the row would fit itself without end until it was shown."""
         if not self.isVisible():
             self._column.invalidate()
             self._column.activate()
@@ -417,6 +421,11 @@ class OverflowRow(QWidget):
                     break
                 for other in unit:
                     shown.remove(other)
+        self._show_only(wanted, shown, short_now)
+
+    def _show_only(self, wanted: list, shown: list, short_now: set[int]) -> None:
+        """Put a fit's decision on the row: the items *shown*, those in *short_now* reading short, the rest in the ⋯."""
+        before = [(it.widget.isHidden(), it.shown_short) for it in wanted]
         self._toggling = True
         try:
             for it in wanted:
@@ -434,7 +443,8 @@ class OverflowRow(QWidget):
         finally:
             self._toggling = False
         self.more.setVisible(len(shown) < len(wanted))
-        self._lay_out_if_hidden()
+        if before != [(it.widget.isHidden(), it.shown_short) for it in wanted]:
+            self._lay_out_if_hidden()
 
     def _lead_width(self) -> int:
         """The width the leading widget needs on one line. A word-wrapping label's size hint is narrower than its

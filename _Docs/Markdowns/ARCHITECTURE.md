@@ -4899,7 +4899,7 @@ The editor offers the plate's real wells through
 `count_expected_wells` counts: the `<WELL>.zip` archives in the folder
 `plan_input_layout` resolves the selection to, and nothing for a folder Analyze
 would refuse to run. It reads the **resolved** input directory
-(`_preflight_input`), because on the common `<dataset>/in` layout the path field
+(`_form_shared.preflight_input`), because on the common `<dataset>/in` layout the path field
 names the parent, whose own listing holds no wells at all.
 
 `_background_well_validation_error` moved into that module with the map it now
@@ -11518,7 +11518,7 @@ a remedy the user cannot see is the same dead end as naming none.
 
 **The earliest error is the cause; everything after it is that cause's
 fallout.** That is one rule with two enforcement points, and they must not
-disagree, because the second is what the first reports. `_run_error` latches the
+disagree, because the second is what the first reports. `RunProgress.error` latches the
 first `("error", …)` event of a run and `_surface_run_failure` is called only
 for that one, so the dashboard headline and the message `runFinished` carries
 are the same string. Inside a single event, `pipeline_runner.exit_message`
@@ -11609,7 +11609,13 @@ form cannot send both, and the pipeline ignored `--incremental` under `--force`
 anyway. Input resolution never changes either flag: it reads the folder and
 returns the pair of directories, and the run mode is exactly what the form sent.
 
-Rendering the run's progress is a third mixin, `analyze.progress.AnalyzeProgressMixin`:
+Rendering the run's progress is a third mixin, `analyze.progress.AnalyzeProgressMixin`. What it knows of the run is one
+object, `analyze.domain.run_progress.RunProgress` (Qt-free, on the host as `_run_progress`): the counters, the ETA and
+scheduler-wait clocks, the silent-stream warning, the phase and the `ok` / `error` latch. Each host makes one in
+`__init__`, and `_reset_run_phase` replaces it for the next run, carrying only `zipper_done`, which `_on_run_done`
+falls back to; a new field needs no reset line. The redraw timers stay on the mixin. All of it is read and written on
+the UI thread. `analyze/run_window.py`, which draws a run another process owns, gives the mixin an `IdleRunner` (no
+output folder, so nothing reaches the run journal) as its `_runner`.
 `_apply_progress_event` turns each `ProgressTracker` event into dashboard state
 (headline, overall bar, per-well plate colour, per-well FOV and transfer dials),
 `_apply_grouping_event` does the same for the Ready stage's four events
@@ -12452,7 +12458,7 @@ that does not exist yet, and so skips every check that reads the input: the
 packed-file redirect and the parts of the background-well and control-well
 checks that parse the input's filenames (`check_input=False`), which the
 pipeline itself refuses at run start. An input that exists is still treated as
-not yet known while the field holds a queued job's output (`_pending_input`, set
+not yet known while the field holds a queued job's output (`_form_shared.pending_input`, set
 by `set_pending_inputs`): a converter may be pointed at the folder its source
 file sits in, so before it runs that folder exists and holds the `.czi` — and
 asking it the packed-file question refused to queue the Analyze of the
@@ -12491,7 +12497,7 @@ The rebuild runs under `blockSignals(True)`, so nothing was emitted and nothing
 was logged; the next Run rsync'd the whole plate to the cluster.
 
 `AnalyzeTab.runFinished(ok: bool, message: str)` is a **positive-latch**
-completion signal: `_poll_log`'s `"done"` branch sets a per-run `_run_ok`
+completion signal: `_poll_log`'s `"done"` branch sets a per-run `RunProgress.ok`
 latch, `"error"` records the first message seen, and the `"finished"` branch
 emits based on that latch — never on "no error was seen", since several of
 `PipelineRunner._run_pipeline_thread`'s early-return paths (stopped before
@@ -20991,7 +20997,7 @@ status line counts from each stage's start. Meanwhile the path and *Browse…* a
 Esc, the window's own close and the dialog's deletion set the run's cancel event and return without waiting: the worker
 ends the child, and whatever it still says is dropped. A failure is said with its hint and the Python is checked again, so
 a failed test on the tested versions leaves tracking available. `tracking_env_controls.test_reason` is why the button is
-off; a run going on this computer (the form's `_running` without `_run_remote`, looked at each second) is the first reason.
+off; a run going on this computer (the form's `_running` without `_run_progress.remote`, looked at each second) is the first reason.
 The title and the foot stay put and the cards scroll between them; the window grows to its cards as far as the screen
 allows. The two text boxes take the fixed-pitch face from the theme's `#MonoBox` rule. The commands box (`_CommandBox`,
 a `QTextEdit`) parts the three commands with a paragraph margin, so what is selected and copied stays the three lines,
@@ -23110,7 +23116,7 @@ reading an exit of 0 as a completion: a suspended run queues
 is never dropped on overflow) instead of `("done", …)`. `AnalyzeTab._poll_log` routes the
 event to `AnalyzeSuspendMixin._on_run_suspended`, which writes a `[Suspended]`
 line with the well tally and puts the dashboard in its amber state, and leaves
-`_run_ok` false. Everything downstream keys on that: `_on_pipeline_complete`
+`RunProgress.ok` false. Everything downstream keys on that: `_on_pipeline_complete`
 (the hand-off of the output folder to Review) is never called, `_on_run_settled`
 keeps the suspend record, and `jobFinished` carries `(False, "", "")`, which is
 how the job queue recognises a suspend. Reading the exit code alone had made a
@@ -30802,7 +30808,9 @@ person's choice is a store write, which re-derives the timepoints, the fold-chan
 `on_write`. The Quick replicates row on the Groups tab is specs too (`groups/controls.py`, `GroupsStore` over
 `ctx.runtime.groups`), and its Apply is read from that state.
 
-**Analyze.** The form's values are `analyze/form_state.AnalyzeFormState` (`analyze/form_controls.py`'s `FormStore` is
+**Analyze.** What one of the form's mixins writes for another that no control shows (the planned input folder, a queued
+job's pending input, the resume card's folder, the focus cut and its Z setting) is
+`analyze/domain/form_shared.FormShared`, one per host as `_form_shared`. The form's values are `analyze/form_state.AnalyzeFormState` (`analyze/form_controls.py`'s `FormStore` is
 the store; `tab._form_binder` the binder): the input folder, the filename schema and separator, the segmentation method
 and every method's parameters, the channel rows (`ChannelState`, each keyed by a stable `uid`), the image correction
 and QC fields, the Advanced and remote options, the nanowell section's dict, the auto-threshold and the shape

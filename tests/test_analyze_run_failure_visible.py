@@ -18,7 +18,7 @@ one is guarded here:
   image work. A run that died seconds in rendered a "Last run ·" card
   indistinguishable from a successful plate.
 
-These assert the outbound state a user can see, not the private ``_run_error``:
+These assert the outbound state a user can see, not the ``RunProgress.error``:
 the old code set that field correctly and still showed nothing.
 """
 
@@ -55,8 +55,8 @@ def tab(qtbot):
 
 def _fail_run(tab, message=_REFUSAL):
     """Drive the tab's own event handling for a run that failed."""
-    tab._run_ok = False
-    tab._run_error = None
+    tab._run_progress.ok = False
+    tab._run_progress.error = None
     # Feed the two events the runner emits, through the tab's real handler.
     tab._log_q.put(("error", message))
     tab._log_q.put(("finished", None))
@@ -140,8 +140,8 @@ def test_a_successful_run_still_paints_it(tab, monkeypatch):
     called = []
     monkeypatch.setattr(type(tab), "_refresh_last_run_summary",
                         lambda self: called.append(1), raising=False)
-    tab._run_ok = True
-    tab._run_error = None
+    tab._run_progress.ok = True
+    tab._run_progress.error = None
     tab._log_q.put(("finished", None))
     tab._poll_log()
     assert called == [1]
@@ -165,8 +165,8 @@ def _end_run(tab, *, stopped=False, suspended=False, message=_REFUSAL):
     # the enqueue the real runner would have done.
     tab._runner._run.error_was_stopped = tab._runner._run.stop_requested.is_set()
     tab._runner._run.error_was_suspended = tab._runner._run.suspend_requested.is_set()
-    tab._run_ok = False
-    tab._run_error = None
+    tab._run_progress.ok = False
+    tab._run_progress.error = None
     tab._log_q.put(("error", message))
     tab._log_q.put(("finished", None))
     tab._poll_log()
@@ -251,11 +251,11 @@ def test_a_refusal_unfolds_the_section_it_names(tab, tmp_path, monkeypatch):
 
 def test_only_the_first_error_reaches_the_dashboard(tab):
     """A dying pipeline can emit more than one error line, and the first is the
-    cause — everything after it is that cause's fallout. ``_run_error`` latches
+    cause — everything after it is that cause's fallout. ``RunProgress.error`` latches
     the first, so painting a later one would leave the headline naming
     something other than the message ``runFinished`` carries."""
-    tab._run_ok = False
-    tab._run_error = None
+    tab._run_progress.ok = False
+    tab._run_progress.error = None
     tab._log_q.put(("error", "Not enough scratch space to process even one well.\n"))
     tab._log_q.put(("error", "Cleanup failed: scratch directory already gone.\n"))
     tab._log_q.put(("finished", None))
@@ -309,8 +309,8 @@ def test_a_stop_clicked_after_the_failure_does_not_hide_it(tab):
     the answer when it queues the failure instead.
     """
     tab._raw_log_cb.setChecked(False)                # the user closed it
-    tab._run_ok = False
-    tab._run_error = None
+    tab._run_progress.ok = False
+    tab._run_progress.error = None
     # Failure queued while nothing was cancelled …
     tab._runner._run.error_was_stopped = False
     tab._runner._run.error_was_suspended = False

@@ -279,7 +279,7 @@ def test_a_refused_resume_is_still_offered(form, plate, tmp_path, monkeypatch):
 
     assert _resume_to_the_end(form, monkeypatch) == []
 
-    assert form._run_error.startswith("Cell tracking cannot start: torch is not installed")
+    assert form._run_progress.error.startswith("Cell tracking cannot start: torch is not installed")
     assert [r.output_dir for r in load_all()] == [str(plate / "out")]
     offer = form._resumable()
     assert offer is not None and not offer.from_journal and offer.output_dir == str(plate / "out")
@@ -414,7 +414,7 @@ def test_a_run_the_check_refuses_updates_the_card(form, qtbot, tmp_path, monkeyp
 
     _to_the_end(form)
 
-    assert form._run_error.startswith("Cell tracking cannot start: torch is not installed")
+    assert form._run_progress.error.startswith("Cell tracking cannot start: torch is not installed")
     assert started == [python]
     qtbot.waitUntil(lambda: not form._local_check.running, timeout=10000)
     assert form._form_state.track_local == "not_ready"
@@ -459,5 +459,5 @@ def test_a_run_that_ends_for_another_reason_starts_no_check(form, qtbot, tmp_pat
 
     _to_the_end(form)
 
-    assert not form._run_ok
+    assert not form._run_progress.ok
     assert started == [] and form._form_state.track_local == "ready"

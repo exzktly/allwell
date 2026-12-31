@@ -514,7 +514,7 @@ class LocalTrackingDialog(QDialog):
     def _see_run(self) -> None:
         """Whether a run is going on this computer: the run that is going, not the present choice under *Run on*."""
         form = self._form() if self._form is not None else None
-        self._state.local_run = bool(getattr(form, "_running", False)) and not getattr(form, "_run_remote", False)
+        self._state.local_run = bool(getattr(form, "_running", False)) and not form._run_progress.remote
 
     def _tick(self) -> None:
         self._see_run()

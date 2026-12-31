@@ -5,7 +5,7 @@ end-of-well path, so it exits **0**. The runner read every exit of 0 as "the
 plate is done" and queued ``("done", "Pipeline completed successfully.")``, and
 from there the whole completion path ran against a half-finished plate:
 
-* the tab printed "Processing Complete" and set ``_run_ok``;
+* the tab printed "Processing Complete" and latched the run as ok;
 * ``_on_pipeline_complete`` handed the output folder to Review, whose load ran
   inside a ``QTimer`` callback in ``allwell.py`` — the crash reported as
   "complained about the location of the timer";
@@ -188,7 +188,7 @@ def test_pressing_suspend_does_not_hand_a_half_finished_plate_to_review(
         "Review load runs in a QTimer callback and took the window down")
     assert "Processing Complete" not in log
     assert "[Suspended]" in log
-    assert tab._run_ok is False
+    assert tab._run_progress.ok is False
     ok, message, out = finished[0]
     assert (ok, message, out) == (False, "", ""), (
         "the queue recognises a suspend by ok=False with no error message; "

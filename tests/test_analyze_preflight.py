@@ -474,7 +474,7 @@ def _finish(tab, outcome, out_dir, in_dir, wells=()):
     for well, state in wells:
         J.record_well(out_dir, well, state)
     J.close_run(out_dir, outcome=outcome)
-    tab._run_ok = outcome == "ok"
+    tab._run_progress.ok = outcome == "ok"
     tab._running = False
     tab._on_run_settled()
 

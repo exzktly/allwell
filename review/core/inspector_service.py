@@ -84,6 +84,17 @@ TABS: tuple[tuple[str, str], ...] = (
 )
 
 
+#: What the Data tab's first page, and the Detail tab's with something picked, say above what they hold (at a desk only).
+DATA_NOTE = "What this page shows, and what changes its numbers."
+DETAIL_NOTE = "Only what you clicked."
+#: Said after :data:`DETAIL_NOTE` where no control of the picture changes the figure.
+FIGURE_UNCHANGED_NOTE = "Changing the picture here does not change the figure."
+#: A Detail widget's property for where its line differs from :data:`DETAIL_NOTE`: unset, it does not; :data:`NO_LINE`,
+#: it holds no one thing and has no line; a page's name, the picture there leaves the figure as it is.
+DETAIL_NOTE_PROPERTY = "detailNote"
+NO_LINE = "none"
+
+
 #: The settings key the desk column's width is remembered under.
 WIDTH_SETTING = "review/inspector_width"
 
@@ -167,6 +178,7 @@ class InspectorHost(QObject):
         # The inspector is a widget no parent owns, so its connections outlive the window unless they name the context weakly.
         self.inspector.closeRequested.connect(weak_ctx_slot(ctx, close))
         self.inspector.tabChanged.connect(weak_ctx_slot(ctx, lambda live, _key: _notify(live)))
+        self.inspector.tabWidgetChanged.connect(weak_ctx_slot(ctx, lambda live, _key: _settle_notes(host(live))))
         #: The leaf the inspector was last filled from.
         self.leaf = ""
         #: Whether the user wants the desk column open: it closes itself on a
@@ -359,6 +371,16 @@ def _is_current(widget: QWidget) -> bool:
     """Whether *widget* still shows what its page marks (``pick_is_current()``, which a widget may define)."""
     current = getattr(widget, "pick_is_current", None)
     return current is None or bool(current())
+
+
+def _settle_notes(h: InspectorHost) -> None:
+    """The lines above the Data and Detail tabs' first pages. A phone's sheet has no room for them."""
+    at_desk = not _on_phone(h)
+    h.inspector.setTabNote("data", DATA_NOTE if at_desk else "")
+    picked = picked_detail(h._ctx)
+    says = picked.property(DETAIL_NOTE_PROPERTY) if picked is not None else NO_LINE
+    line = DETAIL_NOTE if says != h.leaf else f"{DETAIL_NOTE} {FIGURE_UNCHANGED_NOTE}"
+    h.inspector.setTabNote("detail", line if at_desk and says != NO_LINE else "")
 
 
 def _settle_hint(ctx, h: InspectorHost) -> None:

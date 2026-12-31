@@ -201,6 +201,10 @@ class ScatterCellViewer(QWidget):
         self._chips: dict[str, str] = {}
         self._request = 0
         self._bridge = None
+        # No control here changes the Scatter Plot, so its Detail line says so (``inspector_service``).
+        from review.core import inspector_service
+
+        self.setProperty(inspector_service.DETAIL_NOTE_PROPERTY, "Scatter Plot")
         self._build_ui()
 
     # ── layout ──────────────────────────────────────────────────────────────

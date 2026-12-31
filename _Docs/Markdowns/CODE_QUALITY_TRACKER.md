@@ -69,6 +69,12 @@ These are decisions of the user. A worker follows them and does not reopen them.
    flat-field and background are both `empty_well`, the frames handed on to the seeded watershed and to Cellpose are
    flat-fielded, as they are when flat-field is `empty_well` with any other background method. The saved and measured
    image keeps its combined correction, computed from the unmodified raw frame.
+4. **A12, a Disable box hidden under blank wells (ruled by the user):** the boxes stay visible. Under *From blank
+   well(s)* each channel's **Disable** box is shown, with a note beside it that disabling the step there also leaves
+   out the flat-field when both corrections come from blank wells. The tick applies exactly as it does today, so no
+   saved job's numbers change. The pre-flight strip says before the run which channels will be left uncorrected.
+   The alternative, a hidden box that does not apply, was declined because it changes what saved jobs compute.
+
 
 ## Rules for every worker
 

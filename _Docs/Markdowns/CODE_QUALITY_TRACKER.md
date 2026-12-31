@@ -401,6 +401,18 @@ Kinds of defect that reviewers of this tracker's rows have rejected work for. Ea
    a record or a warning, drive it with every caller that reaches the new branch, and find the input for which it
    would be untrue. The tests missed it because a helper hard-coded the one flag that mattered.
 
+10. **The failure was injected where the code already looked** (A2, first review, at `276a8f0`). The tests made
+    the registry's `load` raise; a real corrupt file never raises there, because each loader catches its own read
+    error and returns empty. Six kinds of unreadable file were still reported as a clean load. Inject a failure
+    as the world produces it (a truncated file, the wrong JSON type, bytes that are not UTF-8), not by patching
+    the function under repair.
+11. **State left over from the previous load** (A2, same review). A layer that fails to load must not leave the
+    last dataset's value in force: load X, then Y, and assert Y carries nothing of X. A message saying a setting
+    is "missing" is untrue when the old one is still filtering rows.
+12. **A message another message replaces** (A2, same review). A status line set at the end of a load was
+    overwritten by the progress text of the pass the load itself starts. For every new on-screen message, find
+    what writes to the same place next.
+
 ## Row briefs
 
 Each brief says where the code is, what is wrong with it, what to change, and how to know the row is finished. Line

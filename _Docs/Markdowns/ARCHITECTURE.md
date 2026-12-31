@@ -12126,6 +12126,20 @@ coverage line yet is *hidden* rather than shown as a bordered strip holding two
 buttons and no words; it comes up when the scan lands.
 `tests/test_the_two_cards_do_not_say_the_same_thing.py` holds both halves.
 
+**It also says what the form's *Disable* boxes will leave uncorrected.**
+`analyze.domain.run_options.uncorrected_sentence` reads the typed state and returns one sentence (or two) naming the
+quantified channels a tick leaves saved and measured without background subtraction, and, for the segmentation
+channel's box, what runs on the uncorrected copy under the chosen method (`_segmentation_sentence`: the nuclei under
+StarDist and the classical threshold; only the nuclei under seeded watershed, whose cells are grown on the cytoplasm
+channel's image; Cellpose's cell outlines, beside an untouched nucleus channel; nothing under Label-free, which
+segments the phase image); "and no flat-field" is added only when flat-field and background both come from blank wells, the one case where
+skipping the step skips the flat-field too. A Phase channel is never named (neither box touches it), a nanowell run and
+a None background say nothing, and channels read at run time are not listed as if known. The sentence leads the strip
+and is not part of the folder's report: it shows with no folder, on a folder that holds nothing, and after *Dismiss*
+(the strip's two buttons belong to the report and hide with it), and it is hidden only while a run is going. The form's
+after-refresh hook and the channel rows' two handlers (`_refresh_channel_dependents`, the Phase box) repaint it
+(`_sync_uncorrected_sentence`); reading the state opens no file.
+
 The report is refreshed on every change to the input field, once at construction,
 and again when a run settles (`resync_preflight`, from `_on_run_settled`) —
 hidden for the duration of the run in between. Without that last refresh it would
@@ -30732,8 +30746,12 @@ run the mode at all is `nanowell_available`, decided when the section is built. 
 `_refresh_nanowell_enabled`, run by an after-refresh hook of the form's binder when `nanowell_on` has changed. **Image correction and Measurements &
 filters** (`analyze/qc_controls.py`) are specs in rows the section builds: the flat-field and background pop-ups, the
 Background well, the radii and their *Disable* boxes, the FFT and mesh settings, the shape metrics, the debris gate
-and the focus measurement. Which rows a correction method offers is each spec's `visible` rule with the row as its
-item (a radius for the methods that take one, the FFT cut-offs for FFT band-pass, the mesh settings for Robust local
+and the focus measurement. The two radius rows each hold two specs, the radius box (`radius_wanted`: the methods that
+take a radius) and the *Disable* box (`disable_wanted`: every background method but None, because a tick is passed to
+the run whatever the method and skips any background step, so it must be on screen wherever it applies); each row is a
+binder group of its two boxes (`Binder.attach_group`), shown while either is, and `sync_hints` words its label with or
+without "radius" and shows the *From blank well(s)* note beside the boxes. Which other rows a correction method offers
+is each spec's `visible` rule with the row as its item (the FFT cut-offs for FFT band-pass, the mesh settings for Robust local
 mesh, the debris bounds while debris removal is ticked, the focus cut while the measurement is on); the Background
 well greys instead, with its reason, because a box no run reads is not enabled either way. The help paragraphs and
 notes under those rows are labels with no value, so `qc_controls.sync_hints` shows them after every refresh of the

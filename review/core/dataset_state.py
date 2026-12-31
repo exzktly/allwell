@@ -134,6 +134,16 @@ class DatasetState:
     #: ``None`` unless this dataset's load failed. The view as the failure left it: a save of the view writes only what
     #: differs from it (``persistence/failed_load.py``), and nothing while it is empty.
     view_at_failed_load: dict | None = None
+    #: Saved work the load did not all read, by file name and by section of ``persistence.json``: a copy of the file is
+    #: kept before it is saved over (``persistence/keep_copy.py``). ``layers_read`` is what the load did read.
+    damaged_files: dict = field(default_factory=dict)
+    damaged_sections: dict = field(default_factory=dict)
+    layers_read: set = field(default_factory=set)
+    #: What a load has still to say about those files, after its own lines.
+    kept_notices: list = field(default_factory=list)
+    #: Set by a write of an unreadable ``persistence.json``: the name it was moved to, or that it could not be.
+    persistence_doc_kept_as: str = ""
+    persistence_doc_not_kept: bool = False
     persistence_doc_leaving: bool = False
     # Fields the user excluded by hand from QC triage, keyed ``(well, fov,
     # timepoint)`` -> ``{"reason", "at"}`` (``data/field_exclusions.py``,
@@ -209,6 +219,12 @@ class DatasetState:
         self.reported_for = None
         self.view_restored = False
         self.view_at_failed_load = None
+        self.damaged_files.clear()
+        self.damaged_sections.clear()
+        self.layers_read.clear()
+        self.kept_notices.clear()
+        self.persistence_doc_kept_as = ""
+        self.persistence_doc_not_kept = False
         self.acquisition_record, self.acquisition_record_why = read_acquisition_record(data_dir)
         self.load_generation += 1
         self.persistence_doc = None

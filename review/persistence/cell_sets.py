@@ -18,6 +18,7 @@ from pathlib import Path
 
 from util.json_write import JSON_READ_ERRORS
 from review.core.cell_sets_state import CellSet
+from review.persistence import keep_copy
 from review.persistence._doc import Dropped
 from review.persistence._io import atomic_write_json
 from review.persistence.cell_overrides import fingerprints_for_data_dir
@@ -99,7 +100,7 @@ def from_payload(payload: dict, current_prints: dict) -> tuple[list, dict, str |
 
 def save_to_data_dir(ctx) -> None:
     path = path_for(ctx)
-    if path is None:
+    if path is None or not keep_copy.may_replace(ctx, path):
         return
     try:
         atomic_write_json(path, to_payload(ctx.state.cell_sets), deferrable=True)

@@ -3730,7 +3730,7 @@ sample definitions and sample variables.
 When a part can be read but some of what is in it cannot, the rest loads and the notice counts what did not:
 *cell overrides: 2 of 40 records unreadable*. This covers cell overrides, saved cell sets and their cells, field
 exclusions, triage decisions and QC thresholds. A QC threshold of the wrong kind, such as text where a number belongs,
-is left unset. The next save of that part writes only what was loaded, so copy the file first if you mean to repair it.
+is left unset. The next save of that part writes only what was loaded; All-Well keeps a copy of the file first (below).
 A saved view from a version this one cannot read is named as *saved view*, and an entry of the wrong kind in
 `pipeline_info.json` by what it holds (gates and ON cutoffs, sample definitions or sample variables) or by its name in
 the file. The plots are drawn without what is named, so cells you had excluded may be counted again.
@@ -3739,9 +3739,19 @@ In the saved gating, a floor or ON cutoff that is not a number, a drawn gate wit
 gate name of the wrong kind are left out and counted, for example *ThreshFracOn: 1 of 3 values unreadable*. Nothing is
 converted: `"5"` in quotes is not read as 5. The next change of gating writes only what was loaded.
 
-To repair a file, quit All-Well first, correct it in a text editor, and open the dataset again. An unreadable
-`persistence.json` is kept as `persistence.unreadable-1.json` (then `-2`, and so on) the next time Review saves:
-repair that copy and rename it to `persistence.json`, in place of the new one. If `persistence.json` becomes readable
+**A copy is kept before anything is saved over work that could not be read.** The first time your change would
+replace `cell_overrides.json`, `cell_sets.json` or a damaged part of `persistence.json`, All-Well first copies the
+file, in the same folder, as `cell_overrides.unreadable-1.json`, `cell_sets.unreadable-1.json` or
+`persistence.unreadable-1.json` (then `-2`, and so on for later damage), and the status line says so, for example
+*cell_overrides.json could not be read in full when this dataset was opened. It was kept as
+cell_overrides.unreadable-1.json before saving over it.* All-Well never writes to a kept copy or deletes one. If no
+copy can be made, for example on a full disk, nothing is saved over the file and a warning says why; the change is
+lost when you open a dataset or quit. The same copy is kept when you edit one of these after a dataset *Could not
+finish loading*, for the files it had not read.
+
+To repair a file, quit All-Well first, correct the copy in a text editor, rename it to the file's own name in place
+of the new one, and open the dataset again. A `persistence.json` that cannot be read at all is moved to the copy's
+name the next time Review saves. If `persistence.json` becomes readable
 while the dataset is open, because you repaired it or because only the first reading failed, Review does not write over
 it: a notice says that changes made now are not being saved. Open the dataset again to use the file, then make those
 changes again. If you had changed something that was not saved, opening any dataset next says so, with the name of the

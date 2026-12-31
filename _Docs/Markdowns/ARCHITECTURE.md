@@ -9140,6 +9140,20 @@ which takes the view as the failure left it into `DatasetState.view_at_failed_lo
 when nothing does (`only_what_was_set`). A page's block counts from how the page first opens (`note_page_opened`,
 from `on_tab_change`); a page nobody opened keeps its saved block. *Reset view* saves the whole view.
 
+**A curation file that was not all read is copied before it is saved over** (`persistence/keep_copy.py`). The load
+notes it: `_read_layer` when a curation loader raises or answers anything but `True`, `_doc.unread_sections` for a
+section of the wrong type, the load for a saved view that did not all come back, and the failure handler
+(`note_unread_by_a_failed_load`) for every curation layer a load that stopped had not read. `cell_overrides.json` and
+`cell_sets.json` are noted by file (`DatasetState.damaged_files`), and their savers ask `may_replace` first.
+`persistence.json` is noted by section with the value it held (`damaged_sections`): `_doc.set_section` asks
+`may_replace_sections`, which needs a copy only when the write would change a noted section, and one copy settles
+them all. A copy is `<name>.unreadable-<n>.json`, the names an unreadable `persistence.json` is moved to; it is never
+written over, and a copy already holding the same bytes is used again. With no copy, nothing is written, through
+`registry.say_not_saved`. A message is put on the status line again after the handler that made the edit returns,
+is left for a running gating pass to post (`CellGatingState.load_notice`), and one raised while a dataset is being
+left or loaded waits in `DatasetState.kept_notices` for the load's last line. Every check is made against what the
+load noted: no save reads the file it is about to write unless it is one of these.
+
 
 Every "save state into the dataset folder" path lives under
 `review/persistence/`. One module per JSON file:

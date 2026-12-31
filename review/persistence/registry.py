@@ -39,13 +39,11 @@ _DEBOUNCE_MS = 500
 _logger = logging.getLogger("review")
 
 
-def say_not_saved(ctx, name: str, detail: str) -> str:
-    """Put on screen that an edit of *name* did not reach the disk, and return the words used."""
-    msg = (
-        f"WARNING — {name} could not be saved to disk ({detail}). The edit "
-        f"stays in memory for this session and will be lost when it ends. "
-        f"See the log."
-    )
+def say_not_saved(ctx, name: str, detail: str,
+                  then: str = "The edit stays in memory for this session and will be lost when it ends.") -> str:
+    """Put on screen that an edit of *name* did not reach the disk, and return the words used. *then* says what becomes
+    of the edit."""
+    msg = f"WARNING — {name} could not be saved to disk ({detail}). {then} See the log."
     notify = getattr(ctx, "notify", None)
     fn = getattr(notify, "set_status", None)
     if callable(fn):

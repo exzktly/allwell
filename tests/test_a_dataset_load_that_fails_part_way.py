@@ -699,7 +699,8 @@ def test_an_unread_document_is_reported_though_absorbing_an_old_file_replaces_it
 
     load_controller.load_directory(ctx, root)
 
-    assert said[-1] == f"Loaded with 1 item(s) missing: {_BRIEF_DOC}", said[-1]
+    assert said[-1] == (f"Loaded with 1 item(s) missing: {_BRIEF_DOC} — persistence.json could not be read in full when "
+                        "this dataset was opened. It was kept as persistence.unreadable-1.json before saving over it."), said[-1]
 
 
 def test_a_legacy_sidecar_that_is_not_utf8_is_named_and_the_wells_open(shell, tmp_path):

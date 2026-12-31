@@ -666,6 +666,8 @@ def test_the_state_round_trips_through_json_and_stores_exactly_the_settings():
                                                  "mask_bridges",
                                                  # the film's Side views box and mode: the film opens without them
                                                  "film_side_views", "film_side_mode",
+                                                 # which of the track viewer's sections are folded: for the session only
+                                                 "film_folded",
                                                  "lineage_memo"))
     assert config["focus"] == ["B01", 9] and config["lineage"] == ["A01", 2]
     back = TrackingState.from_config(config)

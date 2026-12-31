@@ -42,7 +42,7 @@ from review.core.channel_state import ChannelState  # noqa: E402
 from review.core.dataset_state import DatasetState  # noqa: E402
 from review.core.image_view_state import ImageViewState  # noqa: E402
 from review.core.qc_state import QcState  # noqa: E402
-from tests._real_state import real  # noqa: E402
+from tests._real_state import real, runtime_with  # noqa: E402
 
 
 # ── a status label that records what it was told ─────────────────────────────
@@ -95,7 +95,7 @@ def _render_ctx(*, fluor=None, binary=False):
         channel=real(ChannelState,
             active_image_channel="gfp", active_val_col="gfp_mean_intensity",
             active_channel="gfp", fluor_channels=["gfp"],
-            active_metric="mean_intensity", ratio_index={}, threshold=-1.0,
+            active_metric="mean_intensity", ratio_index={},
         ),
         dataset=real(DatasetState, cache={}, well_paths={}, pipeline_info={},
                                 crop_region=None),
@@ -372,7 +372,7 @@ def _verdict_ctx(cache):
             ),
             qc=real(QcState, params=None),
         ),
-        runtime=SimpleNamespace(qc=real(QcState, changed_cb=None)),
+        runtime=runtime_with(qc={"changed_cb": None}),
         notify=notify, persistence=None, window=None,
     )
     return ctx, notify

@@ -50,7 +50,7 @@ from review.core.channel_state import ChannelState  # noqa: E402
 from review.core.dataset_state import DatasetState  # noqa: E402
 from review.features.heatmap.state import HeatmapState  # noqa: E402
 from review.core.selection_state import SelectionState  # noqa: E402
-from tests._real_state import real  # noqa: E402
+from tests._real_state import real, runtime_with  # noqa: E402
 
 pytestmark = pytest.mark.qt
 
@@ -342,9 +342,7 @@ def _drawn_heatmap(monkeypatch):
                 repset_avg=False, log_scale=False, show_error=False,
                 label_from_sample_map=False, active_layout_name="Block", restored_layout=None),
         ),
-        runtime=types.SimpleNamespace(heatmap=real(HeatmapState,
-            layouts=[layout], global_range_cache=None, label_drag=None,
-            colorbar=None, global_vmin=None, global_vmax=None)),
+        runtime=runtime_with(heatmap={"layouts": [layout], "global_range_cache": None, "label_drag": None, "colorbar": None, "global_vmin": None, "global_vmax": None}),
         widgets=types.SimpleNamespace(get_or_none=widgets.get),
         notify=types.SimpleNamespace(set_status=lambda _m: None),
     )

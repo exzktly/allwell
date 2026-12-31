@@ -63,7 +63,6 @@ def _ctx(
             active_val_col=active_val_col,
             active_channel="gfp",
             ratio_index={},
-            threshold=-1.0,
         ),
         stats_cache=StatsCacheState(),
         cell_gating=real(CellGatingState,

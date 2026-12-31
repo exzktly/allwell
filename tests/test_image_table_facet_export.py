@@ -26,7 +26,7 @@ from matplotlib.figure import Figure
 
 from review.features.image_browser.image_table import facet_view as F
 from review.features.image_browser.image_table import renderer as R
-from tests._real_state import real  # noqa: E402
+from tests._real_state import real, runtime_with  # noqa: E402
 from review.features.image_browser.image_table.state import ImageTableState  # noqa: E402
 
 CELL_W = 2.6
@@ -208,8 +208,7 @@ def _export_ctx(cells, row_dims, col_dims, well_labels=None):
             # deciding what to warm.
             channel=ChannelState(),
         ),
-        runtime=SimpleNamespace(
-            image_table=real(ImageTableState, cells=cells, crop_tool=None)),
+        runtime=runtime_with(image_table={"cells": cells, "crop_tool": None}),
         notify=SimpleNamespace(set_status=lambda *_a, **_k: None),
     )
 

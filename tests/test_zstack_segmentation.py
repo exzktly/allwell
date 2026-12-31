@@ -236,7 +236,7 @@ def _render_ctx(*, binary=False, widgets=None):
             side_base_text=""),
         image_view=ImageViewState(),
         channel=real(ChannelState, active_image_channel="gfp", active_val_col="gfp_mean_intensity", active_channel="gfp",
-                                fluor_channels=["gfp"], active_metric="mean_intensity", ratio_index={}, threshold=-1.0),
+                                fluor_channels=["gfp"], active_metric="mean_intensity", ratio_index={}),
         dataset=real(DatasetState, cache={}, well_paths={}, pipeline_info={}, crop_region=None),
         cell_gating=real(CellGatingState, fluor_gates={}, thresh_frac_on={}),
     )

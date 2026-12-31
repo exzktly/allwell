@@ -1446,11 +1446,7 @@ def _stats_groups(ctx):
 
 
 def _variable_choices(ctx) -> list[tuple[str, str]]:
-    """``(display name, variable id)`` for every sample variable on the plate.
-
-    Tolerates a missing ``selection`` slice for the reason :func:`_stats_groups`
-    records.
-    """
+    """``(display name, variable id)`` for every sample variable on the plate."""
     vset = ctx.state.selection.variables
     return [(v.name, v.id) for v in (vset.variables or ())]
 

@@ -42,7 +42,7 @@ from review.core.dataset_state import DatasetState  # noqa: E402
 from review.features.heatmap.state import HeatmapState  # noqa: E402
 from review.core.plot_state import PlotState  # noqa: E402
 from review.core.selection_state import SelectionState  # noqa: E402
-from tests._real_state import real  # noqa: E402
+from tests._real_state import real, runtime_with  # noqa: E402
 
 _TP = 0.0
 _VAL = "gfp_mean_intensity"
@@ -102,16 +102,14 @@ def drawn(monkeypatch):
                 selection=real(SelectionState, selected_wells=set(), variables=None),
                 cell_gating=real(CellGatingState,
                     use_scatter_thresh=False, use_scatter_gates=False,
-                    scatter_gates=[], thresh_choices=None, selected_gate=None,
+                    scatter_gates=[], thresh_choices=None,
                     thresh_frac_on={"gfp": 5.0}),
                 heatmap=real(HeatmapState,
                     tp_values=[_TP], aggregation=HM.METRIC_MEAN, scale_mode=scale_mode, vmin=vmin, vmax=vmax,
                     repset_avg=False, log_scale=log_scale, show_error=False,
                     label_from_sample_map=False, restored_layout=None),
             ),
-            runtime=types.SimpleNamespace(heatmap=real(HeatmapState,
-                layouts=[layout], global_range_cache=None, label_drag=None,
-                colorbar=None, global_vmin=None, global_vmax=None)),
+            runtime=runtime_with(heatmap={"layouts": [layout], "global_range_cache": None, "label_drag": None, "colorbar": None, "global_vmin": None, "global_vmax": None}),
             widgets=types.SimpleNamespace(get_or_none=widgets.get),
             notify=types.SimpleNamespace(set_status=statuses.append),
         )
@@ -254,8 +252,7 @@ def _scale_ctx(mode, vmin, vmax, *, statuses=None):
     return types.SimpleNamespace(
         state=types.SimpleNamespace(
             heatmap=real(HeatmapState, scale_mode=mode, vmin=vmin, vmax=vmax)),
-        runtime=types.SimpleNamespace(
-            heatmap=real(HeatmapState, global_vmin=5.0, global_vmax=500.0)),
+        runtime=runtime_with(heatmap={"global_vmin": 5.0, "global_vmax": 500.0}),
         notify=types.SimpleNamespace(
             set_status=(statuses.append if statuses is not None else (lambda _m: None))),
     )

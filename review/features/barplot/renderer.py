@@ -699,13 +699,7 @@ _BRACKET_P_VALUE_PT = 7
 
 
 def _significance_label_mode(ctx) -> str:
-    """Which of the three bracket labels the user asked for.
-
-    Read through ``getattr`` so a renderer driven with a hand-built state — a
-    unit test calling ``draw_significance_brackets`` directly — falls back to
-    the stars rather than raising. Those callers predate the setting, and the
-    stars are what they have always drawn.
-    """
+    """Which of the three bracket labels the user asked for; the stars when the setting is empty."""
     return str(ctx.state.plot.significance_label_mode or "stars")
 
 

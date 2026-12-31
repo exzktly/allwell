@@ -219,7 +219,7 @@ def _threshold_ctx(df):
                 fluor_channels=["gfp"], active_image_channel="gfp",
                 active_metric="mean_intensity",
                 active_val_col="gfp_mean_intensity", active_channel="gfp",
-                ratio_index={}, threshold=-1.0,
+                ratio_index={},
             ),
             stats_cache=StatsCacheState(),
             cell_gating=real(CellGatingState, fluor_gates={},

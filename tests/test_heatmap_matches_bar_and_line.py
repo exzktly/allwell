@@ -66,7 +66,7 @@ def ctx():
             heatmap=real(HeatmapState, repset_avg=True),
             cell_gating=real(CellGatingState,
                 use_scatter_thresh=False, use_scatter_gates=False,
-                selected_gate=None,
+
             ),
             repo=None,
         ),

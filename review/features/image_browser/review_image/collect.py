@@ -275,6 +275,7 @@ def _flatfield_say(ctx, text: str) -> None:
         ctx.notify.set_status(text)
         ri.flatfield_status = text
     elif ri.flatfield_status:
+        # The agent's ``AskedTable`` raises for ``window``: an agent picture that starts calling the flat-field functions must not reach this.
         label = getattr(ctx.window, "_status_lbl", None)
         if label is None or not hasattr(label, "text") or label.text() == ri.flatfield_status:
             ctx.notify.set_status("")

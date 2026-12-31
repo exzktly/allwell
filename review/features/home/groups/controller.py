@@ -102,9 +102,7 @@ def _variable_name_for(ctx, wells) -> str:
     One line over :func:`sample_variables.name_for_wells`, plus the one thing
     that function cannot know: whether a group already on the plate is called
     that. It earns its own name by being the single place the two
-    group-creating flows agree on both answers. ``getattr`` because a context
-    built for a headless path carries a selection slice without the variables
-    field.
+    group-creating flows agree on both answers.
 
     **The collision is settled here rather than left to ``_unique_name``.**
     :func:`sample_variables.names_for_well_sets` disambiguates a Quick

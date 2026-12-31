@@ -1704,8 +1704,8 @@ def _cell_gating_build_channel_controls(ctx) -> None:
     cutoffs are auto-thresholded and optimised.
     """
     rt = ctx.runtime.cell_gating
-    # ``getattr`` rather than attribute access: either host is absent until the
-    # tab has been built, and a caller may drive this with only one of them.
+    # Either host reads ``None`` until the tab has been built (the runtime
+    # namespace), and a caller may drive this with only one of them.
     _build_threshold_grid(ctx, rt.inner, kind="include")
     _build_threshold_grid(ctx, rt.thresh_inner, kind="on")
 

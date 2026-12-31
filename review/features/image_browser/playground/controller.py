@@ -8,7 +8,8 @@ chosen correction via the shared ``process_microscopy.correct_single_frame``
 renderer. Reference-well methods (empty_well / basic) build their per-channel
 field on a worker thread.
 
-Widget reads are all guarded (``getattr``) so the controller can be driven purely
+A widget that was never built reads as ``None`` (``ctx.widgets.get_or_none``, the
+runtime namespace, ``getattr`` on the window), so the controller can be driven
 through ``ctx.state.playground`` in headless tests.
 """
 

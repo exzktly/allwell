@@ -19,6 +19,7 @@ from tifffile import imwrite
 
 from ui.text_roles import NOT_RECORDED
 from tests._pipeline_plate import SCHEMA, run_main, stubbed_segmenter  # noqa: F401 (fixture)
+from review.core.dataset_state import DatasetState
 
 pytest.importorskip("PySide6")
 
@@ -125,7 +126,7 @@ def test_review_reads_a_legacy_sidecar_as_handling_none(tmp_path):
 
 def _stub_ctx(data_dir):
     ctx = types.SimpleNamespace()
-    ctx.state = types.SimpleNamespace(dataset=types.SimpleNamespace(data_dir=data_dir, pipeline_info={}))
+    ctx.state = types.SimpleNamespace(dataset=DatasetState(data_dir=data_dir))
     reg: dict = {}
 
     def _register(name, widget):

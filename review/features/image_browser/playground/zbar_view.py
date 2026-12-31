@@ -72,7 +72,7 @@ class PlaygroundZ:
 
 
 def shared_view(ctx) -> ZView:
-    """The Z view the user chose (``ctx.state.image_view``); *As measured* where the state holds none (a bare test ctx)."""
+    """The Z view the user chose (``ctx.state.image_view``); *As measured* where ``image_view`` is ``None``."""
     image_view = ctx.state.image_view
     return image_view.z_view if image_view is not None else ZView.MEASURED
 

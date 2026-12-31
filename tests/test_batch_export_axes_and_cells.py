@@ -54,7 +54,7 @@ from review.core.cell_gating_state import CellGatingState  # noqa: E402
 from review.core.channel_state import ChannelState  # noqa: E402
 from review.core.dataset_state import DatasetState  # noqa: E402
 from review.core.selection_state import SelectionState  # noqa: E402
-from tests._real_state import real  # noqa: E402
+from tests._real_state import real, runtime_with  # noqa: E402
 
 _LINE_PANELS = (Panel("mean", "Value"), Panel("frac", "Fraction"),
                 Panel("n", "N"), Panel("cdf", "CDF"))
@@ -436,7 +436,7 @@ def _cell_ctx(frames):
     call, and a guard that raises is not a guard that refuses.
     """
     return SimpleNamespace(
-        runtime=SimpleNamespace(cell_gating=real(CellGatingState, worker=None)),
+        runtime=runtime_with(cell_gating={"worker": None}),
         state=SimpleNamespace(
             dataset=real(DatasetState,
                 well_paths={w: f"/tmp/{w}" for w in frames},

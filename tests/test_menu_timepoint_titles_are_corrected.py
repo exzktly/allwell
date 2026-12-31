@@ -41,7 +41,7 @@ from review.core.dataset_state import DatasetState  # noqa: E402
 from review.features.heatmap.state import HeatmapState  # noqa: E402
 from review.core.plot_state import PlotState  # noqa: E402
 from review.core.selection_state import SelectionState  # noqa: E402
-from tests._real_state import real  # noqa: E402
+from tests._real_state import real, runtime_with  # noqa: E402
 
 _TP = 6.0
 _WELLS = {"A01": 5.0, "A02": 120.0, "B01": 300.0, "B02": 500.0}
@@ -89,9 +89,7 @@ def title(monkeypatch):
                     repset_avg=False, log_scale=False, show_error=False,
                     label_from_sample_map=False, active_layout_name="Block", restored_layout=None),
             ),
-            runtime=types.SimpleNamespace(heatmap=real(HeatmapState,
-                layouts=[layout], global_range_cache=None, label_drag=None,
-                colorbar=None, global_vmin=None, global_vmax=None)),
+            runtime=runtime_with(heatmap={"layouts": [layout], "global_range_cache": None, "label_drag": None, "colorbar": None, "global_vmin": None, "global_vmax": None}),
             widgets=types.SimpleNamespace(get_or_none=widgets.get),
             notify=types.SimpleNamespace(set_status=lambda _m: None),
         )

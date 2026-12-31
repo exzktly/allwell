@@ -47,7 +47,7 @@ from review.core.dataset_state import DatasetState  # noqa: E402
 from review.features.heatmap.state import HeatmapState  # noqa: E402
 from review.core.plot_state import PlotState  # noqa: E402
 from review.core.selection_state import SelectionState  # noqa: E402
-from tests._real_state import real  # noqa: E402
+from tests._real_state import real, runtime_with  # noqa: E402
 
 _TP = 0.0
 _VAL = "gfp_mean_intensity"
@@ -190,16 +190,14 @@ def drawn(monkeypatch):
                 # colour-scale cache — reached even with the cell value stubbed.
                 cell_gating=real(CellGatingState,
                     use_scatter_thresh=False, use_scatter_gates=False,
-                    scatter_gates=[], thresh_choices=None, selected_gate=None,
+                    scatter_gates=[], thresh_choices=None,
                     thresh_frac_on={"gfp": 5.0}),
                 heatmap=real(HeatmapState,
                     tp_values=[_TP], aggregation=HM.METRIC_MEAN, scale_mode="Auto", vmin=None, vmax=None,
                     repset_avg=False, log_scale=False, show_error=False,
                     label_from_sample_map=from_sample_map, restored_layout=None),
             ),
-            runtime=types.SimpleNamespace(heatmap=real(HeatmapState,
-                layouts=[layout], global_range_cache=None, label_drag=None,
-                colorbar=None, global_vmin=None, global_vmax=None)),
+            runtime=runtime_with(heatmap={"layouts": [layout], "global_range_cache": None, "label_drag": None, "colorbar": None, "global_vmin": None, "global_vmax": None}),
             widgets=types.SimpleNamespace(get_or_none=widgets.get),
             notify=types.SimpleNamespace(set_status=lambda _m: None),
         )

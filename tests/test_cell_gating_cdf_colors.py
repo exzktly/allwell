@@ -17,7 +17,7 @@ import pytest
 pytest.importorskip("matplotlib")
 from review.core.cell_gating_state import CellGatingState  # noqa: E402
 from review.core.channel_state import ChannelState  # noqa: E402
-from tests._real_state import real  # noqa: E402
+from tests._real_state import real, runtime_with  # noqa: E402
 
 
 class _FakeCanvas:
@@ -40,15 +40,7 @@ def _make_ctx(*, fluor_data, ratio_data=None, cell_areas=None):
             channel=real(ChannelState, seg_channel_token=""),
             qc=QcState(),
         ),
-        runtime=SimpleNamespace(cell_gating=real(CellGatingState,
-            figure=Figure(),
-            canvas=_FakeCanvas(),
-            cell_areas=cell_areas or [],
-            fluor_data=fluor_data,
-            ratio_data=ratio_data or {},
-            axes_stack=[],
-            ax=None,
-        )),
+        runtime=runtime_with(cell_gating={"figure": Figure(), "canvas": _FakeCanvas(), "cell_areas": cell_areas or [], "fluor_data": fluor_data, "ratio_data": ratio_data or {}, "axes_stack": [], "ax": None}),
     )
 
 

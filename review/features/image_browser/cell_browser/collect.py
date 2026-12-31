@@ -39,9 +39,9 @@ def _scatter_selected_timepoints(ctx) -> list[float] | None:
     """The timepoints the per-cell scatter is currently drawn over, read from
     ``ctx.runtime.scatter.tp_selections`` (a ``{tp_str: bool}`` map).
 
-    Returns the list of checked timepoints (floats), or ``None`` when the scatter
-    runtime / selection map is unavailable (scatter is a removable feature, so
-    guard defensively). Used in gate mode so the gated gallery mirrors the scatter
+    Returns the list of checked timepoints (floats), or ``None`` when there is no
+    selection map: the runtime namespace reads ``None`` for a field nothing set,
+    as when Scatter (a removable feature) has not built its page. Used in gate mode so the gated gallery mirrors the scatter
     cloud's timepoint subset instead of pulling every timepoint.
     """
     scatter_rt = ctx.runtime.scatter
@@ -360,8 +360,6 @@ def cell_browser_source_wells(ctx) -> list[str]:
     """
     paths = ctx.state.dataset.well_paths
     sel = ctx.state.selection
-    # ``getattr`` guards keep this importable for lightweight test stubs that
-    # only populate ``selected_wells`` — the real ctx always provides all three.
     selections = sel.selections
     selected_wells = sel.selected_wells or ()
     if selections or variable_grouping_in_force(ctx):

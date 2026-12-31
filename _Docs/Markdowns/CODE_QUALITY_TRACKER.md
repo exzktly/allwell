@@ -256,6 +256,7 @@ merged: it is absent from the integration branch.
 | C22 | `BatchExportPanel` is one class of 2,892 lines | C16 | open |  |
 | C23 | The tracking editor decides a refused save by `startswith("Not saved")` | C11 | open | Listed by the C11 fixer at `b7d79e7c6`: `review/features/tracking/editor_header_compute.py::is_refusal`, used by `editor_tools_view.py::_report`. |
 | C24 | Gaps the reviews left in new guards and tests | C11, C19, A5 | open | Each gap is a mutation or an evasion a reviewer saw survive: listed in the brief. |
+| C25 | Widgets that keep themselves alive: reference cycles and never-freed widgets | A14 | open | Found by the A14 review at `4148a1a1b`; sites and measurements in the brief. |
 | D1 | Definitions that nothing references |  | open |  |
 | D2 | Definitions that only tests reference | D1 | open |  |
 | H1 | History narration in application comments and docstrings | C16, C22, C18, C12, C13, B4, D2 | open |  |
@@ -300,6 +301,7 @@ they depend on, or a row in the same files, is still being built.
 | 2 | `a21` | A21, C23 | `widgets/plot_card.py` (`_dispatch_saved_png`), `review/features/saved_plots/controller.py`, `review/features/tracking/editor_header_compute.py`, `editor_tools_view.py`; it starts when `c-tools` has merged |
 | 2 | `a22` | A22 | `agent/protocol.py`, `analyze/agent_run.py`, the *Run on* lines of `analyze/tab.py`, `scripts/allwell_remote.py`, `scripts/ssh_command_line_probe.py`, the scheduler's "job closed" line; it starts when `a-remote` has merged |
 | 2 | `c24` | C24 | Test files only: `tests/test_stop_signals_are_declared_object.py`, `tests/test_a_failed_copy_is_typed.py`, `tests/test_agent_tool_defaults.py`, `tests/test_progress_events.py`, `tests/test_run_wells.py`; it starts when `c-tools` has merged |
+| 2 | `c25` | C25 | `datasets/job_queue/row.py`, `widgets/saved_selections_list.py`, `analyze/run_footer.py`, `datasets/subset/controller.py`, `datasets/core/converter_dashboard.py`, then the `widgets/` classes the measurement names; `tests/test_a_dashboard_dies_with_its_last_reference.py`; it starts when `a-tests` has merged |
 | 2 | `c8` | C8, from the partial work on `claude/quality-c-shell` | `allwell.py`, `review/runtime_app.py`, `analyze/tab.py`; it starts when the batches touching those two files have merged, as one worker, in the coordinating session's container (the user's instruction, 2026-12-30) |
 | 2 | `b1a` | B1a | `pipeline/`, `process_microscopy.py`, `services/`, `analyze/` (calls on objects other than `self`) |
 | 2 | `b1b` | B1b, then B3 for the same packages | `review/core`, `review/data`, `review/domain`, `review/persistence` |
@@ -1453,6 +1455,66 @@ Each item is a mutation or an evasion a reviewer saw survive. Close each with a 
 
 **Done when** each of the seven has a test (or, for 7, a true sentence) and the Evidence names the mutation each
 test was seen to fail under.
+
+### C25 — widgets that keep themselves alive
+
+Row A14 fixed one reference cycle: a run dashboard stored its own bound method on its child plate, so a dropped
+dashboard lived until Python's cyclic collector ran, and the collector could run inside an event of the dashboard's
+own row, which then failed with `Internal C++ object (OverflowRow) already deleted`. The review of A14 built the 113
+`QWidget` subclasses in `widgets/`, `ui/`, `datasets/` and `analyze/` that take no argument or one string, with the
+collector switched off, and found more of two kinds. Neither is a known crash for a user today.
+
+**Kind 1, a cycle the collector frees late (the A14 shape).** A widget assigns its own bound method, or a lambda
+that closes over `self`, to an attribute of one of its children.
+
+| Site | What it does | Established how |
+|---|---|---|
+| `datasets/job_queue/row.py:193-195` | `self._handle.mousePressEvent = self._handle_press`, and the move and release handlers | run: `JobRow` survives a drop until the collector frees it. Rows are removed with `setParent(None)` and `deleteLater()` (`datasets/job_queue/view.py:301-302`), so the window is until the deferred delete runs |
+| `widgets/saved_selections_list.py:210-212, 266-267` | the same assignments on `_SelectionRow` | by reading only |
+| `analyze/run_footer.py:157` | `self._run_problems_lbl.mousePressEvent = lambda _ev: self._go_to_run_problem()` | by reading only; the footer lives as long as the Analyze pane |
+| `datasets/subset/controller.py:63` | `self.page._plate.setWellTooltipProvider(self._well_tooltip)`, the exact pattern A14 fixed, held by a controller | run: never freed, even by `gc.collect()` |
+
+**Kind 2, never freed at all.** A signal connected to a lambda that closes over `self` keeps the widget alive for
+good. Proven for `ConverterDashboard` (`datasets/core/converter_dashboard.py:158`: removing the lambda, or connecting
+a bound method, lets it die by reference count) and for a minimal widget. About 40 more classes behave the same,
+among them `Stepper`, `SpinBox`, `SearchInput`, `MultiSelect`, `PlotCard` and most Datasets pages; for those the
+cause is inferred from their `connect(lambda: self…)` sites and not proven. Measured cost per instance:
+`ConverterDashboard` about 0.06 MB after `deleteLater()` and 0.36 MB with 58 widgets after a plain drop;
+`CziImportPage` about 0.10 MB and 1.18 MB with 181 widgets. The application builds each import page once and swaps a
+job window's dashboard with `deleteLater()`, so no effect a user would see was found. Reopening a page was not driven.
+
+Not covered by the measurement: 47 classes that need constructor arguments (of those, `RunWindow`, `DatasetsWindow`
+and `DockedPanel` were built separately and are freed by reference count), and everything under `review/`, which has
+about twenty `label.xEvent = …` assignments, mostly closures over `ctx`.
+
+**Reproduce first.** Write the measurement as a scratch script before changing anything: with `gc.disable()`, build
+each class, drop the last reference, and record whether a `weakref.ref` to it is dead at once, dead only after
+`gc.collect()`, or still alive. Run it over the four sites of kind 1 and the classes of kind 2, and extend it to the
+47 skipped classes and to `review/` where a class can be built without the full application. Put the three counts in
+the row's Evidence. A site that the measurement does not reproduce is recorded as such and left alone.
+
+**Change.**
+1. Kind 1: break each cycle the way A14 did, a `weakref.WeakMethod` or an event filter on the child in place of an
+   assigned handler, and make the call safe when the owner is gone (no reliance on a caller's blanket `except`; row
+   A14's own `lambda wid: tooltip()(wid)` at `widgets/plate_progress.py:318` is changed to answer the bare well id
+   itself when the dashboard is gone).
+2. Kind 2: connect a bound method where the lambda only forwards, or a `functools.partial` over a `WeakMethod` where
+   it carries an argument. Do the shared widgets first (`widgets/`), since every page builds them. Do not change
+   what a control does; a control whose handler is rewired gets a test that presses it and asserts what reached the
+   caller.
+3. Decide from the measurement whether a guard is possible: a test over the measured classes that fails when one is
+   not dead at once after its last reference is dropped, with a roster, each entry with its reason, for classes that
+   cannot meet it yet. If the count left is large, the roster is a ratchet that only moves down.
+
+**Test.** Extend `tests/test_a_dashboard_dies_with_its_last_reference.py` or add a file beside it: for each fixed
+class, the collector off, the object is dead when its last reference is dropped, and its control still works while
+it is alive. Close the two gaps the review found in the existing file: drop a dashboard after
+`set_well_stage(...)` has been called (adding `self._plate._detail_cb = self._well_tooltip` there left all seven
+tests green), and send a hover to a plate whose dashboard is gone and assert the tooltip is the bare well id.
+
+**Done when.** The four kind-1 sites are dead at the drop; the measurement's kind-2 count is stated before and
+after, with every class left carrying a reason; the guard or the reason there is none is in the Evidence; no
+control's behaviour changed.
 
 ### D1 — definitions nothing references
 

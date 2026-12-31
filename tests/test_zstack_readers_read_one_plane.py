@@ -25,6 +25,7 @@ import tifffile
 
 from domain.image_identity import normalize_tp
 from pipeline.zstack import ColourImageError
+from tests._real_state import pipeline_args
 
 H, W = 12, 16
 
@@ -386,7 +387,7 @@ def test_the_end_of_run_pass_says_which_archive_held_the_colour_frame(tmp_path):
     in_dir.mkdir()
     _zip(out_dir / "A01_out.zip", {"exp_NIR_A01_1_0_labels.tif": buf.getvalue()})
     _zip(in_dir / "A01.zip", {"exp_cy5_A01_1_0.tif": _planar_colour()})
-    args = SimpleNamespace(
+    args = pipeline_args(
         no_auto_threshold=False, nuclear_token="NIR", cytoplasm_token="", segmentation_method="stardist_nuclei",
         csv_prefix="measurements", filename_schema="experiment:channel:well:fov:timepoint", filename_sep="_",
         pos_control_well="", neg_control_well="", phase_token="cy5", input_dir=in_dir)

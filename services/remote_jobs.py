@@ -96,7 +96,7 @@ def close_remote_job(
         return
     if run is None:
         return
-    if not getattr(run, "owns_remote_job", False):
+    if not run.owns_remote_job:
         # Refused, or failed, before it launched: the sidecar it would read is
         # whatever the last run of this plate left — and when the refusal was
         # "another session is running this dataset", it is that session's live

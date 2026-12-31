@@ -26,6 +26,7 @@ from pathlib import Path
 import pytest
 
 from services.pipeline_runner import argv_with_only_wells, scope_staged_to_only_wells
+from services.remote_config import RemoteHost
 from services.remote_runner import LocalInputMode, ZippedInput
 
 
@@ -99,6 +100,8 @@ def _run(monkeypatch, tmp_path, zipped, *, only_wells, opts_extra=None):
         return _Proc()
 
     remote = types.SimpleNamespace(
+        run=None,
+        host=RemoteHost(name="h", ssh_alias="h"),
         claim_granted_node=lambda **k: None,  # no granted node on this host
         estimate=lambda z: types.SimpleNamespace(format=lambda: "est"),
         spawn=spawn, verify_and_cleanup=lambda ok, **k: True,

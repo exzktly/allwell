@@ -24,6 +24,7 @@ from pipeline.auto_threshold import (
     estimate_thresholds_from_outputs,
 )
 from pipeline.zstack import ZSpec, write_stack
+from tests._real_state import pipeline_args
 
 SCHEMA = "experiment:channel:well:fov:timepoint"
 LABELS = "exp_cy5_A01_1_0_labels.tif"
@@ -220,7 +221,6 @@ def _phase_dataset(root: Path, *, label_planes, raw_values, raw_planes=None, kep
 
 def _pipeline_samples(monkeypatch, out: Path, inp: Path, *, range_index: str) -> list[float]:
     """What the end-of-run pass pools for the phase channel: through ``run_auto_threshold_pass``, the entry the run calls."""
-    from types import SimpleNamespace
 
     import pipeline.auto_threshold as at
     from pipeline.auto_threshold_pass import run_auto_threshold_pass
@@ -233,7 +233,7 @@ def _pipeline_samples(monkeypatch, out: Path, inp: Path, *, range_index: str) ->
         return real(channels, per_channel, *a, **kw)
 
     monkeypatch.setattr(at, "_otsu_per_channel", spy)
-    args = SimpleNamespace(
+    args = pipeline_args(
         input_dir=inp, filename_schema=PHASE_SCHEMA, filename_sep="_", phase_token="bf", nuclear_token="", csv_prefix="",
         z_handling="volume", z_range_index=range_index, z_plane_index=None, z_step_every=None)
     run_auto_threshold_pass(args, out, ["bf"], logging.getLogger("zstack_v11_phase"))

@@ -1006,7 +1006,7 @@ def load_from_data_dir(ctx) -> list[str]:
             _logger.warning(
                 "view_state schema_version=%r cannot be migrated to %d; "
                 "ignoring saved state.", sv, SCHEMA_VERSION)
-            return []
+            return ["saved view"]
         _logger.info(
             "view_state migrated from schema_version=%r to %d.", sv, SCHEMA_VERSION)
         state = migrated

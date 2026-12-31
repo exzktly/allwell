@@ -1353,6 +1353,7 @@ def measure_bandwidth(alias: str, *, ssh_key_path: str = "") -> float:
     # → rsync exit 12 / ``connection unexpectedly closed``.
     sys.path.insert(0, str(REPO_ROOT))
     from services.remote_config import keepalive_options, known_hosts_options, resolve_ssh_for_rsync
+    from services.remote_transport import rsync_remote
     from util.bounded_run import run_bounded
     rsync_argv = [_rsync_binary(), "-a"]
     ssh_inner = [
@@ -1383,7 +1384,7 @@ def measure_bandwidth(alias: str, *, ssh_key_path: str = "") -> float:
     )]
     rsync_argv += [
         _to_rsync_path(local_probe),
-        f"{alias}:/tmp/allwell-bw-probe",
+        *rsync_remote(alias, "/tmp/allwell-bw-probe"),
     ]
     try:
         start = time.monotonic()

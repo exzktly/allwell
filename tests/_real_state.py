@@ -6,6 +6,7 @@ attribute fails on it. The real object declares every field the application decl
 
 from __future__ import annotations
 
+from pipeline.cli_args import build_parser
 from review.core.app_runtime import AppRuntime
 
 
@@ -30,3 +31,18 @@ def runtime_with(**namespaces):
         for name, value in fields.items():
             setattr(getattr(made, namespace), name, value)
     return made
+
+
+def pipeline_args(**flags):
+    """The pipeline's parsed arguments as its own parser makes them (no ``--input_dir``), then *flags* set on them.
+
+    A run sets some values on the namespace itself (``classical_seeding``); a name that is neither a flag nor one of
+    those is refused.
+    """
+    args = build_parser().parse_args(["--input_dir", "unused"])
+    args.input_dir = None
+    for name, value in flags.items():
+        if not hasattr(args, name):
+            raise AttributeError(f"the pipeline's parser declares no {name!r}")
+        setattr(args, name, value)
+    return args

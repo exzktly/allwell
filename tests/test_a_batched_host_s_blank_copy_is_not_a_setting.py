@@ -46,6 +46,7 @@ def _host_flags(inp: Path, out: Path, run_dir: str) -> list[str]:
     runner.host = RemoteHost(name="h", ssh_alias="h")
     runner.env_selector = ("name", "allwell")
     runner.track_requested = False
+    runner._code_dir, runner._run = "", None      # as ``__init__`` leaves them
     argv = runner._build_remote_argv(_local_argv(inp, out), f"{run_dir}/in", f"{run_dir}/out", OutputFilter.FULL,
                                      LocalInputMode.ZIP, background_dir=f"{run_dir}/bg")
     return _flags(batch_pipeline_argv(argv))

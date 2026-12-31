@@ -609,3 +609,27 @@ def test_a_malformed_entry_does_not_stop_the_left_out_ones_being_named(tmp_path)
     cfg = tmp_path / "remotes.toml"
     cfg.write_text("[remote]\nloose = 1\n\n[remote.number]\nssh_alias = 5\n\n" + LEFT_OUT, encoding="utf-8")
     assert left_out_remotes(cfg) == {"bad": WHY}
+
+
+@pytest.mark.parametrize("text", [
+    '[remote]\nbigbox = { ssh_alias = "bigbox" }  # keep\n',
+    '[remote]\nbigbox.ssh_alias = "bigbox"\n',
+    'remote = { other = { ssh_alias = "other" } }\n',
+], ids=["inline-entry", "dotted-keys", "inline-remote-table"])
+def test_a_save_that_would_leave_a_file_that_does_not_parse_is_refused(tmp_path, text):
+    """Such an entry has no ``[remote.bigbox]`` header to replace, so a second table was appended."""
+    cfg = tmp_path / "remotes.toml"
+    cfg.write_text(text, encoding="utf-8")
+    with pytest.raises(ValueError) as said:
+        write_remote(_make_host(remote_python="/other/python"), path=cfg)
+    assert str(said.value) == (
+        f"'remote.bigbox' cannot be saved: {cfg} writes its remote entries in a form that a [remote.<name>] section "
+        "cannot be added to (an inline table, or dotted keys). Write each entry there as a [remote.<name>] section.")
+    assert cfg.read_text(encoding="utf-8") == text
+
+
+def test_a_new_host_is_still_added_beside_an_inline_entry(tmp_path):
+    cfg = tmp_path / "remotes.toml"
+    cfg.write_text('[remote]\nold = { ssh_alias = "old" }\n', encoding="utf-8")
+    assert write_remote(_make_host("newbox"), path=cfg)
+    assert set(load_remotes(cfg)) == {"old", "newbox"}

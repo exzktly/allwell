@@ -244,8 +244,8 @@ class AnalyzePreflightMixin:
         banner = getattr(self, "_preflight_banner", None)
         if banner is None:
             return
-        output_dir = getattr(plan, "output_dir", None) if plan is not None else None
-        self._preflight_input = str(getattr(plan, "input_dir", "") or "")
+        output_dir = plan.output_dir if plan is not None else None
+        self._preflight_input = str((plan.input_dir if plan is not None else "") or "")
         target = str(output_dir) if output_dir is not None else ""
         if target != self._preflight_dir:
             # A different folder: nothing either banner is showing applies to

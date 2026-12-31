@@ -72,7 +72,8 @@ def list_remote_glob(
     receives the reason. ``total bytes`` is ``None`` whenever it is unknown or zero — it is a progress-dial
     denominator only, and an unknown one means no dial, never an invented one.
     """
-    alias, path_glob = src_glob.split(":", 1)
+    alias = host.ssh_alias                 # taken off by name: an IPv6 address holds colons of its own
+    path_glob = src_glob.removeprefix(f"{alias}:")
     try:
         result = run_bounded(
             host.ssh_argv(allocate_tty=False) + ["bash", "-s"],
@@ -114,10 +115,10 @@ def list_completed_wells(ssh_script, remote_dir: str, *,
         if on_failure is not None:
             on_failure(describe_failure(None, exc=exc))
         return None
-    rc = getattr(listing, "returncode", None) if listing is not None else None
+    rc = listing.returncode if listing is not None else None
     if rc != 0:
         if on_failure is not None:
-            on_failure(describe_failure(rc, str(getattr(listing, "stderr", "") or "")))
+            on_failure(describe_failure(rc, str((listing.stderr if listing is not None else "") or "")))
         return None
     wells: set[str] = set()
     for line in str(listing.stdout or "").splitlines():

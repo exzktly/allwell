@@ -2566,6 +2566,13 @@ such entry under the list and says why. A saved job or a bootstrap that names it
 stops with the same explanation, and nothing All-Well saves replaces it: correct
 or delete it in `remotes.toml` itself.
 
+The staging folder and the code folder on a host may hold spaces, quotes and
+other characters a shell acts on; each is taken as written, so a `$VARIABLE` in
+one is not expanded, while a leading `~/` is (a `~user` one is not). A save is refused, and the file left
+as it was, when `remotes.toml` writes an entry as an inline table
+(`name = { … }`) or as dotted keys and the change cannot be added to it: write
+that entry as a `[remote.<name>]` section.
+
 **Test** in that dialog, and **Test SSH** in the add/edit form, both run in the
 background: an unreachable host takes up to fifteen seconds to time out and the
 rest of the app — including a running plate's log — keeps working meanwhile.
@@ -3713,16 +3720,26 @@ did not come back, for example *Loaded with 2 item(s) missing: saved cells; fiel
 the log lists every well when there are more than six. A long report is cut to its first six items on screen, each in a
 few words, and ends in *see the log*. This covers `persistence.json` and each part of it,
 `cell_overrides.json`, `cell_sets.json`, and `pipeline_info.json` as a whole, which holds your gates, ON cutoffs,
-sample definitions and sample variables. A single bad entry inside a part that can otherwise be read is skipped without a
-notice. The plots are drawn without what is named, so cells you had excluded may be counted again.
+sample definitions and sample variables.
+
+When a part can be read but some of what is in it cannot, the rest loads and the notice counts what did not:
+*cell overrides: 2 of 40 records unreadable*. This covers cell overrides, saved cell sets and their cells, field
+exclusions, triage decisions and QC thresholds. A QC threshold of the wrong kind, such as text where a number belongs,
+is left unset. The next save of that part writes only what was loaded, so copy the file first if you mean to repair it.
+A saved view from a version this one cannot read is named as *saved view*, and an entry of the wrong kind in
+`pipeline_info.json` by what it holds (gates and ON cutoffs, sample definitions or sample variables) or by its name in
+the file. The plots are drawn without what is named, so cells you had excluded may be counted again.
 
 To repair a file, quit All-Well first, correct it in a text editor, and open the dataset again. An unreadable
 `persistence.json` is kept as `persistence.unreadable-1.json` (then `-2`, and so on) the next time Review saves:
 repair that copy and rename it to `persistence.json`, in place of the new one. If `persistence.json` becomes readable
 while the dataset is open, because you repaired it or because only the first reading failed, Review does not write over
 it: a notice says that changes made now are not being saved. Open the dataset again to use the file, then make those
-changes again. An unreadable `pipeline_info.json`
-is never written to, so changes to your gates or sample definitions are not saved until it is repaired.
+changes again. If you had changed something that was not saved, opening any dataset next says so, with the name of the
+dataset it was changed in. An unreadable `pipeline_info.json`
+is never written to, so changes to your gates or sample definitions are not saved until it is repaired. Each change
+of gates, ON cutoffs, fields of view, sample definitions or sample variables made meanwhile shows a warning that it
+could not be saved to disk; it stays in force until you close the dataset.
 
 ### Opening a plate larger than memory
 

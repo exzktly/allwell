@@ -170,7 +170,7 @@ def _journal_names_input(record, raw_input: str) -> bool:
     """
     if not raw_input:
         return False
-    spec_raw = str(((getattr(record, "spec", None) or {}).get("opts") or {})
+    spec_raw = str(((record.spec or {}).get("opts") or {})
                    .get("raw") or "")
     return any(candidate and same_dir(candidate, raw_input)
                for candidate in (spec_raw, str(record.input_dir or "")))
@@ -282,7 +282,7 @@ class AnalyzeSuspendMixin:
         banner and the resume line said "1 of 4 done" of a run whose own log
         had just said 2.
         """
-        out_dir = getattr(self._runner, "last_output_dir", None)
+        out_dir = self._runner.last_output_dir
         if out_dir is None:
             return
         for run in load_all():
@@ -301,7 +301,7 @@ class AnalyzeSuspendMixin:
         clears the record it acted on. The form is read only when the runner
         has no spec to give, which no path through `start_run` produces.
         """
-        spec_json = getattr(self._runner, "running_spec", None)
+        spec_json = self._runner.running_spec
         if not spec_json:
             try:
                 spec_json = self._collect_run_spec().to_json()
@@ -318,7 +318,7 @@ class AnalyzeSuspendMixin:
             # the journal offer and not this one left the banner offering a
             # plate the queue still held — and `_resumable` puts the suspend
             # record *first* for the current folder, so the unfiltered one won.
-            queued=bool(getattr(self._runner, "journal_queued", False)),
+            queued=bool(self._runner.journal_queued),
             wells_done=int(getattr(self, "_well_done", 0) or 0),
             wells_total=int(getattr(self, "_well_total", 0) or 0),
         )
@@ -654,7 +654,7 @@ class AnalyzeSuspendMixin:
                 kicker="Suspended run",
                 title=f"{run.plate()} · suspended {run.when()}",
                 detail=f"It got {run.progress()}. {_INCREMENTAL_NOTE}",
-                at=float(getattr(run, "suspended_at", 0.0) or 0.0),
+                at=float(run.suspended_at or 0.0),
             )
             for run in _suspended_runs()
             if not run.queued

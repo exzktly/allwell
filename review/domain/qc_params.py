@@ -100,13 +100,14 @@ def _pos(v: Any) -> float | None:
 
     A 0 / negative / blank value means "no bound" — matching the Analyze QC
     defaults (the entries default to ``0``), and avoiding the ``max_area == 0``
-    foot-gun of excluding every cell.
+    foot-gun of excluding every cell. Infinity is no bound either: as a minimum
+    it would exclude every cell, and the loader refuses it.
     """
     try:
         f = float(v)
     except (TypeError, ValueError):
         return None
-    return f if f > 0 else None
+    return f if 0 < f < float("inf") else None
 
 
 def is_nanowell_run(info: dict[str, Any] | None) -> bool:

@@ -18,6 +18,9 @@ from services import remote_process
 
 def _bare_batched():
     p = object.__new__(remote_process._BatchedRemoteProcess)
+    p._upload_ahead = None
+    p._heartbeat = p._reservation = p._current_proc_lock = p._runner = None      # as before a launch
+    p._owns_allocation = False
     p._returncode = None
     p._current_proc_lock = threading.Lock()
     p._stop = threading.Event()

@@ -183,11 +183,11 @@ class AnalyzePhoneView:
         self._scroll: QScrollArea | None = None
         self._right: QWidget | None = None
         tab.installEventFilter(_RefitOnPaneShape(tab, self))
-        log_toggle = getattr(tab, "_raw_log_cb", None)
+        log_toggle = tab._raw_log_cb
         if log_toggle is not None:
             # Opening or closing the log changes what the dashboard's width is for (:meth:`_fit_dashboard_width`).
             log_toggle.toggled.connect(lambda _on: self.schedule_fit())
-        stop = getattr(tab, "_stop_btn", None)
+        stop = tab._stop_btn
         if stop is not None:
             stop.installEventFilter(_RunStartWatcher(stop, self))
         phone_layout.add_listener(self._on_layout)
@@ -250,7 +250,7 @@ class AnalyzePhoneView:
         block as one line; ARCHITECTURE §6.1); reading the end of an error line
         on a phone is worth that."""
         from PySide6.QtWidgets import QTextEdit
-        log = getattr(self._tab, "_log", None)
+        log = self._tab._log
         if log is not None:
             log.setLineWrapMode(QTextEdit.WidgetWidth if on else QTextEdit.NoWrap)
 
@@ -472,7 +472,7 @@ class AnalyzePhoneView:
         if not self._fitting_progress() or self._fitting:
             return
         parts = self._parts()
-        plate = getattr(self._tab._dashboard, "_plate", None)
+        plate = self._tab._dashboard._plate
         if parts is None or plate is None or not plate.isVisible():
             return
         right = parts[2]
@@ -589,7 +589,7 @@ class AnalyzePhoneView:
             tab._log.setMinimumHeight(self._log_min)
             self._log_min = None
         dash = tab._dashboard
-        plate = getattr(dash, "_plate", None)
+        plate = dash._plate
         if plate is None:
             return
         if dash.isStacked():

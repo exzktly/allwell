@@ -739,7 +739,7 @@ def corrections_built(args) -> tuple[str, str]:
     correction left set in the Analyze form (where the section is hidden in nanowell mode) builds nothing and refuses
     nothing. The requested values still reach the settings key unchanged, so an existing dataset's key does not move.
     """
-    if getattr(args, "nanowell_format", None):
+    if args.nanowell_format:
         return "none", "none"
     return args.flatfield, args.background
 

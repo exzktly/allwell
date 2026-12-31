@@ -28,10 +28,11 @@ import logging
 import os
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from util.json_write import JSON_READ_ERRORS
 from core.safe import swallow
+from review.domain.dataset_name import dataset_display_name
 from review.persistence._io import atomic_write_json, is_suspended
 
 _logger = logging.getLogger("review")
@@ -66,6 +67,23 @@ SECTION_TYPES: dict[str, tuple[type, str]] = {
 READS_AGAIN_NOTICE = (
     f"{PERSISTENCE_FILENAME} could not be read when this dataset was opened and now can, so changes made here are not being "
     "saved and will be lost. Open the dataset again to use the file, then make them again.")
+
+#: The same, said by the load that leaves the dataset for another one, and by a reopening that comes after an edit.
+LEFT_NOTICE = (
+    "{name}: " + PERSISTENCE_FILENAME + " could not be read when it was opened and later could, so changes made there were "
+    "not saved. Open {name} again to use the file, then make them again.")
+REOPENED_NOTICE = "Changes to {name} made before it was reopened were not saved; make them again."
+
+
+class Dropped(NamedTuple):
+    """What a loader that read its file could not use of it: *bad* of the *total* things called *noun*."""
+
+    bad: int
+    total: int
+    noun: str = "record"
+
+    def text(self, name: str) -> str:
+        return f"{name}: {self.bad} of {self.total} {self.noun}{'' if self.total == 1 else 's'} unreadable"
 
 
 def path_for(state) -> Path | None:
@@ -247,6 +265,8 @@ def write(state, doc: dict) -> bool:
     except OSError as exc:
         _logger.warning("Failed to write %s: %s", p, exc)
         return False
+    # The document holds every edit of the session, the ones an earlier save was refused for included.
+    state.dataset.persistence_doc_reads_again = state.dataset.persistence_doc_edit_lost = False
     # A deferred write has not landed yet, so this is the optimistic half: the
     # cache takes the doc the user's edit produced, and a write that later
     # fails is reported by the writer rather than by rolling the cache back.
@@ -269,11 +289,30 @@ def set_section(ctx, key: str, value: Any) -> bool:
         doc.pop(key, None)
     else:
         doc[key] = value
-    said = getattr(ctx.state.dataset, "persistence_doc_reads_again", False)
+    ds = ctx.state.dataset
+    said = getattr(ds, "persistence_doc_reads_again", False)
     written = write(ctx.state, doc)
-    if getattr(ctx.state.dataset, "persistence_doc_reads_again", False) and not said:
-        _say_reads_again(ctx)
+    if getattr(ds, "persistence_doc_reads_again", False) and not written:
+        # The view is saved without being asked for; anything else is an edit of the user's.
+        if key != "view_state":
+            ds.persistence_doc_edit_lost = True
+        # A load saving what it is about to leave says it itself (:func:`notice_on_leaving`).
+        if not said and not getattr(ds, "persistence_doc_leaving", False):
+            _say_reads_again(ctx)
     return written
+
+
+def notice_on_leaving(state, incoming: Path) -> str:
+    """What the load of *incoming* has to say about saves refused to the dataset still open; ``""`` for nothing.
+
+    Nothing unless an edit was lost: a refused save of the view alone lost nothing the user asked to keep."""
+    ds = state.dataset
+    if not (ds.persistence_doc_reads_again and ds.persistence_doc_edit_lost):
+        return ""
+    name = dataset_display_name(ds.data_dir)
+    if Path(incoming).resolve() != Path(ds.data_dir).resolve():
+        return LEFT_NOTICE.format(name=name)
+    return REOPENED_NOTICE.format(name=name)
 
 
 def _say_reads_again(ctx) -> None:

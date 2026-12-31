@@ -80,6 +80,36 @@ def pipeline_info_is_unreadable(out_dir: Path) -> bool:
         return True
 
 
+#: The blocks of ``pipeline_info.json`` that hold what a person saved, by the name a load's report gives each.
+_SAVED_BLOCKS = {"cell_gating": "gates and ON cutoffs", "sample_definitions": "sample definitions",
+                 "variables": "sample variables"}
+#: The run's own entries that :func:`read_pipeline_info` reads, by the type each is written as.
+_RECORD_BLOCKS = {
+    **dict.fromkeys(("qc_options", "nanowell", "tracking", "acquisition", "z", "z_previous", "field_quality",
+                     "run_report", "run_check"), dict),
+    **dict.fromkeys(("schema_fields", "fluor_tokens", "smfish_tokens", "available_timepoints", "available_fovs",
+                     "shape_features"), list),
+}
+
+
+def mistyped_blocks(out_dir: Path) -> tuple[list[str], list[str]]:
+    """``(saved, record)``: what a readable ``pipeline_info.json`` holds with the wrong type, which its readers take as
+    absent — the saved work by its name on screen, the run's own entries by their keys. ``null`` is absent."""
+    path = resolve_pipeline_info_path(out_dir)
+    try:
+        data = json.loads(path.read_text())
+    except JSON_READ_ERRORS:
+        return [], []
+    if not isinstance(data, dict):
+        return [], []
+
+    def wrong(key: str, kind: type) -> bool:
+        return data.get(key) is not None and not isinstance(data[key], kind)
+
+    return ([name for key, name in _SAVED_BLOCKS.items() if wrong(key, dict)],
+            [key for key, kind in _RECORD_BLOCKS.items() if wrong(key, kind)])
+
+
 def _listed(data: dict, key: str) -> list:
     """The list *data* holds under *key*; empty when it holds none, or something that is not a list."""
     value: Any = data.get(key)

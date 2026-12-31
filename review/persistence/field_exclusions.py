@@ -34,6 +34,10 @@ def to_records(exclusions: dict) -> list[dict]:
     return out
 
 
+def _usable(rec) -> bool:
+    return isinstance(rec, dict) and bool(rec.get("well"))
+
+
 def from_records(raw) -> dict:
     """The live map from the on-disk list; unreadable records are dropped."""
     out: dict[tuple[str, str, str], dict] = {}
@@ -42,7 +46,7 @@ def from_records(raw) -> dict:
             _logger.warning("field_exclusions: section is not a list; ignored")
         return out
     for rec in raw:
-        if not isinstance(rec, dict) or not rec.get("well"):
+        if not _usable(rec):
             _logger.warning("field_exclusions: unreadable record %r dropped", rec)
             continue
         key = (str(rec.get("well") or ""), str(rec.get("fov") or ""),
@@ -57,8 +61,12 @@ def save_to_data_dir(ctx) -> None:
     _doc.set_section(ctx, SECTION, to_records(exclusions) or None)
 
 
-def load_from_data_dir(ctx) -> bool:
-    """Hydrate the section. ``False`` when it is there and is not a list, so none of it can be read."""
+def load_from_data_dir(ctx) -> bool | _doc.Dropped:
+    """Hydrate the section. ``False`` when it is there and is not a list, so none of it can be read; how many records
+    could not be used when some could not."""
     raw = _doc.get_section(ctx, SECTION)
     ctx.state.dataset.field_exclusions = from_records(raw)
-    return raw is None or isinstance(raw, list)
+    if not isinstance(raw, list):
+        return raw is None
+    bad = sum(not _usable(rec) for rec in raw)
+    return _doc.Dropped(bad, len(raw)) if bad else True

@@ -79,7 +79,7 @@ def read_anchors_bytes(input_dir) -> bytes | None:
 
 
 def _payload(zipped, paths) -> dict | None:
-    record = getattr(zipped, 'acquisition_record', None)
+    record = zipped.acquisition_record
     if record is None:
         return None
     return filter_record_to_paths(paths, record, schema=zipped.acquisition_schema,
@@ -108,7 +108,7 @@ def acquisition_cache_key(zipped):
     The whole file is still what is uploaded, so the remote reads exactly what a local run would."""
     base = fingerprint_archives(zipped.well_zips)
     record = _payload(zipped, zipped.well_zips)
-    anchors = getattr(zipped, 'nanowell_anchors', None)
+    anchors = zipped.nanowell_anchors
     if record is None and anchors is None:
         return base
     digest = hashlib.blake2b(base.encode('ascii'), digest_size=16)
@@ -126,7 +126,7 @@ def _beside_the_archives(zipped, paths, folder: Path) -> tuple[Path, ...]:
     if record is not None:
         files.append(Path(folder) / RECORD_FILENAME)
         write_record_file(files[-1], record)
-    anchors = getattr(zipped, 'nanowell_anchors', None)
+    anchors = zipped.nanowell_anchors
     if anchors is not None:
         files.append(Path(folder) / ANCHORS_FILENAME)
         files[-1].write_bytes(anchors)
@@ -143,7 +143,7 @@ def _carried_files(zipped, paths, log_fn: Callable[[str], None] | None = None) -
     scratch volumes all had room. ``_new_transit_dir`` falls back to the scratch folder, and says so, when the
     archives' volume will not take a directory. Nothing is created when there is nothing to carry.
     """
-    if _payload(zipped, paths) is None and getattr(zipped, 'nanowell_anchors', None) is None:
+    if _payload(zipped, paths) is None and zipped.nanowell_anchors is None:
         yield ()
         return
     folder = _new_transit_dir(Path(paths[0]).parent, 'allwell-acquisition-', log_fn=log_fn)

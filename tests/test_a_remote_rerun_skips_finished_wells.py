@@ -20,6 +20,8 @@ from pathlib import Path
 
 import pytest
 
+from services.remote_config import RemoteHost
+
 
 pytest.importorskip("PySide6")
 
@@ -96,11 +98,12 @@ def _run(inp: Path, out: Path, opts: dict, *, host_extras=(), argv_sent: list | 
     r = pr.PipelineRunner()
     r._run.remote = types.SimpleNamespace(name="cluster")
     r._run.remote_runner = types.SimpleNamespace(
+        run=None,
         claim_granted_node=lambda **k: None,  # no granted node on this host
         estimate=lambda z: types.SimpleNamespace(format=lambda: "est"),
         spawn=spawn, verify_and_cleanup=lambda ok, **k: True,
         close_remote_job=lambda **k: None, cancel=lambda proc: None,
-        can_request_suspend=False, _host_argv_extras=lambda _filter: list(host_extras),
+        can_request_suspend=False, host=RemoteHost(name="h", ssh_alias="h"), _host_argv_extras=lambda _filter: list(host_extras),
         # A host with no scheduler: nothing is queued while the plate is staged.
         reserve_allocation=lambda **k: None)
     args = build_pipeline_args(Path("process_microscopy.py"), inp, out, opts)

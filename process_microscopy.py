@@ -222,7 +222,7 @@ def _report_worker_failure(well_label: str, output_dir: Path | None, exc: BaseEx
             well_label, cls, exc, err_hint,
         )
         return
-    if isinstance(exc, OSError) and getattr(exc, "errno", None) == 9:
+    if isinstance(exc, OSError) and exc.errno == 9:
         log.error(
             "FAILED well %s: %s — Bad file descriptor (errno 9).%s "
             "If the trace file is empty the worker's stderr was likely "
@@ -2656,7 +2656,7 @@ def main() -> None:
             execution_options={**vars(args), "track_python": ""},     # a path on this computer, not a setting
             tracking=tracking_block_from_options(tracking),
             classical_seeding=seeding_record,
-            background_radius=getattr(args, "background_radius", None),
+            background_radius=args.background_radius,
         )
         log.info("Wrote sidecar : %s", info_path)
     except Exception as exc:  # log but don't abort the run
@@ -2815,7 +2815,7 @@ def main() -> None:
         # a whole frame.
         n_channels=len(fluor_tokens_for_quant),
         workers=workers,
-        allow_low_disk=bool(getattr(args, "allow_low_disk", False)),
+        allow_low_disk=bool(args.allow_low_disk),
         image_exts=_GROUP_IMAGE_EXTS,
         count_groups=lambda: (
             len(_collect_available_fovs(
@@ -2932,7 +2932,7 @@ def main() -> None:
         mode="zip" if well_zips else "folder",
         atomic_writer=_safe_atomic_text_write,
         log=log,
-        skip=bool(getattr(args, "no_run_check", False)),
+        skip=bool(args.no_run_check),
         suspended=_suspend.is_suspended(),
     )
 

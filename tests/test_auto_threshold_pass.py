@@ -12,13 +12,13 @@ from __future__ import annotations
 
 import json
 import logging
-from types import SimpleNamespace
 
 import pytest
 
 from pipeline.auto_threshold_pass import run_auto_threshold_pass
 from pipeline.auto_threshold_pass import _segmentation_tokens
 from services import remote_process
+from tests._real_state import pipeline_args
 
 
 LOG = logging.getLogger("test_auto_threshold_pass")
@@ -37,7 +37,7 @@ def _args(**over):
         neg_control_well="",
     )
     base.update(over)
-    return SimpleNamespace(**base)
+    return pipeline_args(**base)
 
 
 def _control_dataset(tmp_path, *, pos="B02", neg="B11"):
@@ -488,6 +488,9 @@ def test_batched_remote_honours_an_unchecked_box():
     who had explicitly asked for none."""
 
     p = object.__new__(remote_process._BatchedRemoteProcess)
+    p._upload_ahead = None
+    p._heartbeat = p._reservation = p._current_proc_lock = p._runner = None      # as before a launch
+    p._owns_allocation = False
 
     p._pipeline_argv = ["--csv_prefix", "measurements"]
     assert p._auto_threshold_off_by_user() is False
@@ -510,6 +513,11 @@ def _batched_that_will_skip_every_well(tmp_path, argv):
 
 
     p = object.__new__(remote_process._BatchedRemoteProcess)
+    p._upload_ahead = None
+    p._heartbeat = p._reservation = p._current_proc_lock = None                  # as before a launch
+    p._owns_allocation = False
+    p._runner = types.SimpleNamespace(_host_argv_extras=lambda _filter: [], _cache=None, _run=None)
+    p._journal_keys, p._legacy_digests = None, ()
     zip_dir = tmp_path / "in"
     zip_dir.mkdir()
     out_dir = tmp_path / "out"

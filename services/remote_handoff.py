@@ -139,7 +139,7 @@ class HandoffWatch:
 def watch_of(proc) -> HandoffWatch:
     """*proc*'s :class:`HandoffWatch`, made on first use."""
     with _CREATE_LOCK:
-        watch = getattr(proc, "_handoff", None)
+        watch = proc._handoff
         if watch is None:
             watch = HandoffWatch()
             proc._handoff = watch
@@ -148,12 +148,12 @@ def watch_of(proc) -> HandoffWatch:
 
 def _halt(proc) -> _AnySet:
     """What ends a wait here: the user's Stop, or the driver going away (``_BatchedRemoteProcess._read_driver``)."""
-    return _AnySet(*(e for e in (getattr(proc, "_stop", None), getattr(proc, "_driver_lost", None))
+    return _AnySet(*(e for e in (proc._stop, proc._driver_lost)
                      if e is not None))
 
 
 def _rc(result) -> int | None:
-    rc = getattr(result, "returncode", None)
+    rc = result.returncode
     return rc if isinstance(rc, int) else None
 
 
@@ -216,10 +216,10 @@ def raise_flag(proc, path: str, index: int | None = None) -> bool:
 
 def _ended_by(proc, index: int, n_batches: int) -> int | None:
     """When a hand-off stopped short because the run is ending anyway: the run's code, having said why."""
-    if getattr(proc, "_stop", None) is not None and proc._stop.is_set():
+    if proc._stop is not None and proc._stop.is_set():
         proc._log(f"[remote] stopped while handing batch {index}/{n_batches} to the driver\n")
         return 130
-    lost = getattr(proc, "_driver_lost", None)
+    lost = proc._driver_lost
     if lost is not None and lost.is_set():
         fail(proc, f"[remote] ERROR {driver_ended(proc)} while batch {index}/{n_batches} was being handed to the "
                    f"driver — no more batches will run; {KEPT}\n")

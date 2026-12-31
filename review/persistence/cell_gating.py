@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 
 from core.safe import swallow
+from review.persistence.registry import say_not_saved
 
 _logger = logging.getLogger("review")
 
@@ -16,7 +17,9 @@ def save_to_pipeline_info(ctx) -> bool:
     """Persist non-default cell gating params to pipeline_info.json.
 
     Called from the Cell Gating tab whenever the user edits a value. Silently
-    no-ops when no data directory is loaded or the sidecar is missing.
+    no-ops when no data directory is loaded or the sidecar is missing. A sidecar
+    that is there and refuses the write (unreadable, unwritable) is said on
+    screen, and again after the gating pass the edit starts.
 
     Epic-cellgating: fully ``ctx``-native. Both the gate *values* (R6:
     ``fluor_gates`` / ``thresh_frac_on``) and the scatter-gate *config*
@@ -34,10 +37,14 @@ def save_to_pipeline_info(ctx) -> bool:
         return False
     if _sidecar_moved_under_review(ctx):
         return True
-    from review.domain.gating_state import save_gating_to_pipeline_info
+    from review.domain.gating_state import pipeline_info_available, save_gating_to_pipeline_info
 
     _take_back_own_gates(ctx)
-    save_gating_to_pipeline_info(state.dataset.data_dir, live_block(ctx))
+    written = save_gating_to_pipeline_info(state.dataset.data_dir, live_block(ctx))
+    if written is None and pipeline_info_available(state.dataset.data_dir):
+        state.cell_gating.notice_after_pass = say_not_saved(
+            ctx, "cell gating", "pipeline_info.json refused the update; see the log")
+        return False
     _note_sidecar_block(ctx)
     # A save that lands is the user's edit against the values now on disk, so the refusal notice is out of date.
     state.cell_gating.notice_after_pass = None

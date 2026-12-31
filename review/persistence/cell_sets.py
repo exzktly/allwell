@@ -18,6 +18,7 @@ from pathlib import Path
 
 from util.json_write import JSON_READ_ERRORS
 from review.core.cell_sets_state import CellSet
+from review.persistence._doc import Dropped
 from review.persistence._io import atomic_write_json
 from review.persistence.cell_overrides import fingerprints_for_data_dir
 
@@ -45,18 +46,44 @@ def to_payload(state) -> dict:
     }
 
 
+def _is_cell(cell) -> bool:
+    return (isinstance(cell, (list, tuple)) and len(cell) == 4
+            and all(isinstance(v, (str, int, float)) for v in cell))
+
+
+def _parsed_set(row) -> tuple[CellSet, int, int] | None:
+    """``(set, unusable cells, cells)`` from one saved row; ``None`` when the row cannot be read as a set."""
+    if not isinstance(row, dict) or not isinstance(row.get("name"), str):
+        return None
+    saved, prints = row.get("cells") or [], row.get("fingerprints") or {}
+    if not isinstance(saved, list) or not isinstance(prints, dict):
+        return None
+    cells = frozenset(tuple(str(v) for v in c) for c in saved if _is_cell(c))
+    cell_set = CellSet(name=row["name"], cells=cells, created=str(row.get("created", "")),
+                       source=str(row.get("source", "")), note=str(row.get("note", "")),
+                       fingerprints={str(k): str(v) for k, v in prints.items()})
+    return cell_set, sum(not _is_cell(c) for c in saved), len(saved)
+
+
+def _unusable(payload) -> list[Dropped]:
+    """What :func:`from_payload` leaves out of *payload*: whole sets, then cells of the sets it keeps."""
+    rows = payload.get("sets") or []
+    parsed = [_parsed_set(row) for row in rows]
+    kept = [p for p in parsed if p is not None]
+    lost = [Dropped(len(rows) - len(kept), len(rows), "set"),
+            Dropped(sum(p[1] for p in kept), sum(p[2] for p in kept), "cell")]
+    return [d for d in lost if d.bad]
+
+
 def from_payload(payload: dict, current_prints: dict) -> tuple[list, dict, str | None]:
     """``(sets, stale, exclude)`` from a parsed file, staleness judged against *current_prints*."""
     sets, stale = [], {}
     for row in (payload or {}).get("sets") or ():
-        try:
-            cells = frozenset(tuple(str(v) for v in c) for c in row.get("cells") or () if len(c) == 4)
-            cell_set = CellSet(name=str(row["name"]), cells=cells, created=str(row.get("created", "")),
-                               source=str(row.get("source", "")), note=str(row.get("note", "")),
-                               fingerprints={str(k): str(v) for k, v in (row.get("fingerprints") or {}).items()})
-        except (KeyError, TypeError, ValueError):
+        parsed = _parsed_set(row)
+        if parsed is None:
             _logger.warning("cell_sets.json: skipped an unreadable set %r", row)
             continue
+        cell_set = parsed[0]
         per_well: dict[str, int] = {}
         for well, *_rest in cell_set.cells:
             saved, now = cell_set.fingerprints.get(well, ""), current_prints.get(well, "")
@@ -80,9 +107,10 @@ def save_to_data_dir(ctx) -> None:
         _logger.warning("Failed to save saved cells to %s: %s", path, exc)
 
 
-def load_from_data_dir(ctx) -> bool | str:
-    """Hydrate the saved cells. ``False`` when the file is there and cannot be read; the name of the choice that was
-    lost when the sets were read and the choice of which one is left out, or highlighted, was not."""
+def load_from_data_dir(ctx) -> bool | str | Dropped | list:
+    """Hydrate the saved cells. ``False`` when the file is there and cannot be read. When it was read in part: the name
+    of the choice that was lost (which set is left out, or highlighted) and a :class:`Dropped` for the sets, and for the
+    cells of kept sets, that could not be used; one of these alone, or a list of them."""
     state = ctx.state.cell_sets
     state.sets, state.stale, state.exclude = [], {}, None
     state.highlight = state.missing_highlight = state.browsing = None
@@ -101,7 +129,12 @@ def load_from_data_dir(ctx) -> bool | str:
         payload, fingerprints_for_data_dir(ctx.state.dataset.data_dir))
     highlight = payload.get("highlight")
     state.highlight = highlight if isinstance(highlight, str) and highlight in {s.name for s in state.sets} else None
-    lost = [name for key, name in _CHOICES if not isinstance(payload.get(key), (str, type(None)))]
+    names = {s.name for s in state.sets}
+    lost = [name for key, name in _CHOICES if payload.get(key) is not None
+            and not (isinstance(payload[key], str) and payload[key] in names)]
     if lost:
         _logger.warning("Could not read %s from %s", " and ".join(lost), path)
-    return " and ".join(lost) or True
+    parts = [" and ".join(lost)] * bool(lost) + _unusable(payload)
+    for dropped in parts[bool(lost):]:
+        _logger.warning("%s", dropped.text(str(path)))
+    return (parts[0] if len(parts) == 1 else parts) if parts else True

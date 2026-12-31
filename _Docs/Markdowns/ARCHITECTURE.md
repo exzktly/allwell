@@ -31413,12 +31413,13 @@ NaN spread whenever the denominator's own spread was undefined — so gating the
 spread on it wrote the literal `nan` into a row whose raw `err_<band>` cell was
 correctly blank.
 
-A row that measured nothing states nothing, either. A member with no point at
-the timepoint still reaches the writer as a `BarItem`, carrying the collector's
-placeholder `n_above=0.0` with `has_mean=False`; `_replicate_unit_for` keys on
-`has_mean` before the value, because `is_number` says yes to that placeholder
-and a unit claimed there brought a `0.000000` replicate spread with it onto an
-otherwise-empty row.
+A row that measured nothing states nothing, either, and a computed zero is
+written. A member with no rows at the timepoint still reaches the writer as a
+`BarItem` with NaN mean, fraction and `n_above`, so the Bar tab draws the
+placeholder and the row is blank, unit included (`_replicate_unit_for` keys on
+`n_above`). A well imaged with no ON cell has no mean and a fraction and count
+of 0: `bar_metric_row`'s `has` gates the mean and its spread only, and each of
+the other cells is written where its own number is finite.
 
 `events_total` is an integer count and stays one. `LinePoint.as_aggpoint`
 floats index 4 so a replicate set's drawn mean survives, and writing that value

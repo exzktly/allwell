@@ -415,3 +415,82 @@ def test_the_lines_spread_is_the_bars_with_one_replicate_at_the_baseline(shell, 
         if math.isfinite(value):     # an undefined value's spread says nothing
             assert drawn == pytest.approx(want, nan_ok=True)
     assert math.isfinite(point.spread) and point.spread > 0
+
+
+# ── 6. Not computed stays blank, and a computed zero is written as zero ────────────────────────
+
+
+def _no_rows_and_no_on_cell(well, t, fov, cell):
+    """At 24 h A02 has no rows and B01 is imaged with no ON cell. B02 has two ON cells throughout."""
+    if well == "A02" and t == 24:
+        return None
+    if well == "B01" and t == 24:
+        return 12
+    return 90 if cell <= 2 else 12
+
+
+def _bar_rows(ctx, out, monkeypatch, group) -> dict:
+    """``{(member or well, t): the row}`` of Batch Export's bar CSV, or with *group* ``None`` of the Bar tab's."""
+    if group is None:
+        from review.features.export import service
+
+        monkeypatch.setattr(service, "ask_save_csv", lambda *a, **k: str(out / "tab.csv"))
+        out.mkdir(exist_ok=True)
+        ctx.state.bar.tp_selections = {f"{t:.4g}": True for t in TPS}
+        service.export_bar_plot_data(ctx)
+    else:
+        from review.features.batch_export import BarBatchExportPanel
+
+        panel = BarBatchExportPanel(ctx, None, use_sidebar_groups=False)
+        jobs: dict = {}
+        monkeypatch.setattr(panel, "_groups_for_export", lambda: [group])
+        monkeypatch.setattr(panel, "_selected_tps", lambda: [f"{t:g}" for t in TPS])
+        monkeypatch.setattr(panel, "_resolve_out_dir", lambda: out)
+        monkeypatch.setattr(panel, "_export_val_col_for", lambda _cb: "gfp_mean_intensity")
+        monkeypatch.setattr(panel, "_save_figure", lambda *a, **k: None)
+        monkeypatch.setattr(panel, "_write_cell_rows_for", lambda *a, **k: None)
+        monkeypatch.setattr(panel, "_run_batch_jobs", lambda **kw: jobs.update(kw))
+        panel._run_batch()
+        out.mkdir(exist_ok=True)
+        for job in jobs["jobs"]:
+            assert jobs["run_job_fn"](job, out) is None
+    found = {}
+    for path in out.glob("*.csv"):
+        with path.open(newline="") as fh:
+            for row in csv.DictReader(line for line in fh if not line.startswith("#")):
+                name = next(row[k] for k in ("member", "name", "well") if row.get(k))
+                found[name, float(row["timepoint_h"])] = row
+    return found
+
+
+@pytest.mark.parametrize("by_field", [False, True], ids=["by-well", "by-field"])
+@pytest.mark.parametrize("surface", ["tab", "batch"])
+@pytest.mark.parametrize("groups", [(), (("set", ["B01"]), ("gone", ["A02"]))], ids=["wells", "sets"])
+def test_the_bar_csv_and_the_bar_tell_a_zero_from_nothing(shell, tmp_path, monkeypatch, groups, surface, by_field):
+    ctx, _plate_dir, group = shell(_no_rows_and_no_on_cell, groups=groups, wells=("A02", "B01", "B02"),
+                                   fc_vs_control_on=False, use_fov_replicates=by_field)
+    off, gone = ("set", "gone") if groups else ("B01", "A02")
+    bars = _tab(ctx) if surface == "tab" else _batch(ctx, group)
+    assert math.isnan(bars[gone, 24.0].n_above) and math.isnan(bars[gone, 24.0].frac)
+    assert (bars[off, 24.0].n_above, bars[off, 24.0].frac) == (0.0, 0.0)
+    rows = _bar_rows(ctx, tmp_path / "out", monkeypatch, None if surface == "tab" else group)
+    cells = ("mean", "fraction_above_threshold", "events_total", "events_per_replicate_mean",
+             "events_per_replicate_sem", "replicate_unit")
+    zero, nothing = rows[off, 24.0], rows[gone, 24.0]
+    mean_column = next(k for k in zero if k.startswith("mean_"))
+    assert zero[mean_column] == "" and nothing[mean_column] == ""
+    assert float(zero["fraction_above_threshold"]) == 0.0
+    assert float(zero["events_total"]) == 0.0 and float(zero["events_per_replicate_mean"]) == 0.0
+    assert zero["replicate_unit"] == ("fov" if by_field else "well" if groups else "")
+    assert zero["fraction_sem"] == ("" if math.isnan(bars[off, 24.0].frac_spread) else "0.000000")
+    assert zero["events_per_replicate_sem"] == ("0.000000" if by_field else "")     # two fields agreed; one well: none
+    assert [nothing[k] for k in cells[1:]] == ["", "", "", "", ""], nothing
+    assert nothing["fraction_sem"] == ""
+    there = rows[off, 0.0]
+    assert float(there["events_total"]) > 0 and there[mean_column] != ""
+
+
+def test_a_set_with_nothing_measured_has_no_bar_and_no_events(shell):
+    ctx, _plate_dir, _group = shell(_no_rows_and_no_on_cell, groups=(("gone", ["A02"]),), wells=("A02",),
+                                    fc_vs_control_on=False)
+    assert math.isnan(_tab(ctx)["gone", 24.0].n_above)

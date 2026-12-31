@@ -6230,6 +6230,10 @@ same pair on the line and bar CSVs. It is empty, never `0.000000`, when nothing
 could be computed: one well with Aggregate-FOVs off has a single sample of the
 fraction and nothing to vary across.
 
+On the bar CSV, a well that was imaged and has no ON cell at a timepoint has an empty mean, and `0` in
+`fraction_above_threshold`, `events_total` and `events_per_replicate_mean`, as its bars show. A well with nothing at
+that timepoint has all of them empty, and no bar.
+
 **With no ON cutoff set** for the channel, no cell is ON or OFF. The fraction, its
 spread, the events columns and `threshold` are then empty.
 

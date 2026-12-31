@@ -903,7 +903,7 @@ class _BarCollector:
                 key=label, display=display, color=color,
                 mean=float("nan"), spread=0.0, has_mean=False,
                 frac=float("nan"), frac_spread=0.0, has_frac=False,
-                n_above=0.0, n_above_spread=0.0,
+                n_above=float("nan"), n_above_spread=0.0,
                 fc_control=fc_ref, fc_outcome=str(fc_outcome or ""),
                 tp=float(target_t), group_key=gk,
             )
@@ -1482,7 +1482,7 @@ def collect_bar_items_fov_pooled(
                 color=color_for_well("A01"),
                 mean=float("nan"), spread=0.0, has_mean=False,
                 frac=float("nan"), frac_spread=0.0, has_frac=False,
-                n_above=0.0, n_above_spread=0.0,
+                n_above=float("nan"), n_above_spread=0.0,
                 tp=float(t), group_key="",
             ))
         return items, band_lbl
@@ -1518,7 +1518,7 @@ def collect_bar_items_fov_pooled(
                 key=f"t{float(t):.4g}", display=display, color=color,
                 mean=float("nan"), spread=0.0, has_mean=False,
                 frac=float("nan"), frac_spread=0.0, has_frac=False,
-                n_above=0.0, n_above_spread=0.0,
+                n_above=float("nan"), n_above_spread=0.0,
                 tp=float(t), group_key="",
             ))
             continue

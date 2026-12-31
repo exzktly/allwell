@@ -149,7 +149,7 @@ def _shortest_displacement_label(s: TrackingStore) -> str:
 
 
 def _longest_lag_label(s: TrackingStore) -> str:
-    return "Displacement up to (h)" if s.interval_hours else "Displacement up to (frames)"
+    return "Displacement up to\u00a0(h)" if s.interval_hours else "Displacement up to\u00a0(frames)"
 
 
 def _one_frame(s: TrackingStore) -> float:

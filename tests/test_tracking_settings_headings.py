@@ -34,7 +34,7 @@ FORM = {
     "lineage": ["MEASURE", "Channel", "Property", "Color by"],
     "divisions": ["WHICH TRACKS", "Shortest cycle counted (h)"],
     "motility": ["WHICH TRACKS", "Shortest track (h)", "DISPLACEMENT", "Shortest for displacement (h)",
-                 "Displacement up to (h)"],
+                 "Displacement up to\u00a0(h)"],
     "table": ["WHICH TRACKS", "Start", "Fate", "Search"],
 }
 
@@ -191,6 +191,38 @@ def test_a_phone_s_sheet_has_the_same_headings(tracking):
     assert _read(band) == FORM["motility"]
     _view(ctx, "traces")
     assert _read(band) == FORM["traces"]
+    band.setForm(False)
+
+
+def test_a_phone_sheet_s_own_search_field_keeps_its_placeholder_s_width(tracking):
+    """The sheet builds its own field and has the room, so it does not give the width up as a moved one does."""
+    from PySide6.QtWidgets import QLineEdit
+
+    from ui.controls.sheet import rebuild_for_sheet
+    from ui.metrics import text_width
+
+    ctx, band = tracking
+    _view(ctx, "table")
+    band.setForm(True, label_width=111, row_height=53, gap=9, rebuild=rebuild_for_sheet)
+    _settle()
+    (field,) = [f for row, _item in band.form().rows("Data") if row.isVisible() for f in row.findChildren(QLineEdit)]
+    assert field is not ctx.widgets.get("_tr_table_search")
+    assert field.minimumWidth() == text_width(field, field.placeholderText()) > 100
+    band.setForm(False)
+
+
+def test_the_film_s_show_is_last_when_the_form_stood_as_it_was_built(qtbot, tmp_path, clean_memo):
+    """The viewer builds its Z bar when a track is first followed, which can be with the Data tab open."""
+    ctx, _ds = _open_volume(qtbot, tmp_path)
+    band = ctx.widgets.get(BAND_KEY)
+    assert ctx.widgets.get_or_none(PHONE_SHOW_KEY) is None
+    band.setForm(True, label_width=111, row_height=30, gap=4)
+    _focus(qtbot, ctx, "A01", 6, frames=4)
+    show = ctx.widgets.get(PHONE_SHOW_KEY)
+    band.setForm(False)
+    assert band.scopeItems()[-1] is show and len(band.scopeItems()) > 1
+    band.setForm(True, label_width=111, row_height=30, gap=4)
+    assert band.form().rows("Data")[-1][1] is show
     band.setForm(False)
 
 

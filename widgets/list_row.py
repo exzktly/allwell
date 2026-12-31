@@ -113,9 +113,10 @@ def _rings_itself(button: QAbstractButton) -> bool:
 
 
 def _focus_edge(p: QPainter, rect: QRect) -> None:
-    """The focus ring of a painted row: a hairline in the accent just inside *rect*, so nothing moves. Four filled
-    rectangles rather than a pen, which is centred on the edge and came out uneven at scale factors 1.5 and 2. The
-    style sheet's ring (``QPushButton:focus``) never shows, the row being painted here."""
+    """The focus ring of a painted row: a hairline in the accent just inside *rect*. Four filled rectangles rather
+    than a pen, which is centred on the edge and came out uneven at scale factor 2. It is even at whole scale factors;
+    at 1.25 or 1.5 its edges mix one and two device pixels. The style sheet's ring (``QPushButton:focus``) never
+    shows, the row being painted here."""
     ink, w = QColor(theme.Colors.accent), theme.Metrics.hairline
     p.fillRect(rect.left(), rect.top(), rect.width(), w, ink)
     p.fillRect(rect.left(), rect.bottom() - w + 1, rect.width(), w, ink)

@@ -2566,6 +2566,13 @@ such entry under the list and says why. A saved job or a bootstrap that names it
 stops with the same explanation, and nothing All-Well saves replaces it: correct
 or delete it in `remotes.toml` itself.
 
+The staging folder and the code folder on a host may hold spaces, quotes and
+other characters a shell acts on; each is taken as written, so a `$VARIABLE` in
+one is not expanded, while a leading `~/` is (a `~user` one is not). A save is refused, and the file left
+as it was, when `remotes.toml` writes an entry as an inline table
+(`name = { … }`) or as dotted keys and the change cannot be added to it: write
+that entry as a `[remote.<name>]` section.
+
 **Test** in that dialog, and **Test SSH** in the add/edit form, both run in the
 background: an unreachable host takes up to fifteen seconds to time out and the
 rest of the app — including a running plate's log — keeps working meanwhile.
@@ -5518,7 +5525,9 @@ row, holding five actions:
   the whole figure, title included. Either way the
   figure is captured twice — once as a high-resolution image, once as vector —
   which is what later lets the gallery export it to PowerPoint as shapes you can
-  edit rather than as a picture.
+  edit rather than as a picture. A save that cannot be made, because no dataset
+  is loaded or the picture cannot be written, says *Save failed: …* in red (the
+  Image Table and Cell Inspector pages say it on the status line, without colour).
 - **Appearance** — opens the Inspector's Appearance tab: the page's display
   options, then *Figure style*, which styles the active figure:
   axis label / tick / title sizes, grid on/off + alpha + linestyle, legend,

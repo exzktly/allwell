@@ -18,7 +18,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 
 from core.safe import swallowed
-from widgets.fig_clipboard import CopyResult
+from widgets.outcome import Outcome
 
 #: Cards whose on-screen figure is drawn with deliberate shortcuts — a sampled
 #: CDF curve, a legend naming only the first few traces — because a plate-wide
@@ -164,7 +164,7 @@ def copy_active_card_as_svg(ctx, card_attr: str | None = None) -> None:
             # reporting a copy that never happened.
             result = ctx.features.query(
                 "export_style.copy_figure", fig,
-                default=CopyResult(False, "Copying a figure is not available in this build."))
+                default=Outcome(False, "Copying a figure is not available in this build."))
         finally:
             if (hasattr(card, "setPlotTheme")
                     and getattr(card, "_plot_theme", "screen") != prev_theme):

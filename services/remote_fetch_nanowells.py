@@ -178,7 +178,7 @@ def pull_nanowell_results(verifier, *, log) -> list[str]:
             # the others', ``services.remote_plate_grids``), and the re-anchoring re-runs only this run's wells.
             continue
         zip_ok = verifier._rsync_optional(f"{remote}/{well}_out.zip", local / f"{well}_out.zip", log_fn=log)
-        csv_ok = verifier._rsync_optional(f"{remote}/{run_csv_name(run.csv_prefix, well)}.gz", local, log_fn=log)
+        csv_ok = verifier._rsync_optional(f"{remote}/{run.csv_prefix}_{well}.csv.gz", local, log_fn=log)    # no pattern
         if not (zip_ok and csv_ok):
             log(f"[remote] {well}: the re-anchored output did not all arrive; keeping it on the remote.\n")
             short.append(f"the re-anchored output of {well} (the copy here predates the re-anchoring)")

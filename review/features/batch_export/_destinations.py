@@ -329,22 +329,16 @@ class DestinationSpool:
                 if not png:
                     self.capture_failures += 1
                     continue
-                # Counted from the store, not from the call returning. The
-                # gallery's own writer reports a failed image write by
-                # *returning a status string* — it does not raise and it does
-                # not append a record — so incrementing here unconditionally
-                # made a run whose ``saved_plots/`` directory was read-only
-                # report "10 to Saved Plots" over an empty gallery, with
-                # nothing anywhere saying otherwise. The record landing is the
-                # fact worth asserting, and it is the one the store holds.
-                before = len(store.records)
-                _save_figure_to_gallery(
+                # The gallery's writer reports a failed image write by returning
+                # an outcome that is not ``ok``; it does not raise, so a call
+                # that merely returned has not filed anything.
+                outcome = _save_figure_to_gallery(
                     ctx, tab=cap.tab, title=cap.title,
                     png_bytes=png, svg_bytes=_read_bytes(cap.svg_path),
                     params=cap.params, thresholds=cap.thresholds,
                     persist=False, refresh=False,
                 )
-                if len(store.records) > before:
+                if outcome.ok:
                     self.filed += 1
                 else:
                     self.gallery_failures += 1

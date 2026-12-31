@@ -666,11 +666,11 @@ class CellInspectorCard(QWidget):
         if inp is None or self.cell is None:
             return
         png, svg = renderer.export(inp)
-        status = self.ctx.features.query(
+        outcome = self.ctx.features.query(
             "saved_plots.save_figure", self.ctx, tab=TAB, title=ic.title(self.cell.nucleus_id), png=png,
             svg=svg, params=self.params(), default=None)
-        if status:
-            self.ctx.notify.set_status(str(status))
+        if outcome is not None:
+            self.ctx.notify.set_status(outcome.message)
 
 
 def _in_window(loaded, window):

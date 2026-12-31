@@ -172,7 +172,7 @@ from review.core.centre_view import drain_pending_centre_builders
 from review.core.plot_toggles import toggle_sem, toggle_fov_replicates, refresh_fov_btn_state
 from review.core.window_close import save_before_close
 from core.open_datasets import WindowRecord
-from core.worker_bridge import stop_runtime_callable, stop_runtime_workers
+from core.worker_bridge import arm_exit_past_running_threads, stop_runtime_callable, stop_runtime_workers
 
 
 def teardown_review_pane(app) -> None:
@@ -810,6 +810,7 @@ def main() -> None:
     ap.add_argument("--data_dir", type=Path, default=None,
                     help="Directory of per-well CSVs, or a .zip / .tar.gz archive.")
     args = ap.parse_args()
+    arm_exit_past_running_threads()
     qapp = QApplication.instance() or QApplication(sys.argv)
     win = _OwnWindow()
     win.setWindowTitle("Well Viewer")

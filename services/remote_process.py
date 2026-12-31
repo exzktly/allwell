@@ -892,8 +892,8 @@ class _BatchedRemoteProcess:
         still alive: a job still queued would otherwise take the node later,
         see the request file and hand it straight back.
         """
-        # Read through `getattr`: this runs in a ``finally``, so it also runs
-        # for a crash that happened before `_start_driver` ever set any of it.
+        # This runs in a ``finally``, so also for a crash before `_start_driver`:
+        # each of these may still be the ``None`` that `__init__` gave it.
         heartbeat = self._heartbeat
         self._heartbeat = None
         if heartbeat is not None:

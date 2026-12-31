@@ -134,6 +134,8 @@ def _spawn(host, tmp_path, monkeypatch, stop_fetchers, argv, well="B02"):
         return MagicMock(returncode=0, stdout="", stderr="")
 
     monkeypatch.setattr(remote_transport, "_rsync_with_retry", rsync)
+    # The staging folder is under ``~``, so naming it asks rsync its version, and this harness fakes ``Popen``.
+    monkeypatch.setattr(remote_transport, "_rsync_version", lambda: (3, 2, 7))
     log: list[str] = []
     runner.spawn(zipped, tmp_path / "out", pipeline_argv=argv, output_filter=OutputFilter.FULL, log_fn=log.append)
     return sent, runner._run, "".join(log)

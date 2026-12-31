@@ -28,6 +28,7 @@ from pathlib import Path
 from services.remote_config import RemoteHost, resolve_rsync_binary
 from services.remote_transport import (
     _rsync_ssh_transport,
+    rsync_remote,
     _rsync_supports_info_flag,
     _rsync_with_retry,
 )
@@ -86,7 +87,8 @@ def sync_pipeline_code(host: RemoteHost, cache, root: Path, files: Iterable[str]
     cmd = [resolve_rsync_binary(), *_rsync_ssh_transport(host), "-aR"]
     if _rsync_supports_info_flag():
         cmd.append("--info=stats0")  # rsync >= 3.1 only; purely cosmetic
-    cmd += [*files, f"{host.ssh_alias}:{target}/"]
+    *flags, dest = rsync_remote(host.ssh_alias, f"{target}/")
+    cmd += [*flags, *files, dest]
     result = _rsync_with_retry(cmd, log_fn=log_fn, timeout=60, cwd=str(root))
     if result.returncode != 0:
         err = (result.stderr or "").strip() or f"rsync exited {result.returncode}"

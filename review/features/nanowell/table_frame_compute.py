@@ -230,7 +230,7 @@ def channel_frame(data, well: str, timepoint: str, channel: str, geometry, view:
             store.load([tile], level=wanted)
         values, out = store.values(region, cols, rows)
     notes = []
-    if source.reason and "have no image" in source.reason:
+    if source.tiles_without_image:
         notes.append(source.reason.strip())
     if store.failed:
         notes.append(f"{len(store.failed)} tile(s) could not be read and are not drawn: {', '.join(sorted(store.failed))}.")

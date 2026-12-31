@@ -196,7 +196,7 @@ def test_a_saved_plot_restores_the_statistics_choices_and_the_subset(viewer_app,
     chosen = (st.view, st.stats_test, st.control, preset_of(st.subset))
     assert chosen == ("statistics", "mannwhitney", "A02", "occupied")
 
-    assert save_plot_from_card(ctx, "Nanowells", b"\x89PNG", "Nanowells").startswith("Saved")
+    assert save_plot_from_card(ctx, "Nanowells", b"\x89PNG", "Nanowells").ok
     viewer_app._notebook.setCurrentByName("Home")
     bar.setCurrentIndex(0)
     st.stats_test, st.control, st.subset = "welch", "", type(st.subset)()

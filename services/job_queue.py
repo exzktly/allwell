@@ -304,6 +304,8 @@ class JobQueue:
         # tell the user. A repair the user cannot see reads as the queue
         # having quietly lost their jobs' state.
         self.repair_notes: list[str] = []
+        # The jobs _repair_after_load found stored as running: the ones an app restart interrupted.
+        self.interrupted_by_restart: set[str] = set()
 
     # -- basic access ---------------------------------------------------
 
@@ -1025,6 +1027,8 @@ class JobQueue:
         from opening the queue page at all."""
         notes: list[str] = []
         for j in self._jobs:
+            if j.state == JobState.RUNNING:
+                self.interrupted_by_restart.add(j.id)
             if j.state == JobState.RUNNING and j.adopted:
                 # Started on its own page, so its page owns picking it up
                 # again: Analyze offers that run back from its own banner, and

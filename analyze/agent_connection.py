@@ -25,7 +25,7 @@ from analyze.agent_run import _WANTS_A_PERSON, _check_sign_in, _needs_sign_in, _
 from services.job_lanes import WATCH
 from services.remote_config import RemoteHost
 from services.remote_hold import StepTarget, srun_program, step_launcher
-from services.remote_srun_retry import _take_option
+from services.remote_srun_retry import ALLOCATION_GRANTED, _take_option
 from services.scheduler_probe import ProbeRun, summarize
 from services.ssh_key_setup import probe_ssh_connection
 
@@ -90,7 +90,7 @@ def run(instructions: dict, job: Job) -> dict:
     job.progress(stage="Waiting for the scheduler to grant a node")
 
     def heard(line: str) -> None:
-        if "allocation granted" in line:
+        if ALLOCATION_GRANTED in line:
             job.progress(stage="Running on the node")
 
     def work() -> None:

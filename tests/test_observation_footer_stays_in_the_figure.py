@@ -18,6 +18,7 @@ pytest.importorskip("PySide6")
 
 from tests import _repo_scan  # noqa: E402
 from tests.test_plots_draw_nanowell_well_medians import _footer, _shell  # noqa: E402
+from widgets.outcome import Outcome
 
 #: Long enough to be several figure widths at the footer's 7 pt.
 LONG_NOTE = "Registration was checked against the reference well and found to drift at the rim; " * 4
@@ -38,7 +39,7 @@ def test_saving_a_nanowell_distribution_keeps_the_figure_s_shape_and_the_whole_f
 
     card = ctx.widgets.get("_distribution_card")
     saved = []
-    card.set_save_handler(lambda png, label, svg=b"", panel=False: saved.append(png) or "")
+    card.set_save_handler(lambda png, label, svg=b"", panel=False: saved.append(png) or Outcome(True, ""))
     card.saveFigureToGallery()
     assert saved and saved[0], "the card's save produced no image"
 

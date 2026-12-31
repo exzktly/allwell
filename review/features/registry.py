@@ -610,8 +610,9 @@ def _svc_saved_plots_report_cover():
 def _svc_saved_plots_save_figure():
     from review.features.saved_plots.controller import save_figure_to_gallery
 
-    def save(ctx, *, tab: str, title: str, png: bytes, svg: bytes = b"", params: dict | None = None) -> str:
-        """File an already-drawn figure with the parameters naming what it shows (service ``saved_plots.save_figure``)."""
+    def save(ctx, *, tab: str, title: str, png: bytes, svg: bytes = b"", params: dict | None = None):
+        """File an already-drawn figure with the parameters naming what it shows (service ``saved_plots.save_figure``); returns a
+        ``widgets.outcome.Outcome``."""
         return save_figure_to_gallery(ctx, tab=tab, title=title, png_bytes=png, svg_bytes=svg, params=params or {},
                                       panel_only=False)
     return save

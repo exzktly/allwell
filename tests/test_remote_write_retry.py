@@ -256,7 +256,7 @@ def _rsync_glob_stub(monkeypatch, *, listed: list[str], pull_ok: bool):
         ),
     )
     stub = types.SimpleNamespace(
-        host=types.SimpleNamespace(ssh_argv=lambda **k: ["ssh", "h"]),
+        host=types.SimpleNamespace(ssh_alias="h", ssh_argv=lambda **k: ["ssh", "h"]),
         _rsync=lambda _argv: pull_ok,
     )
     # ``_rsync_glob`` is now a two-line composition of the listing and the pull,

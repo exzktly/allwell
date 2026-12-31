@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 
 from analyze.dialog_controls import SCHEDULER_CLOSE, DialogStore, SchedulerTestState
 from core.safe import swallowed
+from services.remote_srun_retry import ALLOCATION_GRANTED
 from services.scheduler_probe import ProbeResult, ProbeRun, summarize
 from ui import dialog_chrome, text_roles
 from ui.controls.binding import Binder
@@ -99,7 +100,7 @@ class SchedulerTestDialog(QDialog):
         self._status_lbl.setText(f"{what}… {secs // 60}:{secs % 60:02d}")
 
     def _on_line(self, line: str) -> None:
-        if "allocation granted" in line:
+        if ALLOCATION_GRANTED in line:
             self._granted = True
         self._log.appendPlainText(line.rstrip("\n"))
 

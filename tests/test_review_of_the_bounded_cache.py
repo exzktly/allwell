@@ -113,7 +113,7 @@ def test_a_cancelled_pass_records_nothing_and_a_finished_one_reasserts(qtbot, mo
     def config(which):
         return dict(_GATE_AT_60, which=which)
 
-    monkeypatch.setattr(cg, "apply_curation_to_cache", lambda ctx: None)
+    monkeypatch.setattr(cg, "apply_curation_to_cache", lambda ctx, **_kwargs: None)
     state = CellGatingState()
     ctx = SimpleNamespace(state=SimpleNamespace(cell_gating=state, dataset=SimpleNamespace(well_paths={}),
                                                 stats_cache=StatsCacheState(), feature_slice=lambda name: None))

@@ -973,7 +973,9 @@ def write_remote(host: RemoteHost, path: Path | None = None) -> bool:
     :func:`alias_refusal` refuses, and for a name the file already holds as an
     entry :func:`load_remotes` leaves out: the caller has not seen that entry,
     so replacing it would lose its settings. A file that is not TOML raises
-    ``ValueError`` too: nothing written to it could be read back.
+    ``ValueError`` too, and so does a save whose result would not be TOML
+    (the file holds an entry as an inline table or as dotted keys): nothing
+    written to either could be read back.
     """
     require_alias(host.ssh_alias)
     p = path or default_config_path()
@@ -999,6 +1001,10 @@ def write_remote(host: RemoteHost, path: Path | None = None) -> bool:
 
     if new_text == existing:
         return False
+    if not _parses(new_text):     # an entry written inline or as dotted keys has no header: a second table was appended
+        raise ValueError(f"'remote.{host.name}' cannot be saved: {p} writes its remote entries in a form that a "
+                         "[remote.<name>] section cannot be added to (an inline table, or dotted keys). Write each "
+                         "entry there as a [remote.<name>] section.")
     write_text_atomic(p, new_text)
     return True
 

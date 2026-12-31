@@ -112,6 +112,10 @@ deleted, or was merged as one squashed commit, look for its pull request as merg
 `review/features/tracking/_viewer_sections.py` on `origin/main`. The coordinator checks this at every hourly check-in and
 before it starts a batch. Merging that pull request is the user's decision; no session of this work merges it.
 
+**It has merged**, as pull request 1455 (`ef6aa7acd`, 2026-12-31 23:43 UTC). Steps 2 and 3 are done on
+`claude/quality-merge-main` (`a4446964e`), built beside the batches in flight and not after them; the full lanes of step 4
+wait until those batches have joined it, so that they run once.
+
 **What to do then, in this order.**
 
 1. Let the batches in flight finish and merge into the integration branch; start none of the waiting rows yet.
@@ -487,6 +491,7 @@ failure, a test that parsed a source file for itself, was corrected and passes.
 |---|---|---|---|---|
 | `a18` | `claude/quality-a18` `51bf9d372`, with `c4` merged in | none yet | A18 and A36, rejected once: after a failed load, edits of sections other than curation still replace the saved ones; in the fix round | none |
 | `c17` | `claude/quality-c17`, on top of `a18` | none yet | C17, being built | none |
+| `merge-main` | `claude/quality-merge-main` `a4446964e` | none yet | `main` with pull request 1455, fifteen conflicts resolved; an Opus review of the resolved files next | none |
 | `a22` | `claude/quality-a22` `68077e027`, on top of `ec81de571` | none yet | A22 and A28 built and in their first review | none |
 
 ## Extra sessions

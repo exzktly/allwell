@@ -532,9 +532,30 @@ def _brightness_stands_where_it_should(slot, viewer, sideways: bool) -> None:
     assert row.left() > picture.right() and row.top() == picture.top()
     assert picture.united(row).height() <= slot.viewport().height(), (picture, row, slot.viewport().size())
     assert picture.width() >= 120
+    assert _layout_requests(viewer._brightness.parentWidget()) == 0, "the pair goes on laying itself out"
     brightness = viewer._brightness
     for part in (brightness.note, brightness.auto_button):
         assert brightness.rect().contains(QRect(part.mapTo(brightness, QPoint(0, 0)), part.size()))
+
+
+def _layout_requests(widget) -> int:
+    """How often *widget* is asked to lay out again over a short while, once it has settled."""
+    from PySide6.QtCore import QEvent, QObject
+    from PySide6.QtWidgets import QApplication
+
+    class _Count(QObject):
+        seen = 0
+
+        def eventFilter(self, _obj, event):
+            self.seen += event.type() == QEvent.LayoutRequest
+            return False
+
+    count = _Count()
+    widget.installEventFilter(count)
+    for _ in range(20):
+        QApplication.processEvents()
+    widget.removeEventFilter(count)
+    return count.seen
 
 
 def _tab_follows_sight(viewer) -> list[str]:

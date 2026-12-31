@@ -267,6 +267,8 @@ def test_the_track_viewer_stands_its_frame_beside_the_brightness_on_a_sideways_p
         assert row.mapTo(content, QPoint(0, 0)).y() == top.y() and row.x() > frame.geometry().right()
         assert max(frame.height(), row.height()) <= slot.viewport().height()
         assert frame.width() == frame.height() >= 120
+        from tests.test_scatter_cell_popup import _layout_requests
+        assert _layout_requests(row.parentWidget()) == 0, "the pair goes on laying itself out"
         assert frame.picture_box().width() == frame.width() and frame._image.width() >= frame.width()
         assert viewer.width() <= slot.viewport().width()
         # Tab follows what is seen: the brightness is beside the frame, so before the player under it.

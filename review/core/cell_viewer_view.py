@@ -144,8 +144,10 @@ class _Picture(QLabel):
 
     def hold(self, side: int | None) -> int:
         """No taller than *side* (``None``: as ever); the height it takes at that width."""
-        self._most = _IMG_MAX_PX if side is None else side
-        self.updateGeometry()
+        most = _IMG_MAX_PX if side is None else side
+        if most != self._most:       # asking again for the same would have the holder lay out, and ask, without end
+            self._most = most
+            self.updateGeometry()
         return 0 if side is None else self.heightForWidth(side)
 
     def show_picture(self, picture: QPixmap) -> None:

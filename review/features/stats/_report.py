@@ -82,7 +82,7 @@ def omnibus_lines(result) -> list[str]:
         # every KS run, which is two groups by definition — is a refusal of
         # something the user did not ask for, printed on the commonest path.
         # Every other reason is a real shortfall and is said.
-        if "3 or more groups" in result.undefined:
+        if result.too_few_groups:
             return []
         return [f"Omnibus:    not run — {result.undefined}", ""]
     line = (f"Omnibus:    {result.name}   "

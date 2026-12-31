@@ -61,7 +61,7 @@ def read_cell(ctx, cell, channel: str, *, stage: str = "raw", flat: tuple | None
 
     from pipeline.zstack import plane_number
     from review.data import frame_load, volume_mask
-    from review.data.cell_crop import display_window, padded_box, popup_channels, volume_site
+    from review.data.cell_crop import NotInMaskText, display_window, padded_box, popup_channels, volume_site
     from review.data.dataset_dims import dataset_scale, source_planes
     from review.data.image_repository import ImageRepository
     from review.domain import side_views as sv
@@ -72,7 +72,7 @@ def read_cell(ctx, cell, channel: str, *, stage: str = "raw", flat: tuple | None
     cache: dict = {}
     site, why = volume_site(ctx, cache, cell.well, cell.fov, cell.tp, nid, crop=False)
     if site is None:
-        return gone(cell) if "is not in the segmentation mask" in why else why
+        return gone(cell) if isinstance(why, NotInMaskText) else why
     ref = frame_load.mask_ref(cache, cell.well, cell.tp, cell.fov)
     found = None if ref is None else volume_mask.label_stack(ctx, ref, cell.well, cell.fov, cell.tp)
     if found is None:

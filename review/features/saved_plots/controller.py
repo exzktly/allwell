@@ -23,6 +23,7 @@ from review.features.saved_plots.collect import build_summary, _capture_gating_b
 from review.features.saved_plots.state import (
     SavedPlot, SavedPlotsStore, get_store,
 )
+from widgets.outcome import Outcome
 
 _logger = logging.getLogger("review")
 
@@ -97,7 +98,7 @@ def wire_save_to_gallery(ctx, card, tab_name: str, *, part: str = "") -> None:
 def save_plot_from_card(ctx, tab: str, png_bytes: bytes, panel_label: str,
                         svg_bytes: bytes = b"", *,
                         panel_only: bool = False,
-                        frames_bytes: bytes = b"") -> str:
+                        frames_bytes: bytes = b"") -> Outcome:
     """Persist the captured panel + its params; refresh the gallery.
 
     *svg_bytes* is the same render in vector, captured by the card at the same
@@ -111,7 +112,7 @@ def save_plot_from_card(ctx, tab: str, png_bytes: bytes, panel_label: str,
     the PowerPoint export places as one editable group per field. Optional in
     the same way, and empty for every other tab.
 
-    Returns a short status string (shown as a toast by ``PlotCard``)."""
+    Returns what :func:`save_figure_to_gallery` returns."""
     params, thresholds = capture_params(ctx, tab)
     return save_figure_to_gallery(
         ctx, tab=tab, title=(panel_label or "").strip(),
@@ -129,7 +130,7 @@ def save_figure_to_gallery(ctx, *, tab: str, title: str,
                            summary: str | None = None,
                            saved_by: str = "",
                            persist: bool = True,
-                           refresh: bool = True) -> str:
+                           refresh: bool = True) -> Outcome:
     """File one already-captured figure in the gallery.
 
     The half of :func:`save_plot_from_card` that does not read the live
@@ -153,11 +154,11 @@ def save_figure_to_gallery(ctx, *, tab: str, title: str,
     *persist* and *refresh* are for a caller filing many figures at once — see
     :meth:`SavedPlotsStore.add`. Both default to the single-figure behaviour.
 
-    Returns a short status string (shown as a toast by ``PlotCard``)."""
+    Returns whether the record was filed, and the sentence to show (``PlotCard``'s toast)."""
     store = get_store(ctx)
     store.ensure_loaded(ctx)
     if store.images_dir(ctx) is None:
-        return "Save failed: load a dataset first"
+        return Outcome(False, "Save failed: load a dataset first")
 
     params = dict(params or {})
     thresholds = dict(thresholds or {})
@@ -179,10 +180,10 @@ def save_figure_to_gallery(ctx, *, tab: str, title: str,
     )
     if not store.add(ctx, rec, png_bytes, svg_bytes, frames_bytes,
                      persist=persist):
-        return "Save failed: could not write image"
+        return Outcome(False, "Save failed: could not write image")
     if refresh:
         refresh_saved_plots_gallery(ctx)
-    return f"Saved “{title}” to Saved Plots"
+    return Outcome(True, f"Saved “{title}” to Saved Plots")
 
 
 def _fresh_plot_id(store) -> str:

@@ -361,7 +361,7 @@ def test_restoring_a_saved_plot_does_not_regenerate_the_grid(image_table_app):
     C.image_table_apply_preset(ctx, "channel", "timepoint")
     assert ctx.runtime.image_table.cells, "apply_preset built no render model"
 
-    assert save_plot_from_card(ctx, "Image Table", b"\x89PNG", "grid").startswith("Saved")
+    assert save_plot_from_card(ctx, "Image Table", b"\x89PNG", "grid").ok
     rec = get_store(ctx).records[-1]
 
     grid = ctx.runtime.image_table.render_grid

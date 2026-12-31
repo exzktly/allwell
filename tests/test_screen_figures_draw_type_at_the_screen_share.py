@@ -14,6 +14,7 @@ Measured through the real ``PlotCard`` and the real style pass.
 from __future__ import annotations
 
 import pytest
+from widgets.outcome import Outcome
 
 pytest.importorskip("PySide6")
 
@@ -96,7 +97,7 @@ def test_a_capture_saves_the_publication_sizes_and_leaves_the_screen_ones(qtbot)
         return real(*a, **k)
 
     card.figure.savefig = _spy
-    card._save_handler = lambda *a: "Saved plot"
+    card._save_handler = lambda *a: Outcome(True, "Saved plot")
     card.saveFigureToGallery()
     on_screen = round(PREF * SCREEN_TYPE_SHARE, 3)
     assert at_capture and at_capture[0] == (PREF, PREF, {PREF}), "the saved image carries the Properties sizes"

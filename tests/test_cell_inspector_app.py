@@ -15,6 +15,7 @@ pytest.importorskip("PySide6")
 from review.core.focus_state import FocusedCell
 from tests.test_zstack_segmentation import DISC5, H5, LUT_0_100, W5, _World
 from tests.test_side_views_page import VOLUME, _record
+from widgets.outcome import Outcome
 
 CELL = FocusedCell(well="A01", fov="F001", tp="0", nucleus_id=1)
 #: voxels of cell 1 on each of the 5 pages: pages 1, 2 and 4 are occupied with different areas, page 3 is empty (a skipped plane)
@@ -402,7 +403,7 @@ def _save_through_the_button(world, monkeypatch):
     def spy(key, *a, **k):
         if key == "saved_plots.save_figure":
             filed.update(k)
-            return "Saved"
+            return Outcome(True, "Saved")
         return real(key, *a, **k)
 
     monkeypatch.setattr(world.ctx.features, "query", spy)
@@ -433,6 +434,36 @@ def test_the_save_button_files_the_picture_with_the_parameters_that_name_the_cel
     assert filed["tab"] == "Cell Inspector" and filed["title"] == "Cell 1"
     assert {k: filed["params"][k] for k in ("well", "fov", "tp", "nucleus_id", "channel")} == {
         "well": "A01", "fov": "F001", "tp": "0", "nucleus_id": 1, "channel": "gfp"}
+
+
+@pytest.mark.parametrize("case, said", [
+    ("saved", "Saved “Cell 1” to Saved Plots"),
+    ("unwritable", "Save failed: could not write image"),
+    ("lookalike", "Save failed is only words here"),
+])
+def test_the_save_button_says_what_the_save_did(world, monkeypatch, case, said):
+    from pathlib import Path
+
+    from review.features.saved_plots import controller as saved_plots
+
+    card = _open(world)
+    if case == "unwritable":                       # tests run as root, so the write itself is made to fail
+        real = Path.write_bytes
+
+        def refuse(path, data):
+            if path.parent.name == "saved_plots":
+                raise OSError("read-only file system")
+            return real(path, data)
+
+        monkeypatch.setattr(Path, "write_bytes", refuse)
+    if case == "lookalike":
+        monkeypatch.setattr(saved_plots, "save_figure_to_gallery", lambda *a, **k: Outcome(True, said))
+    statuses = []
+    monkeypatch.setattr(world.ctx.window, "_set_status", statuses.append, raising=False)
+
+    card.save_btn.click()
+
+    assert statuses == [said]
 
 
 def test_the_headless_report_draws_a_saved_inspector_and_names_a_cell_that_is_gone(world, monkeypatch, tmp_path):

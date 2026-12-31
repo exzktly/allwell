@@ -114,7 +114,7 @@ def test_a_whole_volume_run_offers_cell_volume_draws_every_view_with_it_and_a_sa
     assert "#1  0,0\n7×" in with_volume["extremes"]                                 # 700 µm³ over its t0 100
 
     nwc.set_view(ctx, "distribution")
-    assert save_plot_from_card(ctx, "Nanowells", b"\x89PNG", "Nanowells").startswith("Saved")
+    assert save_plot_from_card(ctx, "Nanowells", b"\x89PNG", "Nanowells").ok
     saved_id = get_store(ctx).records[-1].id
     view_state._activate_tab(ctx, "Home")
 

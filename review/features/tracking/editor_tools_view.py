@@ -63,6 +63,7 @@ from review.persistence.track_edits import EditsFormatTooNew, EditsUnreadable, r
 from review.features.tracking import editor_header_compute as hc
 from review.features.tracking.editor_toolbar_view import CLUSTER_TITLE, ToolCluster
 from ui import text_roles, theme
+from widgets.outcome import Outcome
 
 log = logging.getLogger(__name__)
 
@@ -251,7 +252,8 @@ class EditorTools:
         written. The window is closed by the dataset load itself, so this is the second line of defence."""
         if self._current_dir() == self._data_dir:
             return False
-        self._report("Not saved: the dataset changed since this field was opened. Open the field again.", hc.REFUSED)
+        self._report(Outcome(False, "Not saved: the dataset changed since this field was opened. Open the field again."),
+                     hc.REFUSED)
         return True
 
     def refresh_availability(self) -> None:
@@ -327,12 +329,15 @@ class EditorTools:
         """The armed tool's next step, or the question that waits: the notice over the middle frame (row U67)."""
         self._editor.set_message(text)
 
-    def _report(self, text: str, kind: str = hc.NOTE) -> None:
-        """What already happened: a toast of *kind* (row U67). A refusal to save marks the save chip."""
-        if hc.is_refusal(text):
-            self._refused = True
-            self._sync_buttons()
-        self._editor.report(text, kind)
+    def _report(self, said: str | Outcome, kind: str = hc.NOTE) -> None:
+        """What already happened: a toast of *kind* (row U67). An :class:`Outcome` that is not ``ok`` is an edit that was
+        not written, and marks the save chip; a sentence alone never does, whatever it says."""
+        if isinstance(said, Outcome):
+            if not said.ok:
+                self._refused = True
+                self._sync_buttons()
+            said = said.message
+        self._editor.report(said, kind)
 
     # ── the canvas's events ─────────────────────────────────────────────────────────────────────────────────
 
@@ -735,7 +740,8 @@ class EditorTools:
         ops = self._link_ops(parent, child, plan.cuts, tc.new_id())
         refused = tc.refusal_text(self._preview(tc.TRACK, ops), [op["id"] for op in ops])
         if refused is not None or plan.third:
-            self._report(tc.third_daughter_refusal(parent, child, plan.third) if plan.third else refused, hc.REFUSED)
+            why = tc.third_daughter_refusal(parent, child, plan.third) if plan.third else refused
+            self._report(Outcome(False, why), hc.REFUSED)
             return False
         if plan.cuts and not confirmed:
             self._set_pending(_Pending(parent, child, clicked, self._editor.shown_timepoint(), plan.former))
@@ -911,13 +917,13 @@ class EditorTools:
         report = self._preview(kind, ops)
         refused = tc.refusal_text(report, [op["id"] for op in ops])
         if refused is not None:
-            self._report(refused, hc.REFUSED)
+            self._report(Outcome(False, refused), hc.REFUSED)
             return False
         try:
             self._write(kind, ops)
         except (EditsFormatTooNew, EditsUnreadable, OSError, ValueError) as err:
             log.warning("Tracking editor: %s could not be saved: %s", kind, err)
-            self._report(f"Not saved: {err}.", hc.FAILED)
+            self._report(Outcome(False, f"Not saved: {err}."), hc.FAILED)
             return False
         self.history.saved(tc.Entry(kind, tuple(ops), words))
         self._refused = False
@@ -984,6 +990,7 @@ class EditorTools:
             self._report(f"Not redone: {err}.", hc.FAILED)
             return False
         self.history.redo()
+        self._refused = False
         self._sync_buttons()
         self._report(f"Redone: {entry.words[:1].lower()}{entry.words[1:]}", hc.DONE)
         return True

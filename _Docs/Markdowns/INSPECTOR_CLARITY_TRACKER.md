@@ -66,7 +66,7 @@ States: `open`, `building`, `review`, `done` (with evidence), `held` (waits for 
 | T19 | Rename the tabs to Figure / Style / Track, Cell or Nanowell | — | — | declined | It excludes T3, which keeps the names and says what each affects. The expert preferred that: names that differ by page undo the documented rule that the tabs are the same on every page (README, *The inspector*) |
 | T20 | Statistics has no inspector, so its controls stand in the top row | `review/features/stats/` | — | declined | The user ruled on 2026-12-30 that Statistics keeps its controls in the top row; the reason is in its brief |
 | T22 | Fold change can name a baseline timepoint its numbers did not use | `domain/fold_change.py`, `fold_change_specs.py`, `fold_change_controls_view.py` | T10 | done | Commits `138c7af`, `10e1b61`, `087101f`, `1f4e7a5`, `f2dfcd6` and `2091344`: `tests/test_the_title_names_the_baseline_the_numbers_use.py`, 48 cases; the first review drew its own plate 1,520 ways and found no number changed |
-| T23 | Bar figures are divided by the wrong baseline in two cases | `barplot/collect.py`, `batch_export/bar_panel.py` | T22 | building | |
+| T23 | Bar figures are divided by the wrong baseline in two cases | `barplot/collect.py`, `batch_export/bar_panel.py` | T22 | review | |
 | T21 | Reconcile: every finding against the tree, the page tour, the documents | documents | T3, T7, T10, T12, T13, T14, T18, T22, T23 | open | |
 
 ## Running the rows in parallel
@@ -600,5 +600,8 @@ For the coordinator, not a worker. Check each finding against the running app an
 5. Settle with the user what was found on the way and is older than these rows, none of it built: in Split View with both Scatter Plot and Nanowells open, Scatter's link to a
    nanowell opens nothing and says the build has no Nanowells page (`show_nanowell` in `_plot_links.py`: a page in Split View is not in the notebook); there too, the first click on
    Distribution in the pane not in use only changes pane.
+   Found while building T23, all older than it: Line Graphs raises `TypeError` (`float(None)`, `lineplot/controller.py` near line 204) for ungrouped wells whose control has no positive cells at any timepoint;
+   a control with no mean at the bar's own timepoint blanks all three bar panels where Line Graphs keeps the fraction and the events; and violin, beeswarm and histogram cells take another formula than
+   the bars with both axes on (`build_cell_scaling`, read and not measured).
    `test_nanowell_page_app.py::test_group_by_and_colour_by_are_one_setting_on_the_page_and_the_plotting_band` fails now and then with and without T1 (a legend label wraps); make it steady.
 6. Delete this file in the pull request that closes the last row, and say so in its description.

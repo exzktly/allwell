@@ -46,7 +46,10 @@ from ui import text_roles
 
 
 class AnalyzeQCSectionMixin:
-    """The Image correction & QC section's builders. Binds to the ``AnalyzeTab``."""
+    """The Image correction & QC section's builders. Binds to the ``AnalyzeTab``.
+
+    Shared state: the host's ``_form_shared`` (:class:`analyze.domain.form_shared.FormShared`).
+    """
 
     def _refresh_radius_hint(self) -> None:
         """Show, in the two radius boxes, what a blank one runs with: the pixel size the input's acquisition record states (or
@@ -346,11 +349,6 @@ class AnalyzeQCSectionMixin:
         # precedence -- what THIS dataset recorded beats what this user last
         # typed.
         self._focus_min_edit.editingFinished.connect(self._remember_focus_min)
-        #: The focus cut the form holds and the Z setting (``pipeline.zstack_record.z_setting``) it is for, as
-        #: ``(text, setting)``: typed, restored from a dataset or a job, or remembered from the last session. The box shows
-        #: it only while the Z card reads that setting (a cut is on the focus scale of the pixels it was measured on).
-        self._focus_cut: tuple[str, dict | None] = ("", None)
-        self._focus_synced_for: dict | None = None
         self._focus_z_note = QLabel("", sec)
         self._focus_z_note.setProperty("textRole", "help")
         self._focus_z_note.setWordWrap(True)
@@ -404,12 +402,12 @@ class AnalyzeQCSectionMixin:
         from core.safe import swallow
 
         text = self._form_state.focus_min.strip()
-        self._focus_cut = (text, self._focus_z_now()) if text else ("", None)
+        self._form_shared.focus_cut = (text, self._focus_z_now()) if text else ("", None)
         with swallow("remembering the focus cut"):
             settings = app_settings()
             if text:
                 settings.setValue(self.FOCUS_MIN_SETTING, text)
-                settings.setValue(self.FOCUS_MIN_Z_SETTING, json.dumps(self._focus_cut[1]))
+                settings.setValue(self.FOCUS_MIN_Z_SETTING, json.dumps(self._form_shared.focus_cut[1]))
             else:
                 # A cleared box is a decision too, and leaving the old value in
                 # the file would put it back on the next launch.
@@ -419,7 +417,7 @@ class AnalyzeQCSectionMixin:
     def _seed_focus_min_from_settings(self) -> None:
         value, stamp = self._remembered_focus_cut()
         if value and not self._form_state.focus_min.strip():
-            self._focus_cut = (value, stamp)
+            self._form_shared.focus_cut = (value, stamp)
         self._sync_focus_min_for_z(force=True)
 
     def _sync_focus_min_for_z(self, force: bool = False) -> None:
@@ -435,17 +433,17 @@ class AnalyzeQCSectionMixin:
         if edit is None:
             return
         now = self._focus_z_now()
-        if not force and now == self._focus_synced_for:
+        if not force and now == self._form_shared.focus_synced_for:
             return
-        before, self._focus_synced_for = self._focus_synced_for, now
+        before, self._form_shared.focus_synced_for = self._form_shared.focus_synced_for, now
         text = self._form_state.focus_min.strip()
-        held, held_for = self._focus_cut
+        held, held_for = self._form_shared.focus_cut
         if text and text != held:
             held, held_for = text, (before if before is not None else now)
-            self._focus_cut = (held, held_for)
+            self._form_shared.focus_cut = (held, held_for)
         if not held:                                # nothing held by this form: the last session's cut, if any
             held, held_for = self._remembered_focus_cut()
-            self._focus_cut = (held, held_for)
+            self._form_shared.focus_cut = (held, held_for)
         if not held:
             self._focus_z_note.setVisible(False)
         elif held_for == now:

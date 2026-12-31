@@ -42,6 +42,7 @@ from analyze.bg_map import AnalyzeBackgroundMapMixin
 from analyze.form_controls import SEG_METHODS, make_form_binder
 from analyze.form_state import AnalyzeFormState
 from analyze.channel_rows import AnalyzeChannelRowsMixin
+from analyze.domain.form_shared import FormShared
 from analyze.domain.input import AnalyzeInputMixin
 from analyze.domain.run_log import RunLogFile
 from analyze.domain.run_progress import RunProgress
@@ -125,6 +126,8 @@ class AnalyzeTab(AnalyzeBackgroundMapMixin, AnalyzeChannelRowsMixin, AnalyzeInpu
         self._fluor_rows: list[tuple[QLineEdit, QCheckBox, QCheckBox, QPushButton]] = []
         # The form's converted cards as typed state, and the binder keeping its spec-rendered controls on it.
         self._form_state = AnalyzeFormState()
+        # What the form's mixins tell one another that no control shows.
+        self._form_shared = FormShared()
         self._form_binder = make_form_binder(self)
         self._build_ui()
         # Both strips are built hidden and were only ever refreshed by a run

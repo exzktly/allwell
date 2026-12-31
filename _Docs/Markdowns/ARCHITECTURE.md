@@ -4899,7 +4899,7 @@ The editor offers the plate's real wells through
 `count_expected_wells` counts: the `<WELL>.zip` archives in the folder
 `plan_input_layout` resolves the selection to, and nothing for a folder Analyze
 would refuse to run. It reads the **resolved** input directory
-(`_preflight_input`), because on the common `<dataset>/in` layout the path field
+(`_form_shared.preflight_input`), because on the common `<dataset>/in` layout the path field
 names the parent, whose own listing holds no wells at all.
 
 `_background_well_validation_error` moved into that module with the map it now
@@ -12433,7 +12433,7 @@ that does not exist yet, and so skips every check that reads the input: the
 packed-file redirect and the parts of the background-well and control-well
 checks that parse the input's filenames (`check_input=False`), which the
 pipeline itself refuses at run start. An input that exists is still treated as
-not yet known while the field holds a queued job's output (`_pending_input`, set
+not yet known while the field holds a queued job's output (`_form_shared.pending_input`, set
 by `set_pending_inputs`): a converter may be pointed at the folder its source
 file sits in, so before it runs that folder exists and holds the `.czi` — and
 asking it the packed-file question refused to queue the Analyze of the
@@ -30783,7 +30783,9 @@ person's choice is a store write, which re-derives the timepoints, the fold-chan
 `on_write`. The Quick replicates row on the Groups tab is specs too (`groups/controls.py`, `GroupsStore` over
 `ctx.runtime.groups`), and its Apply is read from that state.
 
-**Analyze.** The form's values are `analyze/form_state.AnalyzeFormState` (`analyze/form_controls.py`'s `FormStore` is
+**Analyze.** What one of the form's mixins writes for another that no control shows (the planned input folder, a queued
+job's pending input, the resume card's folder, the focus cut and its Z setting) is
+`analyze/domain/form_shared.FormShared`, one per host as `_form_shared`. The form's values are `analyze/form_state.AnalyzeFormState` (`analyze/form_controls.py`'s `FormStore` is
 the store; `tab._form_binder` the binder): the input folder, the filename schema and separator, the segmentation method
 and every method's parameters, the channel rows (`ChannelState`, each keyed by a stable `uid`), the image correction
 and QC fields, the Advanced and remote options, the nanowell section's dict, the auto-threshold and the shape

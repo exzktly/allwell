@@ -261,7 +261,7 @@ def test_the_run_row_is_specs_that_say_when_each_can_be_pressed(tab):
     tab._show_run_buttons(running=False)
     assert not tab._stop_btn.isEnabled() and tab._run_btn.isEnabled()
     # A queued job's output as the input greys Run with its reason, and the queue button follows the sink.
-    tab._pending_input = ("/not/yet", "written by a queued job")
+    tab._form_shared.pending_input = ("/not/yet", "written by a queued job")
     tab._sync_run_for_pending()
     assert not tab._run_btn.isEnabled() and PENDING_INPUT in tab._run_btn.toolTip()
     assert tab._queue_btn.isHidden()

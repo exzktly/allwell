@@ -180,7 +180,7 @@ class AnalyzeSuspendMixin:
     """Suspend / resume behaviour for ``AnalyzeTab``.
 
     Expects the host to provide ``_runner``, ``_collect_run_spec``,
-    ``_log_line``, ``_form_state``, ``_run_progress``,
+    ``_log_line``, ``_form_state``, ``_form_shared``, ``_run_progress``,
     ``start_run``, and ``_suspend_btn`` / ``_resume_banner`` widgets.
     """
 
@@ -461,7 +461,7 @@ class AnalyzeSuspendMixin:
         Guarded because the two are separable: a caller that mixes in the
         suspend behaviour without the pre-run report has no report to tell.
         """
-        self._resume_shown_dir = str(output_dir or "")
+        self._form_shared.resume_shown_dir = str(output_dir or "")
         told = getattr(self, "resume_card_changed", None)
         if told is not None:
             told()

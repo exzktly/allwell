@@ -97,7 +97,8 @@ class AnalyzePreflightMixin:
     """Pre-run reporting for ``AnalyzeTab``.
 
     Expects the host to provide ``_form_state`` (and its ``_input_edit`` display), ``_apply_pipeline_info``,
-    ``_collect_run_options``, ``_log_line`` and ``_running``.
+    ``_collect_run_options``, ``_log_line`` and ``_running``. Shared state: ``_form_shared``
+    (:class:`analyze.domain.form_shared.FormShared`).
     """
 
     # ── construction ─────────────────────────────────────────────────────
@@ -245,7 +246,7 @@ class AnalyzePreflightMixin:
         if banner is None:
             return
         output_dir = plan.output_dir if plan is not None else None
-        self._preflight_input = str((plan.input_dir if plan is not None else "") or "")
+        self._form_shared.preflight_input = str((plan.input_dir if plan is not None else "") or "")
         target = str(output_dir) if output_dir is not None else ""
         if target != self._preflight_dir:
             # A different folder: nothing either banner is showing applies to
@@ -400,7 +401,7 @@ class AnalyzePreflightMixin:
         the form the card falls back to the newest unfinished run on any plate,
         and that offer says nothing about the folder this report describes.
         """
-        shown = getattr(self, "_resume_shown_dir", "")
+        shown = self._form_shared.resume_shown_dir
         return bool(shown and target and _same(shown, target))
 
     def resume_card_changed(self) -> None:
@@ -510,7 +511,7 @@ class AnalyzePreflightMixin:
         except Exception:
             swallowed("collecting run options for the coverage scan")
             return
-        in_dir = getattr(self, "_preflight_input", "")
+        in_dir = self._form_shared.preflight_input
         if not in_dir:
             return
         signals = self._preflight_signals

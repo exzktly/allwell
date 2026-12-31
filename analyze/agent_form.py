@@ -26,6 +26,7 @@ from analyze import advanced_controls, bg_map_controls, form_controls, qc_contro
 from analyze.auto_threshold_section import AnalyzeAutoThresholdSectionMixin
 from analyze.bg_map import AnalyzeBackgroundMapMixin
 from analyze.channel_rows import AnalyzeChannelRowsMixin
+from analyze.domain.form_shared import FormShared
 from analyze.domain.run_options import run_options
 from analyze.form_controls import AnalyzeFormStore
 from analyze.form_state import AnalyzeFormState
@@ -203,6 +204,7 @@ class WindowlessForm:
 
     def __init__(self, state: AnalyzeFormState, *, waiting: bool = False, probe: Any = None) -> None:
         self._form_state = state
+        self._form_shared = FormShared()
         self._background_map: dict = {}
         self._form_binder = SimpleNamespace(store=_Store(self))
         self._z_probe = probe or SimpleNamespace(planes=state.z_stacks or 1, has_stacks=(state.z_stacks or 1) > 1)

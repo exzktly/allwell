@@ -31490,6 +31490,10 @@ relative error combines in quadrature:
    (σ_Y / Y)² = (σ_X / X)² + (σ_C / C)² + (σ_B / B)²
 ```
 
+A relative error says nothing about a value of 0, which is what subtracting
+one axis leaves of a sample level with its control. Dividing such a value by
+the other axis keeps its own error, `σ_Y = σ_X / |D|`, on bars and lines alike.
+
 `scale_bar_value` and `normalize_pts` accept the denominator spreads
 via `control_spread` / `t0_spread` / `control_stats`. Callers that
 don't have a meaningful denominator uncertainty can omit them; that

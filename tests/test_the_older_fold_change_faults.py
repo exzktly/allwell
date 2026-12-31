@@ -316,6 +316,38 @@ def test_line_graphs_fraction_and_events_snap_a_residue_too():
     assert (out[3], out[4]) == (0.0, 0.0)
 
 
+#: Each well's value by timepoint; its cells all hold it. The set of the other three is level with A01 at 24 h, and with
+#: its own start at 48 h.
+_LEVEL = {"A01": {0: 40, 24: 60, 48: 64}, "A02": {0: 70, 24: 60, 48: 70}, "B01": {0: 75, 24: 65, 48: 75},
+          "B02": {0: 65, 24: 55, 48: 65}}
+
+
+@pytest.mark.parametrize("order, tp, want", [
+    ("ctrl_first", 24.0, 5 / math.sqrt(3) / (70 - 40)),
+    ("t0_first", 48.0, math.hypot(5 / math.sqrt(3), 5 / math.sqrt(3)) / (64 - 40))])
+def test_a_difference_of_zero_keeps_its_error_when_it_is_divided(shell, order, tp, want):
+    """Wrong implementation: the error taken as a share of the value, which for a value of 0 is an error of 0."""
+    ctx, _plate_dir, group = shell(
+        lambda well, t, fov, cell: _LEVEL[well][t], groups=(("set", ["A02", "B01", "B02"]),), wells=tuple(WELLS),
+        fc_vs_t0_on=True, fc_baseline_tp="0", fc_op_ctrl="subtract" if order == "ctrl_first" else "ratio",
+        fc_op_t0="ratio" if order == "ctrl_first" else "subtract", fc_order=order)
+    for items in (_tab(ctx), _batch(ctx, group), _line(ctx)):
+        assert (items["set", tp].mean, items["set", tp].spread) == pytest.approx((0.0, want))
+
+
+@pytest.mark.parametrize("value", [0.3, 0.1 + 0.2], ids=["exact", "rounding-residue"])
+@pytest.mark.parametrize("divisor", [2.0, -2.0])
+def test_the_error_and_the_sign_of_a_zero_that_is_divided(value, divisor):
+    mean, spread = fc.scale_bar_value(value, 0.5, control_mean=0.3, control_spread=0.0, t0_mean=divisor,
+                                      t0_spread=0.0, op_ctrl="subtract", op_t0="ratio")
+    assert (mean, spread) == pytest.approx((0.0, 0.5 / 2.0)) and math.copysign(1, mean) == 1
+    point = (24.0, 0.0, 0.5, 0.0, 0.0, 6, 0.4, 0.0, 0.0)
+    out = fc.normalize_pts([point], control_stats={24.0: (divisor, 0.7)}, control_frac_stats={24.0: (divisor, 0.7)},
+                           control_n_stats={24.0: (divisor, 0.0)}, normalize_frac_n=True, op_ctrl="ratio")[0]
+    assert (out[1], out[2], out[3], out[6]) == pytest.approx((0.0, 0.25, 0.0, 0.2))
+    assert [math.copysign(1, out[i]) for i in (1, 3, 4)] == [1, 1, 1]
+
+
 # ── 4. A title names the timepoint that was used ──────────────────────────────────────────────
 
 

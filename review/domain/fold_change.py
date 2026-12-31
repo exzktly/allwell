@@ -128,7 +128,7 @@ def _rel_err_sq(value: float, spread: float) -> float:
 
 def _propagate_spread(
     new_mean: float, mean: float, spread: float,
-    denom_rel_err_sq: float,
+    denom_rel_err_sq: float, factor: float,
 ) -> float:
     """Combined spread for Y = X / D under independent-error quadrature.
 
@@ -138,11 +138,16 @@ def _propagate_spread(
     value, or NaN when the input spread was itself undefined — the same
     convention ``scale_bar_value`` documents on the bar path. An undefined
     spread scaled to 0.0 draws an error bar that looks measured.
+
+    Relative errors say nothing about a *mean* of 0 (a sample level with its
+    control, once subtracted): there the spread is ``spread / factor``.
     """
     if not math.isfinite(new_mean):
         return 0.0
     if _as_finite(spread) is None:
         return float("nan")
+    if mean == 0:
+        return abs(spread / factor)
     rel_sq = _rel_err_sq(mean, spread) + denom_rel_err_sq
     if rel_sq <= 0:
         return 0.0
@@ -212,7 +217,7 @@ def _scale_pt(
     else:
         m_val = _as_finite(pt[1])
         if m_val is not None:
-            scaled_mean = m_val / factor
+            scaled_mean = m_val / factor + 0.0      # no -0.0 for a zero over a negative
         else:
             scaled_mean = float("nan")
         # An undefined spread stays undefined. Folding it to 0.0 here made a
@@ -224,7 +229,7 @@ def _scale_pt(
         scaled_spread = _propagate_spread(
             scaled_mean,
             m_val if m_val is not None else float("nan"),
-            s_val, factor_rel_err_sq,
+            s_val, factor_rel_err_sq, factor,
         )
     new = list(pt)
     new[1] = scaled_mean
@@ -276,7 +281,7 @@ def _scale_field(
             new[spread_idx] = 0.0
         return tuple(new)
     v = _as_finite(pt[val_idx] if val_idx < len(pt) else None)
-    scaled_val = v / factor if v is not None else float("nan")
+    scaled_val = v / factor + 0.0 if v is not None else float("nan")
     new[val_idx] = scaled_val
     if spread_idx is not None:
         # An undefined spread stays undefined, exactly as ``_scale_pt`` does
@@ -287,7 +292,7 @@ def _scale_field(
             scaled_val,
             v if v is not None else float("nan"),
             s_raw if s_raw is not None else float("nan"),
-            factor_rel_err_sq,
+            factor_rel_err_sq, factor,
         )
     return tuple(new)
 
@@ -1860,14 +1865,17 @@ def build_cell_scaling(
     both = fc_vs_ctrl and fc_vs_t0
     t0_by_well: dict[str, float | None] = {}
     t0_tp_by_well: dict[str, float] = {}
+    series_of_control: dict = {}
     if fc_vs_t0:
         for w in wells:
             control_series = None
             ref = _control_ref(w)
             if both and order != "t0_first" and ref is not None:
-                control_series = {t: (m,) for t, m in member_mean_series(
-                    ctx, ref, threshold=threshold, val_col=val_col, use_sem=use_sem,
-                    per_fov_spread=per_fov_spread, fluor_gates=fluor_gates).items()}
+                if ref not in series_of_control:
+                    series_of_control[ref] = {t: (m,) for t, m in member_mean_series(
+                        ctx, ref, threshold=threshold, val_col=val_col, use_sem=use_sem,
+                        per_fov_spread=per_fov_spread, fluor_gates=fluor_gates).items()}
+                control_series = series_of_control[ref]
             t0_by_well[w] = member_baseline_value(
                 ctx, w, baseline_tp=baseline_tp,
                 threshold=threshold, val_col=val_col, use_sem=use_sem,
@@ -2242,12 +2250,11 @@ def _apply_axis(value: float, spread: float, d_mean: float | None,
     # default: ratio
     if d_mean == 0:
         return float("nan"), 0.0
-    new_val = value / float(d_mean)
-    rel_x_sq = _rel_err_sq(value, s)
-    rel_d_sq = _rel_err_sq(d_mean, ds)
+    new_val = value / float(d_mean) + 0.0       # a zero over a negative is written 0, not -0
     if not math.isfinite(new_val):
         return float("nan"), 0.0
-    new_spread = abs(new_val) * math.sqrt(rel_x_sq + rel_d_sq) if (rel_x_sq + rel_d_sq) > 0 else 0.0
+    # In absolute terms, so that a value of 0 keeps its own spread.
+    new_spread = math.hypot(s / float(d_mean), new_val * ds / float(d_mean))
     return float(new_val), float(new_spread)
 
 

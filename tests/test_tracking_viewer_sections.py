@@ -332,7 +332,15 @@ def test_page_down_steps_by_the_row_of_the_width_on_show_while_frames_is_folded(
     QTest.keyClick(viewer, Qt.Key_PageDown)
     landed = viewer.position()
     _press(viewer, "frames")
-    qtbot.wait(100)
-    shown = sum(t.y() == viewer._thumbs[0].y() for t in viewer._thumbs)         # the first row, as laid out
+
+    def first_row() -> int:
+        return sum(t.y() == viewer._thumbs[0].y() for t in viewer._thumbs)
+
+    # The strip is laid out over a few turns of the event loop, first without its scroll bar, so it is waited for.
+    bar = viewer._scroll.verticalScrollBar()
+    qtbot.waitUntil(lambda: bar.isVisible() == (rows == 1) and first_row() < len(viewer._thumbs)
+                    and first_row() == viewer._scroll.viewport().width() // (viewer._thumbs[0].width() + viewer_view._STRIP_GAP),
+                    timeout=3000)
+    shown = first_row()
     assert landed == shown < wide, (landed, shown, wide)
     assert viewer._per_row() == shown

@@ -190,7 +190,7 @@ merged: it is absent from the integration branch.
 | A10 | Docstrings pushed below a statement are no longer docstrings |  | open |  |
 | B1a | `getattr` with a default on declared fields: `pipeline`, `process_microscopy.py`, `services`, `analyze` | A1, A5 | open |  |
 | B1b | `getattr` with a default on declared fields: `review` outside `features` | A2 | open |  |
-| B1c | `getattr` with a default on declared fields: `review/features` |  | in progress |  |
+| B1c | `getattr` with a default on declared fields: `review/features` |  | review | `getattr_with_default`: 3041 to 2452 app-wide, 1396 to 807 in `review/features` (589 converted). Not the whole row: the 807 left are reads whose receiver the script could not type or that may be `None`, computed names, undeclared fields and optional feature slices; they carry no per-site comment. Test files that import the changed modules run through `scripts/test.sh`, three a call, stand-ins fixed where they lacked a declared field. `test_home_plate_colors.py::test_the_legend_swatch_shows_what_the_plate_paints` aborts when no earlier test made a `QApplication`, on the base commit too. |
 | B2 | `hasattr` checks that are always true | B1a, B1b, B1c | open |  |
 | B3 | Handlers tagged `# was: pass` were never decided | A2 | open |  |
 | B4 | `try`/`except` around code that cannot raise | B3 | open |  |

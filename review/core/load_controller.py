@@ -485,13 +485,16 @@ class _Gap(NamedTuple):
 
     what: str
     wells: tuple[str, ...] = ()
+    #: The same in a few words, for a toast; empty when *what* is short already.
+    brief: str = ""
 
-    def text(self, shown: int | None) -> str:
+    def text(self, shown: int | None, *, brief: bool = False) -> str:
         """In words, naming at most *shown* wells (``None``: every one)."""
+        what = brief and self.brief or self.what
         if not self.wells:
-            return self.what
+            return what
         more = "…" if shown is not None and len(self.wells) > shown else ""
-        return f"{self.what} for {', '.join(self.wells[:shown])}{more}"
+        return f"{what} for {', '.join(self.wells[:shown])}{more}"
 
 
 def _load_gap_text(gaps: list[_Gap], *, shown: int | None = 6) -> str:
@@ -501,12 +504,34 @@ def _load_gap_text(gaps: list[_Gap], *, shown: int | None = 6) -> str:
     return f"Loaded with {len(gaps)} item(s) missing: {'; '.join(gap.text(shown) for gap in gaps)}"
 
 
+#: The longest report the status line is given whole; a longer one is cut there as it is in the toast.
+_STATUS_CHARS = 160
+
+
+def _brief_gap_text(gaps: list[_Gap], *, shown: int = 6) -> str:
+    """:func:`_load_gap_text` for a toast, which is gone in seconds: each item in a few words and at most *shown* of them.
+    Says where the rest is when it left something out."""
+    if not gaps:
+        return ""
+    more = "…" if len(gaps) > shown else ""
+    text = (f"Loaded with {len(gaps)} item(s) missing: "
+            f"{'; '.join(gap.text(shown, brief=True) for gap in gaps[:shown])}{more}")
+    return text if text == _load_gap_text(gaps, shown=None) else f"{text} — see the log."
+
+
+def _status_gap_text(gaps: list[_Gap]) -> str:
+    """The report as the status line shows it: in full when it is short enough, else as the toast says it."""
+    text = _load_gap_text(gaps)
+    return text if len(text) <= _STATUS_CHARS else _brief_gap_text(gaps)
+
+
 #: What ``persistence.json`` holds, as the load's report names it.
 _IN_THE_DOC = ("field exclusions, triage decisions, QC thresholds, crop region, ratios, plot groups, Saved Plots, "
                "layouts, page settings and the saved view")
 #: The same of ``pipeline_info.json``.
 _IN_THE_RUN_RECORD = ("the run's record, gates, ON cutoffs, the fields of view in use, sample definitions and sample "
                       "variables")
+_NOT_SAVED = "changes to what it holds will not be saved"
 
 
 def _persistence_doc_gaps(ctx) -> list[_Gap]:
@@ -524,10 +549,11 @@ def _persistence_doc_gaps(ctx) -> list[_Gap]:
     ds = ctx.state.dataset
     if ds.persistence_doc_foreign:
         return [_Gap(f"everything in persistence.json ({_IN_THE_DOC}), which was written by a different version of "
-                     "All-Well and is left untouched, so changes to these made now will not be saved")]
+                     "All-Well and is left untouched, so changes to these made now will not be saved",
+                     brief=f"persistence.json, from a different version ({_NOT_SAVED})")]
     if ds.persistence_doc_degraded:
         return [_Gap(f"everything in persistence.json ({_IN_THE_DOC}), which could not be read and will be kept beside "
-                     "a new one")]
+                     "a new one", brief="persistence.json")]
     return [_Gap(name) for name in _doc.unread_sections(ctx.state)]
 
 
@@ -537,7 +563,8 @@ def _run_record_gaps(ctx) -> list[_Gap]:
     if not pipeline_info_is_unreadable(ctx.state.dataset.data_dir):
         return []
     return [_Gap(f"everything in pipeline_info.json ({_IN_THE_RUN_RECORD}), which could not be read and is left "
-                 "untouched, so changes to these made now will not be saved")]
+                 "untouched, so changes to these made now will not be saved",
+                 brief=f"pipeline_info.json ({_NOT_SAVED})")]
 
 
 def _report_unfinished_dataset(ctx) -> None:
@@ -769,7 +796,8 @@ def _load_directory_held(ctx, d: Path, label=None) -> None:
             _say_loaded(ctx, app, n, display, gating_started)
             if gaps:
                 # After the load's last status line, which would otherwise replace it.
-                say_gaps(ctx, _load_gap_text(gaps), logged=_load_gap_text(gaps, shown=None))
+                say_gaps(ctx, _status_gap_text(gaps), logged=_load_gap_text(gaps, shown=None),
+                         toast=_brief_gap_text(gaps))
     except Exception:
         # The status line must not go on naming a phase that will never end.
         logging.getLogger("review").exception("Loading %s failed", d)
@@ -1131,7 +1159,7 @@ def _kick_off_gating_owing(ctx, gaps: list[_Gap]) -> bool:
     one can end while the load is still going, and is taken back when no pass was started.
     """
     cg = ctx.state.cell_gating
-    cg.load_notice = _load_gap_text(gaps) or None
+    cg.load_notice = _status_gap_text(gaps) or None
     before = getattr(getattr(getattr(ctx, "runtime", None), "cell_gating", None), "worker", None)
     started = _kick_off_gating_after_load(ctx)
     if getattr(getattr(getattr(ctx, "runtime", None), "cell_gating", None), "worker", None) is before:

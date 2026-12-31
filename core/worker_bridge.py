@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import logging
 import threading
+from functools import partial
 
 from PySide6.QtCore import QObject, Qt, Signal
 
@@ -198,6 +199,25 @@ class GuiLogRelay(QObject):
     def post(self, text: str) -> None:
         """Queue *text* for delivery on the thread that built this relay."""
         self._line.emit(text)
+
+
+#: The threads :func:`keep_until_finished` holds, by ``id``.
+_running_threads: dict[int, object] = {}
+
+
+def keep_until_finished(thread) -> None:
+    """Hold *thread*, a ``QThread`` about to be started, until it has finished, whoever else lets go of it.
+
+    Qt aborts the process when a running ``QThread`` is destroyed, and Python destroys one with its last reference. An
+    owner that cancels its thread and puts another in its place, or clears it at teardown, does exactly that when the
+    old one is still inside a long step, so the owner's attribute may not be the only reference.
+
+    Call it before ``start()``: a thread that ended before the connection was made would be held for ever. The slot names
+    the thread by its ``id``, because Qt holds the slot for as long as the thread exists.
+    """
+    _running_threads[id(thread)] = thread
+    # Queued, so the last reference is dropped on the GUI thread and never on the thread being destroyed.
+    thread.finished.connect(partial(_running_threads.pop, id(thread), None), Qt.ConnectionType.QueuedConnection)
 
 
 def stop_runtime_workers(runtime, slice_name: str, attrs, *, wait_ms: int = 250) -> None:

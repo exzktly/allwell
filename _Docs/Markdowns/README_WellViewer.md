@@ -3644,14 +3644,18 @@ the viewer always tracks the schema + channel tokens the dataset was built with
 
 A dataset opens even when a file of saved work beside it is damaged. The status line and a notice then say what
 did not come back, for example *Loaded with 2 item(s) missing: saved cells; field exclusions for A01, B02*, and
-the log lists every well when there are more than six. This covers `persistence.json` and each part of it,
+the log lists every well when there are more than six. A long report is cut to its first six items on screen, each in a
+few words, and ends in *see the log*. This covers `persistence.json` and each part of it,
 `cell_overrides.json`, `cell_sets.json`, and `pipeline_info.json` as a whole, which holds your gates, ON cutoffs,
 sample definitions and sample variables. A single bad entry inside a part that can otherwise be read is skipped without a
 notice. The plots are drawn without what is named, so cells you had excluded may be counted again.
 
 To repair a file, quit All-Well first, correct it in a text editor, and open the dataset again. An unreadable
 `persistence.json` is kept as `persistence.unreadable-1.json` (then `-2`, and so on) the next time Review saves:
-repair that copy and rename it to `persistence.json`, in place of the new one. An unreadable `pipeline_info.json`
+repair that copy and rename it to `persistence.json`, in place of the new one. If `persistence.json` becomes readable
+while the dataset is open, because you repaired it or because only the first reading failed, Review does not write over
+it: a notice says that changes made now are not being saved. Open the dataset again to use the file, then make those
+changes again. An unreadable `pipeline_info.json`
 is never written to, so changes to your gates or sample definitions are not saved until it is repaired.
 
 ### Opening a plate larger than memory

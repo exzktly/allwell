@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import copy
 import logging
+import threading
 import time
 import weakref
 from dataclasses import dataclass
@@ -52,6 +53,7 @@ from review.core.plot_orchestrator import redraw_app
 from ui.controls.spec import Option
 from core.safe import swallow, swallowed
 from core.weak_slot import weak_ctx_slot
+from core.worker_bridge import keep_until_finished
 from review.core.selection_controller import invalidate_stats_cache, invalidate_threshold_results
 from review.data.curation import apply_curation_to_cache
 from review.data.data_loading import held_wells_note, resolve_value_series
@@ -179,6 +181,11 @@ class GatingWorker(QThread):
         #: Why the pass failed, or ``""``. Kept beside the ``failed`` signal for a caller that asks once the pass is
         #: over and may have connected too late to hear it (``allwell_agent.py``).
         self.error = ""
+        #: Set when :meth:`run` is over, however it ended.
+        self.over = threading.Event()
+        #: The :attr:`over` of the pass this one replaces. A cancelled pass inside a well still writes that well's verdict,
+        #: by the gates that were replaced, so this one writes nothing until that has happened.
+        self.after: threading.Event | None = None
 
     def cancel(self) -> None:
         self._cancelled = True
@@ -193,12 +200,16 @@ class GatingWorker(QThread):
         # vanished into sys.excepthook (audit E7). Route it through ``failed``
         # so the caller can release the UI and report it.
         try:
+            if self.after is not None:
+                self.after.wait()       # also when cancelled meanwhile: the pass after this one waits only for this one
             self._run_inner()
         except Exception as exc:
             logger.exception("gating worker failed")
             self.error = str(exc) or type(exc).__name__
             self.ended = True
             self.failed.emit(str(exc))
+        finally:
+            self.over.set()
 
     def _run_inner(self) -> None:
         debug = _debug_flags.cell_gating_debug_enabled()
@@ -1189,6 +1200,8 @@ def cell_gating_start_gating_worker(ctx, *, before_start=None) -> GatingWorker:
         prev.wait(50)
 
     worker = GatingWorker(ctx)
+    if prev is not None and prev.isRunning():
+        worker.after = prev.over
     worker.nanowell_values = nanowell_values_for(ctx)
     # The worker is kept on the context, so its connections name the context weakly (``core.weak_slot``).
     worker.progress.connect(weak_ctx_slot(ctx, _while_in_charge(worker, _cell_gating_on_progress)))
@@ -1212,6 +1225,7 @@ def cell_gating_start_gating_worker(ctx, *, before_start=None) -> GatingWorker:
     # tells the Image Table's hover lookup not to copy a frame mid-rewrite.
     if getattr(getattr(ctx, "runtime", None), "jobs", None) is not None:
         _hold_jobs_for_outside_passes(ctx)
+    keep_until_finished(worker)        # a later pass, or the window closing, may replace it while it runs
     worker.start()
     return worker
 
@@ -1522,6 +1536,7 @@ def cell_gating_auto_threshold(ctx) -> None:
         worker.finished.connect(handle.finish)
         handle.on_cancel = worker.cancel
         ctx.runtime.cell_gating.auto_worker = worker
+        keep_until_finished(worker)
         worker.start()
 
     progress_jobs.submit(

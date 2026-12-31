@@ -800,14 +800,15 @@ def report_restore_gaps(ctx, failed: list[str]) -> None:
     say_gaps(ctx, msg, logged=msg)
 
 
-def say_gaps(ctx, msg: str, *, logged: str) -> None:
-    """Show *msg* on the status line and in a toast, and write *logged*, which may be longer, to the app log."""
+def say_gaps(ctx, msg: str, *, logged: str, toast: str = "") -> None:
+    """Show *msg* on the status line and in a toast (which says *toast* instead when given), and write *logged*, which may
+    be longer, to the app log."""
     _logger.warning("%s.", logged)
     with swallow("view_state: reporting restore gaps"):
         ctx.notify.set_status(msg)
         # About the dataset, not the tab on screen: a tab change must not clear it.
         ctx.notify.status_owner = None
-        ctx.notify.toast(msg, kind="warn", msec=12000)
+        ctx.notify.toast(toast or msg, kind="warn", msec=12000)
 
 
 def _has_home(ctx) -> bool:

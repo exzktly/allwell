@@ -67,6 +67,10 @@ class _Bar:
 
 @pytest.fixture
 def shell(qtbot, monkeypatch):
+    return build_shell(qtbot, monkeypatch)
+
+
+def build_shell(qtbot, monkeypatch):
     """``(ctx, window, said)``: *said* is every text the status line was given, in order."""
     ctx, window = minimal_shell(qtbot)
     said: list[str] = []
@@ -425,6 +429,10 @@ class _Worker:
         return False
 
 
+def _logged(caplog) -> list[str]:
+    return [r.getMessage() for r in caplog.records if "item(s) missing" in r.getMessage()]
+
+
 def _start_a_pass(ctx, monkeypatch, *, ends_during_the_load=False):
     real = ctx.features.call
 
@@ -597,6 +605,11 @@ _FOREIGN_DOC = (f"{_ALL_OF_THE_DOC}, which was written by a different version of
                 "changes to these made now will not be saved")
 
 #: What a wholly unusable ``persistence.json`` holds, and how the load names it. ``None``: a folder of that name.
+#: What the toast, and the status line where the whole report is too long for it, say instead.
+_BRIEF_DOC = "persistence.json — see the log."
+_NOT_SAVED = "changes to what it holds will not be saved"
+_BRIEF_FOREIGN = f"persistence.json, from a different version ({_NOT_SAVED}) — see the log."
+
 WHOLE_FILE = {
     "empty": (b"", _UNREAD_DOC),
     "truncated": (b'{"qc_params": {"min_a', _UNREAD_DOC),
@@ -637,7 +650,7 @@ def _spoil_the_doc(root, monkeypatch, shape: str) -> None:
 @pytest.mark.parametrize("saved_cells_too", [False, True])
 @pytest.mark.parametrize("gated", [False, True])
 @pytest.mark.parametrize("shape", sorted(WHOLE_FILE))
-def test_a_document_that_cannot_be_read_is_in_the_one_report(shell, tmp_path, monkeypatch, shape, gated,
+def test_a_document_that_cannot_be_read_is_in_the_one_report(shell, tmp_path, monkeypatch, caplog, shape, gated,
                                                              saved_cells_too):
     ctx, window, said = shell
     toasts = _toasts(window)
@@ -650,14 +663,16 @@ def test_a_document_that_cannot_be_read_is_in_the_one_report(shell, tmp_path, mo
         _write(root, {"cell_sets.json": "[1]"})
     _spoil_the_doc(root, monkeypatch, shape)
     named = WHOLE_FILE[shape][1]
-    report = (f"Loaded with 2 item(s) missing: {named}; saved cells" if saved_cells_too
-              else f"Loaded with 1 item(s) missing: {named}")
+    count, also = (2, "; saved cells") if saved_cells_too else (1, "")
+    brief = _BRIEF_FOREIGN if named == _FOREIGN_DOC else _BRIEF_DOC
+    report = f"Loaded with {count} item(s) missing: {brief.replace(' — see', also + ' — see')}"
 
     load_controller.load_directory(ctx, root)
 
     assert len(ctx.state.dataset.well_paths) == 4, "the wells did not open"
     assert said[-1] == report, said[-1]
     assert toasts == [(report, "warn", 12000)], toasts
+    assert _logged(caplog) == [f"Loaded with {count} item(s) missing: {named}{also}."], _logged(caplog)
     if gated:
         controller._cell_gating_on_progress(ctx, 1, 4)
         controller._cell_gating_on_finished(ctx)
@@ -683,7 +698,7 @@ def test_an_unread_document_is_reported_though_absorbing_an_old_file_replaces_it
 
     load_controller.load_directory(ctx, root)
 
-    assert said[-1] == f"Loaded with 1 item(s) missing: {_UNREAD_DOC}", said[-1]
+    assert said[-1] == f"Loaded with 1 item(s) missing: {_BRIEF_DOC}", said[-1]
 
 
 def test_a_legacy_sidecar_that_is_not_utf8_is_named_and_the_wells_open(shell, tmp_path):
@@ -711,6 +726,70 @@ def test_a_legacy_sidecar_left_unread_is_named_on_every_load(shell, tmp_path, na
     assert (root / _DOC).exists() and (root / name).read_text() == "{"
 
 
+_ONE_RATIO = [{"name": "R", "numerator_channel": "gfp", "denominator_channel": "mcherry"}]
+
+
+@pytest.mark.parametrize("name, right, wrong", [
+    ("ratios.json", _ONE_RATIO, {}), ("heatmap_layouts.json", {"layouts": []}, 5), ("line_order.json", {"wells": ["A02"]}, 5)])
+def test_a_legacy_sidecar_repaired_beside_a_document_is_absorbed(shell, tmp_path, name, right, wrong):
+    ctx, _window, said = shell
+    root = build_mini_dataset(tmp_path / "mini")
+    section = _doc.LEGACY_SIDECARS[name]
+    _write(root, {_DOC: {"plot_groups": []}, name: "{"})
+    load_controller.load_directory(ctx, root)
+    assert "missing: " in said[-1], said[-1]
+    _write(root, {name: right})
+
+    load_controller.load_directory(ctx, root)
+
+    assert said[-1] == f"Loaded 4 well(s) — {root}", said[-1]
+    saved = json.loads((root / _DOC).read_text())
+    assert (saved[section], saved["plot_groups"], (root / name).exists()) == (right, [], False)
+    if name == "ratios.json":
+        assert [r.name for r in ctx.state.channel.ratio_metrics] == ["R"]
+    other = build_mini_dataset(tmp_path / "other")
+    _write(other, {_DOC: {}, name: wrong})
+    load_controller.load_directory(ctx, other)
+    assert said[-1] == f"Loaded with 1 item(s) missing: {_SECTIONS[section][2]}", "repaired into the wrong thing"
+
+
+@pytest.mark.parametrize("doc", [b'{"plot_groups": [', b'{"schema_version": 999}'], ids=["unreadable", "foreign"])
+def test_a_legacy_sidecar_is_not_absorbed_into_a_document_that_was_not_read(shell, tmp_path, doc):
+    ctx, _window, _said = shell
+    root = build_mini_dataset(tmp_path / "mini")
+    _write(root, {_DOC: doc, "ratios.json": _ONE_RATIO})
+
+    load_controller.load_directory(ctx, root)
+
+    assert (root / _DOC).read_bytes() == doc and (root / "ratios.json").exists()
+
+
+def test_a_legacy_sidecar_with_a_byte_order_mark_is_absorbed(shell, tmp_path):
+    ctx, _window, said = shell
+    root = build_mini_dataset(tmp_path / "mini")
+    _write(root, {"ratios.json": b"\xef\xbb\xbf" + json.dumps(_ONE_RATIO).encode()})
+
+    load_controller.load_directory(ctx, root)
+
+    assert said[-1] == f"Loaded 4 well(s) — {root}", said[-1]
+    assert [r.name for r in ctx.state.channel.ratio_metrics] == ["R"]
+
+
+@pytest.mark.parametrize("name, called", [("ratios.json", "ratios"),
+                                          ("pipeline_info.json", f"pipeline_info.json ({_NOT_SAVED}) — see the log.")])
+def test_a_file_that_may_not_be_read_is_named_and_the_wells_open(shell, tmp_path, name, called):
+    """A folder in its place stands for a locked or denied file: opening it raises ``OSError`` for root too."""
+    ctx, _window, said = shell
+    root = build_mini_dataset(tmp_path / "mini")
+    (root / name).unlink(missing_ok=True)
+    (root / name).mkdir()
+
+    load_controller.load_directory(ctx, root)
+
+    assert len(ctx.state.dataset.well_paths) == 4
+    assert said[-1] == f"Loaded with 1 item(s) missing: {called}", said[-1]
+
+
 def test_an_old_sidecar_beside_a_document_that_has_its_section_is_not_missing(shell, tmp_path):
     ctx, _window, said = shell
     root = build_mini_dataset(tmp_path / "mini")
@@ -731,7 +810,7 @@ _UNREAD_RUN = ("everything in pipeline_info.json (the run's record, gates, ON cu
     lambda good: good[:-1] + b', "\xff": 1}', lambda good: good[:-9], lambda good: b"[" + good + b"]",
     lambda good: b"\xef\xbb\xbf" + good, lambda good: b"[" * 200_000,
 ], ids=["not utf8", "truncated", "a list", "byte-order mark", "nested too deeply"])
-def test_an_unreadable_run_record_is_named_and_nothing_is_saved_over_it(shell, tmp_path, spoil, in_parent):
+def test_an_unreadable_run_record_is_named_and_nothing_is_saved_over_it(shell, tmp_path, caplog, spoil, in_parent):
     ctx, window, said = shell
     root = build_mini_dataset(tmp_path / "mini" / "out")
     record = root / "pipeline_info.json"
@@ -746,7 +825,8 @@ def test_an_unreadable_run_record_is_named_and_nothing_is_saved_over_it(shell, t
     load_controller.load_directory(ctx, root)
 
     assert len(ctx.state.dataset.well_paths) == 4, "the wells did not open"
-    assert said[-1] == f"Loaded with 1 item(s) missing: {_UNREAD_RUN}", said[-1]
+    assert said[-1] == f"Loaded with 1 item(s) missing: pipeline_info.json ({_NOT_SAVED}) — see the log.", said[-1]
+    assert _logged(caplog) == [f"Loaded with 1 item(s) missing: {_UNREAD_RUN}."], _logged(caplog)
     ctx.state.cell_gating.fluor_gates.update(gfp=5.0)
     window._persistence.save("sample_variables")
     save_gating_to_pipeline_info(root, {"fluor_gates": {"gfp": 5.0}})
@@ -813,19 +893,44 @@ def test_two_malformed_sections_are_named_once_each_and_the_others_are_not(shell
     assert said[-1] == "Loaded with 2 item(s) missing: ratios; Saved Plots", said[-1]
 
 
-def test_a_document_repaired_while_it_is_open_is_read_when_it_is_opened_again(shell, tmp_path):
+_READS_AGAIN = ("persistence.json could not be read when this dataset was opened and now can, so changes made here are not being "
+                "saved and will be lost. Open the dataset again to use the file, then make them again.")
+
+
+def _refuse_to_read(_path):
+    raise PermissionError("in use by another program")
+
+
+@pytest.mark.parametrize("repaired", [True, False], ids=["repaired", "first read failed once"])
+def test_a_document_that_reads_again_is_not_saved_over_and_the_user_is_told(shell, tmp_path, monkeypatch, repaired):
     ctx, window, said = shell
+    toasts = _toasts(window)
     root = _curated(tmp_path / "x")
     good = (root / _DOC).read_bytes()
-    (root / _DOC).write_bytes(good[:-5])
-    load_controller.load_directory(ctx, root)
-    assert _UNREAD_DOC in said[-1]
-    (root / _DOC).write_bytes(good)
-    assert _doc.set_section(ctx, "ratios", []) is False and (root / _DOC).read_bytes() == good
+    if repaired:
+        (root / _DOC).write_bytes(good[:-5])
+        load_controller.load_directory(ctx, root)
+        (root / _DOC).write_bytes(good)
+    else:       # a share or a sync client in the way of the first read only
+        with monkeypatch.context() as once:
+            once.setattr(_doc, "_load_json", _refuse_to_read)
+            load_controller.load_directory(ctx, root)
+    assert said[-1] == f"Loaded with 1 item(s) missing: {_BRIEF_DOC}", said[-1]
+    said.clear(), toasts.clear()
+    ctx.notify.status_owner = "Bar Plots"
+
+    window._persistence.schedule_save("ratios")
+    window._persistence.flush_all()
+    window._persistence.save("line_order")
+
+    assert (said, toasts) == ([_READS_AGAIN], [(_READS_AGAIN, "error", 12000)]), "said once, on both surfaces"
+    assert ctx.notify.status_owner is None, "a tab change would clear it"
+    assert (root / _DOC).read_bytes() == good
 
     load_controller.load_directory(ctx, root)
 
     assert said[-1] == f"Loaded 4 well(s) — {root}", said[-1]
+    assert not ctx.state.dataset.persistence_doc_reads_again, "the next dataset would never be told"
     assert ctx.state.dataset.crop_region is not None and ctx.state.qc.params.min_area == 1e6
     assert not list(root.glob("persistence.unreadable-*")), "the repaired file was set aside"
 
@@ -872,6 +977,30 @@ def test_a_long_list_of_wells_is_cut_on_screen_and_whole_in_the_log(shell, tmp_p
     assert said[-1] == f"Loaded with 2 item(s) missing: {cut}…", said[-1]
     logged = [r.getMessage() for r in caplog.records if "item(s) missing" in r.getMessage()]
     assert logged == [f"Loaded with 2 item(s) missing: {cut}, A07, A08, B03."], logged
+
+
+def test_a_long_report_is_cut_to_six_items_on_screen(shell, tmp_path, caplog):
+    ctx, window, said = shell
+    toasts = _toasts(window)
+    root = build_mini_dataset(tmp_path / "mini")
+    names = [name for _wrong, _right, name in _SECTIONS.values()]
+    _write(root, {_DOC: {section: wrong for section, (wrong, _right, _name) in _SECTIONS.items()}, "cell_sets.json": "[1]"})
+
+    load_controller.load_directory(ctx, root)
+
+    cut = f"Loaded with 10 item(s) missing: {'; '.join(names[:6])}… — see the log."
+    assert (said[-1], [t[0] for t in toasts]) == (cut, [cut]), said[-1]
+    assert _logged(caplog) == [f"Loaded with 10 item(s) missing: {'; '.join([*names, 'saved cells'])}."]
+
+
+@pytest.mark.parametrize("over", [False, True])
+def test_the_status_line_has_the_whole_report_when_it_fits(over):
+    gaps = [load_controller._Gap("x" * (129 + over), brief="short")]
+
+    line = load_controller._status_gap_text(gaps)
+
+    assert line == ("Loaded with 1 item(s) missing: short — see the log." if over
+                    else f"Loaded with 1 item(s) missing: {'x' * 129}") and len(line) <= 160
 
 
 def test_the_line_left_for_the_gating_pass_is_cut_too(shell, tmp_path, monkeypatch):
@@ -960,9 +1089,10 @@ def test_overrides_that_are_not_utf8_are_answered_rather_than_raised(shell, tmp_
     assert cell_overrides.load_overrides(tmp_path) == {}
 
 
-def test_old_thresholds_that_are_not_utf8_are_answered_rather_than_raised(shell, tmp_path):
+@pytest.mark.parametrize("content", [_NOT_UTF8, "[" * 200_000], ids=["not utf8", "nested too deeply"])
+def test_old_thresholds_that_cannot_be_read_are_answered_rather_than_raised(shell, tmp_path, content):
     ctx, _window, _said = shell
-    _write(tmp_path, {"qc_params.json": _NOT_UTF8})
+    _write(tmp_path, {"qc_params.json": content})
     ctx.state.dataset.data_dir = tmp_path
 
     assert qc_params.load_from_data_dir(ctx) is False

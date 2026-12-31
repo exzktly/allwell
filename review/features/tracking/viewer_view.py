@@ -55,6 +55,7 @@ from PySide6.QtWidgets import (
 
 from core.worker_bridge import run_off_thread
 from review.core.brightness_row import BrightnessRow
+from review.core.brightness_row_phone import SidewaysPair
 from review.core.image_channel_combo import IMAGE_CHANNEL_TIP, fill_image_channels, image_channel
 from review.core.z_bar_view import ZBar, build_bar, sync_measured_entry, sync_phone_show
 from review.data.cell_crop import normalise, outline
@@ -266,6 +267,7 @@ class _FrameLabel(QLabel):
         self._bar: tuple[int, float, int] | None = None     # (micrometres, length in window pixels, window side)
         self._dashed = False
         self._message = ""
+        self._least = FRAME_MIN_PX               # less while it stands beside the brightness row (:meth:`hold`)
         self._figure = False                     # the image is the side-views figure, drawn over the whole label
         self._xy_box: QRectF | None = None       # where the frame lies in that figure (the caption and scale bar go over it)
         self.setAlignment(Qt.AlignCenter)
@@ -284,8 +286,16 @@ class _FrameLabel(QLabel):
     def heightForWidth(self, w: int) -> int:  # noqa: N802 — Qt naming
         if self._figure and self._image is not None:
             ratio = self._image.height() / max(1, self._image.width())
-            return max(FRAME_MIN_PX, int(round(w * ratio)))
-        return max(FRAME_MIN_PX, w)
+            return max(self._least, int(round(w * ratio)))
+        return max(self._least, w)
+
+    def hold(self, side: int | None) -> int:
+        """Take *side* px of width (``None``: at least :data:`FRAME_MIN_PX`, as ever); the height it takes at it."""
+        least = FRAME_MIN_PX if side is None else side
+        if least != self._least:
+            self._least = least
+            self.setMinimumSize(least, least)
+        return 0 if side is None else self.heightForWidth(side)
 
     def set_image(self, image: QImage, caption: str, bar, tooltip: str = "") -> None:
         self._image, self._caption, self._bar, self._dashed = image, caption, bar, False
@@ -341,7 +351,7 @@ class _FrameLabel(QLabel):
     def display_px(self) -> float:
         """How many device pixels across the picture is shown: the label's shorter side (at least its minimum) times
         the screen's pixel ratio. The picture is drawn at about this size (:func:`film_compute.draw_scale`)."""
-        return max(FRAME_MIN_PX, min(self.width(), self.height())) * self.devicePixelRatioF()
+        return max(self._least, min(self.width(), self.height())) * self.devicePixelRatioF()
 
     def picture_box(self) -> QRectF:
         """The square the picture is drawn into, centred on whole pixels so a picture drawn at :meth:`display_px` lands
@@ -480,7 +490,10 @@ class TrackViewer(QWidget):
         self._timer.setInterval(PLAY_MS)
         self._timer.timeout.connect(self._tick)
         self._build()
+        self._pair_up: SidewaysPair | None = None
         self._arrange(self._phone)
+        self._pair_up = SidewaysPair(self, self._frame, self._brightness, least=FRAME_MIN_PX // 2,
+                                     changed=self._on_paired)
         _viewer_phone.follow(self, self._on_phone)
         self._refresh_channels()
         self._show_empty()
@@ -671,6 +684,8 @@ class TrackViewer(QWidget):
 
     def _arrange(self, phone: bool) -> None:
         """Lay the parts out in the order a desk or a phone reads them, and the filmstrip as a wrapping sheet or one row."""
+        if self._pair_up is not None:
+            self._pair_up.release()
         for w in (*self._sections.values(), self._pad):
             self._lay.removeWidget(w)
         for name in _viewer_phone.order(phone):
@@ -704,6 +719,13 @@ class TrackViewer(QWidget):
             self._paint_loaded(everything=True)
         else:
             self._fit_strip()
+        if self._pair_up is not None:
+            self._pair_up.later()
+
+    def _on_paired(self) -> None:
+        """The frame and the brightness joined or parted: Tab follows what is seen."""
+        if self._frames:
+            self._chain_tab_order()
 
     def _on_phone(self, on: bool) -> None:
         if on != self._phone:
@@ -1042,7 +1064,10 @@ class TrackViewer(QWidget):
                  "goto": [goto.header(), *_stops_in(self._edit_row),
                           *(b for b in (self._open_btn, self._open_3d_btn, self._pop_btn, self._actions.more) if b)]}
         chain = []
-        for name in _viewer_phone.order(self._phone):
+        order = _viewer_phone.order(self._phone)
+        if self._pair_up is not None and self._pair_up.paired():       # the brightness stands beside the frame
+            order = sorted(order, key=lambda n: order.index("frame") + 0.5 if n == "brightness" else order.index(n))
+        for name in order:
             chain += named[name] if name in named else _stops_in(self._sections[name])
         for a, b in zip(chain, chain[1:]):
             QWidget.setTabOrder(a, b)

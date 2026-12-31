@@ -77,6 +77,19 @@ class BrightnessRow(QWidget):
         flow.addWidget(self.auto_button)
         column.addWidget(host)
 
+    def narrowest(self) -> int:
+        """The least width that lays the controls out in two lines at most: *min* on one, *max* and *Auto* on the other."""
+        low, high = self.low.parentWidget().sizeHint().width(), self.high.parentWidget().sizeHint().width()
+        with_auto = high + theme.Spacing.sm + self.auto_button.sizeHint().width()
+        return max(low, with_auto) + 1        # the flow wraps what reaches its last pixel
+
+    def set_controls_first(self, on: bool) -> None:
+        """The sentence under the controls (*on*), for a column beside the picture where they must be in sight, or over
+        them."""
+        column = self.layout()
+        column.removeWidget(self.note)
+        column.insertWidget(column.count() if on else 0, self.note)
+
     def _box(self, host: QWidget, flow: FlowLayout, caption: str, spec) -> QLineEdit:
         """A caption and its box, kept on one line by the flow."""
         pair = QWidget(host)

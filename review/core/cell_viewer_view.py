@@ -50,6 +50,7 @@ from PySide6.QtWidgets import (
 
 from review.data.mask_source import mask_signature
 from review.core.brightness_row import BrightnessRow
+from review.core.brightness_row_phone import SidewaysPair
 from review.core.image_channel_combo import IMAGE_CHANNEL_TIP, fill_image_channels, image_channel
 from review.data.cell_crop import display_window, grey_with_outline, popup_channels, window_sentence
 from ui import theme
@@ -129,6 +130,7 @@ class _Picture(QLabel):
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
         self._full = QPixmap()
+        self._most = _IMG_MAX_PX
         self.setAlignment(Qt.AlignCenter)
         self.setWordWrap(True)
         self.setMinimumSize(_IMG_MIN_PX, _IMG_MIN_PX)
@@ -138,7 +140,13 @@ class _Picture(QLabel):
         full = self._full
         shaped = width if full.isNull() else round(width * full.height() / full.width())     # the minimum size floors it
         # A sentence may wrap to more lines than that holds; a picture asks for none.
-        return max(min(shaped, _IMG_MAX_PX), super().heightForWidth(width))
+        return max(min(shaped, self._most), super().heightForWidth(width))
+
+    def hold(self, side: int | None) -> int:
+        """No taller than *side* (``None``: as ever); the height it takes at that width."""
+        self._most = _IMG_MAX_PX if side is None else side
+        self.updateGeometry()
+        return 0 if side is None else self.heightForWidth(side)
 
     def show_picture(self, picture: QPixmap) -> None:
         self._full = picture
@@ -254,6 +262,7 @@ class CellViewer(QWidget):
         self._brightness.auto.connect(self._auto_lut)
         self._preview_window = None
         layout.addWidget(self._brightness)
+        SidewaysPair(self, self._img_label, self._brightness, least=_IMG_MIN_PX)
 
         jump = OverflowRow(self)
         self._show_in_seg_btn = None

@@ -439,6 +439,17 @@ def _picture_fits(viewer):
     assert off <= 1, (pm, (cols, rows))
 
 
+@pytest.mark.parametrize("text", ("abc", "0"))
+def test_text_that_is_no_range_puts_the_window_in_force_back(page, text):
+    ctx, viewer, _set_width = page
+    row = viewer._brightness
+    shown = (row.low.text(), row.high.text())
+    row.high.setText(text)                             # not a number; a maximum under the minimum
+    row.high.editingFinished.emit()
+    assert (row.low.text(), row.high.text()) == shown
+    assert ctx.state.image_view.get_lut(viewer._channel_dropdown.currentData()) is None
+
+
 def test_every_part_of_the_viewer_is_inside_it_at_each_inspector_width_and_back(page):
     import itertools
 
@@ -506,6 +517,24 @@ def test_long_names_and_another_cell_do_not_widen_the_viewer(page, qtbot, qapp):
 
 def _actions(viewer):
     return [viewer._show_in_seg_btn, viewer._show_track_btn]
+
+
+def _brightness_stands_where_it_should(slot, viewer, sideways: bool) -> None:
+    """Held sideways the picture and the whole brightness row are side by side and fit the sheet's height together;
+    upright, and unfolded, the row is under the picture."""
+    from PySide6.QtCore import QPoint, QRect
+
+    content = slot.widget()
+    picture, row = (QRect(w.mapTo(content, QPoint(0, 0)), w.size()) for w in (viewer._img_label, viewer._brightness))
+    if not sideways:
+        assert viewer._brightness.parentWidget() is viewer and row.top() > picture.bottom()
+        return
+    assert row.left() > picture.right() and row.top() == picture.top()
+    assert picture.united(row).height() <= slot.viewport().height(), (picture, row, slot.viewport().size())
+    assert picture.width() >= 120
+    brightness = viewer._brightness
+    for part in (brightness.note, brightness.auto_button):
+        assert brightness.rect().contains(QRect(part.mapTo(brightness, QPoint(0, 0)), part.size()))
 
 
 def _tab_follows_sight(viewer) -> list[str]:
@@ -699,6 +728,7 @@ def test_on_a_phone_the_viewer_fits_the_controls_sheet_and_the_desk_again(held, 
                 assert sheet.holder.isAncestorOf(viewer) and viewer.width() <= sheet_size[0]
                 assert not _outside(viewer), _outside(viewer)
                 _picture_fits(viewer)
+                _brightness_stands_where_it_should(svc.inspector(ctx).tabSlot("detail"), viewer, held == "sideways")
                 viewer._jump_row.set_offered(viewer._show_track_btn, True)
                 _settle(qapp)
                 assert not _outside_shown(viewer), _outside_shown(viewer)
@@ -728,6 +758,8 @@ def test_on_a_phone_the_viewer_fits_the_controls_sheet_and_the_desk_again(held, 
     finally:
         phone_layout.set_on(False)
     _settle(qapp)
+    assert viewer._brightness.parentWidget() is viewer              # the desk has the brightness under the picture again
+    assert viewer._img_label.hold(None) == 0 and viewer._img_label._most == 300
     assert window.isAncestorOf(viewer) and not sheet.holder.isAncestorOf(viewer)
     assert viewer._brightness.low.maximumWidth() == theme.desk_ceiling(theme.Metrics.num_field_w)
     assert not _outside(viewer), _outside(viewer)

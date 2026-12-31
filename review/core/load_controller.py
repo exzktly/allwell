@@ -690,16 +690,7 @@ def _load_directory_held(ctx, d: Path, label=None) -> None:
     # ``schedule_save`` timer that survives the swap fires against the *new*
     # dataset's directory and writes the previous dataset's ratios, layouts or
     # curation into it.
-    if app._app_state.dataset.data_dir is not None:
-        try:
-            app._persistence.save("view_state")
-        except Exception:
-            logging.getLogger("review").exception("view_state save on switch failed")
-        try:
-            app._persistence.flush_all()
-        except Exception:
-            logging.getLogger("review").exception(
-                "pending autosave flush on dataset switch failed")
+    left = _save_the_outgoing_dataset(ctx, app, d)
     # DatasetState resets the per-dataset caches (data dir, well paths, row
     # cache, persistence doc) for the switch to the new data directory.
     app._app_state.dataset.begin_load(d)
@@ -792,18 +783,58 @@ def _load_directory_held(ctx, d: Path, label=None) -> None:
         # Everything the load has to say in a toast goes in one: two would cover each other.
         with ctx.notify.one_toast():
             with LoadProgress(ctx, n) as progress:
-                display, gating_started, gaps = _restore_loaded_dataset(ctx, app, d, label, progress)
+                display, gating_started, gaps = _restore_loaded_dataset(ctx, app, d, label, progress, left)
             _say_loaded(ctx, app, n, display, gating_started)
             if gaps:
                 # After the load's last status line, which would otherwise replace it.
                 say_gaps(ctx, _status_gap_text(gaps), logged=_load_gap_text(gaps, shown=None),
                          toast=_brief_gap_text(gaps))
+            _say_left(ctx, left, _after(_status_gap_text(gaps), left))
     except Exception:
         # The status line must not go on naming a phase that will never end.
         logging.getLogger("review").exception("Loading %s failed", d)
         app._hide_progress()
-        app._set_status(f"Could not finish loading {label or d} — see the log.")
+        failed = f"Could not finish loading {label or d} — see the log."
+        app._set_status(failed)
+        _say_left(ctx, left, _after(failed, left))
         raise
+
+
+def _save_the_outgoing_dataset(ctx, app, incoming: Path) -> str:
+    """Save the open dataset before *incoming* takes its place. Returns what the load then has to say about it."""
+    dataset = app._app_state.dataset
+    if dataset.data_dir is None:
+        return ""
+    dataset.persistence_doc_leaving = True
+    try:
+        try:
+            app._persistence.save("view_state")
+        except Exception:
+            logging.getLogger("review").exception("view_state save on switch failed")
+        try:
+            app._persistence.flush_all()
+        except Exception:
+            logging.getLogger("review").exception(
+                "pending autosave flush on dataset switch failed")
+    finally:
+        dataset.persistence_doc_leaving = False
+    return _doc.notice_on_leaving(ctx.state, incoming)
+
+
+def _after(first: str, notice: str) -> str:
+    """One status line holding *first*, then *notice*; either may be empty."""
+    return " — ".join(part for part in (first, notice) if part)
+
+
+def _say_left(ctx, notice: str, line: str) -> None:
+    """Say what was not saved to the dataset the load left; *line* is the status line, with what it already said."""
+    if not notice:
+        return
+    logging.getLogger("review").warning("%s", notice)
+    with swallow("reporting a refused save of the outgoing dataset"):
+        ctx.notify.set_status(line)
+        ctx.notify.status_owner = None
+        ctx.notify.toast(notice, kind="error", msec=12000)
 
 
 def _stop_the_outgoing_gating_pass(ctx) -> None:
@@ -887,7 +918,7 @@ def _load_curation_layers(ctx, app) -> list[_Gap]:
     return unread
 
 
-def _restore_loaded_dataset(ctx, app, d: Path, label, progress) -> tuple[str, bool, list[_Gap]]:
+def _restore_loaded_dataset(ctx, app, d: Path, label, progress, left: str) -> tuple[str, bool, list[_Gap]]:
     """Everything a load does once its wells are open, each phase named on *progress*.
 
     Returns the dataset's display name, whether a gating pass was started, and what the dataset has saved that did not
@@ -1028,7 +1059,7 @@ def _restore_loaded_dataset(ctx, app, d: Path, label, progress) -> tuple[str, bo
     # _recalculate_threshold, which fires on every channel/metric switch)
     # keeps Included flags consistent with the loaded thresholds.
     gaps += [_Gap(name) for name in view_gaps] + unread
-    gating_started = _kick_off_gating_owing(ctx, gaps)
+    gating_started = _kick_off_gating_owing(ctx, gaps, left)
     # Re-sync the smFISH tab so its cached well→zip map, channel list, and
     # extractor reflect the freshly loaded dataset. Without this, a dataset
     # reload (e.g., after Analyze pipeline completes) leaves the tab pointing
@@ -1152,14 +1183,14 @@ def _open_wells(ctx, app, csvs) -> None:
         _opening_set_phase(ctx, f"Loading {i}/{n}: {p.name}", value=i)
 
 
-def _kick_off_gating_owing(ctx, gaps: list[_Gap]) -> bool:
-    """Start the load's gating pass, leaving it the message about *gaps* to post when it ends.
+def _kick_off_gating_owing(ctx, gaps: list[_Gap], left: str) -> bool:
+    """Start the load's gating pass, leaving it the message about *gaps*, and *left*, to post when it ends.
 
     The pass writes its own status lines over the load's. The message is left before the pass starts, because a short
     one can end while the load is still going, and is taken back when no pass was started.
     """
     cg = ctx.state.cell_gating
-    cg.load_notice = _status_gap_text(gaps) or None
+    cg.load_notice = _after(_status_gap_text(gaps), left) or None
     before = getattr(getattr(getattr(ctx, "runtime", None), "cell_gating", None), "worker", None)
     started = _kick_off_gating_after_load(ctx)
     if getattr(getattr(getattr(ctx, "runtime", None), "cell_gating", None), "worker", None) is before:

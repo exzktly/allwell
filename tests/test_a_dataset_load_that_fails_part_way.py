@@ -940,7 +940,7 @@ def test_a_document_that_reads_again_is_not_saved_over_and_the_user_is_told(shel
 
     load_controller.load_directory(ctx, root)
 
-    assert said[-1] == f"Loaded 4 well(s) — {root}", said[-1]
+    assert said[-2:] == [f"Loaded 4 well(s) — {root}", _reopened_notice("x")], said[-3:]
     assert not ctx.state.dataset.persistence_doc_reads_again, "the next dataset would never be told"
     assert ctx.state.dataset.crop_region is not None and ctx.state.qc.params.min_area == 1e6
     assert not list(root.glob("persistence.unreadable-*")), "the repaired file was set aside"
@@ -1415,3 +1415,130 @@ def test_a_gating_edit_that_is_not_refused_says_nothing(shell, tmp_path, present
     assert said == before, said[len(before):]
     assert ctx.state.cell_gating.notice_after_pass is None
     assert (root / "pipeline_info.json").exists() == present
+
+
+def _left_notice(name: str) -> str:
+    return (f"{name}: persistence.json could not be read when it was opened and later could, so changes made there were not "
+            f"saved. Open {name} again to use the file, then make them again.")
+
+
+def _reopened_notice(name: str) -> str:
+    return f"Changes to {name} made before it was reopened were not saved; make them again."
+
+
+def _repaired_after_opening(shell, tmp_path):
+    """Dataset ``first`` opened with a damaged document, which is then repaired on disk; a second plate beside it."""
+    ctx, window, said = shell
+    toasts = _toasts(window)
+    root = _curated(tmp_path / "first")
+    good = (root / _DOC).read_bytes()
+    (root / _DOC).write_bytes(good[:-5])
+    load_controller.load_directory(ctx, root)
+    (root / _DOC).write_bytes(good)
+    said.clear(), toasts.clear()
+    return ctx, window, said, toasts, root, build_mini_dataset(tmp_path / "second")
+
+
+@pytest.mark.parametrize("edit", [None, "saved", "pending", "saved then pending"])
+@pytest.mark.parametrize("same", [True, False], ids=["reopened", "left"])
+def test_the_refused_save_is_said_only_where_it_is_true(shell, tmp_path, same, edit):
+    ctx, window, said, toasts, root, other = _repaired_after_opening(shell, tmp_path)
+    if edit in ("saved", "saved then pending"):
+        window._persistence.save("line_order")
+        assert said == [_READS_AGAIN], said
+    if edit in ("pending", "saved then pending"):
+        window._persistence.schedule_save("ratios")
+    said.clear(), toasts.clear()
+    ctx.notify.status_owner = "Bar Plots"
+    opened = root if same else other
+
+    load_controller.load_directory(ctx, opened)
+
+    loaded = f"Loaded 4 well(s) — {opened}"
+    notice = (_reopened_notice("first") if edit else "") if same else _left_notice("first")
+    assert not any(_READS_AGAIN in line for line in said), said
+    assert toasts == ([(notice, "error", 12000)] if notice else []), toasts
+    assert said[-1] == (notice or loaded), said[-3:]
+    if notice:
+        assert ctx.notify.status_owner is None, "a tab change would clear it"
+        assert loaded in said, said
+
+    said.clear(), toasts.clear()
+    load_controller.load_directory(ctx, opened)
+    assert (said[-1], toasts) == (loaded, []), "said again on the next load"
+
+
+def test_the_refused_save_and_the_new_plates_missing_items_are_both_said_after_its_gating_pass(shell, tmp_path, monkeypatch):
+    ctx, window, said, toasts, _root, other = _repaired_after_opening(shell, tmp_path)
+    _start_a_pass(ctx, monkeypatch)
+    window._cell_gating_fluor_gate_edits = {}
+    window._load_gating_from_pipeline_info = lambda: window._app_state.cell_gating.fluor_gates.update(GFP=5.0)
+    _write(other, {"cell_sets.json": "[1]"})
+    gap = "Loaded with 1 item(s) missing: saved cells"
+    both = f"{gap} — {_left_notice('first')}"
+
+    load_controller.load_directory(ctx, other)
+
+    assert said[-1] == both, said[-3:]
+    assert toasts == [(f"{gap}\n{_left_notice('first')}", "error", 12000)], toasts
+    controller._cell_gating_on_finished(ctx)
+    assert said[-1] == both, "the pass's own line replaced it"
+
+
+def test_the_refused_save_is_said_when_the_next_plate_fails_to_load(shell, tmp_path, monkeypatch):
+    ctx, window, said, toasts, _root, other = _repaired_after_opening(shell, tmp_path)
+    _fail_the_load_of(monkeypatch, window._persistence, "sample_variables")
+
+    with pytest.raises(OSError):
+        load_controller.load_directory(ctx, other)
+
+    assert said[-1] == f"Could not finish loading {other} — see the log. — {_left_notice('first')}", said[-3:]
+    assert toasts == [(_left_notice("first"), "error", 12000)], toasts
+
+
+def test_a_null_section_does_not_stop_the_old_file_being_absorbed(shell, tmp_path):
+    ctx, _window, said = shell
+    root = build_mini_dataset(tmp_path / "mini")
+    _write(root, {_DOC: {"ratios": None}, "ratios.json": _ONE_RATIO})
+
+    load_controller.load_directory(ctx, root)
+
+    assert said[-1] == f"Loaded 4 well(s) — {root}", said[-1]
+    assert json.loads((root / _DOC).read_text())["ratios"] == _ONE_RATIO
+    assert not (root / "ratios.json").exists()
+
+
+def test_a_null_section_beside_an_unreadable_old_file_is_named(shell, tmp_path):
+    ctx, _window, said = shell
+    root = build_mini_dataset(tmp_path / "mini")
+    _write(root, {_DOC: {"ratios": None}, "ratios.json": "{"})
+
+    load_controller.load_directory(ctx, root)
+
+    assert said[-1] == "Loaded with 1 item(s) missing: ratios", said[-1]
+
+
+def test_a_refused_save_after_an_earlier_one_was_left_behind_is_judged_on_its_own(shell, tmp_path):
+    """Second time round on the same window: the edit is said as it is made, and a later reopening with no edit says nothing."""
+    ctx, window, said, _toasts_shown, root, other = _repaired_after_opening(shell, tmp_path)
+    window._persistence.save("line_order")
+    load_controller.load_directory(ctx, other)          # leaves ``first``, with an edit lost
+    good = (root / _DOC).read_bytes()
+    (root / _DOC).write_bytes(good[:-5])
+    load_controller.load_directory(ctx, root)
+    (root / _DOC).write_bytes(good)
+    said.clear()
+
+    load_controller.load_directory(ctx, root)           # no edit this time
+
+    assert said[-1] == f"Loaded 4 well(s) — {root}", said[-3:]
+
+    load_controller.load_directory(ctx, other)
+    (root / _DOC).write_bytes(good[:-5])
+    load_controller.load_directory(ctx, root)
+    (root / _DOC).write_bytes(good)
+    said.clear()
+
+    window._persistence.save("line_order")
+
+    assert said == [_READS_AGAIN], said

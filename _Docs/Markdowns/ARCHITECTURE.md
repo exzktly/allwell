@@ -9073,7 +9073,10 @@ holds because one byte failed. `DatasetState.persistence_doc_degraded` records
 that, and `_doc.write` (after reading the file again: one repaired on disk since
 is neither renamed nor written over: the save is refused, `persistence_doc_reads_again` is
 set, and `set_section` says `READS_AGAIN_NOTICE` on the status line and in a toast, once per
-dataset opened, because the edits of that session are lost) renames the unreadable file to
+dataset opened, because the edits of that session are lost; while a load is saving the dataset it is leaving
+(`persistence_doc_leaving`) it says nothing, and the load says `_doc.notice_on_leaving` after its own lines instead: the
+dataset by name when another folder is opened, and, when the same folder is opened again, nothing unless a section other
+than `view_state` was refused (`persistence_doc_edit_lost`)) renames the unreadable file to
 `persistence.unreadable-N.json` before starting a fresh one, so the user's work
 stays recoverable by hand.
 

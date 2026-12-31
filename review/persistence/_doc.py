@@ -32,6 +32,7 @@ from typing import Any
 
 from util.json_write import JSON_READ_ERRORS
 from core.safe import swallow
+from review.domain.dataset_name import dataset_display_name
 from review.persistence._io import atomic_write_json, is_suspended
 
 _logger = logging.getLogger("review")
@@ -66,6 +67,12 @@ SECTION_TYPES: dict[str, tuple[type, str]] = {
 READS_AGAIN_NOTICE = (
     f"{PERSISTENCE_FILENAME} could not be read when this dataset was opened and now can, so changes made here are not being "
     "saved and will be lost. Open the dataset again to use the file, then make them again.")
+
+#: The same, said by the load that leaves the dataset for another one, and by a reopening that comes after an edit.
+LEFT_NOTICE = (
+    "{name}: " + PERSISTENCE_FILENAME + " could not be read when it was opened and later could, so changes made there were "
+    "not saved. Open {name} again to use the file, then make them again.")
+REOPENED_NOTICE = "Changes to {name} made before it was reopened were not saved; make them again."
 
 
 def path_for(state) -> Path | None:
@@ -269,11 +276,30 @@ def set_section(ctx, key: str, value: Any) -> bool:
         doc.pop(key, None)
     else:
         doc[key] = value
-    said = getattr(ctx.state.dataset, "persistence_doc_reads_again", False)
+    ds = ctx.state.dataset
+    said = ds.persistence_doc_reads_again
     written = write(ctx.state, doc)
-    if getattr(ctx.state.dataset, "persistence_doc_reads_again", False) and not said:
-        _say_reads_again(ctx)
+    if ds.persistence_doc_reads_again and not written:
+        # The view is saved without being asked for; anything else is an edit of the user's.
+        if key != "view_state":
+            ds.persistence_doc_edit_lost = True
+        # A load saving what it is about to leave says it itself (:func:`notice_on_leaving`).
+        if not said and not ds.persistence_doc_leaving:
+            _say_reads_again(ctx)
     return written
+
+
+def notice_on_leaving(state, incoming: Path) -> str:
+    """What the load of *incoming* has to say about saves refused to the dataset still open; ``""`` for nothing.
+
+    Reopening that dataset is what :data:`READS_AGAIN_NOTICE` asks for, so it says nothing unless an edit was lost."""
+    ds = state.dataset
+    if not ds.persistence_doc_reads_again:
+        return ""
+    name = dataset_display_name(ds.data_dir)
+    if Path(incoming).resolve() != Path(ds.data_dir).resolve():
+        return LEFT_NOTICE.format(name=name)
+    return REOPENED_NOTICE.format(name=name) if ds.persistence_doc_edit_lost else ""
 
 
 def _say_reads_again(ctx) -> None:

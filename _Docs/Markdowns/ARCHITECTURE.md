@@ -8381,7 +8381,7 @@ second half runs on the interface thread when the pass reports its end through
 its queued signals (`_cell_gating_on_finished`, `_cell_gating_on_failed`) or
 when the synchronous `cell_gating_recompute_now` returns. A cancelled pass
 reports nothing: the pass that replaced it refreshes, and when a dataset load
-cancelled it, the load sets the controls itself when it succeeds.
+cancelled it, the load sets the controls itself.
 `tests/test_a_gating_pass_touches_no_widget.py` runs each worker in the whole
 application and records the widget methods whose names say that they change something (`_CHANGING`) called off the interface thread.
 
@@ -9107,6 +9107,15 @@ makes the file, with what it holds, one item of the load's `Loaded with N item(s
 line and toast. Silence there looks exactly like a plate nobody has configured, and
 the natural next move — defining the ratios and groups again — either writes over the one copy
 of the work or goes into a file the app has already decided not to touch.
+
+**The main window keeps a load's report on its status line.** `AllWellApp._update_dataset_chip` names the dataset in
+the window title and writes `Loaded: <name>` on the status line, which is Review's own label. A load that
+leaves anything on that line other than its own `Loaded N well(s)` line — missing items, a refused save of the dataset
+left, a warning about its wells, `Could not finish loading …` — records its data folder in `DatasetState.reported_for`,
+and the window then leaves the line alone for that folder (`DatasetState.reports_on`, which takes a dataset root or its
+`out/`). `begin_load` clears it. The window's toast writes the status line as well, so a toast raised beside a line is
+raised first (`load_controller._say_left`). A load that raises also puts the replicate unit back to wells and refreshes
+the controls (`default_replicate_unit`, `refresh_inclusion_controls`).
 
 
 Every "save state into the dataset folder" path lives under

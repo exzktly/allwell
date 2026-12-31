@@ -3717,7 +3717,8 @@ the viewer always tracks the schema + channel tokens the dataset was built with
 
 A dataset opens even when a file of saved work beside it is damaged. The status line and a notice then say what
 did not come back, for example *Loaded with 2 item(s) missing: saved cells; field exclusions for A01, B02*, and
-the log lists every well when there are more than six. A long report is cut to its first six items on screen, each in a
+the log lists every well when there are more than six. The status line keeps it after the load; the window title
+names the dataset. A long report is cut to its first six items on screen, each in a
 few words, and ends in *see the log*. This covers `persistence.json` and each part of it,
 `cell_overrides.json`, `cell_sets.json`, and `pipeline_info.json` as a whole, which holds your gates, ON cutoffs,
 sample definitions and sample variables.

@@ -1081,7 +1081,8 @@ class AllWellApp(QMainWindow):
 
     def _update_dataset_chip(self, path) -> None:
         """Name the loaded dataset and its well and timepoint counts in the window title (which the host OS renders
-        at the top of the window) and in the status bar."""
+        at the top of the window) and in the status bar. A status line holding what that dataset's load had to report
+        is left as it is."""
         if path is None:
             self.setWindowTitle("All-Well")
             if hasattr(self, "_status_lbl_app"):
@@ -1111,7 +1112,9 @@ class AllWellApp(QMainWindow):
         # OS window title — visible at the top of the window, which is
         # exactly where the in-titlebar chip used to be redundant with.
         self.setWindowTitle(f"All-Well — {name}{tail}")
-        if hasattr(self, "_status_lbl_app"):
+        state = getattr(self._review, "_app_state", None)
+        reported = state is not None and p is not None and state.dataset.reports_on(p)
+        if hasattr(self, "_status_lbl_app") and not reported:
             self._status_lbl_app.setText(f"Loaded: {name}{tail}")
 
     def _adopt_title_bar_controls(self) -> None:

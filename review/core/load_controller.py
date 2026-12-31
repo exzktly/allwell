@@ -21,6 +21,7 @@ from typing import NamedTuple
 from PySide6.QtWidgets import QMessageBox
 from domain.unfinished_dataset import unfinished_note
 from review.core.channel_state_controller import recalculate_threshold, refresh_ratio_panel, set_ratio_metrics
+from review.core.selection_controller import refresh_inclusion_controls
 from review.core.ui_helpers import (
     clear_notes_editors as _clear_notes_editors,
     refresh_plot_empty_states,
@@ -37,7 +38,7 @@ from review.domain.dataset_name import dataset_display_name
 from review.domain.gating_state import CUTOFF_BANKS
 from review.domain.viewer_state import mistyped_blocks, pipeline_info_is_unreadable
 from review.persistence import _doc
-from review.persistence.view_state import say_gaps
+from review.persistence.view_state import default_replicate_unit, say_gaps
 
 
 # ── "Opening dataset…" responsiveness guard ─────────────────────────────────
@@ -787,19 +788,28 @@ def _load_directory_held(ctx, d: Path, label=None) -> None:
         with ctx.notify.one_toast():
             with LoadProgress(ctx, n) as progress:
                 display, gating_started, gaps = _restore_loaded_dataset(ctx, app, d, label, progress, left)
-            _say_loaded(ctx, app, n, display, gating_started)
+            loaded = _say_loaded(ctx, app, n, display, gating_started)
             if gaps:
                 # After the load's last status line, which would otherwise replace it.
                 say_gaps(ctx, _status_gap_text(gaps), logged=_load_gap_text(gaps, shown=None),
                          toast=_brief_gap_text(gaps))
             _say_left(ctx, left, _after(_status_gap_text(gaps), left))
+        label = getattr(app, "_status_lbl", None)
+        if label is not None and label.text() != loaded:
+            app._app_state.dataset.reported_for = d
     except Exception:
         # The status line must not go on naming a phase that will never end.
         logging.getLogger("review").exception("Loading %s failed", d)
         app._hide_progress()
         failed = f"Could not finish loading {label or d} — see the log."
         app._set_status(failed)
+        app._app_state.dataset.reported_for = d
         _say_left(ctx, left, _after(failed, left))
+        # The load may have reset the plot state before it failed; the controls have to show what it holds now.
+        # So does the replicate unit of the closed dataset, which is no preference to carry to another.
+        with swallow("refresh the controls after a load that failed"):
+            default_replicate_unit(ctx)
+            refresh_inclusion_controls(ctx)
         raise
 
 
@@ -835,9 +845,10 @@ def _say_left(ctx, notice: str, line: str) -> None:
         return
     logging.getLogger("review").warning("%s", notice)
     with swallow("reporting a refused save of the outgoing dataset"):
+        # The window's toast writes the status line as well, so the line is written after it.
+        ctx.notify.toast(notice, kind="error", msec=12000)
         ctx.notify.set_status(line)
         ctx.notify.status_owner = None
-        ctx.notify.toast(notice, kind="error", msec=12000)
 
 
 def _stop_the_outgoing_gating_pass(ctx) -> None:
@@ -1139,8 +1150,9 @@ def _hand_plots_to_gating_or_release(ctx, app, gating_started: bool) -> None:
         plot_hold.release(ctx)
 
 
-def _say_loaded(ctx, app, n: int, display: str, gating_started: bool) -> None:
-    """The load's last status line, then anything it has to report.
+def _say_loaded(ctx, app, n: int, display: str, gating_started: bool) -> str:
+    """The load's last status line, then anything it has to report. Returns that first line, which is what stands when
+    there is nothing to report.
 
     Said last, so "Loaded" is not on screen while the phases before it still
     run. A load that started a gating pass says so: the plots wait for it, and
@@ -1148,8 +1160,8 @@ def _say_loaded(ctx, app, n: int, display: str, gating_started: bool) -> None:
     """
     worker = getattr(getattr(getattr(ctx, "runtime", None), "cell_gating", None), "worker", None)
     still_gating = gating_started and worker is not None and worker.isRunning()
-    app._set_status(f"Loaded {n} well(s) — {display}"
-                    + (" — applying cell gating…" if still_gating else ""))
+    line = f"Loaded {n} well(s) — {display}" + (" — applying cell gating…" if still_gating else "")
+    app._set_status(line)
     _report_incomplete_wells(ctx)
     _report_unusable_fov_labels(ctx)
     _report_unfinished_dataset(ctx)
@@ -1157,6 +1169,7 @@ def _say_loaded(ctx, app, n: int, display: str, gating_started: bool) -> None:
     # background (review/core/idle_memory.py).
     from review.core import idle_memory
     idle_memory.install(ctx)
+    return line
 
 
 def _open_wells(ctx, app, csvs) -> None:

@@ -16,9 +16,13 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from PySide6 import QtCore
 
 from review.core import selection_controller as selection
 from review.core.stats_cache_state import StatsCacheState
+
+# The child's whole run is the first test's setup.
+pytestmark = pytest.mark.timeout(660)
 
 _CHILD = Path(__file__).with_name("_gating_thread_case.py")
 _GATING = ("plain", "with_curation", "replaced", "replaced_by_a_failing_pass", "failed",
@@ -41,6 +45,13 @@ def passes(tmp_path_factory):
 @pytest.mark.parametrize("name", (*_GATING, *_OTHERS, "dataset_switched"))
 def test_no_widget_is_changed_off_the_interface_thread(passes, name):
     assert passes[name]["off_thread"] == []
+
+
+@pytest.mark.parametrize("name, worker", [
+    ("auto_threshold", "_AutoThresholdWorker"), ("optimizer", "_JobThread"), ("quality_parameters", "_JobThread"),
+    ("fields_of_view", "_JobThread")])
+def test_the_other_workers_did_run(passes, name, worker):
+    assert worker in passes[name]["started"]
 
 
 # The other workers' passes refresh these switches only when they change them, so only a gating pass is asked.
@@ -123,6 +134,11 @@ def test_the_worker_s_half_drops_the_statistics_from_any_thread(qapp):
     ctx, image = _ctx()
     assert _on_a_thread(lambda: selection.drop_cached_statistics(ctx)) == []
     assert (ctx.state.stats_cache.cache, image.override_version) == ({}, 5)
+
+
+def test_with_no_application_there_is_no_interface_thread_to_ask_for(monkeypatch):
+    monkeypatch.setattr(QtCore.QCoreApplication, "instance", lambda: None)
+    assert _on_a_thread(selection._require_interface_thread) == []
 
 
 @pytest.mark.parametrize("name", ["invalidate_stats_cache", "refresh_inclusion_controls",

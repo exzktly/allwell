@@ -19,15 +19,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from PySide6 import QtCore, QtGui, QtWidgets  # noqa: E402
 
-#: The start of a method name that changes a widget, an action, a model or an item.
-_CHANGING = ("add", "append", "adjust", "clear", "collapse", "expand", "hide", "insert", "lower", "move", "raise",
-             "remove", "repaint", "resize", "select", "set", "show", "take", "toggle", "update")
+#: The start of a method name that changes a widget, an action, a model or an item. A method that begins otherwise, or
+#: that belongs to ``QObject`` or ``QTimer``, is not recorded.
+_CHANGING = ("activate", "add", "append", "adjust", "clear", "close", "collapse", "deselect", "expand", "hide", "insert",
+             "lower", "move", "raise", "remove", "repaint", "reset", "resize", "scroll", "select", "set", "show", "take",
+             "toggle", "trigger", "update")
 _CHANGED = (QtWidgets.QWidget, QtWidgets.QLayout, QtWidgets.QTableWidgetItem, QtWidgets.QTreeWidgetItem,
             QtWidgets.QListWidgetItem, QtGui.QAction, QtGui.QStandardItem, QtCore.QAbstractItemModel)
 
 qapp = QtWidgets.QApplication([])
 GUI_THREAD = threading.current_thread()
 off_thread: list[str] = []
+started: list[str] = []          # the threads started since the scenario began
 
 
 def _record(cls, name, method):
@@ -37,6 +40,18 @@ def _record(cls, name, method):
         return method(*args, **kwargs)
     return recorded
 
+
+def _count_starts(cls) -> None:
+    start_thread = cls.start
+
+    def counted(self, *args):
+        started.append(type(self).__name__)
+        return start_thread(self, *args)
+    cls.start = counted
+
+
+_count_starts(QtCore.QThread)
+_count_starts(threading.Thread)
 
 for module in (QtWidgets, QtGui, QtCore):
     for class_name in dir(module):
@@ -143,6 +158,7 @@ def scenario(name, act) -> None:
     pump(idle)
     cg.apply_fluor_gating = real_gating
     off_thread.clear()
+    started.clear()
     cue_threads.clear()
     # Flipped with no refresh, so the switches show the new value only if something refreshes them from here on.
     ctx.state.plot.use_fov_replicates = not ctx.state.plot.use_fov_replicates
@@ -151,7 +167,7 @@ def scenario(name, act) -> None:
     pump(idle)
     bar = ctx.widgets.get_or_none("_progress_bar")
     results[name] = {
-        "off_thread": sorted(set(off_thread)), "errors": [w.error for w in workers],
+        "off_thread": sorted(set(off_thread)), "started": list(started), "errors": [w.error for w in workers],
         "cancelled": [w.cancelled for w in workers], "state": bool(ctx.state.plot.use_fov_replicates),
         "shown": shown(), "cues_on_gui_thread": list(cue_threads), "bar_visible": bar.isVisible(),
     }

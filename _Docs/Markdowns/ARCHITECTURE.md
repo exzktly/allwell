@@ -8378,9 +8378,9 @@ second half runs on the interface thread when the pass reports its end through
 its queued signals (`_cell_gating_on_finished`, `_cell_gating_on_failed`) or
 when the synchronous `cell_gating_recompute_now` returns. A cancelled pass
 reports nothing: the pass that replaced it refreshes, and when a dataset load
-cancelled it, the load sets the controls itself.
+cancelled it, the load sets the controls itself when it succeeds.
 `tests/test_a_gating_pass_touches_no_widget.py` runs each worker in the whole
-application and records every widget method called off the interface thread.
+application and records the widget methods whose names say that they change something (`_CHANGING`) called off the interface thread.
 
 `qc.controller.recompute_qc_all` is the two halves run in a row on the calling
 thread — `reproject_verdicts` (data, no widget) then `finish_qc_recompute`

@@ -47,7 +47,7 @@ States: `open`, `building`, `review`, `done` (with evidence), `held` (waits for 
 | T1 | Detail is emptied by visiting another page while its thing is still picked | `inspector_service.py`, tracking `controller.py`, nanowell `tab_view.py`, `cell_viewer_view.py` | — | review | |
 | T2 | An empty Detail tab gives a wrong reason and no help | `inspector_service.py`, `band_fixed_actions.py`, `cell_inspector/controller.py`, `viewer_view.py`, and the tab builders of Tracking, Scatter Plot and Nanowells | T1 | building | |
 | T3 | Nothing says that Data is about the whole figure and Detail about one thing | `widgets/inspector.py`, `inspector_service.py` | T2 | open | |
-| T4 | Scatter Plot's Detail is wider than the inspector and is cut off | `cell_viewer_view.py` | T1 | review | |
+| T4 | Scatter Plot's Detail is wider than the inspector and is cut off | `cell_viewer_view.py` | T1 | building | |
 | T5 | "Channel" means the measured channel in Data and the picture's in Detail | `cell_viewer_view.py`, `viewer_view.py` | T2, T4 | open | |
 | T6 | One cell carries two "#" numbers, a track's and a nucleus's | `focus_state.py`, `cell_viewer_view.py`, `viewer_view.py` | T5 | open | |
 | T7 | The Data tab opens with ACTIONS above every setting | `control_band_form.py` | — | done | Commit `3928f94`, merged in `488ab9d`: `tests/test_control_band_form.py::test_the_form_is_the_data_tab_panel_rows_are_rows_and_a_tab_s_root_is_not_in_it` and `::test_a_page_of_actions_alone_starts_at_the_top_and_one_of_none_has_no_heading`; the first fails with the old order, the second with an empty section left showing |
@@ -64,14 +64,14 @@ States: `open`, `building`, `review`, `done` (with evidence), `held` (waits for 
 | T18 | No way to make the picture follow the figure's channel | `viewer_view.py`, tracking `state.py` | T17 | open | |
 | T19 | Rename the tabs to Figure / Style / Track, Cell or Nanowell | — | — | declined | It excludes T3, which keeps the names and says what each affects. The expert preferred that: names that differ by page undo the documented rule that the tabs are the same on every page (README, *The inspector*) |
 | T20 | Statistics has no inspector, so its controls stand in the top row | `review/features/stats/` | — | declined | The user ruled on 2026-12-30 that Statistics keeps its controls in the top row; the reason is in its brief |
-| T22 | Fold change can name a baseline timepoint its numbers did not use | `domain/fold_change.py`, `fold_change_specs.py`, `fold_change_controls_view.py` | T10 | building | |
+| T22 | Fold change can name a baseline timepoint its numbers did not use | `domain/fold_change.py`, `fold_change_specs.py`, `fold_change_controls_view.py` | T10 | review | |
 | T21 | Reconcile: every finding against the tree, the page tour, the documents | documents | T3, T7, T10, T12, T13, T14, T18, T22 | open | |
 
 ## Running the rows in parallel
 
 For the coordinator. These are CLAUDE.md §6.1 to §6.4 applied to this tracker.
 
-**How many.** Three workers at once, on Sonnet, as the user asked. When one reports, the next row whose `Depends` are met starts in the same turn. A verification
+**How many.** At most five agents at once, workers and reviewers together: the user lowered it on 2026-12-31 to save quota. Workers are on Sonnet, reviewers on Opus. When one reports, the next row whose `Depends` are met starts in the same turn. A verification
 run of merged rows does not hold up the next row.
 
 **Order.** The rows of a wave share no code file, so they can be built side by side. A row need not wait for its whole wave, only for its own `Depends`. A row
@@ -557,4 +557,7 @@ For the coordinator, not a worker. Check each finding against the running app an
 2. `scripts/test.sh tests/test_every_page_renders.py -m ""`: every page on every screen, about 87 minutes.
 3. The whole fast lane once, `ALLWELL_FULL_LANE=1 scripts/test.sh`.
 4. Read README *The inspector* and ARCHITECTURE's inspector section from top to bottom as one text: nine rows edited them separately.
-5. Delete this file in the pull request that closes the last row, and say so in its description.
+5. Settle with the user what was found on the way and is older than these rows, none of it built: in Split View with both Scatter Plot and Nanowells open, Scatter's link to a
+   nanowell opens nothing and says the build has no Nanowells page (`show_nanowell` in `_plot_links.py`: a page in Split View is not in the notebook); there too, the first click on
+   Distribution in the pane not in use only changes pane; Batch Export's bar figure may ignore the chosen baseline (T22's review measures it).
+6. Delete this file in the pull request that closes the last row, and say so in its description.

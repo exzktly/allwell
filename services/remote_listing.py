@@ -72,7 +72,8 @@ def list_remote_glob(
     receives the reason. ``total bytes`` is ``None`` whenever it is unknown or zero — it is a progress-dial
     denominator only, and an unknown one means no dial, never an invented one.
     """
-    alias, path_glob = src_glob.split(":", 1)
+    alias = host.ssh_alias                 # taken off by name: an IPv6 address holds colons of its own
+    path_glob = src_glob.removeprefix(f"{alias}:")
     try:
         result = run_bounded(
             host.ssh_argv(allocate_tty=False) + ["bash", "-s"],

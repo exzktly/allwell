@@ -2566,6 +2566,13 @@ such entry under the list and says why. A saved job or a bootstrap that names it
 stops with the same explanation, and nothing All-Well saves replaces it: correct
 or delete it in `remotes.toml` itself.
 
+The staging folder and the code folder on a host may hold spaces, quotes and
+other characters a shell acts on; each is taken as written, so a `$VARIABLE` in
+one is not expanded, while a leading `~/` is (a `~user` one is not). A save is refused, and the file left
+as it was, when `remotes.toml` writes an entry as an inline table
+(`name = { … }`) or as dotted keys and the change cannot be added to it: write
+that entry as a `[remote.<name>]` section.
+
 **Test** in that dialog, and **Test SSH** in the add/edit form, both run in the
 background: an unreachable host takes up to fifteen seconds to time out and the
 rest of the app — including a running plate's log — keeps working meanwhile.

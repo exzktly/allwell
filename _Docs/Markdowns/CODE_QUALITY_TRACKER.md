@@ -218,7 +218,7 @@ merged: it is absent from the integration branch.
 | A8 | `LoadProgress` is entered by hand with no `try`/`finally` |  | review | Confirmed: an unguarded `load("sample_variables")` that raised left the progress bar on screen. The span is now `_restore_loaded_dataset` inside `with LoadProgress`; `_load_directory_held` went from complexity 48 to 22. Pinned by `tests/test_a_dataset_load_that_fails_part_way.py`. |
 | A9 | The OME importer's default experiment name differs from the other importers' |  | review | Measured: the one application caller (`datasets/ome_import/apply.py`) always passes a name, `params.experiment or strip_ome_suffix(src.name)`, so no plate was mislabelled; only a direct call got `"ome"`. The parameter of `explode_ome_tiff` is now required. `tests/test_ome_explode.py` pins that (`DID NOT RAISE TypeError` before) and that two sources converted with a blank name keep their own. |
 | A10 | Docstrings pushed below a statement are no longer docstrings |  | review | An AST scan found 22 (20 functions under `review/core` and `review/persistence` plus `build_image_table_tab`, and the class `PackedConverterController`); all moved first, and `tests/test_a_docstring_comes_first.py` holds it, with bite cases in `tests/test_guards_bite.py`. |
-| A11 | A remote folder is passed to rsync unquoted, and rsync older than 3.2.4 lets the remote shell split it | A5 | open | Found by the second review of A5, by reading; not run (no rsync in the review container). |
+| A11 | A remote folder is passed to rsync unquoted, and rsync older than 3.2.4 lets the remote shell split it | A5 | review | Reproduced with rsync 2.6.9, 3.0.9, 3.1.3, 3.2.3 (upstream and Debian 11's), 3.2.4 to 3.2.7 and 3.4.1 (upstream sources built in the scratch folder) through a local stand-in for ssh: below 3.2.4 a space splits the path and `$(touch stray)` ran on the host side; from 3.2.4 a space and `;` are safe but a backtick, a newline and `[...]` still are not. All 13 places now call `remote_transport.rsync_remote` (backslash escapes; `--old-args` from 3.2.4, `--no-s` on 3.0 to 3.2.3, also for a `~` path), measured on each version with 31 folder names, upload, file and folder pulls. `tests/test_rsync_remote_paths.py` holds the words and that no rsync command names a remote path another way; the container has no rsync, so no test transfers. openrsync was not measured. The six follow-ups from A5's review are done: the guard fails on templates filled by name and follows every part of `posixpath.join`, and 182 of its 182 noticed calls name the file that lost its quoting (142 before). After the first review: a re-anchored nanowell CSV is pulled by its real name (a `my plate` prefix had handed the `*_<well>` pattern to rsync), a failed `--version` probe is not cached, an `sbatch` answer with a number on a line keeps its record, and `~` after the start and a leading `:` are dealt with. Not covered: rsync below 3.0 refuses several `host:path` sources in one command, as before, so the tracking pull of two or more files fails there. |
 | A12 | The per-channel "Disable" boxes are hidden when background is `empty_well`, and a box ticked earlier still applies | A4 | review | Reproduced through the real form: ticked under Top-hat, the flag reached `_collect_run_spec` under *From blank well(s)* **and under *Field median*** with both boxes hidden. The boxes now show under every method but None (where a tick has no effect), with the note under blank wells, and the pre-run strip names the channels a tick leaves uncorrected. The sentence says, per segmentation method, what runs on the uncorrected copy (StarDist and classical: the nuclei; seeded watershed: the nuclei only, cells grown on the cytoplasm image; Cellpose: the cell outlines, nucleus channel unchanged; Label-free: nothing). Pinned by `tests/test_analyze_disable_boxes.py`, whole sentences. |
 | A13 | `tests/test_home_plate_colors.py` builds a widget with no `QApplication`, so it aborts its worker when it runs first |  | review | Reproduced at `91bbbe872`: `scripts/test.sh tests/test_home_plate_colors.py` three times gave 5 failed, 12 passed each time (the five are one crash repeated); after the fix 13 passed, three times. A syntax-tree scan followed by running each of its 103 candidates alone found 10 other such tests, in 8 other files, which crashed in the same way; all 11 now take `qapp` and pass alone. No guard: deciding from the syntax tree gave 103 candidates of which 92 build no widget. The scan follows calls through imported names only, so a widget built by a method on an object is not covered. |
 | A14 | `test_the_rail_reaches_n_of_n` fails with "OverflowRow already deleted" after two other files in the same process |  | review | Reproduced at `91bbbe872`: the three-file command failed 4 of 5; either of the first two files with the third passed 3 of 3, so no earlier test leaves a widget behind. The stale reference was application code: `widgets/plate_progress.py` stored the bound method `self._well_tooltip` on its own child plate (dashboard -> plate -> grid -> `_tooltip_provider` -> dashboard), so a dropped dashboard lived until the cyclic collector ran, which could be inside `OverflowRow.event` of the dashboard's own plate row. The plate now holds it weakly. No path in the application today drops a parentless dashboard (each is built with a parent), so a user could not reach the error. After: the command passed 10 of 10. `tests/test_a_dashboard_dies_with_its_last_reference.py`: 6 of its 7 failed before the fix. The converter, CZI and ND2 dashboards are never freed at all (signal lambdas), which is a leak and not this error. |
@@ -239,6 +239,8 @@ merged: it is absent from the integration branch.
 | A29 | Three remote defects the A11 review confirmed: several rsync sources on rsync 2.6.9, a Delete that does nothing, a `~user` folder | A11 | open | First: run with rsync 2.6.9, `box:a/1 box:a/2` prints the usage text and exits 1. Second: run for dotted keys (returns False, file unchanged), read for an inline table. Third: read only. |
 | A30 | A gating pass changes widgets from its worker thread | A27 | open | Confirmed by the A27 review: in one ordinary pass through the real `allwell.main`, the worker thread made 81 `setEnabled`, 156 `setProperty`, 84 `setToolTip`, 8 `update`, 2 `QLabel.setText`, 1 `setVisible` and 6 combo-box calls. No fault was seen in that run. |
 | A31 | A batched remote nanowell run writes a cutoff of 0 for the wrong channel | B1a | open | Confirmed by the B1a review on a real nanowell output, the same at `4ea2dfad6` and `9fcebd00b`: the batched run's local pass writes `{'nir': 0.0}` and warns that the archives gave no usable image pairs; a single-shot run says a nanowell run keeps no segmentation image and writes `{'phase': 0.0}`. |
+| A32 | The main window replaces the load report on its status line at once | A20 | open | Confirmed in the real `AllWellApp` by the A20 review, the same at `7a2d30e2f` and `079ad347b`: after a load with one bad override and one bad threshold the line read `Loaded: d1`; only the 12-second toast carried the report. |
+| A33 | Bad gates and cutoffs vanish without a word, and a gating reload says what is not true | A20 | open | Confirmed by the A20 review at `079ad347b`: gates `"high"`, `"5"` and `true` load as nothing, 5.0 and 1.0; when `pipeline_info.json` becomes unreadable during a session, gates of 500 and a cutoff of 12 become empty and the screen says "Review now shows the saved values". |
 | B1a | `getattr` with a default on declared fields: `pipeline`, `process_microscopy.py`, `services`, `analyze` | A1, A5 | open |  |
 | B1b | `getattr` with a default on declared fields: `review` outside `features` | A2 | open |  |
 | B1c | `getattr` with a default on declared fields: `review/features` |  | review | PARTIAL. `getattr_with_default`: 3041 to 2452 app-wide, 1396 to 807 in `review/features` (589 converted). The 807 left, by reason: 612 untyped receiver, 55 computed name, 49 `ctx` may be `None`, 47 field not declared on the class, 31 `data` may be `None`, 9 feature slice (absent when its feature is disabled), 3 facade may be `None`, 1 not on `AppState`; they carry no per-site comment. A reviewer's sample of 30 untyped sites suggests about 490 of the 612 could be typed in a later round. Test stand-ins carry the fields the real classes declare, and `tests/_real_state.py` refuses a name a class does not declare. |
@@ -316,6 +318,7 @@ they depend on, or a row in the same files, is still being built.
 | 2 | `a29` | A29 | `services/remote_fetch_tracks.py`, `services/remote_config.py`, the Remotes dialogs; it starts when `a11` has merged |
 | 2 | `a30` | A30 | `review/features/home/cell_gating/controller.py`, `review/data/curation.py`, the callers of `invalidate_stats_cache`; it starts when `a-gating-2` has merged |
 | 2 | `a31` | A31 | `services/remote_process.py`; it starts when `b1a` has merged |
+| 2 | `a-report` | A32, A33 | `allwell.py`, `review/persistence/cell_gating.py`, `review/core/load_controller.py`; it starts when `a-curation` and `a30` have merged |
 | 2 | `a21` | A21, C23 | `widgets/plot_card.py` (`_dispatch_saved_png`), `review/features/saved_plots/controller.py`, `review/features/tracking/editor_header_compute.py`, `editor_tools_view.py`; it starts when `c-tools` has merged |
 | 2 | `a22` | A22 | `agent/protocol.py`, `analyze/agent_run.py`, the *Run on* lines of `analyze/tab.py`, `scripts/allwell_remote.py`, `scripts/ssh_command_line_probe.py`, the scheduler's "job closed" line; it starts when `a-remote` has merged |
 | 2 | `c24` | C24 | Test files only: `tests/test_stop_signals_are_declared_object.py`, `tests/test_a_failed_copy_is_typed.py`, `tests/test_agent_tool_defaults.py`, `tests/test_progress_events.py`, `tests/test_run_wells.py`; it starts when `c-tools` has merged |
@@ -403,11 +406,12 @@ selection passed.
 `a-gating-2` (A27), accepted on its first review at `a3fa035e9`: the resumed selection at `9abf2eb07`
 gave 16,144 passed and 2 failed (this file's format, and a new helper with the name of a test's own), both fixed at
 `18585ad16`.
+`a11` (A11), accepted on its second review: at `dd8d2d889`, which holds `a-gating-2`, the resumed selection passed
+(19,297 passed, 37 skipped), and so did the remote lane (2,351 passed, 57 skipped).
 
 | Batch | Branch and head | Rows accepted by review | Rows not yet accepted | Whole selection on the head |
 |---|---|---|---|---|
-| `a11` | `claude/quality-a11` `dd8d2d889` | A11, accepted on its second review; its follow-ups are item 4 of row A29 and item 11 of row C24 | none | running on the head, which holds the integration branch |
-| `a-curation` | `claude/quality-a-curation` `079ad347b` | none | A26 and A20's reporting half: built, under their first review; A18: reproduced (an edit destroys an unreadable `cell_overrides.json` or `cell_sets.json`), its change waits for the user | to be run on the accepted head |
+| `a-curation` | `claude/quality-a-curation` | A26 and A20's reporting half, accepted on their first review at `079ad347b`; four small follow-ups made after it | A18: reproduced (an edit destroys an unreadable `cell_overrides.json` or `cell_sets.json`), its change waits for the user | to be run with `b1a` |
 | `a30` | `claude/quality-a30` | none | A30: being built | to be run on the accepted head |
 | `b1a` | `claude/quality-b1a` | B1a (PARTIAL: 159 calls converted), accepted on its first review at `9fcebd00b` | none | to be run once `a11` has merged |
 | `d` | `claude/quality-d` | none | D1, D2: being built, taken out of `c-datasets` | to be run on the accepted head |
@@ -1228,6 +1232,43 @@ list.
 `thresh_frac_on` and the same log lines as the single-shot pass.
 
 **Done when** the two passes agree on both kinds of run.
+
+### A32 — the load report does not stay on the main window's status line
+
+**Where.** `allwell.py::_update_dataset_chip` runs after every `review._load_path` and sets the shared status label to
+`Loaded: <name>`, over whatever the load said (`review/core/load_controller.py`).
+
+**What is wrong.** What A2, A20 and A26 report ("Loaded with 2 item(s) missing: …", "Changes to … were not saved") is on
+the status line for no time at all; the toast shows it for 12 seconds. Their tests use a shell without this step.
+
+**Change.** When the load has something to report, the line keeps it; when it has not, the line reads as it does today.
+Read, not run: a load that starts a gating pass shows the report again when the pass ends. Check that.
+
+**Test.** The real `AllWellApp`, in a full-app test: a load with a damaged curation file, a clean load, and a load that
+fails, each asserted on the label's own text.
+
+**Done when** the report is on the label after the load has returned, and a clean load reads as before.
+
+### A33 — gates and cutoffs that cannot be used
+
+**Where.** `review/persistence/cell_gating.py` (`_write_gating_block_to_slice`) and the check that reloads the gates
+when the sidecar changes on disk (`_sidecar_moved_under_review`).
+
+**What is wrong.** Two things. A gate or cutoff of the wrong type inside a readable `cell_gating` block is dropped or
+turned into a number, and bad entries of `scatter_gates` and `fov_selection` vanish; the load report says nothing. And
+when `pipeline_info.json` becomes unreadable during a session, the gates on screen are emptied while the message says
+that Review shows the saved values.
+
+**Change.** Count and name the unusable entries as A20 does for the six curation layers (`persistence/_doc.py::Dropped`),
+and leave a value of the wrong type unset, never turned into a number. When the sidecar cannot be read, keep the gates
+that are on screen and say that the file cannot be read.
+
+**Also here.** A refused reset of the gating (`clear_from_pipeline_info`) says nothing.
+
+**Test.** Real files through the real load: one bad among good for each kind of entry, and a sidecar truncated during a
+session, asserted on the gates and on the sentence.
+
+**Done when** no entry is lost without being named, and no message says something else than what happened.
 
 ### B1a, B1b, B1c — `getattr` with a default on objects whose fields are declared
 

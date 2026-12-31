@@ -89,6 +89,8 @@ _RSYNC_E = "rsync's own -e word, which it splits on this computer: a lost quote 
 _ENVIRONMENT = "one of the two environment names of this repository"
 _LAUNCHER = ("a scheduler command, read back with shlex.split and quoted again by wrap_srun_launch: a lost quote makes "
              "two words of one with a space, and nothing the shell runs")
+_STEP = ("the command of a step on a granted node, read back with shlex.split and quoted again by shlex.join in "
+         "remote_commands._launch: a lost quote makes two words of one with a space, and nothing the shell runs")
 _PASTED = "the command a person pastes into a terminal here, not text the app sends; {} compares it whole"
 
 #: ``(module.function, quoting call) -> why nothing is lost to a remote shell without it``, for the calls whose
@@ -114,7 +116,7 @@ HARMLESS_TO_LOSE: dict[tuple[str, str], str] = {
     ("remote_conda._conda_env_guard", "_remote_quote(second)"): _ENVIRONMENT,
     ("remote_config._replace", "shlex.join(tokens)"): _LAUNCHER,
     ("remote_config.profile_launcher", "shlex.join(parts)"): _LAUNCHER,
-    ("remote_hold.step_launcher", "shlex.join(parts)"): _LAUNCHER,
+    ("remote_hold.step_launcher", "shlex.join(parts)"): _STEP,
     ("slurm_batch_script.launcher_from_batch_script", "shlex.join([program, *flags])"): _LAUNCHER,
     ("remote_hold_owner.takeover_script", "_remote_quote(job_id)"): "digits: remote_hold.parse_state refuses any other",
     ("remote_storage._due_check", "_q(n)"): "a name _checked holds to remote_storage._NAME_RE",
@@ -363,11 +365,13 @@ class _Scan:
         self.sent = 0
         self.findings: dict[str, None] = {}
         self.exempted: set[tuple[str, str]] = set()
-        #: Every quoting call reached, and each way it was: ``id(call) -> [(function, steps, inside, via)]``.
+        #: Every quoting call reached, and each way it was: ``id(call) -> [(function, steps, inside, via, entered)]``.
         self.quoted: dict[int, list[tuple]] = defaultdict(list)
         self.seen: set = set()
         self.todo: list = []
         self.via: _Via | None = None
+        #: ``file:line`` of each place the value being followed was put into shell text, the last one first.
+        self.entered: tuple[str, ...] = ()
         self.inside = WORDS
         self.vias: dict[tuple, _Via] = {}
 
@@ -383,7 +387,7 @@ class _Scan:
 
     def work(self) -> _Scan:
         while self.todo:
-            node, function, steps, inside, self.via = self.todo.pop()
+            node, function, steps, inside, self.via, self.entered = self.todo.pop()
             self.inside = inside
             handler = getattr(self, f"_{type(node).__name__}", None)
             if handler is None or len(steps) > 6:
@@ -395,7 +399,8 @@ class _Scan:
     def fail(self, node, function, why: str) -> None:
         if self.inside != ARGV and not self.on_purpose(node, function):     # in ARGV every word is quoted, whatever it is
             self.findings.setdefault(f"{_rel(function.path)}:{getattr(node, 'lineno', 0)} {ast.unparse(node)} in "
-                                     f"{function.name}(): {why}")
+                                     f"{function.name}(): {why}"
+                                     + (f" (enters the script at {', '.join(self.entered)})" if self.entered else ""))
 
     def follow(self, node, function, steps: tuple = (), inside: str = WORDS, *via) -> None:
         """Check the value *steps* leads to in *node*; *inside* says how it stands in the text (``WORDS`` …)."""
@@ -405,7 +410,7 @@ class _Scan:
             return
         self.seen.add(key)
         if not self.on_purpose(node, function):
-            self.todo.append((node, function, steps, inside, via))
+            self.todo.append((node, function, steps, inside, via, self.entered))
 
     def on_purpose(self, node, function) -> bool:
         """Whether *node* is a row of ``UNQUOTED_ON_PURPOSE``. A row for a name holds while the function gives the
@@ -592,7 +597,7 @@ class _Scan:
             if node is self.removed:
                 self.follow(args[0], function, (EACH,) if joins else (), ONE if inside == WORDS else inside)
                 return
-            self.quoted[id(node)].append((function, steps, inside, self.via))
+            self.quoted[id(node)].append((function, steps, inside, self.via, self.entered))
             if inside == INSIDE:
                 self.fail(node, function, "a quoted value inside quotes")
             elif joins and inside in (SCRIPT, ONE):
@@ -603,6 +608,9 @@ class _Scan:
                 self.follow(args[0], function)
         elif name in NUMBER_CALLS:
             pass
+        elif name == "join" and on is not None and ast.unparse(on) == "posixpath":
+            for part in args:
+                self.follow(part, function, (), inside)
         elif name in ("join", "format") and on is not None and args + node.keywords:
             self.text(node, function, inside)
         elif name in ("enumerate", "zip"):
@@ -613,11 +621,11 @@ class _Scan:
                     self.follow(args[0], function, (EACH, *steps[2:]), inside)
             else:
                 self.fail(node, function, "cannot follow")
-        elif name == "range" or name in ("set", "list", "dict", "tuple", "frozenset") and not args:
+        elif name == "range" or name in ("set", "list", "dict", "tuple", "frozenset") and not args + node.keywords:
             pass
         elif name == "map" and len(args) == 2:
             if _is_quoter(args[0]):
-                self.quoted[id(node)].append((function, steps, inside, self.via))
+                self.quoted[id(node)].append((function, steps, inside, self.via, self.entered))
                 if node is self.removed:
                     self.follow(args[1], function, (EACH,), ONE if inside == WORDS else inside)
                 elif inside == INSIDE:
@@ -637,9 +645,6 @@ class _Scan:
                 self.follow(on, function, (EACH, *steps[2:]), inside)
             else:
                 self.follow(on, function, ("any key", *steps[1 if name == "values" else 2:]), inside)
-        elif name == "join" and on is not None and ast.unparse(on) == "posixpath":
-            for part in args:
-                self.follow(part, function, (), inside)
         elif (name if isinstance(node.func, ast.Name) or ast.unparse(node.func) not in PASSING_CALLS
               else ast.unparse(node.func)) in PASSING_CALLS and args:
             self.follow(args[0], function, steps, inside)
@@ -675,13 +680,17 @@ class _Scan:
         if inside in (SCRIPT, ONE) and len([part for part in parts if part != ""]) > 1:
             self.fail(node, function, "more than one word, unquoted")
             return
+        before = self.entered
         for part in parts:
             if isinstance(part, str):
                 shell.read(part)
                 continue
             value, steps = part
+            place = f"{_rel(function.path)}:{getattr(value, 'lineno', node.lineno)}"
+            self.entered = before if place in before else (place, *before)
             self.follow(value, function, steps, shell.place if inside == WORDS else inside)
             shell.value()
+        self.entered = before
 
     def parts(self, node, function):
         """Literal strings and ``(expression, steps)`` pairs, in the order the text has them."""
@@ -697,6 +706,9 @@ class _Scan:
         elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
             yield from self.parts(node.left, function)
             yield from self.parts(node.right, function)
+        elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod) and (
+                "%(" in str(getattr(node.left, "value", "")) or isinstance(node.right, (ast.Dict, ast.DictComp))):
+            self.fail(node, function, "cannot follow a % template filled by name")
         elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod) and isinstance(node.left, ast.Constant):
             values = list(node.right.elts) if isinstance(node.right, ast.Tuple) else [node.right]
             for i, literal in enumerate(re.split(r"%[-0-9.]*[a-z]", str(node.left.value).replace("%%", "\0"))):
@@ -706,6 +718,8 @@ class _Scan:
         elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod):
             yield (node.left, ())
             yield (node.right, ())
+        elif _called(node) == "format" and any(k.arg is None for k in node.keywords):
+            self.fail(node, function, "cannot follow format(**…)")
         elif _called(node) == "format" and isinstance(node.func.value, ast.Constant):
             taken = 0
             for literal, field, _spec, _conversion in string.Formatter().parse(node.func.value.value):
@@ -719,10 +733,12 @@ class _Scan:
                     yield (node.args[int(field) if field else taken], ())
                     taken += 1
                 else:
-                    yield (node, (EACH, "unknown field"))
+                    self.fail(node, function, f"cannot follow the format field {field!r}")
         elif _called(node) == "format":
             yield (node.func.value, ())
             yield from ((v, ()) for v in (*node.args, *(k.value for k in node.keywords)))
+        elif _called(node) == "join" and ast.unparse(getattr(node.func, "value", node)) == "posixpath":
+            yield (node, ())                                    # a path's parts, not a separator and what it joins
         elif _called(node) == "join" and isinstance(node.args[0], (ast.Tuple, ast.List)):
             for element in node.args[0].elts:
                 if isinstance(element, ast.Starred):
@@ -761,7 +777,7 @@ def _quoting_calls(app: _App) -> list[tuple[ast.Call, _Function]]:
 def _without(app: _App, base: _Scan, call: ast.Call) -> _Scan:
     """What the check finds with *call* taken away: its argument followed from every place the call was reached."""
     scan = _Scan(app, removed=call)
-    for function, steps, inside, via in base.quoted.get(id(call), ()):
+    for function, steps, inside, via, scan.entered in base.quoted.get(id(call), ()):
         scan.follow(call, function, steps, inside, via)
     return scan.work()
 

@@ -164,14 +164,13 @@ class _Picture(QLabel):
     def heightForWidth(self, width: int) -> int:  # noqa: N802 — Qt naming
         # The crop's own shape, never the scaled pixmap's: the height then follows from the width alone.
         full = self._full
-        shaped = width if full.isNull() else max(_IMG_MIN_PX, round(width * full.height() / full.width()))
+        shaped = width if full.isNull() else round(width * full.height() / full.width())     # the minimum size floors it
         # A sentence may wrap to more lines than that holds; a picture asks for none.
         return max(min(shaped, _IMG_MAX_PX), super().heightForWidth(width))
 
     def show_picture(self, picture: QPixmap) -> None:
         self._full = picture
-        self._fit()
-        self.updateGeometry()          # another crop may have another shape
+        self._fit()                    # setting the pixmap asks the layout for the new crop's height
 
     def show_message(self, text: str) -> None:
         self._full = QPixmap()
@@ -323,7 +322,8 @@ class ScatterCellViewer(QWidget):
 
     def eventFilter(self, obj, event) -> bool:  # noqa: N802 — Qt naming
         if event.type() == QEvent.Move:
-            seen = sorted((b for b in self._jump_buttons if not b.isHidden()), key=lambda b: (b.y(), b.x()))
+            # By line; on one line the buttons were built in the order they stand, which a stable sort keeps.
+            seen = sorted(self._jump_buttons, key=lambda b: b.y())
             for first, then in zip(seen, seen[1:]):
                 QWidget.setTabOrder(first, then)
         return super().eventFilter(obj, event)

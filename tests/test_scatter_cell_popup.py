@@ -435,6 +435,9 @@ def test_every_part_of_the_viewer_is_inside_it_at_each_inspector_width_and_back(
         assert viewer._img_label.alignment() == Qt.AlignCenter
         # As tall as the crop is at this width, so a narrow inspector keeps the brightness close under the picture.
         assert viewer._img_label.height() == _picture_height(viewer), (width, viewer._img_label.size())
+        # A ceiling, not a fixed width: a number box gives way in a row too narrow for it.
+        for box in (viewer._lut_min_edit, viewer._lut_max_edit):
+            assert box.minimumWidth() < box.maximumWidth()
         # The slider has a line of its own, at full width, and each caption keeps to its control's line.
         assert viewer._lut_slider.width() == viewer._img_label.width()
         fields = (viewer._channel_dropdown, viewer._source_dropdown, viewer._lut_min_edit, viewer._lut_max_edit)

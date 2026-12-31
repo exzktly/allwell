@@ -518,6 +518,9 @@ COMMANDS: dict[str, dict[str, tuple[tuple[str, ...], str]]] = {
     },
     "review.features.home.variables.controls": {
         "var_add": (("save_groups",), "save_groups makes a sample variable."),
+        "value_up": (("save_groups",), "save_groups sets the order of a sample variable's values, with value_order."),
+        "value_down": (("save_groups",), "save_groups sets the order of a sample variable's values, with value_order."),
+        "value_remove": (("save_groups",), "save_groups drops a value from a sample variable, with remove_values."),
     },
     "review.features.image_browser.cell_browser.controls": {
         "load_next": (
@@ -660,13 +663,6 @@ OWED_COMMANDS: dict[str, dict[str, dict[str, tuple[tuple[str, ...], str]]]] = {"
         "auto_threshold": (
             (),
             "no request computes every channel's ON cutoff by Otsu on an analysed dataset and keeps it."),
-    },
-    "review.features.home.variables.controls": {
-        "value_up": ((), "no request sets the order of a sample variable's values."),
-        "value_down": ((), "no request sets the order of a sample variable's values."),
-        "value_remove": (
-            ("save_groups",),
-            "no request drops a value from a sample variable; save_groups can only take it off its wells."),
     },
     "review.features.preview._frame_scope_controls": {
         "*_plate": (

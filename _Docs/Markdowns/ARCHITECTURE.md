@@ -5662,7 +5662,10 @@ setting reads. `open_dataset`'s `tell_the_person` is the MCP server's own, added
 `plate_map_values.names_a_blank`) and keeps them out of the groups. `RunSettings.blank_wells` is what the person confirmed;
 `agent_run_settings._with_the_blanks` turns it into the form's own settings before anything is settled, so it has no path of its own.
 
-**`agent.save_groups`** also sets variables (`set_variables`) and makes groups from them (`groups_from_variables`), in
+**`agent.save_groups`** also sets variables (`set_variables`, which also takes values off a variable, `remove_values`, and
+orders them, `value_order`, through `sample_variables.remove_value` and `move_value`, the functions the *Variables* page's
+buttons call; a well that had a removed value has none, and `variables_changed` gives `values_before` and `values` when
+anything but added values changed them) and makes groups from them (`groups_from_variables`), in
 `_set_variables.py`: values are matched by `sample_variables.value_like`, a number loses the unit its variable already has
 (`without_the_unit`) and is refused in another one, and the groups are `replicate_groups` over the named variables only. A saved group
 that holds one of their wells has to be named in `remove`, where the page's button asks and replaces them all.

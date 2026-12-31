@@ -185,6 +185,9 @@ class SetVariable(BaseModel):
     values: list[ValueOfWells] = Field(default=[], description="In listing and drawing order.")
     kind: Literal["number", "text"] | None = Field(default=None, description="Needed for a new variable. A number can be a plot's axis.")
     unit: str | None = Field(default=None, description="Of a number: \"uM\".")
+    remove_values: list[str] = Field(default=[], description="Values the variable no longer has; wells that had one get none.")
+    value_order: list[str] | None = Field(default=None, description="Every value the variable then has, first to last: the "
+                                                                    "order of legends, axes and fills.")
 
 
 class PlateMapProposal(BaseModel):

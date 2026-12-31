@@ -14022,7 +14022,8 @@ test nothing: for a p-value, ask for a comparison of groups.
 independent, so p-values from them look stronger than the experiment supports. Check the *n* beside every p-value.
 
 **Groups and saved plots.** Claude can add, change, rename and remove your groups and sample variables, and can put them back as they
-were. It can save a figure to Saved Plots, and remove only those it saved itself, which cannot be undone.
+were. It can also set the order of a variable's values and remove a value, as **▲**, **▼** and **Remove value** do on
+[Variables](#variables): the wells that had a removed value then have none. It can save a figure to Saved Plots, and remove only those it saved itself, which cannot be undone.
 
 ### The MCP window
 

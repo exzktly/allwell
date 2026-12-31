@@ -1,5 +1,8 @@
 """Sample variables set by a request, and the groups that follow from variables (``save_groups``).
 
+A value is removed or moved with the functions the *Variables* page's *Remove value*, ``▲`` and ``▼`` call
+(``sample_variables.remove_value`` and ``move_value``).
+
 Values are told apart by the rule of the *Variables* page (``sample_variables.refusal_for_value``'s twin rule: ``10 uM`` is
 ``10`` of a variable in uM), and groups are made by the rule and the names of its *Make replicates from variables*, except that
 only the named variables count and no saved group is taken away unasked.
@@ -40,6 +43,9 @@ def _put_one(vset: sv.VariableSet, asked: SetVariable, in_dataset: set[str]) -> 
             vset = sv.set_unit(vset, vid, asked.unit)
     if (asked.unit or "").strip() and not vset.by_id(vid).is_numeric():
         raise Refused(f"{asked.name!r} is text, and only a number has a unit.")
+    removed = _removed(vset.by_id(vid), asked)
+    for value_id in removed:
+        vset = sv.remove_value(vset, vid, value_id)
     given = [w for value in asked.values for w in value.wells]
     if twice := sorted({w for w in given if given.count(w) > 1}):
         raise Refused(f"{asked.name!r} is given more than once for {', '.join(twice)}.")
@@ -51,7 +57,42 @@ def _put_one(vset: sv.VariableSet, asked: SetVariable, in_dataset: set[str]) -> 
         else:
             vset, value_id = _value(vset, vid, value.label)
             vset = sv.assign(vset, vid, value.wells, value_id)
+    return vset if asked.value_order is None else _ordered(vset, vid, asked.value_order)
+
+
+def _removed(variable: sv.Variable, asked: SetVariable) -> list[str]:
+    """The ids of the values *asked* takes off *variable*, none of which it may also give to wells."""
+    ids = list(dict.fromkeys(_named(variable, label) for label in asked.remove_values))
+    for value in asked.values:
+        kept = None if value.label is None else sv.without_the_unit(variable, value.label)
+        twin = None if kept is None else sv.value_like(variable, kept)
+        if twin is not None and twin.id in ids:
+            raise Refused(f"The value {value.label!r} of {variable.name!r} is both removed and given to wells.")
+    return ids
+
+
+def _ordered(vset: sv.VariableSet, vid: str, labels: list[str]) -> sv.VariableSet:
+    """*vset* with the values of *vid* moved into the order of *labels*, a place at a time as the page's arrows move one."""
+    variable = vset.by_id(vid)
+    order = [_named(variable, label) for label in labels]
+    if sorted(order) != sorted(v.id for v in variable.values):
+        there = [v.label for v in variable.values]
+        raise Refused(f"value_order has to name every value of {variable.name!r} once. They are: {', '.join(map(repr, there))}.",
+                      there)
+    for place, value_id in enumerate(order):
+        now = [v.id for v in vset.by_id(vid).values].index(value_id)
+        vset = sv.move_value(vset, vid, value_id, place - now)
     return vset
+
+
+def _named(variable: sv.Variable, label: str) -> str:
+    """The id of the value *label* names, which the variable must have."""
+    kept = sv.without_the_unit(variable, label)
+    twin = None if kept is None else sv.value_like(variable, kept)
+    if twin is None:
+        there = [v.label for v in variable.values]
+        raise Refused(f"{variable.name!r} has no value {label!r}. It has: {', '.join(map(repr, there)) or 'none'}.", there)
+    return twin.id
 
 
 def _value(vset: sv.VariableSet, vid: str, label: str) -> tuple[sv.VariableSet, str]:
@@ -97,5 +138,10 @@ def changed(before: sv.VariableSet, after: sv.VariableSet) -> list[dict]:
         wells = [{"well": w, "from": was.get(w), "to": now.get(w)} for w in sorted({*was, *now}, key=parse_rc)
                  if before.value_id_for(new.id, w) != after.value_id_for(new.id, w)]
         if old != new or wells:
-            out.append({"name": new.name, "kind": new.kind, "unit": new.unit, "wells": wells})
+            entry = {"name": new.name, "kind": new.kind, "unit": new.unit, "wells": wells}
+            # Values added come after those there were, and the wells above show them. Anything else needs the two lists.
+            had, has = [v.label for v in old.values], [v.label for v in new.values]
+            if has[:len(had)] != had:
+                entry |= {"values_before": had, "values": has}
+            out.append(entry)
     return out

@@ -21,6 +21,7 @@ from review.core.app_state import AppState
 from review.features.agent.save_groups import save_groups
 from review.persistence import _io, line_order, sample_definitions, sample_variables, view_state
 from review.persistence.registry import PersistenceRegistry
+from tests._agent_request_case import field_image_case
 
 WELLS = ("A01", "A02", "B01", "B02", "C01", "C02")
 MINE = {"id": "m1", "name": "Mine", "color": "#123456", "hidden": True, "wells": ["B02", "A02"], "replicates": None,
@@ -679,3 +680,147 @@ def test_a_label_for_no_well_or_none_to_take_is_refused(plate, asked, says):
     with pytest.raises(Refused, match=says):
         _ask(_ctx(plate), set_labels=asked)
     assert _files(plate) == before
+
+
+# ── removing a value and ordering the values ───────────────────────────────
+
+def _four_doses(folder) -> None:
+    """Dose gets four values, two of them used, in an order that is neither by number nor by label."""
+    info = copy.deepcopy(SAVED)
+    dose = info["variables"]["variables"][0]
+    dose["values"] = [{"id": i, "label": label, "number": number} for i, label, number in
+                      (("d1", "10", 10.0), ("d2", "1", 1.0), ("d3", "100", 100.0), ("d4", "vehicle", None))]
+    info["variables"]["assignments"]["v1"] = {"B01": "d1", "A01": "d2", "C02": "d2", "A02": "d4"}
+    (folder / "pipeline_info.json").write_text(json.dumps(info, indent=2))
+
+
+def _dose(folder) -> list[str]:
+    (dose,) = [v for v in _info(folder)["variables"]["variables"] if v["name"] == "Dose"]
+    return [v["label"] for v in dose["values"]]
+
+
+def test_the_values_of_a_variable_are_put_in_the_order_given_and_put_back(plate):
+    _four_doses(plate)
+    ctx, before = _ctx(plate), _files(plate)
+    got = _ask(ctx, set_variables=[{"name": "dose", "value_order": ["vehicle", "100", "1", "10 µM"]}])
+    assert _dose(plate) == ["vehicle", "100", "1", "10"]
+    assert _values(plate, "Dose") == {"B01": "10", "A01": "1", "C02": "1", "A02": "vehicle"}, "no well changes"
+    assert got["changes"]["variables_changed"] == [{
+        "name": "Dose", "kind": "number", "unit": "uM", "wells": [],
+        "values_before": ["10", "1", "100", "vehicle"], "values": ["vehicle", "100", "1", "10"]}]
+    _ask(ctx, restore=got["before"])
+    assert _files(plate)["pipeline_info.json"] == before["pipeline_info.json"]
+
+
+def test_a_removed_value_leaves_its_wells_without_one_and_is_put_back(plate):
+    _four_doses(plate)
+    ctx, before = _ctx(plate), _files(plate)
+    # By another spelling of the same amount, and two at once, one of them in use by two wells.
+    got = _ask(ctx, set_variables=[{"name": "Dose", "remove_values": ["1 uM", "100", "1"]}])
+    assert _dose(plate) == ["10", "vehicle"]
+    assert _info(plate)["variables"]["assignments"]["v1"] == {"B01": "d1", "A02": "d4"}
+    assert _info(plate)["variables"]["assignments"]["v2"] == {"A01": "h", "H12": "h"}
+    assert got["changes"]["variables_changed"] == [{
+        "name": "Dose", "kind": "number", "unit": "uM",
+        "wells": [{"well": "A01", "from": "1 uM", "to": None}, {"well": "C02", "from": "1 uM", "to": None}],
+        "values_before": ["10", "1", "100", "vehicle"], "values": ["10", "vehicle"]}]
+    _ask(ctx, restore=got["before"])
+    assert _files(plate)["pipeline_info.json"] == before["pipeline_info.json"]
+
+
+def test_the_last_value_can_be_removed_and_the_variable_stays(plate):
+    ctx, before = _ctx(plate), _files(plate)
+    got = _ask(ctx, set_variables=[{"name": "Line", "remove_values": ["hela"]}])
+    (_dose_, line) = _info(plate)["variables"]["variables"]
+    assert (line["name"], line["values"]) == ("Line", [])
+    assert _info(plate)["variables"]["assignments"]["v2"] == {}
+    _ask(ctx, restore=got["before"])
+    assert _files(plate)["pipeline_info.json"] == before["pipeline_info.json"]
+
+
+def test_removing_adding_and_ordering_in_one_request(plate):
+    _four_doses(plate)
+    ctx = _ctx(plate)
+    _ask(ctx, set_variables=[{"name": "Dose", "remove_values": ["10", "100"], "value_order": ["5", "vehicle", "1"],
+                              "values": [{"label": "5", "wells": ["B01"]}]}])
+    assert _dose(plate) == ["5", "vehicle", "1"]
+    assert _values(plate, "Dose") == {"B01": "5", "A01": "1", "C02": "1", "A02": "vehicle"}
+
+
+@pytest.mark.parametrize("asked, said", [
+    ({"remove_values": ["7"]}, "'Dose' has no value '7'. It has: '10', '1', '100', 'vehicle'."),
+    ({"remove_values": ["10 nM"]}, "'Dose' has no value '10 nM'."),
+    ({"remove_values": ["10"], "values": [{"label": "10 uM", "wells": ["A02"]}]}, "is both removed and given to wells"),
+    ({"value_order": ["1", "10", "100"]}, "name every value of 'Dose' once"),
+    ({"value_order": ["1", "1", "10", "100"]}, "name every value of 'Dose' once"),
+    ({"value_order": ["1", "10", "100", "vehicle", "7"]}, "has no value '7'"),
+    ({"remove_values": ["10"], "value_order": ["10", "1", "100", "vehicle"]}, "has no value '10'"),
+])
+def test_an_order_or_a_removal_that_cannot_be_made_saves_nothing(plate, asked, said):
+    _four_doses(plate)
+    ctx, before = _ctx(plate), _files(plate)
+    with pytest.raises(Refused) as caught:
+        _ask(ctx, set_variables=[{"name": "Dose", **asked}])
+    assert said in str(caught.value)
+    assert _files(plate) == before
+
+
+def test_an_undo_sent_after_another_change_puts_back_what_it_holds(plate):
+    _four_doses(plate)
+    ctx, files = _ctx(plate), _files(plate)
+    first = _ask(ctx, set_variables=[{"name": "Dose", "remove_values": ["1"]}])
+    _ask(ctx, set_variables=[{"name": "Line", "remove_values": ["HeLa"]}])
+    _ask(ctx, restore=first["before"])
+    assert _files(plate)["pipeline_info.json"] == files["pipeline_info.json"], "the later change goes too"
+
+
+def test_the_pages_buttons_and_the_request_save_the_same(qtbot, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QWidget
+
+    from review.features.home.variables.tab_view import build_variables_subtab
+    from tests.test_one_plate_on_the_sample_map import _Registry
+
+    monkeypatch.setattr("review.core.selection_controller.invalidate_stats_cache", lambda ctx: None)
+    monkeypatch.setattr("review.core.ui_helpers.mirror_notes", lambda ctx, source_key: None)
+    folders = [tmp_path / "pressed", tmp_path / "asked"]
+    for folder in folders:
+        folder.mkdir()
+        _four_doses(folder)
+        (folder / "persistence.json").write_text(json.dumps(PERSISTED))
+
+    pressed = _ctx(folders[0])
+    pressed.persistence.register("sample_variables", save=sample_variables.save_to_data_dir)
+    pressed.widgets = _Registry()
+    pressed.features = SimpleNamespace(call=lambda *a, **k: None)
+    frame = QWidget()
+    qtbot.addWidget(frame)
+    build_variables_subtab(pressed, frame)
+    w = pressed.widgets.get_or_none
+    w("_var_list").setCurrentRow(0)
+    for row, button in ((3, "_var_value_up"), (2, "_var_value_up"), (2, "_var_value_remove")):
+        w("_var_values").setCurrentRow(row)
+        w(button).click()
+    pressed.persistence.flush_all()
+
+    with _io.writes_suspended(folders[1]):
+        _ask(_ctx(folders[1]), set_variables=[
+            {"name": "Dose", "remove_values": ["1"], "value_order": ["10", "vehicle", "100"]}])
+
+    assert _dose(folders[0]) == ["10", "vehicle", "100"]
+    assert json.dumps(_info(folders[0])["variables"]) == json.dumps(_info(folders[1])["variables"])
+
+
+def test_the_values_are_ordered_and_removed_through_the_workers_dispatch(qtbot, tmp_path):
+    with field_image_case(qtbot, tmp_path / "plate") as case:
+        one, two = sorted(case.ctx.state.dataset.well_paths)[:2]
+        case.ask("save_groups", set_variables=[{"name": "Drug", "kind": "text", "values": [
+            {"label": "a", "wells": [one]}, {"label": "b", "wells": [two]}, {"label": "c", "wells": []}]}])
+        info = tmp_path / "plate" / "out" / "pipeline_info.json"
+        was = info.read_bytes()
+        got = case.ask("save_groups", set_variables=[{"name": "Drug", "remove_values": ["b"], "value_order": ["c", "a"]}])
+        (drug,) = json.loads(info.read_text())["variables"]["variables"]
+        assert [v["label"] for v in drug["values"]] == ["c", "a"]
+        assert got["changes"]["variables_changed"][0]["wells"] == [{"well": two, "from": "b", "to": None}]
+        assert "has no value 'b'" in case.refused("save_groups", set_variables=[{"name": "Drug", "remove_values": ["b"]}])
+        case.ask("save_groups", restore=got["before"])
+        assert info.read_bytes() == was

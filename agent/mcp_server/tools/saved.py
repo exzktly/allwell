@@ -197,8 +197,8 @@ def add(kit: Kit) -> None:
     ) -> Annotated[CallToolResult, Answer]:
         """Change the groups, sample variables and well labels saved with the open dataset. All of a request is saved, or none of it.
 
-        This writes to the dataset, and the person sees the result in All-Well. Do it when they asked for groups; before
-        replacing, renaming or removing groups they made, tell them which. "changes" states what is different now, and
+        This writes to the dataset, and the person sees the result in All-Well. Do it when they asked for groups or variables;
+        before replacing, renaming or removing groups or variable values they made, tell them which. "changes" states what is different now, and
         "before" what was there: keep it, since passing it back as restore undoes the change exactly. A map's wells that
         the dataset does not have are left out of its groups and listed in "wells_only_in_map". A new name is
         given to the saved line order, fold-change control and other settings that name the group too

@@ -1512,12 +1512,18 @@ class ValueOfWells:
 
 @dataclass(frozen=True)
 class SetVariable:
-    """A sample variable to make, or a saved one to change on the wells named. ``kind`` is needed to make one."""
+    """A sample variable to make, or a saved one to change on the wells named. ``kind`` is needed to make one.
+
+    ``remove_values`` are taken off the variable as the *Variables* page's *Remove value* takes one, so the wells that had
+    one have none. ``value_order`` names every value the variable then has, in the order it gets; ``None`` leaves the order.
+    """
 
     name: str
     values: list[ValueOfWells] = field(default_factory=list)
     kind: Literal["number", "text"] | None = None
     unit: str | None = None
+    remove_values: list[str] = field(default_factory=list)
+    value_order: list[str] | None = None
 
 
 @dataclass(frozen=True)

@@ -507,11 +507,8 @@ def test_view_toggle_drives_the_scatter_mode(loaded_app):
 
 
 def test_channel_and_property_are_labelled_outside_their_boxes(loaded_app):
-    """The band's Channel / Property boxes draw only their value; the band sets each one's label beside it, as on
-    every other band (ARCHITECTURE.md §8, *The page skeleton*: a field's label is outside the control; #1375).
-
-    Rewritten from the opposite rule — the box painting "Channel: …" inside itself — which the design language
-    retired."""
+    """The Channel / Property boxes draw only their value; their row on the inspector's Data tab sets each one's label
+    beside it, as on every other page (ARCHITECTURE.md §8, *The page skeleton*: a field's label is outside the control)."""
     from PySide6.QtWidgets import QLabel
     from widgets.labeled_combo import LabeledComboBox
 
@@ -522,9 +519,11 @@ def test_channel_and_property_are_labelled_outside_their_boxes(loaded_app):
     for box, name in ((chan_cb, "Channel"), (metric_cb, "Property")):
         assert isinstance(box, LabeledComboBox) and box.label() == name
         assert not box.labelShown(), f"{name} paints its label inside the box"
-    scope_host = loaded_app._plotting_band.scope_host
-    caption_texts = {lbl.text() for lbl in scope_host.findChildren(QLabel)}
-    assert {"Channel", "Property"} <= caption_texts
+        row = box.parentWidget()
+        while row is not None and row.objectName() != "ControlSheetRow":
+            row = row.parentWidget()
+        assert row is not None, f"{name} is in no row of the Data tab"
+        assert [lbl.text() for lbl in row.findChildren(QLabel)] == [name]
 
 
 def test_a_channel_without_counts_keeps_the_intensity_cutoff(monkeypatch):

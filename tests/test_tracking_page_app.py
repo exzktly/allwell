@@ -25,7 +25,7 @@ def test_choosing_the_tracking_page_builds_it_and_logs_no_builder_error(loaded_a
     assert "Tracking" not in pending                         # the builder ran, and was not dropped by a failure
     assert [key for key in KEYS if not ctx.widgets.has(key)] == []
     bar = ctx.widgets.get("_tr_view_bar")
-    assert [bar.tabText(i) for i in range(bar.count())] == ["Traces", "Lineage", "Divisions", "Motility", "Table"]
+    assert [bar.tabText(i) for i in range(bar.count())] == ["Traces", "Cells", "Lineage", "Divisions", "Motility", "Table"]
     # the mini dataset was not tracked, and the page says so instead of drawing
     from review.features.tracking.controller import tracking_empty_reason
 

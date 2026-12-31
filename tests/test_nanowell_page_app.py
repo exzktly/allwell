@@ -177,7 +177,8 @@ def test_group_by_and_colour_by_are_one_setting_on_the_page_and_the_plotting_ban
     assert spec_widget(open_row(ctx, "Color & split", within=nw_band), "decor_colour_by").currentData() == "line"
     qtbot.waitUntil(lambda: not st.computing, timeout=30000)
     ax = ctx.widgets.get("_nw_fig").axes[0]
-    ticks = [t.get_text() for t in ax.get_xticklabels()]
+    ticks = [t.get_text().replace("\n", " ") for t in          # a label the font makes too wide is wrapped
+              ax.get_xticklabels()]
     drawn = {ticks[int(round(c.get_offsets()[:, 0].mean()))]: {to_hex(f) for f in c.get_facecolors()}
              for c in ax.collections if c.get_gid() == "nw-dots"}
     palette = vs.colors_for(ctx.state.selection.variables, "line")

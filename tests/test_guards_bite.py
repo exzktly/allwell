@@ -9147,3 +9147,44 @@ def test_renderer_import_guard_clears_drawing_code(tmp_path, monkeypatch):
            "from matplotlib.ticker import MaxNLocator\nfrom review.features.x import collect\n")
     exc = _renderer_guard(monkeypatch, tmp_path)
     assert exc is None, f"the guard fired on a drawing module's own imports: {exc}"
+
+
+# ── review's lower layers import nothing above them ─────────────────────────
+
+LOWER_LAYER_VIOLATIONS = {
+    "persistence_controller_function_local": (
+        "persistence", "def load(ctx):\n    from review.core.selection_controller import set_selected_wells\n"),
+    "persistence_view_by_package": ("persistence", "def load(ctx):\n    from review.core import status_view\n"),
+    "persistence_review_dot_core": ("persistence", "from review import core\n"),
+    "persistence_relative_feature": ("persistence", "from ..features.qc import controller\n"),
+    "persistence_lazy_string": (
+        "persistence", 'f = lazy("review.features.heatmap.controller", "redraw_heatmap")\n'),
+    "persistence_lazy_names_string": (
+        "persistence", 'a, b = lazy_names("review.core.reset_scopes", "a", "b")\n'),
+    "domain_core": ("domain", "def f(ctx):\n    from review.core.plot_failure import show_redraw_failed\n"),
+    "domain_import_module": ("domain", 'import importlib\nm = importlib.import_module("review.core.plot_style")\n'),
+    "data_widgets": ("data", "from PySide6.QtWidgets import QLabel\n"),
+    "data_widget_package": ("data", "def f():\n    from widgets import canvas\n"),
+}
+
+
+def _lower_layer_offenders(tmp_path, layer: str, body: str) -> list[str]:
+    import tests.test_layering as layering
+    _write(tmp_path, f"review/{layer}/x.py", body)
+    return layering._upward_imports(tmp_path / "review")
+
+
+@pytest.mark.parametrize("shape", sorted(LOWER_LAYER_VIOLATIONS))
+def test_lower_layer_guard_catches(tmp_path, shape):
+    layer, body = LOWER_LAYER_VIOLATIONS[shape]
+    assert len(_lower_layer_offenders(tmp_path, layer, body)) == 1, f"the {shape} import walked past the guard"
+
+
+@pytest.mark.parametrize("layer, body", [
+    ("persistence", "from review.domain import cutoffs\nfrom review.persistence import _doc\nfrom . import _io\n"),
+    ("persistence", 'MESSAGE = "review.core.reset_scopes"\n'),
+    ("domain", "from review.domain.numeric import nearest_index\nfrom util.timepoint import hours_label\n"),
+    ("data", "from PySide6.QtCore import QObject\nfrom review.domain import cutoffs\n"),
+])
+def test_lower_layer_guard_clears_a_downward_import(tmp_path, layer, body):
+    assert _lower_layer_offenders(tmp_path, layer, body) == []

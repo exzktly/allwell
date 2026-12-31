@@ -607,5 +607,7 @@ For the coordinator, not a worker. Check each finding against the running app an
    baseline the bars' spread includes the control's error and Line Graphs' does not; and a well with no rows at a timepoint has 0 events on the Bar tab where the export leaves it empty.
    Its second review added: a divisor that is only rounding error away from zero (a sample equal to its control at the baseline, subtracted, about 1e-15) is not refused, on bars or on Line Graphs, and
    draws a meaningless number (0.5 with a spread of 5.4e14); the place is `_apply_axis` and `_scale_pt`, for both together.
+   T15's review found that in Split View (Image Browser beside Multivariate) the jump to Review CSV highlights the page in the rail and moves the inspector to Data while neither pane changes; the click
+   it replaces did the same by reading, and was not run.
    `test_nanowell_page_app.py::test_group_by_and_colour_by_are_one_setting_on_the_page_and_the_plotting_band` fails now and then with and without T1 (a legend label wraps); make it steady.
 6. Delete this file in the pull request that closes the last row, and say so in its description.

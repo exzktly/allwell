@@ -854,3 +854,19 @@ def test_a_jump_button_the_narrow_inspector_has_no_room_for_is_in_the_rows_menu(
     assert not _outside(viewer), _outside(viewer)
     set_width(640)
     assert viewer._jump_row.hidden_items() == [] and other.isVisibleTo(viewer)
+
+
+@pytest.mark.parametrize("ending", ["done", "failed"])
+def test_a_cell_that_finishes_loading_after_its_viewer_is_gone_is_dropped(qtbot, plate_ctx, monkeypatch, ending):
+    import shiboken6
+
+    import core.worker_bridge as bridge
+
+    viewer = _open(qtbot, plate_ctx, "A01", 2)
+    loaded, asked = viewer._crops, {}
+    monkeypatch.setattr(bridge, "run_off_thread", lambda fn, **callbacks: asked.update(callbacks))
+    viewer.reload()
+    asked["on_failed"]("no file")                                      # while the viewer is there, an ending is shown
+    assert "no file" in viewer._img_label.text()
+    shiboken6.delete(viewer)
+    asked[f"on_{ending}"]((loaded, {}) if ending == "done" else "no file")

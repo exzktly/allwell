@@ -14,6 +14,7 @@ pytest.importorskip("PySide6")
 
 from PySide6.QtWidgets import QLabel  # noqa: E402
 
+from tests._brightness_typing import type_box  # noqa: E402
 from tests.test_scatter_cell_popup import _open as open_cell  # noqa: E402
 from tests.test_scatter_cell_popup import plate_ctx  # noqa: E402, F401
 
@@ -41,15 +42,15 @@ def test_the_cell_viewers_list_reads_in_capitals_and_asks_by_the_datasets_name(q
     assert combo.toolTip() == TIP
 
     _choose(combo, "gfp")
-    assert float(viewer._lut_max_edit.text()) == 900.0                     # GFP's own pixels, not DAPI's 3000
-    viewer._lut_max_edit.setText("2000")
-    viewer._on_lut_typed()
-    assert plate_ctx.state.image_view.lut_by_channel == {"gfp": (float(viewer._lut_min_edit.text()), 2000.0)}
-    viewer._on_lut_dragged(1.0, 50.0)                                      # a drag previews on the same crop
-    assert viewer._lut_max_edit.text() == "50.0"
-    viewer._on_lut_dropped(2.0, 60.0)
+    row = viewer._brightness
+    assert float(row.high.text()) == 900.0                                 # GFP's own pixels, not DAPI's 3000
+    type_box(row.high, "2000")
+    assert plate_ctx.state.image_view.lut_by_channel == {"gfp": (float(row.low.text()), 2000.0)}
+    row.slider.rangeChanged.emit(1.0, 50.0)                                      # a drag previews on the same crop
+    assert row.high.text() == "50.0"
+    row.slider.rangeCommitted.emit(2.0, 60.0)
     assert plate_ctx.state.image_view.get_lut("gfp") == (2.0, 60.0)
-    viewer._auto_lut()
+    row.auto_button.click()
     assert plate_ctx.state.image_view.lut_by_channel == {}
 
     viewer._source_dropdown.setCurrentIndex(1)                             # the cell is read again: the choice stays
@@ -70,9 +71,9 @@ def test_two_cell_viewer_channels_that_differ_in_case_are_both_offered_and_each_
     assert _entries(combo) == [("GFP", "GFP"), ("GFP", "gfp")]
     for name, value in (("gfp", "222.0"), ("GFP", "111.0"), ("gfp", "222.0")):
         _choose(combo, name)
-        assert viewer._lut_min_edit.text() == value
+        assert viewer._brightness.low.text() == value
     viewer._on_loaded(loaded)                                              # the next cell: still the second of the two
-    assert (combo.currentIndex(), viewer._lut_min_edit.text()) == (1, "222.0")
+    assert (combo.currentIndex(), viewer._brightness.low.text()) == (1, "222.0")
 
 
 def test_filling_the_list_announces_no_change_and_leaves_the_list_able_to(qtbot):

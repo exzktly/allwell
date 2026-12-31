@@ -46,6 +46,20 @@ builders its eight rows run in two waves.
 
 ## Rows
 
+**Paused by the user on 2026-12-30 at 6:12 PM PST.** No agent is running. Where each started row stands, and where to
+pick it up (each row's uncommitted edits are snapshotted on `wip/<row>`, and its notes and transcripts on
+`wip/<row>-handoff`):
+
+- H0: shape committed and pushed as `f1f8ba0` on `claude/owed-h0` (`agent/undo.py`'s `restore_asked`, used by five
+  savers, and `tests/_agent_request_case.py`). Its checks and review had not finished.
+- R5: the Blink view committed and pushed as `668dc34` on `claude/owed-r5`; docs, mutants and its test selection were
+  next.
+- R1, R12, R17: built on H0's shape, with edits not yet committed; snapshotted on `wip/r1`, `wip/r12`, `wip/r17`.
+
+To resume: check out each row's branch, apply its `wip/<row>` snapshot if it is newer, and start a builder on it with
+the shared brief, then follow "How the work is run".
+
+
 | Row | Item | Depends | State | Evidence / notes |
 |---|---|---|---|---|
 | H0 | Shared groundwork: a request template test and one helper for "undo from the answer", so every saving row below reuses them | | open | |

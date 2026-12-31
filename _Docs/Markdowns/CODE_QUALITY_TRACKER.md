@@ -65,6 +65,10 @@ These are decisions of the user. A worker follows them and does not reopen them.
    `pipeline_info.json` the channels whose flat-field or background field was requested and not applied; D2 keeps the
    view accessors that tests use to assert what a view shows and deletes the other test-only definitions with their
    tests. A worker still lists every user-visible string it adds or changes in its report.
+3. **A17: flat-field the frames given to segmentation in combined `empty_well` mode too** (2026-12-31). When
+   flat-field and background are both `empty_well`, the frames handed on to the seeded watershed and to Cellpose are
+   flat-fielded, as they are when flat-field is `empty_well` with any other background method. The saved and measured
+   image keeps its combined correction, computed from the unmodified raw frame.
 
 ## Rules for every worker
 
@@ -278,7 +282,7 @@ they depend on, or a row in the same files, is still being built.
 | 2 | `a12` | A12 | `analyze/qc_controls.py`, `analyze/domain/run_options.py`; it starts when `a-pipeline` has merged |
 | 2 | `a-tests` | A13, A14 | `tests/test_home_plate_colors.py`, `tests/test_upload_rail_counts_wells.py`, and for A14 the widget that owns `OverflowRow` once the cause is found |
 | 2 | `a-datasets` | A15, A16 | `datasets/concatenate/concatenate_compute.py`, `datasets/subset/subset_compute.py` and the views that show their warnings, `pipeline/field_quality_record.py` for a function that merges or narrows a block; it starts when `a-pipeline` has merged |
-| 2 | `a17` | A17 | `process_microscopy.py` (`_correct_image_group` and its callers), `pipeline/correction_shortfall.py`, `pipeline/field_quality_record.py`; it starts when `a-pipeline` has merged and the user has ruled, and `b1a` leaves `_correct_image_group` alone |
+| 2 | `a17` | A17 | `process_microscopy.py` (`_correct_image_group` and its callers), `pipeline/correction_shortfall.py`, `pipeline/field_quality_record.py`; it starts when `a-pipeline` has merged, and `b1a` leaves `_correct_image_group` alone |
 | 2 | `c8` | C8, from the partial work on `claude/quality-c-shell` | `allwell.py`, `review/runtime_app.py`, `analyze/tab.py`; it starts when the batches touching those two files have merged, as one worker, in the coordinating session's container (the user's instruction, 2026-12-30) |
 | 2 | `b1a` | B1a | `pipeline/`, `process_microscopy.py`, `services/`, `analyze/` (calls on objects other than `self`) |
 | 2 | `b1b` | B1b, then B3 for the same packages | `review/core`, `review/data`, `review/domain`, `review/persistence` |
@@ -803,16 +807,36 @@ is recorded, although `SEGMENTATION_INPUT` in `pipeline/correction_shortfall.py`
 the flat-fielded reference; then run a seeded-watershed segmentation on a plate with uneven illumination in both
 modes and report whether the masks differ, and by how much. The review confirmed the frame only.
 
-**Change.** This needs the user's ruling before it is built, because it changes masks and so numbers: (a) flat-field
-those frames in combined mode as the other mode does, so the two modes segment on the same image; or (b) leave the
-behaviour and record it under `segmentation_input` with its sentence, as row A4 does for a disabled step. Ask, with
-the measured mask difference for each. Whichever is chosen, the docstring is made true.
+**Ruling** (the user, 2026-12-31; ruling 3 above): flat-field those frames in combined mode too.
 
-**Test.** The returned frames compared pixel for pixel with the reference in every mode pair; a real segmentation in
-both modes; the record and the sentence, for two fields and two timepoints. A dataset measured before the change
-must be distinguishable from one measured after it if (a) is chosen (the sidecar says which).
+**Change.** In combined mode, the frames returned for segmentation are flat-fielded with the same field and the same
+call the other mode uses (`apply_requested_flatfield` with `_flatfield_for`), the phase channel left untouched as
+it is there. Three things must hold, and each gets a test:
 
-**Done when** the two modes either segment on the same image or the difference is in the run's record.
+1. The saved and measured image does not change. The combined correction `(raw − B) / (B / mean(B))` must go on
+   being computed from the unmodified raw frame: do not feed it the flat-fielded frame, which would divide twice.
+   Keep the two frames apart by name in the function.
+2. Every consumer of the returned frames is named and decided, not only segmentation. The docstring says the overlay
+   image also consumes them: find each reader of `fluor_raws` and `nir_raw` after the call (the seeded watershed's
+   `cytoplasm_raw`, Cellpose's nuclei-channel image, the overlay writer, anything in the whole-volume and nanowell
+   paths, the Playground's shared step) and say for each whether it now gets the flat-fielded frame, as it does in
+   the other mode. The nuclear frame `nir_raw` follows the same rule as the fluorescence frames.
+3. A field that is missing or the wrong shape leaves the frame uncorrected, and that is recorded under
+   `segmentation_input` with row A4's sentence, not silently.
+
+A dataset measured after the change must be distinguishable from one measured before it: `pipeline_info.json` says
+that segmentation input was flat-fielded in combined mode (a key beside the existing correction settings, read by
+nothing else), and the README says that re-running an older combined-mode plate with the seeded watershed or Cellpose
+can give different outlines and therefore different per-cell values. The docstring is made true.
+
+**Test.** Through the real `_correct_image_group`: the returned frames compared pixel for pixel with the flat-fielded
+reference in combined mode and in flat-field-only mode (equal to each other); the corrected, saved image compared
+with the same run before the change (identical); a missing field; the phase channel; two fields and two timepoints
+with a different field per timepoint. A real seeded-watershed run on a plate with uneven illumination in both modes:
+the masks are identical between the modes. The new sidecar key, written and absent on an older sidecar.
+
+**Done when** combined mode and flat-field-only mode segment on the same image, the saved image is unchanged, and
+the measured mask difference from the reproduction is in the Evidence.
 
 ### B1a, B1b, B1c — `getattr` with a default on objects whose fields are declared
 

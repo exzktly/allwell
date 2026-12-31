@@ -361,14 +361,14 @@ def test_delete_of_an_entry_with_no_section_says_so_and_leaves_the_file(qtbot, i
     dlg._delete_btn.click()
     (title, body), = said
     assert title == "Delete failed"
-    assert body.startswith("Could not write to remotes.toml:\n'remote.doomed' cannot be deleted: ")
+    assert body.startswith("Could not delete it:\n'remote.doomed' cannot be deleted: ")
     assert changed == [] and dlg._list.count() == 1
     assert isolated_config.read_text(encoding="utf-8") == text
 
 
-@pytest.mark.parametrize("field, key", [("_project_dir_edit", "remote_project_dir"),
-                                        ("_staging_dir_edit", "remote_staging_dir")])
-def test_save_refuses_a_tilde_user_folder(qtbot, isolated_config, monkeypatch, field, key):
+@pytest.mark.parametrize("field, label", [("_project_dir_edit", "Remote project dir"),
+                                          ("_staging_dir_edit", "Remote staging dir")])
+def test_save_refuses_a_tilde_user_folder(qtbot, isolated_config, monkeypatch, field, label):
     from PySide6.QtWidgets import QMessageBox
 
     said = []
@@ -379,7 +379,7 @@ def test_save_refuses_a_tilde_user_folder(qtbot, isolated_config, monkeypatch, f
     dlg._ssh_alias_edit.setText("box")
     getattr(dlg, field).setText("  ~bo/runs ")
     dlg._ok_btn.click()
-    assert said == [("Invalid form", f"'{key}' cannot be '~bo/runs': '~' followed by a user name is not expanded. "
+    assert said == [("Invalid form", f"'{label}' cannot be '~bo/runs': '~' followed by a user name is not expanded. "
                                      "Write it as '~/…' (in your own home folder) or as an absolute path.")]
     assert not isolated_config.exists()
     getattr(dlg, field).setText("~/runs")

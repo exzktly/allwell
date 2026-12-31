@@ -1106,7 +1106,7 @@ def alias_refusal(alias: str) -> str:
 
 
 def folder_refusal(key: str, path: str) -> str:
-    """Why *path* cannot be a host's staging or code folder (*key*, its name in remotes.toml), or ``""``. The remote
+    """Why *path* cannot be a host's staging or code folder (*key*, its name in remotes.toml or its label in the form), or ``""``. The remote
     paths are quoted, which leaves ``~`` and ``~/…`` expanded and nothing else: a ``~user`` folder would be made by
     that literal name, while rsync, which expands it, would put the files in the user's home."""
     if path.startswith("~") and path != "~" and not path.startswith("~/"):

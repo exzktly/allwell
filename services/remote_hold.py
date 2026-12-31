@@ -426,8 +426,9 @@ def submit_script(paths: HoldPaths, script_text: str, options: list[str], *, lim
     return (f"cat > {_remote_quote(paths.script)} <<'{marker}'\n{script_text}{marker}\n"
             f"_aw_out=$({_remote_join(argv)}) || exit $?\n"
             f'_aw_job=$_aw_out\n'
-            # ``--parsable`` prints ``id;cluster``. A ";" in a notice must not cut the number off the record.
-            'case "${_aw_out%%;*}" in ""|*[!0-9]*) ;; *) _aw_job=${_aw_out%%;*} ;; esac\n'
+            # ``--parsable`` prints ``id;cluster``. Only an answer that is that one word is cut: in a notice, a number
+            # before a ";" is not the job, and a cut there would leave the id out of the record.
+            """case "$_aw_out" in *[' \t\n']*) ;; *[!0-9]*";"*|";"*) ;; *";"*) _aw_job=${_aw_out%%;*} ;; esac\n"""
             f'printf %s "$_aw_job" > {_remote_quote(paths.job)}\n'
             f'echo "$_aw_job"\n')
 
@@ -565,12 +566,15 @@ _JOB_ID = re.compile("[0-9]+")
 
 def _how_to_end(answer: str) -> str:
     """For an answer to a node request that is not a job id: how to end the job it may have left queued, or ``""``
-    when it holds no whole number. The number is given only when the answer says which one it is, in ``sbatch``'s own
-    sentence or alone on a line, and both agree: a date or a node count taken for it would end another job."""
-    if not re.search(r"\b[0-9]+\b", answer):
+    when it holds no number. The number is given only when the answer says which one it is: ``sbatch``'s own sentence on
+    a line of its own, with no other number alone on a line, or a number alone on a line in an answer that holds no
+    other. A date or a node count taken for it would end another job."""
+    if not re.search("[0-9]", answer):
         return ""
-    named = set(re.findall(r"Submitted batch job ([0-9]+)", answer))
-    named |= set(re.findall(r"(?m)^[ \t]*([0-9]+)(?:;\S*)?[ \t\r]*$", answer))
+    named = set(re.findall(r"(?m)^[ \t]*Submitted batch job ([0-9]+)(?: on cluster \S+)?[ \t\r]*$", answer))
+    alone = r"(?m)^[ \t]*([0-9]+)(?:;\S*)?[ \t\r]*$"
+    if named or not re.search("[0-9]", re.sub(alone, "", answer)):
+        named |= set(re.findall(alone, answer))
     if len(named) == 1:
         return f" If the job is still queued or running, end it with `scancel {named.pop()}` on the host."
     return (" Which number in it is the job is not certain, so none is given here: find the job named "

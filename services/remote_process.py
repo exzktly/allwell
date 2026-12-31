@@ -306,18 +306,19 @@ class _RemoteProcess:
 
 def _auto_threshold_args_from_argv(argv):
     """The pipeline's own options for *argv*, to run its threshold pass here after a remote run. They come from the
-    pipeline's parser and normalisation (``pipeline.cli_args.run_options_from_argv``), so no flag is left out: the
-    label-free remap, a nanowell run's pinned method and phase channel, and the Z options are what the run itself used.
+    pipeline's parser and normalisation (``pipeline.cli_args.flag_options_from_argv``), so no flag is left out: the
+    label-free remap, a nanowell run's pinned method and phase channel, and the Z options. What a run derives from its
+    images (a volume run's scale and seeding) is not among them: the pass does not use it, and reading it needs the
+    input folder, which may be an unplugged drive by the end of a run.
     ``no_auto_threshold`` is forced False: the flag in *argv* is the batching suppression, not the user's choice, so
     honouring it would mean a batched run never got thresholds at all. *argv* carries this computer's ``--input_dir``,
-    which a referenced phase channel is read from. ``ValueError`` when the options cannot be read.
+    which a referenced phase channel is read from. ``ValueError`` when the pipeline would refuse the options.
     """
-    from pipeline.cli_args import run_options_from_argv
+    from pipeline.cli_args import flag_options_from_argv
 
-    args = run_options_from_argv(argv)
+    args = flag_options_from_argv(argv)
     if args is None:
-        raise ValueError("this run's settings could not be read from its arguments, or its input folder is no longer "
-                         "readable")
+        raise ValueError("this run's settings could not be read from its arguments")
     args.no_auto_threshold = False
     return args
 

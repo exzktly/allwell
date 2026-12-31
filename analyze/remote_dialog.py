@@ -624,9 +624,9 @@ class RemoteFormDialog(QDialog):
         """
         if refused := alias_refusal(self._state.ssh_alias):
             return refused
-        for key, value in (("remote_project_dir", self._state.remote_project_dir),
-                           ("remote_staging_dir", self._state.remote_staging_dir)):
-            if refused := folder_refusal(key, value.strip()):
+        for label, value in (("Remote project dir", self._state.remote_project_dir),
+                             ("Remote staging dir", self._state.remote_staging_dir)):
+            if refused := folder_refusal(label, value.strip()):
                 return refused
         if (self._state.compute_loc == "scheduled"
                 and not self._state.compute_launcher.strip()):
@@ -1774,7 +1774,7 @@ class ManageRemotesDialog(QDialog):
         except (OSError, ValueError) as exc:        # ValueError: the entry has no section to remove
             QMessageBox.critical(
                 self, "Delete failed",
-                f"Could not write to remotes.toml:\n{exc}",
+                f"Could not delete it:\n{exc}",
             )
             return
         self._reload()

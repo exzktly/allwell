@@ -275,6 +275,20 @@ def test_a_batched_well_plate_run_estimates_what_a_single_shot_run_does(tmp_path
     assert lines == single_lines, log
 
 
+@pytest.mark.parametrize("method", ["stardist_nuclei", "classical_threshold"])
+def test_the_pass_does_not_need_the_input_folder(tmp_path, method):
+    """A whole-volume run derives its scale from its images, which the pass does not use: with the input drive gone by
+    the end of the run, refusing the options for it left the dataset without cutoffs."""
+    from pipeline.cli_args import run_options_from_argv
+    from services.remote_process import _auto_threshold_args_from_argv
+
+    argv = ["python", "process_microscopy.py", "--input_dir", str(tmp_path / "gone"), *BASE[4:],
+            "--segmentation_method", method, "--z_handling", "volume", "--z_volume_method", "linked"]
+    assert run_options_from_argv(argv) is None, "the settings key does need the folder"
+    args = _auto_threshold_args_from_argv(argv)
+    assert (args.z_handling, args.segmentation_method, args.no_auto_threshold) == ("volume", method, False)
+
+
 def test_settings_that_cannot_be_read_are_said_and_nothing_is_written(tmp_path):
     out = tmp_path / "out"
     out.mkdir()
@@ -282,5 +296,4 @@ def test_settings_that_cannot_be_read_are_said_and_nothing_is_written(tmp_path):
     written, _lines, log = _local_pass(out, [*BASE, "--z_handling", "plane"])          # refused: no plane is named
     assert written is None
     assert log.splitlines()[1:] == [
-        "[remote] warn: local auto-threshold pass failed: this run's settings could not be read from its arguments, "
-        "or its input folder is no longer readable"]
+        "[remote] warn: local auto-threshold pass failed: this run's settings could not be read from its arguments"]

@@ -658,12 +658,24 @@ _UNSURE = (" Which number in it is the job is not certain, so none is given here
 @pytest.mark.parametrize("printed, end", [
     ("Submitted batch job 4002", _end(4002)),
     ("Maintenance on 2026-12-31\nSubmitted batch job 4002", _end(4002)),
-    ("2 days until maintenance; save your work\n4002;c1", _end(4002)),
+    ("Submitted batch job 4002 on cluster c1", _end(4002)),
+    ("welcome\n 4002;c1 \nbye", _end(4002)),
+    ("2 days until maintenance; save your work\n4002;c1", _UNSURE),
+    ("Jobs running:\n12\nyour job 4002 is queued", _UNSURE),
+    ("submitted batch job 4002\n12", _UNSURE),
+    ("Previous: Submitted batch job 77\nnow 4002", _UNSURE),
+    ("2026; maintenance on 5 Jan\nqueued: 4002", _UNSURE),
+    ("2026; maintenance", _UNSURE),
+    ("Submitted batch job 4002_1", _UNSURE),
+    ("queued as job4002", _UNSURE),
     ("Maintenance on 2026-12-31: queued as 4002", _UNSURE),
     ("queued as 4002", _UNSURE),
     ("1234\nSubmitted batch job 4002", _UNSURE),
     ("17\n4002", _UNSURE),
-], ids=["sbatch's sentence", "a date before it", "a ; before the id", "a date and no sentence", "one number, no form",
+], ids=["sbatch's sentence", "a date before it", "sbatch's sentence with a cluster",
+        "an id line among words", "a ; and a number before the id", "a count alone on a line", "a sentence in lower case",
+        "an earlier job's sentence", "a year and a ; first", "a year and a ; on one line", "an array's id",
+        "a number in a word", "a date and no sentence", "one number, no form",
         "two forms that disagree", "two bare lines"])
 def test_a_number_anywhere_keeps_the_record_and_only_a_certain_one_is_given(cluster, nodes, printed, end):
     (cluster.fake / "answer").write_text(printed, encoding="utf-8")
@@ -677,6 +689,16 @@ def test_a_number_anywhere_keeps_the_record_and_only_a_certain_one_is_given(clus
     assert not (cluster.fake / "scancel.log").exists(), "words that are no job id were given to scancel"
     assert not any("released" in line or "could not" in line for line in lines), lines
     assert node.last_state is None, "the record was read again for a node the header could show"
+
+
+def test_a_job_whose_id_is_not_known_is_still_told_to_end(cluster, nodes):
+    """Nothing can be passed to ``scancel``, so the release marker is all that ends the queued job once it starts."""
+    node, host, _ = _node(cluster, nodes, _Script(cluster, []))
+    d = cluster.hold_dir(host)
+    d.mkdir(parents=True)
+    (d / "job").write_text("queued as 4002", encoding="utf-8")
+    node.release("quitting")
+    assert (d / "release").exists() and cluster.scancels() == []
 
 
 def test_a_cluster_name_after_the_id_is_not_recorded(cluster, nodes):

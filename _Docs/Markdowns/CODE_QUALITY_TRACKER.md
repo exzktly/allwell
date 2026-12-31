@@ -198,13 +198,13 @@ merged: it is absent from the integration branch.
 
 | Id | Item | Depends | State | Evidence |
 |---|---|---|---|---|
-| A1 | `process_image_group` hands its arguments to `process_volume_group` with `**locals()` |  | open |  |
+| A1 | `process_image_group` hands its arguments to `process_volume_group` with `**locals()` |  | review | `process_image_group` names every argument and `**_not_used` is gone. `tests/test_volume_path_is_passed_every_argument.py` failed before the fix with `AssertionError: ['_not_used'] == []`; it asserts each value arrives as itself. The patched binding is listed in `BINDING_SEAMS`. |
 | A2 | Six curation loads share one `try`, so one failure skips the rest unseen |  | open |  |
-| A3 | `qc_region_area` is written as `0.0` when it could not be computed |  | open |  |
-| A4 | A frame whose flat-field is missing is saved as if corrected |  | open |  |
+| A3 | `qc_region_area` is written as `0.0` when it could not be computed |  | review | Built as ruled: `compute_region_areas` and the record writer give `NaN`, and `compute_qc_pass` already passes a `NaN` row, so no gate code changed. `tests/test_uncomputed_region_area_is_not_zero.py` failed before the fix with `AssertionError: an area that was not computed reads as {1: 0.0, 2: 0.0}`; its gate test passed before and after (it pins the unchanged behaviour). |
+| A4 | A frame whose flat-field is missing is saved as if corrected |  | review | Built as ruled: `pipeline/correction_shortfall.py` warns once per kind and channel per process and adds `uncorrected` to each field's quality record; `pipeline_info.json` totals it under `field_quality.uncorrected`. `test_a_correction_the_run_could_not_apply_is_named_in_pipeline_info` failed before the fix with `AssertionError: GFP was written uncorrected twice and the record says None`. A combined `empty_well` run also records the flat-field a channel with its background step disabled does not get (`test_a_disabled_top_hat_in_combined_mode_leaves_the_flatfield_unapplied_and_says_so`, failed first with `assert None == {'flatfield': {'GFP': 3}}`); which correction applies there is unchanged. The segmentation channel is corrected twice, for segmentation and for the saved and measured image, so a disabled first copy has its own kind, `segmentation_input`, and only the second decides the channel's `flatfield` record (`test_a_run_reports_the_saved_image_and_the_segmentation_input_separately` runs the command line on two workers; it failed first with `AssertionError: assert {'flatfield': {'DAPI': 6}} == {'segmentation_input': {'DAPI': 6}}`). It also holds that every saved image is identical and that every label image, and the per-cell area, intensities, region area and focus, are not, so the sentence says the numbers can differ rather than calling the measurements corrected. `test_region_area_and_focus_are_read_from_the_segmentation_copy` holds which columns come from the uncorrected copy, and `test_a_resumed_field_still_counts_in_the_total` that a field read back from its checkpoint is counted. The FOV checkpoint schema is 3, so fields saved by an older build are reprocessed once on resume; nanowell timepoint checkpoints share the schema and are measured again once too. Not covered: `fft_bandpass` with no usable cutoff and `fov_median` / `robust_mesh` with no finite pixels warn per frame, name no channel and are not in the record, because they use no field. |
 | A5 | Remote shell scripts interpolate paths without quoting |  | open |  |
-| A6 | The field name for crash diagnostics is a module global shared by threads |  | open |  |
-| A7 | `_process_groups_in_worker` declares two return values and returns four |  | open |  |
+| A6 | The field name for crash diagnostics is a module global shared by threads |  | review | `pipeline/stardist.py`: the label is held in a `threading.local` and read through `fov_label()`. `tests/test_seg_fov_label_is_per_thread.py` failed before the fix with `AssertionError: {'A01_f1': 'B02_f7'} != {'A01_f1': 'A01_f1'}`. |
+| A7 | `_process_groups_in_worker` declares two return values and returns four |  | review | Annotation and docstring now name the four values returned; the one caller (`process_well_zip_task`) unpacks four. No new test (the row needs none). |
 | A8 | `LoadProgress` is entered by hand with no `try`/`finally` |  | open |  |
 | A9 | The OME importer's default experiment name differs from the other importers' |  | open |  |
 | A10 | Docstrings pushed below a statement are no longer docstrings |  | open |  |
@@ -356,13 +356,15 @@ Written 2026-12-31 02:05 UTC. Merged so far: `c-shell` (C6, C7, C19, C20 and the
 the UI tests 1,048 passed and 5 skipped.
 `b1c` (B1c, partial: 589 of 1,396 sites converted, about 490 more typeable in a later round), accepted at `d7d82ef`
 with follow-ups at `49e1a06`, where the whole selection, resumed, gave 15,992 passed and 37 skipped.
+`c-tools` (C10, C11, C13), accepted at `b7d79e7c6` after one rejection of C11; merged with `c-shell` on a trial
+branch, the whole selection gave 20,109 passed and 43 skipped. `a-pipeline` (A1, A3, A4, A6, A7), accepted at
+`81d3cbaf5` after three rejections of A4; the whole selection passed at `4af3435` (19,488 passed) and, resumed at
+`81d3cbaf5`, gave 20,572 passed and 42 skipped.
 
 | Batch | Branch and head | Rows accepted by review | Rows not yet accepted | Whole selection on the head |
 |---|---|---|---|---|
-| `a-pipeline` | `claude/quality-a-pipeline` `4af3435`; third fix on `claude/quality-a-pipeline-r3` | A7, A6, A1, A3 | A4: rejected twice (first for a silent case in combined mode, then for reporting a corrected channel as uncorrected); third fix by the Opus reviewer in progress, then a fresh review | 19,488 passed, 43 skipped at `4af3435`; to be repeated for what the third fix reaches |
 | `a-remote` | `claude/quality-a-remote` `dfefe34`; third fix on `claude/quality-a-remote-r3` | A9 | A5: rejected twice (second time: the Fetch button unguarded, a recorded scratch folder treated as a typed one, the guard not covering the script builders); third fix by the Opus reviewer in progress | 12,655 passed, 44 skipped at `16e6aca`, one tracker-only commit before `dfefe34` |
 | `a-review` | `claude/quality-a-review` `276a8f0` | A10, A8 | A2: rejected once (a corrupt file not reported, the message overwritten by gating progress, the previous dataset's values left in force); first fix by the builder in progress | 16,254 passed, 44 skipped, one test-only amend before `fdd73c6`; to be run on the fix |
-| `c-tools` | `claude/quality-c-tools` `20a7776` | none yet | C13, C10, C11 built; review in progress | whole fast lane 26,879 passed, 58 skipped, 1 failed at `83a45be`; the failure (a tracker format check) fixed and 8,536 passed on resume |
 
 ## Extra sessions
 

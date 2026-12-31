@@ -512,7 +512,7 @@ from pipeline.background import (
 def _subtract_background_step(img: np.ndarray, *, radius: int,
                               background_method: str, bg_field, fft_small: float = 0.0,
                               mesh_ratio: float = 3.0, mesh_sigma: float = 3.0,
-                              combined_ew: bool = False, ff_field=None) -> np.ndarray:
+                              combined_ew: bool = False, ff_field=None, channel: str = "") -> np.ndarray:
     """The background half of per-channel correction, shared by the batch
     pipeline (``process_image_group._correct``) and the interactive Playground.
 
@@ -523,10 +523,10 @@ def _subtract_background_step(img: np.ndarray, *, radius: int,
     identically.
     """
     if combined_ew:
-        return combined_empty_well_correct(img, bg_field, ff_field)
+        return combined_empty_well_correct(img, bg_field, ff_field, channel)
     return subtract_background(img, radius, background_method, bg_field,
                                fft_small=fft_small, mesh_ratio=mesh_ratio,
-                               mesh_sigma=mesh_sigma)
+                               mesh_sigma=mesh_sigma, channel=channel)
 
 
 def correct_single_frame(image, *, flatfield_mode: str = "none",
@@ -616,6 +616,7 @@ from pipeline.auto_threshold_pass import (
     run_auto_threshold_pass,
 )
 from util.aw_safe import swallowed
+from pipeline import correction_shortfall
 from pipeline.classical_segment import DEFAULT_FOREGROUND, DEFAULT_NUCLEUS_UM, segment_classical
 from pipeline.region_areas import compute_region_areas
 from pipeline.zstack_quantify import add_intensity_columns, cell_intensity_stats
@@ -733,10 +734,11 @@ def _correct_image_group(
     """Flat-field + per-channel background correction (+ smFISH LoG).
 
     Returns ``(nir_raw, fluor_raws, nir_corr, fluor_tophat, fluor_corr)``. The
-    *raws* are returned because the flat-field step rewrites them in place — and
-    the (flat-fielded) raws are what segmentation (watershed/cellpose) and the
-    overlay image consume downstream, so the orchestrator must use these, not the
-    originals.
+    *raws* are returned because the flat-field step rewrites them, and they are
+    what segmentation (the watershed's cytoplasm, Cellpose's nuclei channel) and
+    the overlay image consume downstream, so the orchestrator must use these, not
+    the originals. In combined empty-well mode the flat-field rides in the
+    background step instead, so there the raws come back without it.
 
     *phase_token* designates the phase/brightfield channel: that channel skips
     BOTH flat-field and background subtraction, so its ``nir_corr`` /
@@ -786,9 +788,9 @@ def _correct_image_group(
         _t = time.perf_counter()
         # Skip flat-field on the phase channel so its raw is left untouched.
         if not _is_phase(nuclear_token):
-            nir_raw = apply_requested_flatfield(nir_raw, _flatfield_for(nuclear_token, nir_raw))
+            nir_raw = apply_requested_flatfield(nir_raw, _flatfield_for(nuclear_token, nir_raw), nuclear_token)
         fluor_raws = [
-            f if _is_phase(tok) else apply_requested_flatfield(f, _flatfield_for(tok, f))
+            f if _is_phase(tok) else apply_requested_flatfield(f, _flatfield_for(tok, f), tok)
             for f, tok in zip(fluor_raws, fluor_tokens)
         ]
         log.info("  flatfield:   %.1f s  (mode=%s)", time.perf_counter() - _t, flatfield_mode)
@@ -800,18 +802,35 @@ def _correct_image_group(
     fft_small_fluor = fft_small_fluor if fft_small_fluor is not None else [0] * len(fluor_raws)
 
     def _correct(img: np.ndarray, token: str, radius: int, enabled: bool,
-                 small_px: int = 0) -> np.ndarray:
+                 small_px: int = 0, segmentation_input: bool = False) -> np.ndarray:
         # Flat-field is already applied up front (above); this is the background
         # half only, shared verbatim with the interactive Playground via
         # _subtract_background_step.
         if not enabled:
+            # In combined mode this step also carries the flat-field, so skipping it leaves that unapplied too. The
+            # segmentation channel comes here twice, once for the copy that is segmented (and read for region area and
+            # focus) and once, under its entry in *fluor_tokens*, for the copy that is saved and whose intensities are
+            # measured: only the second says what the channel's image is.
+            if (combined_ew and segmentation_input
+                    and correction_shortfall.note(correction_shortfall.SEGMENTATION_INPUT, token)):
+                log.warning(
+                    "Segmentation input (%s): the background step is disabled for the segmentation channel, so the "
+                    "combined empty-well correction, which carries the flat-field, was not applied to the image "
+                    "segmentation used. Cell outlines, and so cell counts, areas and every channel's per-cell values, can "
+                    "differ from a corrected run; region area and focus are read from that image.", token)
+            if (combined_ew and not (segmentation_input and token in fluor_tokens)
+                    and correction_shortfall.note(correction_shortfall.FLATFIELD, token)):
+                log.warning(
+                    "Flat-field (%s): the background step is disabled for this channel, so the combined empty-well "
+                    "correction, which carries the flat-field, was not applied — the frame is NOT flat-field "
+                    "corrected.", token)
             return img
         return _subtract_background_step(
             img, radius=radius, background_method=background_method,
             bg_field=_bg_for(token), fft_small=small_px,
             mesh_ratio=mesh_ratio, mesh_sigma=mesh_sigma,
             combined_ew=combined_ew,
-            ff_field=_flatfield_for(token, img) if combined_ew else None)
+            ff_field=_flatfield_for(token, img) if combined_ew else None, channel=token)
 
     _t = time.perf_counter()
     if _is_phase(nuclear_token):
@@ -821,7 +840,7 @@ def _correct_image_group(
                  nuclear_token)
     else:
         nir_corr = _correct(nir_raw, nuclear_token, tophat_radius_nir, tophat_nir,
-                            fft_small_nir)
+                            fft_small_nir, segmentation_input=True)
         log.info("  bg_nir:      %.1f s  (method=%s%s, radius %d, enabled=%s)",
                  time.perf_counter() - _t, background_method,
                  " +combined-empty_well" if combined_ew else "",
@@ -970,7 +989,7 @@ def _quantify_image_group(
         }
         add_intensity_columns(rec, i, fluor_stats)
         rec.update(shape_by_id.get(int(nid), {}))
-        rec["qc_region_area"] = float(region_by_id.get(int(nid), 0.0))
+        rec["qc_region_area"] = float(region_by_id.get(int(nid), float("nan")))
         rec[BORDER_COLUMN] = int(int(nid) in border_ids)
         # Absent rather than 0.0 where the outline could not be measured: a
         # cell nobody could measure and a cell measured and found soft are
@@ -1065,8 +1084,23 @@ def process_image_group(
     token, e.g. "gfp_total_intensity", "mcherry_mean_intensity".
     """
     if z_spec is not None and z_spec.handling == "volume":
-        return process_volume_group(VolumeSteps(_correct_image_group, _segment_image_group, parse_filename,
-                                                lambda path: _stardist.set_fov_label(path.name)), **locals())
+        return process_volume_group(
+            VolumeSteps(_correct_image_group, _segment_image_group, parse_filename,
+                        lambda path: _stardist.set_fov_label(path.name)),
+            nuclear_path=nuclear_path, fluor_paths=fluor_paths, fluor_tokens=fluor_tokens,
+            nuclear_token=nuclear_token, z_spec=z_spec, open_image=open_image, volume_plan=volume_plan,
+            schema=schema, sep=sep, output_dir=output_dir, segmentation_method=segmentation_method,
+            cytoplasm_token=cytoplasm_token, min_nucleus_area_px=min_nucleus_area_px, cellpose_model=cellpose_model,
+            cellpose_diameter=cellpose_diameter, cellpose_flow_threshold=cellpose_flow_threshold,
+            cellpose_cellprob_threshold=cellpose_cellprob_threshold,
+            cellpose_nuclei_channel=cellpose_nuclei_channel, classical_foreground=classical_foreground,
+            classical_seeds=classical_seeds, expected_nucleus_um=expected_nucleus_um, tophat_nir=tophat_nir,
+            tophat_radius_nir=tophat_radius_nir, tophat_fluor=tophat_fluor, tophat_radius_fluor=tophat_radius_fluor,
+            fft_small_nir=fft_small_nir, fft_small_fluor=fft_small_fluor, mesh_ratio=mesh_ratio,
+            mesh_sigma=mesh_sigma, flatfield_mode=flatfield_mode, flatfield_models=flatfield_models,
+            background_method=background_method, background_models=background_models, smfish_tokens=smfish_tokens,
+            phase_token=phase_token, shape_features=shape_features, measure_focus=measure_focus,
+            save_tophat_images=save_tophat_images, phase_output=phase_output, tophat_dtype=tophat_dtype)
     nir_raw, fluor_raws, acquisition, ceilings = _load_image_group(
         nuclear_path, fluor_paths, fluor_tokens, open_image, z_spec,
         nuclear_token=nuclear_token, phase_token=phase_token)
@@ -1511,7 +1545,7 @@ def _process_groups_in_worker(
     measured_of: int | None = None,
     open_image=None,
     finished: list | None = None,
-) -> tuple[list[dict], list[str]]:
+) -> tuple[list[dict], list[str], str, tuple[str, ...]]:
     """
     Process all image groups for one well within a single worker process.
 
@@ -1533,7 +1567,10 @@ def _process_groups_in_worker(
     reason: the staging directory is deleted when the well finishes, and the
     record has to outlive it to be collected into ``pipeline_info.json``.
 
-    Returns (records, failed_names).
+    Returns ``(records, failed, aborted_reason, not_attempted)``: the measured
+    cells of every group that succeeded, the nuclear file names of the groups
+    that raised, why the well stopped attempting groups (``""`` when it did
+    not), and the nuclear file names of the groups it skipped for that reason.
 
     v5.2.0: each FOV that completes successfully is persisted as a small
     JSON checkpoint inside ``output_dir`` (the well's ``tmp_images``).
@@ -1583,7 +1620,8 @@ def _process_groups_in_worker(
 
     def _run_group(nuclear_path: Path, fluor_paths: list[Path]) -> list[dict]:
         _t0 = time.perf_counter()
-        recs, quality = process_image_group(nuclear_path, fluor_paths, open_image=open_image, **kwargs)
+        recs, quality = correction_shortfall.recording(
+            lambda: process_image_group(nuclear_path, fluor_paths, open_image=open_image, **kwargs))
         log.info("FOV %s processed in %.1f s (%d nuclei)",
                  nuclear_path.name, time.perf_counter() - _t0, len(recs))
         for r in recs:

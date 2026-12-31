@@ -20,6 +20,7 @@ import numpy as np
 # launches, and their ~90 compiled extensions are each a DLL load that Windows scans on every launch
 # (tests/test_launch_loads_no_analysis_library.py).
 
+from pipeline import correction_shortfall
 from pipeline.flatfield import _FLATFIELD_SIGMA, apply_requested_flatfield
 
 # The pipeline's logger, as in ``pipeline.stardist`` — a correction that could
@@ -473,7 +474,7 @@ def subtract_background(image, radius: int, method: str = DEFAULT_BACKGROUND_MET
                         bg_field: np.ndarray | None = None,
                         fft_small: float = 0.0,
                         mesh_ratio: float = 3.0,
-                        mesh_sigma: float = 3.0) -> np.ndarray:
+                        mesh_sigma: float = 3.0, channel: str = "") -> np.ndarray:
     """White background subtraction, dispatched by *method*.
 
     - ``top_hat`` — ``img - grey_opening(square)``: fast (separable 1-D passes)
@@ -514,7 +515,8 @@ def subtract_background(image, radius: int, method: str = DEFAULT_BACKGROUND_MET
       only, which preserves signal intensities for quantification).
 
     Result is clipped at 0 (white-top-hat convention) so downstream sums stay
-    non-negative.
+    non-negative. *channel*, when given, names the channel in the ``empty_well``
+    warnings and records the shortfall (:mod:`pipeline.correction_shortfall`).
     """
     img = np.asarray(image, dtype=np.float32)
     if method == "none":
@@ -561,6 +563,7 @@ def subtract_background(image, radius: int, method: str = DEFAULT_BACKGROUND_MET
         level = float(np.median(finite)) if finite.size else 0.0
         return _floor_after_subtract(img - level)
     if method == "empty_well":
+        named = f" ({channel})" if channel else ""
         if bg_field is not None:
             bg = np.asarray(bg_field, dtype=np.float32)
             if bg.shape == img.shape:
@@ -569,18 +572,19 @@ def subtract_background(image, radius: int, method: str = DEFAULT_BACKGROUND_MET
                 # field's shape (e.g. bright corners).
                 bg = _match_background_scale(img, bg)
                 return _floor_after_subtract(img - bg)
+            if correction_shortfall.note(correction_shortfall.BACKGROUND, channel):
+                log.warning(
+                    "Background%s: the empty-well field is %s and this frame is %s, "
+                    "so it cannot be subtracted — the frame is returned UNCHANGED "
+                    "and is NOT background-subtracted. A blank acquired at a "
+                    "different binning or crop from the plate is the usual cause.",
+                    named, bg.shape, img.shape,
+                )
+        elif correction_shortfall.note(correction_shortfall.BACKGROUND, channel):
             log.warning(
-                "Background: the empty-well field is %s and this frame is %s, "
-                "so it cannot be subtracted — the frame is returned UNCHANGED "
-                "and is NOT background-subtracted. A blank acquired at a "
-                "different binning or crop from the plate is the usual cause.",
-                bg.shape, img.shape,
-            )
-        else:
-            log.warning(
-                "Background: empty_well was requested but no background field "
+                "Background%s: empty_well was requested but no background field "
                 "was built for this channel — the frame is returned UNCHANGED "
-                "and is NOT background-subtracted.",
+                "and is NOT background-subtracted.", named,
             )
         # The fourth identity return in this function, and the one that used to
         # be silent. ``_require_empty_well_models`` covers only the case where
@@ -592,7 +596,7 @@ def subtract_background(image, radius: int, method: str = DEFAULT_BACKGROUND_MET
     return apply_tophat(img, int(radius))  # top_hat (default / back-compat)
 
 
-def combined_empty_well_correct(image, bg_field, ff_field) -> np.ndarray:
+def combined_empty_well_correct(image, bg_field, ff_field, channel: str = "") -> np.ndarray:
     """Proper combined empty-well correction when the empty well drives *both*
     flat-field and background: subtract the measured additive background ``B``
     (``bg_field``, un-normalized), then divide by the mean-1 illumination field
@@ -604,28 +608,31 @@ def combined_empty_well_correct(image, bg_field, ff_field) -> np.ndarray:
     escence under uneven excitation): then for ``raw = gain·signal + B`` with
     ``gain ∝ B`` it recovers ``signal``, and the empty well itself maps to ~0.
     A field that is absent or of another shape is skipped, and each skip is
-    warned about: the frame is otherwise written under the usual corrected
-    filename with nothing to tell it from a corrected one.
+    warned about and recorded in the field's quality record: the frame is
+    written under the usual corrected filename, so the record is what tells it
+    from a corrected one.
     """
     img = np.asarray(image, dtype=np.float32)
+    named = f" ({channel})" if channel else ""
     if bg_field is None:
-        log.warning(
-            "Background: empty_well was requested but no background field "
-            "was built for this channel — the frame is NOT background-subtracted.",
-        )
+        if correction_shortfall.note(correction_shortfall.BACKGROUND, channel):
+            log.warning(
+                "Background%s: empty_well was requested but no background field "
+                "was built for this channel — the frame is NOT background-subtracted.", named,
+            )
     else:
         b = np.asarray(bg_field, dtype=np.float32)
         if b.shape == img.shape:
             b = _match_background_scale(img, b)
             img = _floor_after_subtract(img - b)
-        else:
+        elif correction_shortfall.note(correction_shortfall.BACKGROUND, channel):
             log.warning(
-                "Background: the empty-well field is %s and this frame is %s, "
+                "Background%s: the empty-well field is %s and this frame is %s, "
                 "so it cannot be subtracted — the frame is NOT "
                 "background-subtracted. A blank acquired at a different binning "
                 "or crop from the plate is the usual cause.",
-                b.shape, img.shape,
+                named, b.shape, img.shape,
             )
-    return apply_requested_flatfield(img, ff_field)
+    return apply_requested_flatfield(img, ff_field, channel)
 
 

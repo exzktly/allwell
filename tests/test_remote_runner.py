@@ -1932,6 +1932,8 @@ def test_required_files_list_is_what_we_promised():
         # its model through them on every run.
         "pipeline/stardist_cache.py",
         "pipeline/flatfield.py",
+        # Which requested corrections a field did not get.
+        "pipeline/correction_shortfall.py",
         # Per-FOV resume checkpoints, keyed on the output directory and the
         # settings so one plate cannot resume another's intermediates.
         "pipeline/fov_checkpoint.py",

@@ -85,12 +85,14 @@ def compute_region_areas(
 
     Returns ``{label_id: region_area_px}`` so a post-run "max region area" gate
     rejects the whole blob at once. Pure numpy / skimage — unit-tested without
-    the app. Returns all-zero (no gating) when the image is unusable.
+    the app. An area that could not be computed is ``NaN``, never ``0.0``: every
+    label's when the image is unusable (empty, or not the labels' shape). The
+    gate keeps a ``NaN`` cell.
     """
     lab = np.asarray(labels)
     ids = np.unique(lab)
     ids = ids[ids != 0]
-    out: dict[int, float] = {int(n): 0.0 for n in ids}
+    out: dict[int, float] = {int(n): float("nan") for n in ids}
     if not out:
         return out
     img = np.asarray(image, dtype=np.float32)

@@ -279,6 +279,9 @@ _REQUIRED_REMOTE_FILES: tuple[str, ...] = (
     # model through them on every run.
     "pipeline/stardist_cache.py",
     "pipeline/flatfield.py",
+    # Which requested corrections a field did not get: flatfield, background and
+    # the field-quality record import it at module scope.
+    "pipeline/correction_shortfall.py",
     # Per-FOV resume checkpoints, keyed on the output directory and the run's
     # settings so one plate cannot resume another's intermediates.
     "pipeline/fov_checkpoint.py",

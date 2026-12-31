@@ -2118,6 +2118,7 @@ allwell/
 │   │                              too) + the run's own estimator over *_out.zip
 │   ├── threshold_optimize.py    ← two-population threshold sweep (shared with Cell Gating)
 │   ├── flatfield.py            ← flat-field illumination estimators (GUI validation view too)
+│   ├── correction_shortfall.py ← which requested flat-field / background a field did not get (§6.7)
 │   ├── shape_features.py       ← per-cell shape-feature catalog (pipeline emits, GUI labels)
 │   ├── cellpose.py             ← Cellpose segmenters (Torch imported lazily)
 │   ├── stardist.py             ← StarDist segmenters + StarDistParams + per-worker model state (TF lazy)
@@ -2208,7 +2209,7 @@ allwell/
 │   ├── zstack_quantify.py      ← per-cell intensity statistics over a label image of any dimension,
 │   │                              and `quantify_volume`
 │   ├── zstack_cells.py         ← per-cell 3-D geometry: footprints, voxel-mean centroids, Z extent, centre plane
-│   ├── region_areas.py         ← the bright connected region each cell sits in (`qc_region_area`), 2-D and projected
+│   ├── region_areas.py         ← the bright connected region each cell sits in (`qc_region_area`), 2-D and projected; an area not computed is `NaN` (volume: empty), never `0.0`
 │   ├── classical_segment.py    ← `segment_classical` (a registered foreground method + watershed on one plane) and
 │   │                              `segment_classical_3d` (the same on a whole `ZYX` volume, in micrometres);
 │   │                              `classical_seeding` converts the seed spacing and smoothing, set in micrometres,
@@ -28070,7 +28071,8 @@ stating what is look-only. Datasets cut or converted by the Datasets tools carry
 
 **A whole-volume run keeps the third axis, and `process_image_group` hands its groups to `pipeline/zstack_volume.py`.**
 `process_image_group` begins with one line: when `z_spec.handling == "volume"` it returns
-`process_volume_group(VolumeSteps(_correct_image_group, _segment_image_group, parse_filename, ...), **locals())`. The
+`process_volume_group(VolumeSteps(_correct_image_group, _segment_image_group, parse_filename, ...), ...)`, naming each
+argument (`tests/test_volume_path_is_passed_every_argument.py`). The
 orchestrator's own corrector, segmenter and filename parser are passed in, because `pipeline/` never imports it, and the
 call is made from inside `process_image_group` so a volume group is reached the way every group is (the well pool, the
 per-field checkpoints, resume). The path, in order:
@@ -28333,9 +28335,11 @@ accounting and quality measurement answer different questions. A well's record
 states `measured_of` as the number of FOV-groups the well **has**, not the
 number that produced a measurement, so a well that failed or aborted part way
 is visibly partial in the artifact. The per-FOV checkpoint carries a group's
-quality in the same file as its records (`_FOV_CHECKPOINT_SCHEMA` 2; a
-version-1 checkpoint is refused rather than misread), so a resumed well is
-measured as completely as one that ran straight through.
+quality in the same file as its records (`_FOV_CHECKPOINT_SCHEMA` 3; a
+checkpoint of an earlier version is refused rather than misread), so a resumed well is
+measured as completely as one that ran straight through. Nanowell timepoint checkpoints
+(`nanowell_task.TimepointCheckpoints`) share the schema, so one of an earlier version is
+measured again once too.
 
 An `--incremental` run — Resume — re-measures only the fields a well is
 missing, so its record is **added to** the well's earlier one rather than put
@@ -28354,6 +28358,22 @@ host's own count is the split's and the earlier record supplies the well's.
 Without either, a well measured on two of three fields read as two of two and
 the scorer went ahead. `tests/test_a_resumed_run_keeps_its_field_quality.py`
 drives `main` twice through the real well task.
+
+**The record also says what was not corrected.** A requested flat-field, or `empty_well` background, that is missing
+for a channel (or of another shape than the frame) leaves the frame as it was under the usual corrected filename, as
+does a combined `empty_well` run for a channel whose background step is disabled (the flat-field rides in that step).
+The segmentation channel is corrected twice: as the copy cells are segmented from, which `qc_region_area`, `qc_edge_focus`
+and the field record's background level are also read from (`--no_tophat_nir` disables it), and as its entry in
+`fluor_tokens`, the copy that is saved and whose intensities are measured (`--no_tophat_fluor`). The second alone decides
+that disabled step's `flatfield` record; a disabled first copy has a kind of its own, `segmentation_input`, whose sentence
+says the outlines, and so every channel's per-cell values, can differ although the saved image is corrected. The
+step that does so calls `pipeline.correction_shortfall.note(kind, channel)`, which warns once per channel and correction
+per process,
+and `correction_shortfall.recording` around `process_image_group` puts `uncorrected: {kind: [channel]}` in that field's
+record, so it travels through checkpoints, incremental merges and remote fetches with the rest. `block_of` totals it as
+the block's `uncorrected: {kind: {channel: field frames}}`. The key is absent when everything was applied, or when a
+well was measured by a build that did not record it (an `--incremental` run cannot re-measure a prior well). `summarize`
+says it in one sentence per kind and channel (`NOT CORRECTED:`, or `SEGMENTATION INPUT:` for that kind), and the run log carries that line as a warning.
 
 **On the Review side the subsystem reports, and only filters when asked.**
 `review/data/field_quality_cache.py` projects the verdicts onto the row cache

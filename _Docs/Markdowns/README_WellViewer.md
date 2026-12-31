@@ -1480,7 +1480,8 @@ the same position in planes counted from 0, instead when there is no Z step); an
 planes the cell occupies). `qc_touches_border` is 1 when the cell reaches the edge of the image on **any** plane, and
 `qc_touches_z_end` is 1 when it has a voxel on the first or last measured plane, which means the stack cut it and not the
 field; gate on either or both. `qc_region_area` is read on the maximum projection of the nuclear stack and is empty when a
-cell has no region. `qc_edge_focus` is measured on each cell's **centre plane** (its mean Z, rounded half up), in two
+cell has no region. (On a run that is not whole-volume, max, mean and best-focus runs included, it is `nan` when it could
+not be computed, and the region-area bound keeps such a cell.) `qc_edge_focus` is measured on each cell's **centre plane** (its mean Z, rounded half up), in two
 dimensions, because the axial blur is several times the lateral one and a width measured across Z would not compare
 between wells.
 
@@ -1868,6 +1869,25 @@ either corner may come first (`D12:A01` is the same block as `A01:D12`), and cas
 and zero-padding do not matter (`h1:h12` is row H). It is the same `:` the
 pairing map uses, so a rectangle means one thing wherever you write a set of
 wells.
+
+If a correction you asked for cannot be applied to a channel (the blank holds no frame of it, or was acquired at another
+binning or crop), that channel's images are left as they were. The run log warns once per channel and correction
+in each worker process, appends a `NOT CORRECTED:` sentence naming the channel and the number of field frames to the
+`Field quality: …` line (which begins `FIELD QUALITY PARTIAL:` when some wells were only partly measured), and records
+the same in `pipeline_info.json`, under `field_quality` → `uncorrected` → `flatfield` or `background`.
+
+With both corrections from blank wells they are one step, so an image whose background step is disabled gets neither.
+The segmentation channel is corrected twice: once for the image cells are segmented from, and once for the image that is
+saved and whose intensities are measured. The segmentation channel's **Disable** setting covers the first, the other
+channels' setting covers the second. The form does not show either setting when the background comes from blank wells, but
+one that was ticked under another background method, or that came with the settings of a loaded dataset, still applies. To
+clear it, choose a method that shows it (**Top-hat**, for example), untick it, and choose **From blank well(s)** again.
+
+When only the segmentation channel's setting is on, the saved image is still corrected, and the channel is named as
+`NOT CORRECTED` only if the blank had no usable frame of it. The line says `SEGMENTATION INPUT:`, with the channel and
+the number of field frames, and the record is under `uncorrected` → `segmentation_input`. The run's numbers can still
+differ from those of a corrected run. Cells were outlined from an uncorrected image, so cell counts, areas and every
+channel's per-cell values can change, and the region area and focus columns are read from that uncorrected image.
 
 Multiple blank wells are **pooled** (their frames combined before the per-pixel
 median) for a cleaner, less noisy estimate. Each blank is read from its own

@@ -612,3 +612,26 @@ def test_a_scan_landing_with_neither_gate_set_still_shows_the_report(tab, plate)
     _deliver_scan(tab, plate)
     assert not tab._preflight_banner.isHidden()
     assert "field group(s) already covered" in _text(tab), _text(tab)
+
+
+_FLATFIELD_SAID = "flat-field correction was requested and not applied to GFP on 1 field frame(s)"
+_SEGMENTATION_SAID = "segmentation used an image of DAPI that was not flat-field corrected, on 1 field frame(s)"
+
+
+@pytest.mark.parametrize("uncorrected, said", [
+    ({"flatfield": ["GFP"]}, [_FLATFIELD_SAID]), ({"segmentation_input": ["DAPI"]}, [_SEGMENTATION_SAID]),
+    ({"flatfield": ["GFP"], "segmentation_input": ["DAPI"]}, [_FLATFIELD_SAID, _SEGMENTATION_SAID]), (None, [])],
+    ids=["channel", "segmentation input", "both", "clean run"])
+def test_the_strip_quotes_an_uncorrected_frame_and_only_then(tab, plate, uncorrected, said):
+    from pipeline.field_quality_record import block_of
+
+    field = {"fov": "F001", "timepoint": "T01", **({"uncorrected": uncorrected} if uncorrected else {})}
+    info_path = plate / "out" / "pipeline_info.json"
+    info = json.loads(info_path.read_text())
+    info["field_quality"] = block_of({"A01": {"well": "A01", "fields": [field], "measured": 1, "measured_of": 1}})
+    info_path.write_text(json.dumps(info))
+    _point_at(tab, plate)
+
+    shown = _text(tab) + _sidebar_text(tab)
+    assert "Field quality" in shown, shown
+    assert [s for s in (_FLATFIELD_SAID, _SEGMENTATION_SAID) if s in shown] == said, shown

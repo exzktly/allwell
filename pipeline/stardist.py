@@ -7,12 +7,12 @@ the model is loaded by ``process_microscopy._worker_init`` and injected via
 :func:`set_model`), so importing this module does *not* load TensorFlow — the
 model is just ``None`` until a worker initialises it.
 
-Worker-global state lives here and is mutated through :func:`set_model` /
+Worker-global state lives here (the FOV label per thread) and is mutated through :func:`set_model` /
 :func:`set_params` / :func:`set_fov_label`:
 - ``_STARDIST_MODEL`` — the loaded StarDist2D model (per worker process).
 - ``_STARDIST_PARAMS`` — the run's :class:`StarDistParams` (detection thresholds
   + the tiling cap), installed from the ``--stardist_*`` CLI args.
-- ``_SEG_FOV_LABEL`` — the FOV name currently being segmented (diagnostics).
+- ``_SEG_FOV`` — the FOV name each thread is currently segmenting (diagnostics).
 
 The inference itself is :func:`segment_nuclei`, which takes the model and the
 parameters as arguments and reads no module state, so an interactive caller can
@@ -28,6 +28,7 @@ from __future__ import annotations
 import logging
 import math
 import os
+import threading
 import time
 from dataclasses import dataclass, replace
 
@@ -47,7 +48,12 @@ log = logging.getLogger("process_microscopy")
 # Per-worker StarDist model + the FOV label for diagnostics. Set by
 # process_microscopy._worker_init / process_image_group via the setters below.
 _STARDIST_MODEL = None
-_SEG_FOV_LABEL: str = ""
+class _ThreadFov(threading.local):
+    label = ""
+
+
+# Per thread: field groups run on a thread pool when ``fov_threads > 1``, and a shared label would name another thread's FOV.
+_SEG_FOV = _ThreadFov()
 
 # StarDist sees percentile-normalized input anchored to [0, 1]; clamp to this so
 # no out-of-distribution value (e.g. a dim region amplified by empty-well
@@ -222,9 +228,13 @@ def set_model(model) -> None:
 
 
 def set_fov_label(name: str) -> None:
-    """Record the FOV being segmented, for the diagnostic ``seg-input`` line."""
-    global _SEG_FOV_LABEL
-    _SEG_FOV_LABEL = name
+    """Record the FOV this thread is segmenting, for the diagnostic ``seg-input`` line."""
+    _SEG_FOV.label = name
+
+
+def fov_label() -> str:
+    """The FOV label this thread set, ``"?"`` when it set none."""
+    return _SEG_FOV.label or "?"
 
 
 def quiet_frozen_tf_logging() -> None:
@@ -384,7 +394,7 @@ def segment_nuclei(nir_corr: np.ndarray, *, model,
     # nuclear field). It's an uncatchable C++ abort, so we can't try/except it;
     # instead log the input characteristics for *every* FOV. The last
     # ``seg-input`` line before the process dies names the culprit and its stats.
-    fov = _SEG_FOV_LABEL or "?"
+    fov = fov_label()
     lo, hi = float(nir_norm.min()), float(nir_norm.max())
     log.info("  seg-input %s: shape=%s min=%.4g max=%.4g mean=%.4g dyn_range=%.4g "
              "finite=%.0f%% nonzero=%.0f%%",
@@ -672,7 +682,7 @@ def _segment_stardist_seeded_watershed_cell(
     from scipy import ndimage as ndi
     from skimage.segmentation import watershed
 
-    fov = _SEG_FOV_LABEL or "?"
+    fov = fov_label()
     stardist_labels = _segment_stardist_nuclei(nir_corr)
     nuclear_points, n_markers, n_small = nucleus_seed_markers(
         stardist_labels, min_nucleus_area_px)
@@ -781,7 +791,7 @@ def segment_seeded_volume(
     from scipy import ndimage as ndi
     from skimage.segmentation import watershed
 
-    fov = _SEG_FOV_LABEL or "?"
+    fov = fov_label()
     nuclei = _nuclei_by_plane(nir_stack)
     nuclear_points, n_markers, n_small = nucleus_seed_markers(nuclei, min_nucleus_area_px)
     _log_seeds_planted(fov, n_markers, n_small, min_nucleus_area_px)
@@ -814,7 +824,7 @@ def segment_seeded_linked(
     from scipy import ndimage as ndi
     from skimage.segmentation import watershed
 
-    fov = _SEG_FOV_LABEL or "?"
+    fov = fov_label()
     nuclei = _nuclei_by_plane(nir_stack)
     keep, n_total = _kept_nuclei(nuclei, min_nucleus_area_px)
     seeds = seed_nucleus_labels(nuclei, min_nucleus_area_px)

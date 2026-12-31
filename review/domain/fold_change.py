@@ -1283,7 +1283,7 @@ def baseline_fallbacks(ctx, used) -> tuple[int, int]:
     fell: dict = {}
     for member, base_t in used:
         if base_t is not None:
-            fell[member] = fell.get(member, False) or (chosen is not None and not tp_close(base_t, chosen))
+            fell[member] = chosen is not None and not tp_close(base_t, chosen)     # one baseline per member on a panel
     return sum(fell.values()), len(fell)
 
 

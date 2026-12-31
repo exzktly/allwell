@@ -16,7 +16,9 @@ from review.core import fold_change_specs
 from review.core.fold_change_controls_view import fold_change_summary
 from review.core.plot_orchestrator import redraw_app
 from review.domain import fold_change as fc
-from review.domain.batch_models import BarGroup
+from review.data.metric_labels import EVENTS_LABEL, FRACTION_LABEL
+from review.domain import sample_variables as sv
+from review.domain.batch_models import BarGroup, ReplicateSet
 from review.features.agent._draw_values import READERS
 from review.features.barplot.renderer import redraw_bars
 from review.features.response.controller import redraw_response
@@ -128,6 +130,36 @@ def test_the_title_counts_the_members_taken_against_their_first_timepoint(page, 
 
 
 @pytest.mark.parametrize("tab", TABS)
+def test_wells_with_no_groups_are_counted_one_by_one(page, tab):
+    ctx = page(tab)
+    ctx.state.selection.selections = []
+    if tab == "Response Curves":
+        ctx.state.selection.variables = sv.VariableSet(
+            variables=ctx.state.selection.variables.variables,
+            assignments={"dose": {"A01": "d0", "B01": "d1", "B02": "d2", "A02": "d0"}})
+    plain, _title, _words = _drawn(ctx, tab)
+    _against(ctx, "24")
+    values, title, words = _drawn(ctx, tab)
+    assert _says(title, "vs 24 h; first timepoint for 2 of 4 (ratio)"), title
+    assert words.rstrip(")") == "fold change vs 24 h; first timepoint for 2 of 4 (ratio"
+
+
+def test_response_counts_the_property_it_draws(qtbot, tmp_path, monkeypatch):
+    """Under subtract the fraction of a B01 with no ON cell at 24 h is measured there, and its mean is not."""
+    monkeypatch.setattr(pages, "build_mini_dataset", _with_no_on_cell_at_24_h)
+    ctx = pages._page(qtbot, tmp_path, "Response Curves")
+    ctx.state.cell_gating.thresh_frac_on["gfp"] = 50.0
+    ctx.state.plot.fc_op_t0 = "subtract"
+    _against(ctx, "24")
+    assert _says(_drawn(ctx, "Response Curves")[1], "vs 24 h; first timepoint for 1 of 3 (subtraction)")
+    for label in (FRACTION_LABEL, EVENTS_LABEL):
+        ctx.state.feature_slice("response").metric_label = label
+        _values, title, words = _drawn(ctx, "Response Curves")
+        assert _says(title, "vs 24 h (subtraction)"), title
+        assert words.rstrip(")") == "fold change vs 24 h (subtraction"
+
+
+@pytest.mark.parametrize("tab", TABS)
 def test_members_that_are_not_drawn_are_not_counted(page, tab):
     ctx = page(tab)
     _against(ctx, "24")
@@ -232,6 +264,14 @@ def test_the_exported_line_figure_says_what_it_was_taken_against(qtbot, tmp_path
     for ax in fig.axes[:3]:
         assert _says(ax.get_title(), words), ax.get_title()
         assert _says(ax.get_ylabel(), words), ax.get_ylabel()
+
+
+def test_the_exported_line_figure_counts_a_replicate_set_as_one(qtbot, tmp_path):
+    ctx, _grp = _batch(qtbot, tmp_path)
+    grp = BarGroup("G", members=[ReplicateSet("ab", ["B01", "B02"])], solo_wells=["A01", "A02"])
+    _against(ctx, "24")
+    title = _batch_line(ctx, grp).axes[0].get_title()
+    assert _says(title, "vs 24 h; first timepoint for 1 of 3 (ratio)"), title
 
 
 def test_the_exported_bar_figure_says_the_first_timepoint_it_divides_by(qtbot, tmp_path):

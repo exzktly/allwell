@@ -16,6 +16,7 @@ from pathlib import Path
 from agent import open_windows
 from agent.protocol import Refused, SavedNanowellSettings, SaveNanowellSettings, jsonable
 from agent.settings import Settings
+from agent.undo import restore_asked
 from review.domain.plot_members import plot_replicate_sets
 from review.persistence import _doc, member_names
 from review.persistence import nanowell as page_io
@@ -59,11 +60,7 @@ def save_nanowell_settings(ctx, params: SaveNanowellSettings) -> dict:
 
 # ── the change ───────────────────────────────────────────────────────────────
 def _restored(params: SaveNanowellSettings, dataset: str) -> dict | None:
-    want = params.restore
-    if params != SaveNanowellSettings(restore=want):
-        raise Refused("restore puts back everything as it was, so it cannot be combined with another change.")
-    if want.dataset != dataset:
-        raise Refused(f"restore holds the settings of {want.dataset}, and the dataset that is open is {dataset}.")
+    want = restore_asked(params, dataset, "the settings")
     if want.settings is not None and not set(want.settings) & set(NanowellState().to_config()):
         raise Refused("restore is not the before of an earlier answer: it holds no setting of the Nanowells page.")
     return copy.deepcopy(want.settings)

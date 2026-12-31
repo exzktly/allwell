@@ -25,6 +25,7 @@ from dataclasses import dataclass, replace
 
 from agent import open_windows
 from agent.protocol import Refused, SavedDefinitions, SaveGroups, jsonable, need
+from agent.undo import restore_asked
 from core.safe import swallowed
 from domain.selections_format import block_is_v2, make_selection, validate_repair
 from review.domain import sample_variables as sv
@@ -191,11 +192,7 @@ def _reload(ctx, renames: dict[str, str]) -> None:
 # ── the change ─────────────────────────────────────────────────────────────
 
 def _restored(before: SavedDefinitions, params: SaveGroups) -> SavedDefinitions:
-    if params != SaveGroups(restore=params.restore):
-        raise Refused("restore puts back everything as it was, so it cannot be combined with another change.")
-    want = params.restore
-    if want.dataset != before.dataset:
-        raise Refused(f"restore holds the groups of {want.dataset}, and the dataset that is open is {before.dataset}.")
+    want = restore_asked(params, before.dataset, "the groups")
     if want.groups is not None and [(g.get("id"), g.get("name"), g.get("wells")) for g in want.groups] != [
             (g["id"], g["name"], g["wells"]) for g in validate_repair(want.groups)]:
         raise Refused("restore is not the before of an earlier answer: its groups are not as All-Well saves them.")

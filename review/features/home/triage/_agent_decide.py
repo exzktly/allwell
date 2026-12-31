@@ -12,6 +12,7 @@ import copy
 
 from agent import open_windows
 from agent.protocol import Refused, SavedTriage, SaveTriage, jsonable
+from agent.undo import restore_asked
 from review.persistence import _doc, field_exclusions, triage_decisions
 from review.persistence.checked_update import ABSENT, ChangedUnderneath, replace_blocks
 
@@ -111,11 +112,9 @@ def _of_the_state(ctx, before: SavedTriage, held: tuple[dict, dict]) -> SavedTri
 
 
 def _restored(before: SavedTriage, params: SaveTriage) -> SavedTriage:
-    if params != SaveTriage(restore=params.restore):
-        raise Refused("restore puts back every decision as it was, so it cannot be combined with another change.")
-    if params.restore.dataset != before.dataset:
-        raise Refused(f"restore holds the decisions of {params.restore.dataset}, and the dataset that is open is {before.dataset}.")
-    return copy.deepcopy(params.restore)
+    return copy.deepcopy(restore_asked(
+        params, before.dataset, "the decisions",
+        alone="restore puts back every decision as it was, so it cannot be combined with another change."))
 
 
 def _write(ctx, before: SavedTriage, after: SavedTriage) -> None:

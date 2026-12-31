@@ -18,6 +18,7 @@ from dataclasses import replace
 
 from agent import open_windows
 from agent.protocol import Ratio, RatioChange, Refused, SavedRatios, SaveRatios, in_any_case, jsonable, need
+from agent.undo import restore_asked
 from review.core.channel_state_controller import ratio_label_for
 from review.data.data_loading import df_included_mask, resolve_value_series
 from review.data.plate_scan import every_well
@@ -92,11 +93,7 @@ def _write(ctx, before: SavedRatios, after: SavedRatios):
 # ── the change ─────────────────────────────────────────────────────────────
 
 def _restored(before: SavedRatios, params: SaveRatios) -> SavedRatios:
-    if params != SaveRatios(restore=params.restore):
-        raise Refused("restore puts back everything as it was, so it cannot be combined with another change.")
-    want = params.restore
-    if want.dataset != before.dataset:
-        raise Refused(f"restore holds the ratios of {want.dataset}, and the dataset that is open is {before.dataset}.")
+    want = restore_asked(params, before.dataset, "the ratios")
     if want.ratios is None:
         entries = None
     else:

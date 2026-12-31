@@ -48,7 +48,7 @@ builders its eight rows run in two waves.
 
 | Row | Item | Depends | State | Evidence / notes |
 |---|---|---|---|---|
-| H0 | Shared groundwork: a request template test and one helper for "undo from the answer", so every saving row below reuses them | | open | |
+| H0 | Shared groundwork: a request template test and one helper for "undo from the answer", so every saving row below reuses them | | open | A new saver calls `from agent.undo import restore_asked`: `want = restore_asked(params, before.dataset, "the groups")`, and keeps its own `before` (whole block of its file, as `SavedRatios`; `ChangedCellList` only for a list too long to send back). A request's test uses `from tests._agent_request_case import field_image_case`: `with field_image_case(qtbot, tmp_path / "plate") as case: case.ask("method", **params)` / `case.refused(...)` |
 | R1 | List and read saved remote connections, with no secret in the answer | H0 | open | Ruling S1 first |
 | R2 | Save a new connection, or change one: alias, SSH target, key path, launcher, paths, extra arguments, compute location, profile, limits, whole-node, CPU-only | R1 | open | Ruling S1 first |
 | R3 | Delete a saved connection | R2 | open | Ruling S1 first |

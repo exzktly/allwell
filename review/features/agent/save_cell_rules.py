@@ -21,6 +21,7 @@ from pathlib import Path
 
 from agent import open_windows
 from agent.protocol import CellRules, Refused, SaveCellRules, SavedCellRules, jsonable
+from agent.undo import restore_asked
 from core.safe import swallowed
 from review.core.cell_gating_state import CellGatingState
 from review.domain.gating_state import CELL_GATING_KEY, _with_z_provenance
@@ -119,13 +120,7 @@ def _as_the_files_say(ctx) -> Iterator[None]:
 # ── the change ─────────────────────────────────────────────────────────────
 
 def _restored(before: SavedCellRules, params: SaveCellRules) -> SavedCellRules:
-    if params != SaveCellRules(restore=params.restore):
-        raise Refused("restore puts back everything as it was, so it cannot be combined with another change.")
-    want = params.restore
-    if want.dataset != before.dataset:
-        raise Refused(f"restore holds the gates and cutoffs of {want.dataset}, and the dataset that is open is {before.dataset}. "
-                      "They are each dataset's own.")
-    return copy.deepcopy(want)
+    return copy.deepcopy(restore_asked(params, before.dataset, "the gates and cutoffs", more=" They are each dataset's own."))
 
 
 def _edited(ctx, path: Path, params: SaveCellRules, before: SavedCellRules) -> tuple[SavedCellRules, list[dict], list[str]]:

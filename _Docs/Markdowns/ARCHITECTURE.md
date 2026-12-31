@@ -1911,6 +1911,7 @@ allwell/
 │   ├── persons_files.py        ← where the app keeps the person's queue and recipes
 │   ├── unfinished.py           ← refuses a folder that a stopped or killed Datasets tool left half made
 │   ├── open_windows.py         ← what an agent is told, and refused, while a window has the dataset open
+│   ├── undo.py                 ← the two refusals every saving request's `restore` shares
 │   ├── picture_size.py         ← recodes the pictures of an answer that is more than a client takes
 │   ├── tries.py                ← StarDist on single frames in a job, and what it found, for `try_segmentation`
 │   ├── job_process.py          ← that process, `python -m agent.job_process <folder>`, and `KINDS`, what a job can do
@@ -5368,6 +5369,13 @@ written on the page's state with the page not told of it, and that state is put 
 
 `tests/test_agent_worker.py` holds the loop, the streams, the suspension and the dialogs; `tests/test_agent_describe.py`
 the description; `tests/test_agent_worker_app.py` (slow lane) the command itself on several datasets in turn.
+`tests/_agent_request_case.py` is what a request's own test drives it through: `answer` on a worker whose app is a
+`ViewerContext` with no window, over a small dataset (`field_image_case`, or `agent_case` over a context the test opened).
+
+**A request that saves answers with a `before`, and takes it back as `restore`.** What the `before` holds is each request's
+own. `agent/undo.restore_asked` is the part they share: `restore` goes with nothing else, and it is of the open dataset.
+`save_groups`, `save_cell_rules`, `save_ratios`, `save_nanowell_settings` and `save_triage` call it; `save_cell_list`, whose
+`before` is the change itself and not a block of a file, keeps its own checks.
 
 #### A plate map file (`data/plate_map_file.py`, `domain/plate_map.py`)
 

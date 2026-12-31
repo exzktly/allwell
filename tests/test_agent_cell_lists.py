@@ -3,16 +3,16 @@
 from __future__ import annotations
 
 import json
-from types import SimpleNamespace
 
 import pytest
 
 from agent import open_windows
-from agent.protocol import ReadCellLists, Refused, SaveCellList, encode_result, read_params
+from agent.protocol import Refused
 from review.core import cell_sets
 from review.data.data_loading import df_included_mask, get_rows
-from review.persistence import _io
 from review.persistence import cell_sets as on_disk
+from review.persistence.registry import PersistenceRegistry
+from tests._agent_request_case import AgentCase, agent_case
 from tests.fixtures.field_image_dataset import build_field_image_dataset
 from tests.test_agent_field_image import opened
 
@@ -30,23 +30,21 @@ def ctx(qtbot, plate, monkeypatch):
     """The dataset with two lists of the person's own, open as the worker has it: nothing else may be written."""
     monkeypatch.setattr("review.core.selection_controller.invalidate_stats_cache", lambda ctx: None)
     ctx = opened(qtbot, plate)
-    object.__setattr__(ctx, "persistence", SimpleNamespace(schedule_save=lambda *_a: None, flush_all=lambda: None))
+    object.__setattr__(ctx, "persistence", PersistenceRegistry(ctx))
     cell_sets.add_set(ctx, [("A01", "1", "24h", 1), ("A01", "1", "24h", 3)], name="Lasso", source="lasso · Spatial map", note="odd ones")
     cell_sets.add_set(ctx, [("B02", "1", "48h", 4)], name="Last")
     on_disk.save_to_data_dir(ctx)
     on_disk.load_from_data_dir(ctx)
-    with _io.writes_suspended(plate / "out"):
+    with agent_case(ctx, plate / "out"):
         yield ctx
 
 
 def ask(ctx, **asked) -> dict:
-    got = ctx.features.query("agent.save_cell_list", ctx, read_params(SaveCellList, json.loads(json.dumps(asked))))
-    return json.loads(encode_result(1, got))["result"]
+    return AgentCase(ctx).ask("save_cell_list", **asked)
 
 
 def read(ctx, **asked) -> dict:
-    got = ctx.features.query("agent.cell_lists", ctx, read_params(ReadCellLists, asked))
-    return json.loads(encode_result(1, got))["result"]
+    return AgentCase(ctx).ask("cell_lists", **asked)
 
 
 def refused(call, ctx, **asked) -> str:

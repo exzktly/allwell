@@ -542,18 +542,33 @@ def pull_settings_marker(pull, host, remote_path: str, dest: Path, *, merging: b
     next run that asks, never mistaken for one made under its settings.
 
     *merging* says the fetched rows were added to rows already here. The host saw only its own and names
-    ``settings_record.FRAMES_RULE`` for them, so that is kept only when the local record named it too."""
+    ``settings_record.FRAMES_RULE`` for them, so that is kept only when the local record named it too. Otherwise the
+    host's record is pulled beside *dest* and put in place without the rule: installed first and corrected after, a
+    full disk or a killed process between the two would leave the rule named for good."""
     import json
+    import os
 
     from pipeline.settings_record import FRAMES_RULE_KEY, names_frames_rule
+    from util.aw_safe import swallow
     from util.json_write import write_json_atomic
 
-    earlier_rows_unknown = merging and not names_frames_rule(dest)
-    if pull(host, remote_path, dest, **kwargs):
-        if earlier_rows_unknown and names_frames_rule(dest):
-            record = json.loads(dest.read_text(encoding="utf-8"))
-            del record[FRAMES_RULE_KEY]
-            write_json_atomic(dest, record)
+    if merging and not names_frames_rule(dest):
+        staged = dest.with_name(f".{dest.name}.fetched")
+        installed = False
+        with swallow(f"installing the settings record fetched for {dest.stem}"):
+            if pull(host, remote_path, staged, **kwargs):
+                if names_frames_rule(staged):
+                    record = json.loads(staged.read_text(encoding="utf-8"))
+                    del record[FRAMES_RULE_KEY]
+                    write_json_atomic(dest, record)
+                else:
+                    os.replace(staged, dest)
+                installed = True
+        with swallow(f"removing {staged}"):
+            staged.unlink(missing_ok=True)
+        if installed:
+            return True
+    elif pull(host, remote_path, dest, **kwargs):
         return True
     try:
         dest.parent.mkdir(parents=True, exist_ok=True)

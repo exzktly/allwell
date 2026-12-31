@@ -434,3 +434,36 @@ def test_a_fetch_keeps_the_host_s_rule_only_when_it_is_true_of_the_rows_here(
             types.SimpleNamespace(host=object(), run=run, _stop=threading.Event()), "A01")
     assert json.loads((tmp_path / ".aw_settings" / "A01.json").read_text())["digest"] == "host's"
     assert _named(tmp_path) == ({"A01"} if named else set())
+
+
+@pytest.mark.parametrize("disk_full_for, digest", [(1, "unknown-fetch-failed"), (2, None)],
+                         ids=["the record cannot be written once", "nothing can be written"])
+def test_a_fetched_record_that_cannot_be_corrected_never_names_the_rule(tmp_path, monkeypatch, disk_full_for, digest):
+    """The host names the rule and the rows here predate it: neither a failed write nor the next fetch may leave it."""
+    from services.remote_finished_wells import pull_settings_marker
+    from util import json_write
+
+    settings_record.record_well_settings(tmp_path, "A01", "old", whole=False)
+    dest = tmp_path / ".aw_settings" / "A01.json"
+
+    def pull(_host, _remote_path, to, **_):
+        to.write_text(json.dumps({"well": "A01", "digest": "host's",
+                                  settings_record.FRAMES_RULE_KEY: settings_record.FRAMES_RULE}))
+        assert not settings_record.names_frames_rule(dest)      # a process killed here leaves nothing untrue
+        return True
+
+    write, failures = json_write.write_json_atomic, iter(range(disk_full_for))
+
+    def full_disk(path, data, **kwargs):
+        if next(failures, None) is not None:
+            raise OSError(28, "No space left on device")
+        write(path, data, **kwargs)
+
+    monkeypatch.setattr(json_write, "write_json_atomic", full_disk)
+    assert pull_settings_marker(pull, None, "r", dest, merging=True) is False
+    assert (json.loads(dest.read_text()) if dest.exists() else None) == (
+        {"well": "A01", "digest": digest} if digest else None)
+
+    assert pull_settings_marker(pull, None, "r", dest, merging=True) is True
+    assert json.loads(dest.read_text()) == {"well": "A01", "digest": "host's"}
+    assert [f.name for f in dest.parent.iterdir()] == ["A01.json"]

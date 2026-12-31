@@ -720,6 +720,22 @@ real `ssh`.
 is measured and written in the Evidence, and the README's remote section says what characters a staging folder may
 hold if any are still refused.
 
+**Follow-ups from the review that accepted A5 (at `000c9c1d7`), to be done in this row, which edits the same files.**
+1. `tests/test_remote_listings_are_quoted.py:686-724`: a raw path in a mapping-style template passes with no finding:
+   `"ls %(d)s" % {"d": path}`, `"{d}".format(**v)`, `"{h.field}".format(h=host)`, `dict(d=path)` then `{v['d']}`. Fail on
+   each as a shape the check cannot follow, with a bite case per shape. No builder in `services/` uses them today.
+2. `services/remote_csv.py::run_csv_name` checks only the last part of the prefix, so `a b;$(touch x)/d` comes back
+   unquoted and can reach `_rsync_glob` (`remote_fetch_nanowells.py:327`). Refuse a prefix holding `/`, or quote it.
+3. A finding names where the value came from, not the file that lost its quoting, for 40 of the 181 noticed calls:
+   print the place where the value enters the script as well.
+4. `services/remote_hold.py`: a non-numeric `sbatch` answer is left in the `job` file, so every later request for a
+   granted node is refused until someone deletes it by hand. Remove the file on that refusal, and have the message give
+   the file's full path (`paths.job`).
+5. The roster reason for `step_launcher` names `wrap_srun_launch`; it is requoted by `shlex.join` in `_launch`. The
+   `posixpath` branch at line 640 of the guard is dead behind the generic `join` branch at line 606.
+6. `write_remote` on an entry written as an inline table under `[remote]` appends a second table and the file no longer
+   parses. This was so before A5.
+
 ### A12 — hidden "Disable" boxes that still apply
 
 **Where.** `analyze/qc_controls.py` (`radius_wanted`, about lines 71-74 and 141-146) hides the per-channel "Disable"

@@ -744,9 +744,10 @@ Nanowells Layers page's *Show as* presets) is a **two-line row**
 (`widgets/list_row.make_two_line_row`): its name, then the description in small
 secondary text, no ›, no button face, as tall as its two lines and pressed as a
 whole. On the
-desk band a Data panel's button stays a band button; in the phone sheet's Data
-form (`widgets/control_band_form.BandForm`, which marks a page-opening row by its
-`bandPanel` property, set on every panel row and every `PAGE_ROW` spec) its title
+desk band a Data panel's button stays a band button; in the Data form of the phone
+sheet and of the open desk inspector (`widgets/control_band_form.BandForm`, which marks a page-opening row by its
+`bandPanel` property, set on every panel row, every `PAGE_ROW` spec and the face
+of a band picker whose list is an inspector page) its title
 is in the form's label column and the button is drawn as the list row's value and
 ›, the row's label pressing it too. A **Data page** (`make_data_page`) is for a page whose band
 holds only what is plotted and whose settings that change the numbers are too
@@ -1017,7 +1018,8 @@ charge: Cell Gating's form was 44 px in the docked column. The row's floor
 returns with the row. The form is
 the same widgets, moved and given back: **Data rows** — every scope control
 (the band's own definition of scope), then every action that opens a page of
-the inspector (its `bandPanel` property is `"row"`), each a row like any other
+the inspector (its `bandPanel` property is `"row"`; a timepoint picker, a scope
+control, carries it on its face button and is drawn the same way), each a row like any other
 with its title in the label column and the button drawn as the design's list row
 beside it — no button face, its value at the right in the secondary ink, then ›
 (`widgets/list_row`), the whole row, label included, pressing it. A band
@@ -30723,7 +30725,9 @@ and both Scatter tabs' Timepoints are `multi` specs on plain `MultiSelectButton`
 pop-out's Timepoints and Channels (`nanowell/controls.POPOUT_PICKER_SPECS`). The button offers `bindingAdapter()`
 (the ticked data, in option order) and `bindingSetOptions`; *plain* means its face reads exactly what the page words
 (no `›`) and it keeps the tooltip it was given, and `refreshFace()` rewords it from state the button does not hold. A
-button opens its page's own checkbox page of the inspector; the write rules live in the store (Series keeps the order
+button opens its page's own checkbox page of the inspector, so `plain_picker` marks its face button `bandPanel`
+`"row"`: in the Data tab's form and the phone's sheet the Timepoints picker is a list row, pressed by its label too,
+and on the band it keeps its box; the write rules live in the store (Series keeps the order
 the person picked in, whichever order the list hands its ticks back in; the pop-out's *None* is its own state, *every
 timepoint* is stored as the empty list, and the page's image channel is always drawn and never stored).
 

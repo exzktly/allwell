@@ -54,9 +54,9 @@ States: `open`, `building`, `review`, `done` (with evidence), `held` (waits for 
 | T8 | "Edit in All-Well…" does not say what it does, in All-Well | `editor_view.py` | — | done | Commits `2fb836b` and `43fa854`: `tests/test_tracking_editor.py::test_the_viewers_edit_row_holds_the_entry_and_it_opens_the_editor_at_the_frame_on_show`; and, at a frame where the track has a gap, which used to open the field's first frame, `tests/test_tracking_viewer.py::test_at_a_gap_the_entry_opens_the_editor_at_the_frame_on_show` |
 | T9 | The track viewer's brightness is far from the picture it changes | `_viewer_phone.py` | — | done | Commits `d62b02a` and `af44062`: `tests/test_tracking_viewer.py::test_the_brightness_is_under_the_legend_at_a_desk_and_under_the_filmstrip_on_a_phone`, `::test_tab_order_follows_what_is_seen_at_a_desk_and_on_a_phone` and `tests/test_zstack_tracking_film_side_views.py::test_the_z_bar_and_side_views_fall_under_the_scrubber_for_the_eye_and_for_tab` |
 | T10 | "Color & split" and "Fold change" show no value when off | `group_by_controller.py`, `fold_change_controls_view.py` | — | review | |
-| T11 | "Timepoints" is a boxed button among list rows | `control_band_form.py` | T7 | review | |
+| T11 | "Timepoints" is a boxed button among list rows | `control_band_form.py` | T7 | done | Commit `efe0340`: `tests/test_timepoints_is_a_list_row.py`, 16 cases on the four pages; all fail with the property removed |
 | T12 | Labels that say nothing: "Viz", Nanowells' "Settings", a bare "A01" | spatial `controls.py`, nanowell `tab_view.py`, review_image `renderer.py` | T2 | open | |
-| T13 | Tracking's settings are not grouped by what they affect | `control_band_form.py`, `ui/controls/build.py`, tracking `controls.py` | T11 | open | |
+| T13 | Tracking's settings are not grouped by what they affect | `control_band_form.py`, `ui/controls/build.py`, tracking `controls.py`, `list_row.py` | T11 | open | |
 | T14 | On Cells, two panels describe one cell and call the next frame a daughter | `inspector_compute.py`, `editor_inspector_view.py` | — | review | |
 | T15 | Segmentation rings the clicked cell but Detail stays empty on an ordinary run | `cell_viewer_view.py` (moved), image_browser `_navigate.py` and `controller.py` | T2, T6 | open | |
 | T16 | The track viewer is one long ungrouped stack | `viewer_view.py`, `_viewer_phone.py` | T5, T6, T8, T9 | open | |
@@ -417,7 +417,10 @@ the displacement panel. Nothing separates "what is measured" from "which tracks 
    The group `LINEAGE_ROW` in that file is a row on the page and not in the band: leave it alone.
 3. Keep the order in the band's row above the plot as it is today, unless grouping forces a change; if so, say which.
 
-**Done when.** For each of the six views, the headings and controls top to bottom are asserted by reading the built form. The figure's own axis labels
+4. A list row in the inspector shows no sign of keyboard focus: `ListRowPainter.paint` in `widgets/list_row.py` never asks `hasFocus()`, so every panel row (Fold change, Statistics, Timepoints …)
+   looks the same focused or not. Draw it a focus edge in the accent, inside the row's own rectangle so nothing moves, and add list rows to ARCHITECTURE's **Focus** paragraph. T11's review found it.
+
+**Done when.** A focused list row's pixels differ from an unfocused one's, in a test. For each of the six views, the headings and controls top to bottom are asserted by reading the built form. The figure's own axis labels
 and captions that say "lag" are left as they are, and the README explains the term once.
 
 ### T14 — One cell, two panels, no contradiction

@@ -5332,7 +5332,10 @@ edge to make it wider or narrower; the width is remembered. Its tabs are the sam
   its spread is per well or per FOV), and which image is read. It is the page's
   controls row, read down as a list: while the inspector is open the row above
   the plot moves into the Data tab (and the plot takes its height), and closing
-  the inspector puts the controls back above the plot. The settings come first;
+  the inspector puts the controls back above the plot. In that list
+  **Timepoints** on Bar Plots, Scatter Plot and Response Curves reads like the
+  other settings that open a page: its name, the current choice and **›**, and
+  pressing anywhere on the row opens the list. The settings come first;
   a page's commands are buttons below them, under an **Actions** heading. On
   Nanowells its first row, **Settings ›**, opens the page's settings that change
   the numbers.
@@ -6169,7 +6172,7 @@ grouped **bars**, a **beeswarm** of individual cells, a **violin** of the
 per-cell distribution, or a **histogram** of it.
 
 - **Needs** — at least one selected well and a channel. The **Timepoints**
-  button (reads e.g. `Timepoints: 3/8 selected`) fills from the selected wells'
+  control (reads e.g. `3 of 8`) fills from the selected wells'
   `timepoint_hours`; tick any set.
 - **Channel** opens on the first fluorescence channel. A run that segmented on a
   phase (brightfield) image lists that channel last: its "mean intensity" is the
@@ -6637,8 +6640,8 @@ left of a dotted break, ticked `0`, and it is left out of any fit.
 timepoint the rest of the app is focused on, because a twelve-timepoint plate
 opened as twelve overlapping curves per condition is not a plot anyone can
 read. Add more from the **Timepoints** button, whose own label carries the
-count of how many of how many are ticked (`Timepoints: 2/5 selected`), and
-which offers **All** and **None** at the bottom of its menu. Changing them here
+count of how many of how many are ticked (`2 of 5`), and
+which offers **All** and **None** at the top of its page. Changing them here
 does not move the Heat Map or the Distribution tab.
 
 A plate whose filenames carry no timepoint at all is a single timepoint of
@@ -6827,7 +6830,7 @@ cells it kept.
 - **Needs** — a well selection, a **Channel**, and an **X-axis** and **Y-axis**
   metric (any intensity, ratio, or `shape_*` column) chosen from the axis
   dropdowns. A **Timepoints** multi-select button (reads e.g.
-  `Timepoints: All 5 selected`) restricts the frames drawn.
+  `all 5`) restricts the frames drawn.
 - **Per-cell controls** — X-axis / Y-axis / Channel pickers inline, with
   **Layout** (*Overlay* all wells on one axis, or *Separate axes* one panel per
   well; kept with the dataset and in a saved plot), **Color by time** (one well → a single cloud's trajectory; several

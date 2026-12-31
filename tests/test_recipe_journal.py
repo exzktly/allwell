@@ -273,3 +273,32 @@ def test_the_row_names_the_recipe_and_offers_its_log(qtbot):
     row.update_from(job)
     assert "recipe “Nightly” · step 2/3" in row._detail_text
     assert "Recipe log…" in [a.text() for a in row.build_menu().actions()]
+
+
+def test_only_the_jobs_the_file_says_were_running_are_journalled_as_interrupted(tmp_path):
+    """The restart is read from each job's stored state, not from its message: a job left interrupted by an earlier
+    launch keeps that launch's message, and is not journalled again when this load has something else to repair."""
+    state = tmp_path / "state"
+
+    def job(jid: str, **keys) -> JobSpec:
+        recipe = {"run": f"run-{jid}", "name": "n", "input": str(tmp_path), "step": 0, "steps": 1}
+        return JobSpec(id=jid, kind="watch_folder", label=jid, spec={}, recipe=recipe, **keys)
+
+    words = "interrupted by an app restart — resumable"
+    save_queue(JobQueue([
+        job("earlier", state=JobState.INTERRUPTED, message=words),
+        job("running", state=JobState.RUNNING),
+        job("own-page", state=JobState.RUNNING, adopted=True),
+        job("waiting", state=JobState.PENDING, message=words),
+    ]), state)
+
+    QueueBridge(state_dir=state)
+
+    told = {jid: [(e["event"], e["message"]) for e in recipe_journal.read_events(f"run-{jid}", state)]
+            for jid in ("earlier", "running", "own-page", "waiting")}
+    assert told == {
+        "earlier": [], "waiting": [],
+        "running": [("interrupted", words)],
+        "own-page": [("interrupted", "interrupted by an app restart — it was started on its own page, so resume it "
+                                     "there (or Retry it here)")],
+    }

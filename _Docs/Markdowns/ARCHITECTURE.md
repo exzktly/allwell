@@ -21821,8 +21821,8 @@ last to go, so a font that draws wider than the bundled faces shortens the descr
 when a sentence grows or a tool is armed (`MiddleFrame.notice_height` is the notice's held height and the gap under it, which `StripBox` leaves above every
 caption). What has *already happened* is a toast
 (`TrackEditor.report`, `widgets.toast.Toast.show_message` on the editor window, `editor_header_compute.REPORT_MS`), one at a time, each replacing the last, in the
-kind that says how it went (`editor_header_compute.DONE` for a saved edit, an undo, a redo; `REFUSED` for a refusal or a click that names no cell, which also
-paints the save-state chip; `FAILED` for a write that failed, `Not saved: <reason>`; `NOTE` for the rest, such as a jump's find or a link left unmade). A test
+kind that says how it went (`editor_header_compute.DONE` for a saved edit, an undo, a redo; `REFUSED` for a refusal or a click that names no cell; `FAILED` for a write that failed, `Not saved: <reason>`; `NOTE` for the rest, such as a jump's find or a link left unmade). The save-state chip is painted as a failure by an edit that was
+not written, which `EditorTools` reports as a `widgets.outcome.Outcome` that is not `ok`; a plain sentence never paints it, whatever its words. A test
 reads the last one from `TrackEditor.last_report()` and the toast itself from `TrackEditor.toast()`, and the notice's shown text from `notice_text()`. The captions over the three pictures are one line each (`ElidedLabel`, the whole in the tooltip), the middle one *Editing · 02h30m*, and their height is
 measured from their text (`editor_layout_view.caption_height`, `QFontMetrics.boundingRect`, never `QLabel.heightForWidth`, which answers the fixed height
 already set), so a long caption cannot leave the middle frame smaller after it is gone. The pictures sit on `Colors.canvas` with a one-pixel
@@ -27320,8 +27320,10 @@ Qt event loop. Four layers:
   copy without it. A runner's `statusText` is journalled once per phase (its
   leading phrase), not per tick; the converters use it to say which file they
   chose from a watched folder. `QueueBridge._journal_restart` records
-  `interrupted` for each recipe job `from_json` repaired and saves the queue at
-  once, so the next launch does not record the same restart again.
+  `interrupted` for each recipe job the queue file stored as *running*
+  (`_stored_running_ids`, read before `load_queue` repairs those states) and
+  saves the queue at once, so the next launch does not record the same restart
+  again. It does not read the job's message.
   `describe_event` / `render` turn the journal into the lines the row's
   **Recipe log…** window shows (`RecipeActions.show_log`, a non-modal window
   that re-reads the journal on every queue change).

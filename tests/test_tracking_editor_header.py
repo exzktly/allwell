@@ -8,13 +8,21 @@ dialog the way the app does.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QAbstractButton, QLabel
 
+from review.features.tracking import controller as trc
 from review.features.tracking import editor_header_compute as hc
+from review.features.tracking import editor_tools_compute as tc
+from review.features.tracking import strip_compute as sc
 from review.features.tracking.editor_header_view import words_of
+from tests.test_tracking_editor_links import pick_child
 from tests.test_tracking_editor_overlays import PALETTE, _ready
+from tests.test_tracking_editor_strip import pane_click
 from tests.test_tracking_editor_tools import size_editor, TP, Page, clean_memo, desk  # noqa: F401 — fixtures
 from ui import theme
 from widgets.menu_marks import is_current
@@ -38,7 +46,6 @@ def test_the_save_chip_counts_edits_and_names_a_refusal():
     assert hc.save_state(1, False) == ("1 edit saved", "done")
     assert hc.save_state(3, False) == ("3 edits saved", "done")
     assert hc.save_state(3, True) == ("Last edit not saved", "failure")
-    assert hc.is_refusal("Not saved: x.") and not hc.is_refusal("Link: click a cell")
     assert hc.frame_chip(None) == "No frame" and hc.frame_chip("02h00m") == "02h00m"
     assert hc.frame_chip("02h00m", 4, 12) == "02h00m · 5 / 12" and hc.frame_words(None, 0, 3) == "1 / 3"
 
@@ -66,11 +73,82 @@ def test_a_refused_edit_turns_the_save_chip_to_failure_until_an_edit_is_saved(pa
     page.tool("Erase cell")
     page.cell(2, 2)                                                # no cell there: not a write at all
     assert header.save_text() == "No edits yet"
-    page.tools._report("Not saved: the disk is full.", hc.FAILED)      # a failed write is reported, never prompted (row U67)
+    page.tool("Link")
+    page.cell(20, 12)                                              # cell 3 at 02h00m: the child
+    page.tools._link_commit(("001", TP[3], 2), ("001", TP[4], 3), ("001", TP[3], 2))   # its link is already there
+    assert _said(page) == ("Not saved: The link is already there.", _ink("warn"))
     assert (header.save_text(), header.save_tone()) == ("Last edit not saved", "failure")
     page.tool("Cut")
     page.cell(20, 12)
     assert (header.save_text(), header.save_tone()) == ("1 edit saved", "done")
+
+
+def _said(page) -> tuple[str, str]:
+    """The words and dot color of the toast on show."""
+    toast = page.editor.toast()
+    return toast.findChild(QLabel, "ToastLabel").text(), toast._dot.color().name()
+
+
+def _ink(token: str) -> str:
+    return QColor(getattr(theme.Colors, token)).name()
+
+
+def _a_third_daughter(page):
+    pick_child(page, 4, 12, 40)                                    # cell 7 at index 4: the child
+    pane_click(page, sc.PREVIOUS, 24, 12)                          # cell 2 already has two daughters
+
+
+def _a_shape_with_no_pixel(page):
+    page.tool("Draw")
+    for x, y in ((30, 30), (32, 30), (34, 30)):
+        page.cell(x, y)
+    page.key(Qt.Key_Return)
+
+
+def _a_write_that_fails(page):
+    page.tool("Cut")
+    page.cell(20, 12)
+
+
+def _a_dataset_that_moved(page):
+    page.tools._data_dir = Path("somewhere else")
+    page.tool("Cut")
+    page.cell(20, 12)
+
+
+@pytest.mark.parametrize("act, words, token", [
+    (_a_third_daughter, f"Not saved: Cell 2 at {TP[3]} already has two daughters, 3 and 4; linking cell 7 at {TP[4]} "
+                        "would make a third, and a cell divides into two at most.", "warn"),
+    (_a_shape_with_no_pixel, "Not saved: The shape covers no pixel of this frame.", "warn"),
+    (_a_write_that_fails, "Not saved: the disk is full.", "danger"),
+    (_a_dataset_that_moved, "Not saved: the dataset changed since this field was opened. Open the field again.", "warn"),
+])
+def test_every_way_an_edit_is_not_written_marks_the_save_chip(page, monkeypatch, act, words, token):
+    def refuse(*_a, **_k):
+        raise OSError("the disk is full")
+
+    monkeypatch.setattr(trc, "apply_track_ops", refuse)            # only the write-failure case reaches it
+    page.goto(4)
+    act(page)
+    header = page.editor.header()
+    assert _said(page) == (words, _ink(token))
+    assert (header.save_text(), header.save_tone()) == ("Last edit not saved", "failure")
+    assert page.track_ops() == [] and page.mask_ops() == []
+
+
+def test_a_saved_edit_whose_words_begin_like_a_refusal_is_saved(page, monkeypatch):
+    words = "Not saved is only words here"
+    monkeypatch.setattr(tc, "link_words", lambda *a: words)
+    page.goto(4)
+    page.tool("Cut")
+    page.cell(20, 12)                                              # cell 3 loses its parent, so it can be linked again
+    page.settle(4)
+    page.tool("Link")
+    page.cell(20, 12)
+    pane_click(page, sc.PREVIOUS, 24, 12)
+    header = page.editor.header()
+    assert _said(page)[0].startswith(words) and _said(page)[1] == _ink("success")
+    assert (header.save_text(), header.save_tone()) == ("2 edits saved", "done")
 
 
 def test_undo_and_redo_are_icon_buttons_with_their_keys_in_the_tooltip_and_enabled_as_the_history_allows(page):

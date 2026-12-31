@@ -28366,10 +28366,10 @@ does a combined `empty_well` run for a channel whose background step is disabled
 The segmentation channel is corrected twice: as the copy cells are segmented from, which `qc_region_area`, `qc_edge_focus`
 and the field record's background level are also read from (`--no_tophat_nir` disables it), and as its entry in
 `fluor_tokens`, the copy that is saved and whose intensities are measured (`--no_tophat_fluor`). The second alone decides
-that disabled step's `flatfield` record; a disabled first copy has a kind of its own, `segmentation_uncorrected`, whose sentence
+that disabled step's `flatfield` record; a disabled first copy has a kind of its own, `segmentation_input`, whose sentence
 says it was neither background-subtracted nor flat-field corrected, and that the outlines, and so every channel's per-cell
-values, can differ although the saved image is corrected. A combined run whose field is missing for a frame segmentation
-reads beside that channel records `segmentation_input` (below). The
+values, can differ although the saved image is corrected. A frame segmentation reads that got no flat-field records
+`segmentation_unflatfielded` (below). The
 step that does so calls `pipeline.correction_shortfall.note(kind, channel)`, which warns once per channel and correction
 per process,
 and `correction_shortfall.recording` around `process_image_group` puts `uncorrected: {kind: [channel]}` in that field's
@@ -28384,12 +28384,19 @@ returns the flat-fielded, not background-subtracted frames: the seeded watershed
 its nuclei channel, and the overlay PNG is drawn on the nuclear one. In combined `empty_well` mode the background step
 divides by the field itself, so it reads the unmodified raw frames and the two sets are separate. Which returned channels
 segmentation reads is `correction_shortfall.segmentation_reads(method, cytoplasm_token, cellpose_nuclei_channel)`, passed
-in as `segmented_tokens` by `process_image_group` and `process_volume_group`; only for those is a missing field recorded
-as `segmentation_input`. A combined run states `qc_options.segmentation_frames_flatfielded` in the sidecar, and nothing
-reads it. It is left out while results that may have been segmented from raw frames can remain
-(`correction_shortfall.claim_flatfielded_input`): an `--only_wells` or `--incremental` run over a sidecar without it, or
-a re-run without `--force` over a combined one without it. A remote fetch applies the same rule to what this computer
-keeps (`remote_fetch_sidecar.restore_prior_blocks`).
+in as `segmented_tokens` by `process_image_group` and `process_volume_group`. A missing field is recorded as
+`segmentation_unflatfielded` for the segmentation channel in every mode that asks for a flat-field, and in combined mode
+for those channels too.
+
+**`qc_options.segmentation_frames_flatfielded` is a claim about the folder**: every well with output in it was segmented
+from flat-fielded frames. Nothing in the app reads it except to carry it. `correction_shortfall.claim_at_start` keeps it
+in the sidecar a combined run writes before any image work only when the sidecar being replaced had it or the folder holds
+no well output (`run_report.wells_with_output`), so a run that stops anywhere leaves it true. Otherwise the well paths
+(`process_well_zip_task`, `nanowell_task.run_zip_task`) mark each well they rewrite whole, under `.aw_flatfielded/`, and
+`finish_flatfielded_claim` adds the key at the end of the run if every well with output is marked. A skipped, failed,
+never-started or incrementally merged well is not marked. A remote fetch takes the host's claim out when this computer
+keeps older results its own sidecar made no claim for (`remote_fetch_sidecar.restore_prior_blocks`). Merge plates and
+Concatenate keep it only when both datasets have it (`join_flatfielded_claim`); Subset copies it.
 
 **On the Review side the subsystem reports, and only filters when asked.**
 `review/data/field_quality_cache.py` projects the verdicts onto the row cache

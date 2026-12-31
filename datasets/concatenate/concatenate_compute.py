@@ -38,6 +38,7 @@ from datetime import datetime
 from pathlib import Path
 
 from util.aw_safe import swallow
+from pipeline.correction_shortfall import join_flatfielded_claim
 from pipeline.sidecar import without_per_run_blocks
 from util.acquisition_record import AcquisitionRecordError, pixel_size_difference, read_record, scales_differ, z_record_differences
 from util.csv_gz import open_csv_text
@@ -799,6 +800,7 @@ def merge_info(info1: dict, info2: dict, *, offset_hours: float, tp_format: Time
     timepoints too.
     """
     merged = without_per_run_blocks(info1)
+    join_flatfielded_claim(merged, info2)
 
     ds1_tps = [str(t).strip() for t in info1.get("available_timepoints", []) or [] if str(t).strip()]
     ds2_tps = [

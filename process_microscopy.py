@@ -739,7 +739,7 @@ def _correct_image_group(
     channel whose field is missing or of another shape comes back as it was. In combined empty-well mode the background
     step carries the flat-field, so the corrected images are computed from the unmodified raw frames, not from these; there a
     channel named in *segmented_tokens* (lower case, ``correction_shortfall.segmentation_reads``) that came back without
-    its flat-field is recorded as segmentation input.
+    its flat-field is recorded as segmentation input. The segmentation channel without its flat-field is, in every mode.
 
     *phase_token* designates the phase/brightfield channel: that channel skips
     BOTH flat-field and background subtraction, so its ``nir_corr`` /
@@ -798,9 +798,13 @@ def _correct_image_group(
         ]
         log.info("  flatfield:   %.1f s  (mode=%s)", time.perf_counter() - _t, flatfield_mode)
     step_nir, step_fluors = (nir_raw, fluor_raws) if combined_ew else (flat_nir, flat_fluors)
-    for tok, raw, flat in zip(fluor_tokens, fluor_raws, flat_fluors):
-        if (combined_ew and tok.lower() in segmented_tokens and not _is_phase(tok) and flat is raw
-                and correction_shortfall.note(correction_shortfall.SEGMENTATION_INPUT, tok)):
+    # What segmentation reads: its own channel in any mode, and in combined mode the frame it reads beside it.
+    read = [(nuclear_token, nir_raw, flat_nir, bool(flatfield_mode and flatfield_mode != "none"))]
+    read += [(tok, raw, flat, combined_ew and tok.lower() in segmented_tokens)
+             for tok, raw, flat in zip(fluor_tokens, fluor_raws, flat_fluors)]
+    for tok, raw, flat, asked in read:
+        if (asked and not _is_phase(tok) and flat is raw
+                and correction_shortfall.note(correction_shortfall.SEGMENTATION_UNFLATFIELDED, tok)):
             log.warning(
                 "Segmentation input (%s): no flat-field could be applied to the image of this channel that segmentation "
                 "reads, so it is not flat-field corrected. Cell outlines, and so cell counts, areas and every channel's "
@@ -823,7 +827,7 @@ def _correct_image_group(
             # focus) and once, under its entry in *fluor_tokens*, for the copy that is saved and whose intensities are
             # measured: only the second says what the channel's image is.
             if (combined_ew and segmentation_input
-                    and correction_shortfall.note(correction_shortfall.SEGMENTATION_UNCORRECTED, token)):
+                    and correction_shortfall.note(correction_shortfall.SEGMENTATION_INPUT, token)):
                 log.warning(
                     "Segmentation input (%s): the background step is disabled for the segmentation channel, and in "
                     "combined empty-well mode it carries the flat-field, so the image segmentation used was neither "
@@ -2028,6 +2032,7 @@ def process_well_zip_task(
 
                 n_compressed = compress_images_to_zip(tmp_images, out_zip)
                 log.info("Well %s: %d image(s) -> %s", well_label, n_compressed, out_zip.name)
+                correction_shortfall.mark_flatfielded_well(output_dir, well_label, csv_path, records, failed)
 
             # Tracked before the seal (a suspend can cut it off); a well with no cell has nothing to link.
             if records:
@@ -2644,9 +2649,8 @@ def main() -> None:
             cytoplasm_token=args.cytoplasm_token or "",
             min_nucleus_area_px=args.min_nucleus_area_px,
             shape_features=list(args.shape_features or []),
-            qc_options=correction_shortfall.claim_flatfielded_input(
-                qc_options_from_args(args), correction_shortfall.read_prior_qc(output_dir / PIPELINE_INFO_FILENAME),
-                partial=bool(args.only_wells or args.incremental), force=args.force),
+            qc_options=correction_shortfall.claim_at_start(
+                qc_options_from_args(args), output_dir / PIPELINE_INFO_FILENAME, output_dir),
             phase_token=args.phase_token or "",
             phase_output=args.phase_output,
             tophat_dtype=args.tophat_dtype,
@@ -2932,6 +2936,8 @@ def main() -> None:
         skip=bool(getattr(args, "no_run_check", False)),
         suspended=_suspend.is_suspended(),
     )
+    correction_shortfall.finish_flatfielded_claim(
+        output_dir / PIPELINE_INFO_FILENAME, output_dir, qc_options_from_args(args))
 
     # audit E5: a run with per-well failures must not exit 0 — otherwise the
     # remote layer reads success and deletes the inputs for wells that never

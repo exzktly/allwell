@@ -5,31 +5,36 @@ it was, under the usual corrected filename. The steps that do so call :func:`not
 field group missed into its quality record, so it reaches ``pipeline_info.json`` with the rest of that record
 (``pipeline.field_quality_record.block_of`` totals it) and survives a resume, an incremental run and a remote fetch.
 
-Segmentation reads some frames that are never saved; :func:`segmentation_reads` names them, and
-:func:`claim_flatfielded_input` keeps the sidecar from saying they were flat-fielded for results that may predate that.
+Segmentation reads some frames that are never saved; :func:`segmentation_reads` names them. The sidecar says they were
+flat-fielded only while that is true of every well with output in the folder: :func:`claim_at_start`,
+:func:`mark_flatfielded_well` and :func:`finish_flatfielded_claim`.
 """
 
 from __future__ import annotations
 
 import json
+import shutil
 import threading
 from pathlib import Path
 
+from util.aw_safe import swallow
 from util.settings_digest import CELLPOSE_METHODS
 
 FLATFIELD = "flatfield"
 BACKGROUND = "background"
-#: A frame segmentation reads beside its segmentation channel (the seeded watershed's cytoplasm, Cellpose's nuclei channel)
-#: went without its flat-field in a combined empty-well run.
-SEGMENTATION_INPUT = "segmentation_input"
+#: A frame segmentation reads went without the flat-field asked for: the segmentation channel's in any mode, and in a
+#: combined empty-well run the frame read beside it (the seeded watershed's cytoplasm, Cellpose's nuclei channel).
+SEGMENTATION_UNFLATFIELDED = "segmentation_unflatfielded"
 #: The copy of the segmentation channel that cells are segmented from went without its whole combined correction, the
 #: background and the flat-field. Region area and focus are read from that copy too. Kept apart from ``FLATFIELD``, which is
 #: about the channel's saved image and the intensities measured on it: the segmentation channel is corrected once for
 #: each, and one can be skipped without the other.
-SEGMENTATION_UNCORRECTED = "segmentation_uncorrected"
-#: The ``qc_options`` key of a combined empty-well run whose frames for segmentation were flat-fielded. Absent from a
-#: sidecar whose results may include some segmented from raw frames.
+SEGMENTATION_INPUT = "segmentation_input"
+#: The ``qc_options`` key saying every well with output in a combined empty-well folder was segmented from flat-fielded
+#: frames. Absent from a sidecar whose results may include some segmented from raw frames.
 FLATFIELDED_INPUT_KEY = "segmentation_frames_flatfielded"
+#: One empty file per well this run rewrote whole, under the output folder while the run is going.
+_MARKS_DIR = ".aw_flatfielded"
 #: The field record's key: ``{kind: [channel, ...]}``, present only when something was left uncorrected.
 RECORD_KEY = "uncorrected"
 
@@ -88,30 +93,73 @@ def combined_empty_well(flatfield: str | None, background: str | None) -> bool:
     return flatfield == "empty_well" and background == "empty_well"
 
 
-def read_prior_qc(info_path) -> dict | None:
-    """The ``qc_options`` of the sidecar at *info_path* before a run replaces it, ``None`` when there is none.
-
-    One that cannot be read, or records no options, reads as an older combined run's: nothing shows its frames were
-    flat-fielded.
-    """
-    if not Path(info_path).exists():
-        return None
+def claims_flatfielded_input(info_path) -> bool:
+    """Whether the sidecar at *info_path* says its results were segmented from flat-fielded frames."""
     try:
-        qc = json.loads(Path(info_path).read_text()).get("qc_options")
-    except (OSError, ValueError, AttributeError):
-        qc = None
-    return qc if isinstance(qc, dict) else {"flatfield": "empty_well", "background": "empty_well"}
+        return FLATFIELDED_INPUT_KEY in json.loads(Path(info_path).read_text(encoding="utf-8"))["qc_options"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
 
 
-def claim_flatfielded_input(qc: dict, prior_qc: dict | None, *, partial: bool, force: bool) -> dict:
-    """*qc* without :data:`FLATFIELDED_INPUT_KEY` when results segmented before it may remain beside this run's.
+def _outputs_within(output_dir, wells: set) -> bool:
+    """Whether every well with output in *output_dir* is one of *wells*; an unreadable folder says no."""
+    from pipeline.run_report import wells_with_output
+    from util.well_token import canonical_well_label
 
-    *prior_qc* is the replaced sidecar's (:func:`read_prior_qc`). A *partial* run (``--only_wells``, ``--incremental``)
-    leaves wells or rows as they were. A plain re-run without *force* skips the wells finished under the same settings,
-    which matters when the prior run was combined too.
+    try:
+        return {canonical_well_label(w) or w for w in wells_with_output(output_dir)} <= {
+            canonical_well_label(w) or w for w in wells}
+    except OSError:
+        return False
+
+
+def claim_at_start(qc: dict, info_path, output_dir) -> dict:
+    """*qc* for the sidecar written before any image work, without :data:`FLATFIELDED_INPUT_KEY` unless it is true now.
+
+    A combined run (*qc* holds the key) keeps it when the sidecar it replaces had it, or the folder holds no well output:
+    every frame it goes on to read is flat-fielded, so a run that stops anywhere leaves it true. Otherwise older output is
+    there, and :func:`finish_flatfielded_claim` adds the key if the run rewrites all of it. Also drops the marks an
+    interrupted run left.
     """
-    if prior_qc is not None and FLATFIELDED_INPUT_KEY not in prior_qc:
-        kept = partial or (not force and combined_empty_well(prior_qc.get("flatfield"), prior_qc.get("background")))
-        if kept:
-            qc.pop(FLATFIELDED_INPUT_KEY, None)
+    shutil.rmtree(Path(output_dir) / _MARKS_DIR, ignore_errors=True)
+    if FLATFIELDED_INPUT_KEY in qc and not (claims_flatfielded_input(info_path) or _outputs_within(output_dir, set())):
+        del qc[FLATFIELDED_INPUT_KEY]
     return qc
+
+
+def mark_flatfielded_well(output_dir, well_label: str, csv_path, records, failed=()) -> None:
+    """Note that this run rewrote all of *well_label*'s output. Call once its CSV and image archive are written.
+
+    A well that produced no *records* leaves any earlier CSV where it was, and is not marked over one; nor is one whose
+    groups *failed*, which rewrote nothing.
+    """
+    from util.csv_gz import existing_csv
+
+    if not records and (failed or existing_csv(csv_path) is not None):
+        return
+    with swallow(f"Well {well_label}: noting that its output was rewritten from flat-fielded frames"):
+        folder = Path(output_dir) / _MARKS_DIR
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / str(well_label)).touch()
+
+
+def finish_flatfielded_claim(info_path, output_dir, qc: dict) -> None:
+    """Write :data:`FLATFIELDED_INPUT_KEY` at the end of a combined run (*qc* holds it) that rewrote every well with output."""
+    from util.json_write import try_write_json_atomic
+
+    folder = Path(output_dir) / _MARKS_DIR
+    marked = {p.name for p in folder.iterdir()} if folder.is_dir() else set()
+    shutil.rmtree(folder, ignore_errors=True)
+    if FLATFIELDED_INPUT_KEY not in qc or not _outputs_within(output_dir, marked):
+        return
+    with swallow("Recording that every well was segmented from flat-fielded frames"):
+        info = json.loads(Path(info_path).read_text(encoding="utf-8"))
+        info["qc_options"][FLATFIELDED_INPUT_KEY] = True
+        try_write_json_atomic(Path(info_path), info)
+
+
+def join_flatfielded_claim(merged_info: dict, other_info: dict) -> None:
+    """Keep :data:`FLATFIELDED_INPUT_KEY` in *merged_info* (a copy of one dataset's sidecar) only if *other_info* has it too."""
+    qc = merged_info.get("qc_options")
+    if isinstance(qc, dict) and FLATFIELDED_INPUT_KEY not in (other_info.get("qc_options") or {}):
+        merged_info["qc_options"] = {k: v for k, v in qc.items() if k != FLATFIELDED_INPUT_KEY}

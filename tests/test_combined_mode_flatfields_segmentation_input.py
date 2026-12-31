@@ -156,7 +156,7 @@ def test_a_frame_segmentation_reads_without_its_flatfield_is_recorded_and_said(f
         record = correction_shortfall.recording(run)[1]
 
     assert np.array_equal(frames[0][1][0], gfp)
-    assert record["uncorrected"] == {"flatfield": ["GFP"], "segmentation_input": ["GFP"]}
+    assert record["uncorrected"] == {"flatfield": ["GFP"], "segmentation_unflatfielded": ["GFP"]}
     block = block_of({"A01": {"well": "A01", "fields": [record], "measured": 1, "measured_of": None}})
     assert summarize(block) == (
         "Field quality: 1 field(s) measured across 1 well(s). NOT CORRECTED: flat-field correction was requested and not "
@@ -170,14 +170,31 @@ def test_a_frame_segmentation_reads_without_its_flatfield_is_recorded_and_said(f
         "can differ from a corrected run."]
 
 
-def test_a_missing_nuclear_field_is_not_reported_for_a_frame_segmentation_does_not_read():
-    """The nuclear frame returned here goes only to the overlay; the segmented nuclear image is recorded as before."""
+@pytest.mark.parametrize("combined", [True, False], ids=["combined", "flat-field only"])
+def test_a_missing_nuclear_field_says_the_outlines_can_differ(combined):
     def run():
         _correct(_frame(6, 800), _frame(14, 500), flatfields={"gfp": _FLATFIELDS["gfp"]},
-                 segmented_tokens=frozenset({"gfp"}))
+                 **({} if combined else {"background_method": "none"}))
         return [], {}
 
-    assert correction_shortfall.recording(run)[1] == {"uncorrected": {"flatfield": ["DAPI"]}}
+    record = correction_shortfall.recording(run)[1]
+    assert record == {"uncorrected": {"flatfield": ["DAPI"], "segmentation_unflatfielded": ["DAPI"]}}
+    said = summarize(block_of({"A01": {"well": "A01", "fields": [{"fov": "1", "timepoint": "0h", **record}],
+                                       "measured": 1, "measured_of": 1}}))
+    assert ("segmentation used an image of DAPI that was not flat-field corrected, on 1 field frame(s). Cell outlines, "
+            "and so cell counts") in said
+
+
+def test_a_phase_channel_in_the_segmentation_slot_is_not_flat_fielded():
+    """A field is there for it; the phase image comes back as it was and nothing is recorded."""
+    nuclear, fluor = _frame(6, 800), _frame(14, 500)
+
+    def run():
+        out = _correct(nuclear, fluor, phase_token="DAPI")
+        assert np.array_equal(out[0], nuclear)
+        return [], {}
+
+    assert correction_shortfall.recording(run)[1] == {}
 
 
 def test_only_the_channel_segmentation_reads_is_recorded_as_its_input():
@@ -193,7 +210,7 @@ def test_only_the_channel_segmentation_reads_is_recorded_as_its_input():
             segmented_tokens=frozenset({"gfp"}))
         return [], {}
 
-    assert correction_shortfall.recording(run)[1]["uncorrected"]["segmentation_input"] == ["GFP"]
+    assert correction_shortfall.recording(run)[1]["uncorrected"]["segmentation_unflatfielded"] == ["GFP"]
 
 
 def test_outside_combined_mode_a_missing_field_is_only_reported_as_not_corrected():
@@ -250,7 +267,7 @@ def test_a_run_of_one_field_records_the_cytoplasm_frame_it_segmented_uncorrected
             background_method="empty_well", background_models=_BACKGROUNDS, save_tophat_images=False, **options)
 
     quality = correction_shortfall.recording(run)[1]
-    assert quality["uncorrected"] == {"flatfield": ["GFP"], "segmentation_input": ["GFP"]}
+    assert quality["uncorrected"] == {"flatfield": ["GFP"], "segmentation_unflatfielded": ["GFP"]}
 
 
 def test_a_checkpoint_of_a_field_segmented_from_raw_frames_is_not_reused(tmp_path):
@@ -264,30 +281,127 @@ _COMBINED = {"flatfield": "empty_well", "background": "empty_well"}
 _PLAIN = {"flatfield": "none", "background": "empty_well"}
 
 
-@pytest.mark.parametrize("prior, partial, force, claimed", [
-    (None, False, False, True),
-    (None, True, False, True),
-    (_COMBINED, False, False, False),
-    (_COMBINED, False, True, True),
-    (_COMBINED, True, True, False),
-    (_PLAIN, False, False, True),
-    (_PLAIN, True, False, False),
-    ({**_COMBINED, _KEY: True}, True, False, True),
-])
-def test_the_sidecar_claims_flat_fielded_frames_only_when_no_older_result_remains(prior, partial, force, claimed):
-    qc = correction_shortfall.claim_flatfielded_input({**_COMBINED, _KEY: True}, prior, partial=partial, force=force)
+def _sidecar(folder, qc):
+    (folder / "pipeline_info.json").write_text(json.dumps({"qc_options": qc}))
+    return folder / "pipeline_info.json"
+
+
+@pytest.mark.parametrize("prior, outputs, claimed", [
+    (None, [], True),
+    (_PLAIN, [], True),
+    (None, ["m_A01.csv"], False),
+    (_PLAIN, ["A01_out.zip"], False),
+    (_COMBINED, ["m_A01.csv.gz"], False),
+    ({**_COMBINED, _KEY: True}, ["m_A01.csv"], True),
+    ("{broken", ["m_A01.csv"], False),
+], ids=["new folder", "no output yet", "no sidecar", "a plain run's output", "older combined", "already claimed",
+        "unreadable"])
+def test_the_claim_is_made_at_the_start_only_when_it_already_holds(tmp_path, prior, outputs, claimed):
+    info = tmp_path / "pipeline_info.json"
+    if isinstance(prior, str):
+        info.write_text(prior)
+    elif prior is not None:
+        _sidecar(tmp_path, prior)
+    for name in outputs:
+        (tmp_path / name).write_text("x")
+    qc = correction_shortfall.claim_at_start({**_COMBINED, _KEY: True}, info, tmp_path)
     assert (qc.get(_KEY) is True) == claimed
     assert qc["flatfield"] == "empty_well"
 
 
-def test_an_unreadable_earlier_sidecar_counts_as_an_older_combined_run(tmp_path):
-    info = tmp_path / "pipeline_info.json"
-    assert correction_shortfall.read_prior_qc(info) is None
-    for text in ("{broken", "[1]", "{}"):
-        info.write_text(text)
-        assert correction_shortfall.read_prior_qc(info) == _COMBINED, text
-    info.write_text(json.dumps({"qc_options": _PLAIN}))
-    assert correction_shortfall.read_prior_qc(info) == _PLAIN
+@pytest.mark.parametrize("rewritten, combined, claimed", [
+    (["A01", "B02"], True, True),
+    (["A1", "B02"], True, True),
+    (["A01"], True, False),
+    ([], True, False),
+    (["A01", "B02"], False, False),
+], ids=["all", "other spelling", "one kept", "none", "not a combined run"])
+def test_the_claim_is_made_at_the_end_only_when_every_well_was_rewritten(tmp_path, rewritten, combined, claimed):
+    info = _sidecar(tmp_path, _COMBINED)
+    (tmp_path / "m_A01.csv").write_text("x")
+    (tmp_path / "B02_out.zip").write_text("x")
+    for well in rewritten:
+        correction_shortfall.mark_flatfielded_well(tmp_path, well, tmp_path / f"m_{well}.csv", [{"well": well}])
+    qc = {**_COMBINED, _KEY: True} if combined else dict(_PLAIN)
+    correction_shortfall.finish_flatfielded_claim(info, tmp_path, qc)
+    assert (json.loads(info.read_text())["qc_options"].get(_KEY) is True) == claimed
+    assert not (tmp_path / ".aw_flatfielded").exists()
+
+
+def test_marks_left_by_an_interrupted_run_are_dropped(tmp_path):
+    info = _sidecar(tmp_path, _COMBINED)
+    (tmp_path / "m_A01.csv").write_text("x")
+    correction_shortfall.mark_flatfielded_well(tmp_path, "A01", tmp_path / "m_A01.csv", [{}])
+    correction_shortfall.claim_at_start({**_COMBINED, _KEY: True}, info, tmp_path)
+    correction_shortfall.finish_flatfielded_claim(info, tmp_path, {**_COMBINED, _KEY: True})
+    assert _KEY not in json.loads(info.read_text())["qc_options"]
+
+
+@pytest.mark.parametrize("records, earlier_csv, failed, marked", [
+    ([{}], True, ["F2"], True),
+    ([], True, [], False),
+    ([], False, [], True),
+    ([], False, ["F1"], False),
+], ids=["rows written", "old CSV left", "no cells", "every field failed"])
+def test_a_well_is_marked_only_when_its_output_was_rewritten(tmp_path, records, earlier_csv, failed, marked):
+    if earlier_csv:
+        (tmp_path / "m_A01.csv.gz").write_text("x")
+    correction_shortfall.mark_flatfielded_well(tmp_path, "A01", tmp_path / "m_A01.csv", records, failed)
+    assert (tmp_path / ".aw_flatfielded" / "A01").exists() == marked
+
+
+@pytest.mark.parametrize("incremental", [False, True])
+def test_a_nanowell_well_is_marked_when_it_was_run_whole(tmp_path, monkeypatch, incremental):
+    from pipeline import nanowell_task, run_report, settings_record
+
+    def _well(well_label, zip_path, output_dir, *args, **kwargs):
+        grid = output_dir / nanowell_task.NANOWELL_DIR / f"{well_label}_grid.json"
+        grid.parent.mkdir()
+        grid.write_text(json.dumps({"timepoints": {}}))
+        return [{}], []
+
+    monkeypatch.setattr(nanowell_task, "process_well_zip", _well)
+    monkeypatch.setattr(nanowell_task, "record_nanowell_completeness", lambda *a: None)
+    monkeypatch.setattr(settings_record, "record_well_settings", lambda *a: None)
+    monkeypatch.setattr(run_report, "seal_well_complete", lambda *a, **k: None)
+    nanowell_task.run_zip_task("A01", tmp_path / "A01.zip", tmp_path, {}, "DAPI", [], "m", _SCHEMA, "_", "k",
+                               grouper=None, parse=None, incremental=incremental, scratch=tmp_path / "s",
+                               staging=tmp_path / "t")
+    assert (tmp_path / ".aw_flatfielded" / "A01").exists() == (not incremental)
+
+
+def test_a_joined_dataset_keeps_the_claim_only_when_both_sides_have_it():
+    claimed, not_claimed = {**_COMBINED, _KEY: True}, dict(_COMBINED)
+    for mine, theirs, kept in ((claimed, claimed, True), (claimed, not_claimed, False), (not_claimed, claimed, False),
+                               (claimed, None, False)):
+        merged = {"qc_options": mine}
+        correction_shortfall.join_flatfielded_claim(merged, {"qc_options": theirs})
+        assert (_KEY in merged["qc_options"]) == kept, (mine, theirs)
+        assert mine == ({**_COMBINED, _KEY: True} if mine is claimed else _COMBINED)     # the source is not edited
+
+
+@pytest.mark.parametrize("other_claims", [True, False])
+def test_concatenate_and_merge_plates_apply_the_join_rule_and_subset_keeps_the_claim(tmp_path, other_claims):
+    from datasets.concatenate import concatenate_compute as cc
+    from datasets.merge_plates import merge_plates_compute as mpc
+    from datasets.subset import subset_compute as sc
+    from tests.fixtures.dataset_builder import build_dataset
+
+    claimed = {**_COMBINED, _KEY: True}
+    other = claimed if other_claims else _COMBINED
+    build_dataset(tmp_path / "one", wells=["A01"], timepoints=["0h"])
+    build_dataset(tmp_path / "two", wells=["C03"], timepoints=["0h"])
+    infos = []
+    for name, qc in (("one", claimed), ("two", other)):
+        path = tmp_path / name / "out" / "pipeline_info.json"
+        info = {**json.loads(path.read_text()), "qc_options": qc}
+        path.write_text(json.dumps(info))
+        infos.append(info)
+
+    joined = cc.merge_info(*infos, offset_hours=48.0, tp_format=cc.TimepointFormat(kind="hours"))
+    plates = mpc.build_plate_merge_plan(tmp_path / "one", tmp_path / "two", tmp_path / "merged").merged_info
+    subset = sc.build_subset_plan(tmp_path / "one", tmp_path / "sub", sc.SubsetFilter()).merged_info
+    assert [(_KEY in info["qc_options"]) for info in (joined, plates, subset)] == [other_claims, other_claims, True]
 
 
 def _write_plate(folder):
@@ -303,37 +417,90 @@ def _write_plate(folder):
                 archive.writestr(f"exp_{channel}_{well}_F001_0h.tif", buffer.getvalue())
 
 
-def test_the_command_line_leaves_the_claim_out_while_older_wells_remain(tmp_path):
+def _command(plate, out, *flags, background="empty_well"):
+    script = Path(pm.__file__)
+    return [sys.executable, str(script), "--input_dir", str(plate), "--output_dir", str(out), "--nuclear_token", "DAPI",
+            "--fluor_tokens", "GFP", "--filename_schema", ":".join(_SCHEMA), "--workers", "1",
+            "--background", background, "--flatfield", "empty_well", "--background_well", "H12",
+            "--segmentation_method", "classical_threshold", "--no_auto_threshold", *flags], script.parent
+
+
+def _claim(out):
+    return json.loads((out / "pipeline_info.json").read_text())["qc_options"].get(_KEY)
+
+
+def _run(plate, out, *flags, background="empty_well", fails=False):
+    argv, cwd = _command(plate, out, *flags, background=background)
+    done = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, timeout=120)
+    assert (done.returncode != 0) == fails, (done.stdout + done.stderr)[-3000:]
+    return _claim(out)
+
+
+def _strip(out):
+    """As a sidecar written before segmentation frames were flat-fielded."""
+    info = json.loads((out / "pipeline_info.json").read_text())
+    del info["qc_options"][_KEY]
+    (out / "pipeline_info.json").write_text(json.dumps(info))
+
+
+def test_the_command_line_states_the_claim_only_once_every_well_was_measured_again(tmp_path):
     plate, out = tmp_path / "in", tmp_path / "out"
     _write_plate(plate)
-    script = Path(pm.__file__)
-
-    def run(*flags, background="empty_well"):
-        done = subprocess.run(
-            [sys.executable, str(script), "--input_dir", str(plate), "--output_dir", str(out), "--nuclear_token", "DAPI",
-             "--fluor_tokens", "GFP", "--filename_schema", ":".join(_SCHEMA), "--workers", "1",
-             "--background", background, "--flatfield", "empty_well", "--background_well", "H12",
-             "--segmentation_method", "classical_threshold", "--no_auto_threshold", *flags],
-            cwd=script.parent, capture_output=True, text=True, timeout=120)
-        assert done.returncode == 0, (done.stdout + done.stderr)[-3000:]
-        return json.loads((out / "pipeline_info.json").read_text())["qc_options"].get(_KEY)
-
-    def strip():
-        info = json.loads((out / "pipeline_info.json").read_text())
-        del info["qc_options"][_KEY]
-        (out / "pipeline_info.json").write_text(json.dumps(info))
+    run = lambda *flags, **kw: _run(plate, out, *flags, **kw)        # noqa: E731
 
     assert run() is True
-    strip()                                     # as a sidecar written before segmentation frames were flat-fielded
-    assert run() is None                        # the finished wells are skipped
+    _strip(out)
+    assert run() is None                                          # the finished wells are skipped
     assert run("--only_wells", "A01", "--force") is None
     assert run("--incremental") is None
-    assert run("--incremental", "--force") is None         # --incremental still keeps the rows already measured
+    assert run("--incremental", "--force") is None                # --incremental still keeps the rows already measured
+    assert run("--force_wells", "A01", "B02") is None             # H12 was not measured again
+    assert run("--force_wells", "A01", "B02", "H12") is True
+    _strip(out)
     assert run("--force") is True
-    assert run("--force", background="none") is None       # only a combined run states it
+    assert run("--force", background="none") is None              # only a combined run states it
+    assert run() is True                                          # other settings, so every well is measured again
+    _strip(out)
+    (out / "stop").touch()
+    assert run("--force", "--suspend_file", str(out / "stop")) is None          # stopped before any well
+    (out / "stop").unlink()
+
+    good = (plate / "B02.zip").read_bytes()
+    (plate / "B02.zip").write_bytes(b"not a zip")
+    assert run("--force", fails=True) is None                     # B02 failed: what it holds is the earlier run's
+    (plate / "B02.zip").write_bytes(good)
+    assert run("--force") is True
 
 
-def _fetch(out: Path, sent: set[str], **run_options) -> dict:
+def test_a_run_killed_part_way_leaves_no_untrue_claim(tmp_path):
+    """Stop kills the process: a forced run over old wells has claimed nothing, and a new folder's claim stays true."""
+    plate, out = tmp_path / "in", tmp_path / "out"
+    _write_plate(plate)
+
+    def kill_after_first_well(*flags):
+        argv, cwd = _command(plate, out, *flags)
+        process = subprocess.Popen(argv, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        try:
+            for line in process.stdout:
+                if "— done." in line:
+                    return _claim(out)
+            raise AssertionError("the run ended before a well finished")
+        finally:
+            process.kill()
+            process.communicate(timeout=60)
+
+    assert kill_after_first_well() is True
+    assert _run(plate, out) is True
+    _strip(out)
+    assert kill_after_first_well("--force") is None
+    assert _claim(out) is None
+    assert _run(plate, out) is None
+
+    assert kill_after_first_well("--background", "none") is None
+    assert _run(plate, out) is None                  # the wells the stopped run never reached are still the old ones
+
+
+def _fetch(out: Path, sent: set[str], said: list | None = None, **run_options) -> dict:
     """A remote run's verify step on *out*, the host's sidecar claiming flat-fielded frames."""
     run = _RemoteRun(run_id="r", cache_key="k", remote_input_dir="/r/in", remote_output_dir="/r/out",
                      remote_pidfile="/r/pid", local_output_dir=out, local_input_mode=LocalInputMode.ZIP, **run_options)
@@ -352,7 +519,7 @@ def _fetch(out: Path, sent: set[str], **run_options) -> dict:
     verifier._verify_local_manifest = lambda **k: []     # every sent well arrived: no retry reaches the host
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(remote_fetch, "pull_nanowell_results", lambda *a, **k: ())
-        verifier.verify(True, log=lambda m: None)
+        verifier.verify(True, log=(lambda m: None) if said is None else said.append)
     return json.loads((out / "pipeline_info.json").read_text())["qc_options"]
 
 
@@ -360,14 +527,19 @@ def _fetch(out: Path, sent: set[str], **run_options) -> dict:
     (_COMBINED, {"A01"}, {}, False),                               # B02's results here are the earlier run's
     (_COMBINED, {"A01", "B2"}, {}, True),                          # every well here was measured again
     (_COMBINED, {"A01", "B02"}, {"incremental": True}, False),     # earlier rows are merged into
-    ({**_COMBINED, _KEY: True}, {"A01"}, {}, True),
-    (None, {"A01"}, {}, True),
-], ids=["a well kept", "all sent", "incremental", "already claimed", "no earlier sidecar"])
+    ({**_COMBINED, _KEY: True}, {"A01"}, {}, True),                # B02 was covered already
+    (None, {"A01"}, {}, False),
+    (None, {"A01", "B02"}, {}, True),
+], ids=["a well kept", "all sent", "incremental", "already claimed", "no sidecar, a well kept", "no sidecar, all sent"])
 def test_a_remote_fetch_leaves_the_claim_out_while_older_results_remain_here(tmp_path, prior, sent, options, claimed):
     if prior is not None:
-        (tmp_path / "pipeline_info.json").write_text(json.dumps({"qc_options": prior}))
+        _sidecar(tmp_path, prior)
     for name in ("cells_A01.csv", "cells_B02.csv.gz"):
         (tmp_path / name).write_text("x\n")
-    qc = _fetch(tmp_path, sent, csv_prefix="cells", **options)
+    said: list[str] = []
+    qc = _fetch(tmp_path, sent, said, csv_prefix="cells", **options)
     assert (qc.get(_KEY) is True) == claimed
     assert qc["flatfield"] == "empty_well"
+    line = ("[remote] left segmentation_frames_flatfielded out of pipeline_info.json: results from an earlier run remain "
+            "here.\n")
+    assert (line in said) == (not claimed)

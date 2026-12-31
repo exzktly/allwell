@@ -7,7 +7,7 @@ after (:func:`restore_prior_blocks`). The tracking block follows the rule the pi
 (:func:`pipeline.tracking_launch.carry_tracking_block_into`: kept while ``tracks/*_record.json`` exist).
 
 The host's claim that a combined run's segmentation frames were flat-fielded is taken out again while results from before
-it remain here (:func:`pipeline.correction_shortfall.claim_flatfielded_input`).
+it remain here (:func:`_withdraw_flatfielded_claim`).
 
 This lives in its own module because ``services/remote_fetch.py`` is line-budgeted.
 """
@@ -19,7 +19,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
 
-from pipeline.correction_shortfall import FLATFIELDED_INPUT_KEY, claim_flatfielded_input, read_prior_qc
+from pipeline.correction_shortfall import FLATFIELDED_INPUT_KEY, claims_flatfielded_input
 from pipeline.sidecar import read_user_blocks, restore_user_blocks
 from pipeline.tracking_launch import carry_tracking_block_into, read_tracking_block
 from pipeline.zstack_record import merge_fetched_cell_gating, merge_fetched_z_block, read_prior_z_block
@@ -38,31 +38,31 @@ class PriorBlocks(NamedTuple):
     #: The ``z`` block, whose ``page0_wells`` names wells the host's run cannot know about (``{"handling": None}``
     #: when there was none).
     z: dict = {"handling": None}      # read_prior_z_block's: also its ``z_previous`` and ``no_z_block`` marker
-    qc: dict | None = None            # ``correction_shortfall.read_prior_qc``: what says whether older frames were flat-fielded
+    flatfielded: bool = False         # ``correction_shortfall.claims_flatfielded_input``: the local results all were
 
 
 def read_prior_blocks(info_path: Path) -> PriorBlocks:
     """Read the blocks of the local sidecar, before the fetch replaces it."""
     return PriorBlocks(read_user_blocks(info_path), read_tracking_block(info_path),
-                       read_prior_z_block(info_path), read_prior_qc(info_path))
+                       read_prior_z_block(info_path), claims_flatfielded_input(info_path))
 
 
-def _withdraw_flatfielded_claim(info_path: Path, prior_qc: dict | None, run: _RemoteRun) -> bool:
+def _withdraw_flatfielded_claim(info_path: Path, prior_claimed: bool, run: _RemoteRun) -> bool:
     """Drop the host's flat-fielded-segmentation claim when this computer keeps results from before it.
 
     The host only saw what was uploaded, so its sidecar says nothing about the wells (or, on an incremental run, the rows)
-    kept here. Returns whether the sidecar was rewritten.
+    kept here. Those are covered only when the local sidecar made the claim. Returns whether the sidecar was rewritten.
     """
-    try:
-        info = json.loads(info_path.read_text(encoding="utf-8"))
-        qc = info["qc_options"]
-        claimed = FLATFIELDED_INPUT_KEY in qc
-    except (OSError, ValueError, KeyError, TypeError):
+    if prior_claimed:
         return False
     local = {canonical_well_label(p.name[len(run.csv_prefix) + 1:].split(".")[0])
              for p in Path(run.local_output_dir).glob(f"{run.csv_prefix}_*.csv*")}
-    older = run.incremental or bool(local - {canonical_well_label(w) for w in run.expected_wells})
-    if not claimed or FLATFIELDED_INPUT_KEY in claim_flatfielded_input(qc, prior_qc, partial=older, force=True):
+    if not (run.incremental or local - {canonical_well_label(w) for w in run.expected_wells}):
+        return False
+    try:
+        info = json.loads(info_path.read_text(encoding="utf-8"))
+        del info["qc_options"][FLATFIELDED_INPUT_KEY]
+    except (OSError, ValueError, KeyError, TypeError):
         return False
     return try_write_json_atomic(info_path, info)
 
@@ -74,7 +74,7 @@ def restore_prior_blocks(info_path: Path, prior: PriorBlocks, run: _RemoteRun,
     The earlier ``z`` block's page-0 wells are kept except for those *run*'s host reported finished
     (``pipeline.zstack_record.merge_fetched_z_block``).
     """
-    if _withdraw_flatfielded_claim(info_path, prior.qc, run):
+    if _withdraw_flatfielded_claim(info_path, prior.flatfielded, run):
         log_fn("[remote] left segmentation_frames_flatfielded out of pipeline_info.json: results from an earlier run "
                "remain here.\n")
     if merge_fetched_z_block(info_path, prior.z, measured_wells=run.expected_wells):

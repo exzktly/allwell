@@ -268,10 +268,10 @@ _SEGMENTATION_DIFFERS = ("Cell outlines, and so cell counts, areas and every cha
 
 def _shortfall_sentence(kind: str, channel: str, frames: int) -> str:
     on = f"on {frames:,} field frame(s)"
-    if kind == correction_shortfall.SEGMENTATION_INPUT:
+    if kind == correction_shortfall.SEGMENTATION_UNFLATFIELDED:
         return (f" SEGMENTATION INPUT: segmentation used an image of {channel} that was not flat-field corrected, {on}. "
                 f"{_SEGMENTATION_DIFFERS}.")
-    if kind == correction_shortfall.SEGMENTATION_UNCORRECTED:
+    if kind == correction_shortfall.SEGMENTATION_INPUT:
         return (f" SEGMENTATION INPUT: segmentation used an image of {channel} that was neither background-subtracted nor "
                 f"flat-field corrected, {on}. {_SEGMENTATION_DIFFERS}; region area and focus are read from that image. The "
                 f"saved image of {channel} is corrected unless {channel} is also named in a NOT CORRECTED sentence.")

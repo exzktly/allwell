@@ -133,7 +133,8 @@ def test_the_nuclear_frame_is_recorded_under_its_own_channel():
             background_models=None, smfish_tokens=[], mesh_ratio=3.0, mesh_sigma=3.0, schema=None, sep="_")
         return [], {}
 
-    assert correction_shortfall.recording(run)[1] == {"uncorrected": {"flatfield": ["DAPI"]}}
+    assert correction_shortfall.recording(run)[1] == {
+        "uncorrected": {"flatfield": ["DAPI"], "segmentation_unflatfielded": ["DAPI"]}}
 
 
 def test_a_partly_measured_plate_still_says_what_was_not_corrected():
@@ -171,13 +172,14 @@ def test_a_disabled_top_hat_in_combined_mode_leaves_the_flatfield_unapplied_and_
 
 def test_with_no_models_a_disabled_channel_is_named_beside_the_others(tmp_path):
     record = _group(tmp_path, {}, {}, fov="F001", background_method="empty_well", gfp_tophat=False)
-    assert record["uncorrected"] == {"background": ["DAPI"], "flatfield": ["DAPI", "GFP"]}
+    assert record["uncorrected"] == {"background": ["DAPI"], "flatfield": ["DAPI", "GFP"],
+                                     "segmentation_unflatfielded": ["DAPI"]}
 
 
 def test_a_disabled_phase_channel_is_not_recorded(tmp_path):
     record = _group(tmp_path, {}, {}, fov="F001", background_method="empty_well", gfp_tophat=False,
                     phase_token="GFP")
-    assert record["uncorrected"] == {"background": ["DAPI"], "flatfield": ["DAPI"]}
+    assert record["uncorrected"] == {"background": ["DAPI"], "flatfield": ["DAPI"], "segmentation_unflatfielded": ["DAPI"]}
 
 
 def test_a_disabled_top_hat_without_the_combined_step_still_gets_its_flatfield(tmp_path):
@@ -232,7 +234,7 @@ def test_a_disabled_segmentation_copy_is_not_reported_as_an_uncorrected_channel(
     """The quantified copy of DAPI was corrected, and it is the one saved and whose intensities are measured."""
     with caplog.at_level(logging.WARNING, logger="process_microscopy"):
         block = _combined_block(tmp_path, nuclear_tophat=False)
-    assert block.get("uncorrected") == {"segmentation_uncorrected": {"DAPI": 4}}
+    assert block.get("uncorrected") == {"segmentation_input": {"DAPI": 4}}
     assert summarize(block) == _MEASURED + _SEGMENTATION_SENTENCE
     warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
     assert len(warnings) == 1 and warnings[0].startswith("Segmentation input (DAPI):"), warnings
@@ -250,14 +252,14 @@ def test_disabled_quantified_copies_are_reported_as_uncorrected_channels(tmp_pat
 
 def test_both_copies_disabled_are_both_reported(tmp_path):
     block = _combined_block(tmp_path, nuclear_tophat=False, dapi_tophat=False, gfp_tophat=False)
-    assert block.get("uncorrected") == {"flatfield": {"DAPI": 4, "GFP": 4}, "segmentation_uncorrected": {"DAPI": 4}}
+    assert block.get("uncorrected") == {"flatfield": {"DAPI": 4, "GFP": 4}, "segmentation_input": {"DAPI": 4}}
     assert summarize(block) == _MEASURED + _channel_sentence("DAPI") + _channel_sentence("GFP") + _SEGMENTATION_SENTENCE
 
 
 def test_a_segmentation_channel_that_is_not_quantified_is_saved_uncorrected_and_says_so(tmp_path):
     """With no quantified copy, the image saved for DAPI is the one given to segmentation."""
     block = _combined_block(tmp_path, nuclear_tophat=False, quantify_nuclear=False)
-    assert block.get("uncorrected") == {"flatfield": {"DAPI": 4}, "segmentation_uncorrected": {"DAPI": 4}}
+    assert block.get("uncorrected") == {"flatfield": {"DAPI": 4}, "segmentation_input": {"DAPI": 4}}
 
 
 @pytest.mark.parametrize("quantify_nuclear", [True, False])
@@ -272,7 +274,7 @@ def test_a_missing_field_counts_a_twice_corrected_channel_once_per_field_frame(t
     only_gfp = {"gfp": {_POOLED_TP: _FIELD}}
     block = _block(*[_group(tmp_path, only_gfp, only_gfp, fov=fov, timepoint=tp, background_method=background_method)
                      for fov in ("F001", "F002") for tp in ("0h", "4h")])
-    expected = {"flatfield": {"DAPI": 4}} | ({"background": {"DAPI": 4}} if background_method == "empty_well" else {})
+    expected = {"flatfield": {"DAPI": 4}, "segmentation_unflatfielded": {"DAPI": 4}} | ({"background": {"DAPI": 4}} if background_method == "empty_well" else {})
     assert block["uncorrected"] == expected
 
 
@@ -349,7 +351,7 @@ def test_a_run_reports_the_saved_image_and_the_segmentation_input_separately(tmp
     quantified, other, _, _ = _run_plate(plate, tmp_path / "quantified", "--no_tophat_fluor")
 
     assert clean is None
-    assert segmentation == {"segmentation_uncorrected": {"DAPI": 6}}
+    assert segmentation == {"segmentation_input": {"DAPI": 6}}
     assert quantified == {"flatfield": {"DAPI": 6, "GFP": 6}}
     assert len(reference) == 12 and reference.keys() == same.keys() == other.keys()
     assert all(np.array_equal(reference[name], same[name]) for name in reference)
@@ -415,5 +417,5 @@ def test_a_resumed_field_still_counts_in_the_total(tmp_path, caplog):
         assert failed == []
         return collect_field_quality(out)["uncorrected"], caplog.text.count("resumed from checkpoint")
 
-    assert measure(groups[:2]) == ({"segmentation_uncorrected": {"DAPI": 2}}, 0)
-    assert measure(groups) == ({"segmentation_uncorrected": {"DAPI": 3}}, 2)
+    assert measure(groups[:2]) == ({"segmentation_input": {"DAPI": 2}}, 0)
+    assert measure(groups) == ({"segmentation_input": {"DAPI": 3}}, 2)

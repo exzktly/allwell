@@ -36,6 +36,7 @@ from pathlib import Path
 from util.acquisition_record import (
     AcquisitionRecordError, merge_plate_records, read_record, records_pixel_size_difference, z_record_differences,
 )
+from pipeline.correction_shortfall import join_flatfielded_claim
 from pipeline.sidecar import without_per_run_blocks
 from util.timepoint import parse_hours, sort_key as tp_sort_key
 from util.well_token import canonical_well_label
@@ -547,6 +548,7 @@ def build_plate_merge_plan(
     # Plate 1's run report and completeness record describe one run of plate 1's input, keyed on its labels before
     # the remap, and say nothing of plate 2's wells (``pipeline.sidecar.PER_RUN_BLOCKS``): neither is carried.
     merged_info = without_per_run_blocks(info1)
+    join_flatfielded_claim(merged_info, info2)
     merged_info["available_timepoints"] = merged_timepoints
     merged_info["available_fovs"] = merged_fovs
     for key in ("fluor_tokens", "smfish_tokens", "shape_features"):

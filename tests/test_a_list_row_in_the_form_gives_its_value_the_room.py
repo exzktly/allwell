@@ -85,6 +85,15 @@ def test_a_name_that_fits_stays_on_one_line(qtbot, name):
     assert cap.sizeHint().height() < 2 * cap.fontMetrics().height() and cap.sizeHint().width() <= cap.width()
 
 
+def test_a_name_that_outgrows_the_column_wraps_in_it(qtbot):
+    host, _band, _button, _row, cap = _form(qtbot, "Observations")
+    assert not cap.wordWrap()
+    host.setStyleSheet(theme.qss() + "QWidget#ControlBandForm QLabel#ControlSheetLabel { font-size: 24px; }")
+    qtbot.waitUntil(lambda: cap.font().pixelSize() == 24)
+    assert text_width(cap.font(), "Observations") > COLUMN, "the fixture's type is not large enough"
+    assert cap.width() == COLUMN and cap.wordWrap()
+
+
 def test_a_long_name_still_stops_at_the_label_column(qtbot):
     _host, _band, _button, _row, cap = _form(qtbot, "A name far longer than the label column")
     assert cap.width() == COLUMN and cap.wordWrap()

@@ -123,10 +123,10 @@ def test_the_scratch_browse_is_a_spec_that_presses_the_pick_and_pins_the_value(t
     from PySide6.QtWidgets import QFileDialog
 
     monkeypatch.setattr(QFileDialog, "getExistingDirectory", staticmethod(lambda *a, **k: "/picked/scratch"))
-    assert tab._scratch_user_set is False
+    assert tab._form_shared.scratch_user_set is False
     tab._scratch_browse_btn.click()
     assert tab._scratch_edit.text() == "/picked/scratch" and tab._form_state.scratch_dir == "/picked/scratch"
-    assert tab._scratch_user_set is True
+    assert tab._form_shared.scratch_user_set is True
     assert tab._collect_run_spec().opts["scratch_dir"] == "/picked/scratch"
 
 

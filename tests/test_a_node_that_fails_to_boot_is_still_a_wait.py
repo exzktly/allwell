@@ -64,6 +64,7 @@ def test_slurm_allocating_a_node_is_not_the_job_starting():
 def _progress_host(qapp):
     from PySide6.QtWidgets import QWidget
 
+    from analyze.domain.run_progress import RunProgress
     from analyze.progress import AnalyzeProgressMixin
     from analyze.run_dashboard import RunDashboard
 
@@ -72,11 +73,7 @@ def _progress_host(qapp):
             super().__init__()
             self._dashboard = RunDashboard()
             self._dashboard.reset(remote=True, total=2)
-            self._well_total = 2
-            self._well_done = 0
-            self._well_repeats = 0
-            self._pipeline_started_at = None
-            self._zipper_done = 0
+            self._run_progress = RunProgress(well_total=2)
 
         def _log_line(self, *_a, **_k):
             return None
@@ -95,23 +92,23 @@ def test_the_wait_clock_survives_a_node_that_failed_to_boot(qapp):
     tracker = ProgressTracker()
     _replay(host, tracker, [REQUEST, QUEUED])
     # Ten minutes in the queue, as reported, before Slurm picked a node.
-    host._sched_since = time.monotonic() - 600
-    first_request = host._sched_since
+    host._run_progress.sched_since = time.monotonic() - 600
+    first_request = host._run_progress.sched_since
 
     _replay(host, tracker, [ALLOCATED])
-    assert host._sched_since == first_request, "allocating a node stopped the wait clock"
+    assert host._run_progress.sched_since == first_request, "allocating a node stopped the wait clock"
     assert "waiting for it to boot" in host._dashboard._status.text()
     assert "10m" in host._dashboard._status.text()
     assert "Allocation granted" not in host._dashboard._status.text()
 
     _replay(host, tracker, [*BOOT_FAILED, REQUEST_AGAIN, QUEUED_AGAIN])
-    assert host._sched_since == first_request, "the retry started the wait clock again from zero"
+    assert host._run_progress.sched_since == first_request, "the retry started the wait clock again from zero"
     status = host._dashboard._status.text()
     assert status.startswith("Waiting for the scheduler — 10m"), status
     assert "4812399" in status and "boot" not in status
 
     _replay(host, tracker, [STARTED])
-    assert host._sched_since is None
+    assert host._run_progress.sched_since is None
     assert "Allocation granted" in host._dashboard._status.text()
 
 

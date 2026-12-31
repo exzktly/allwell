@@ -31,7 +31,7 @@ from review.features.crop.region import CENTROID_COL_COL, CENTROID_ROW_COL  # no
 from review.features.home.cell_gating import controller  # noqa: E402
 from review.features.home.pipeline_info.pipeline_info_compute import raw_pipeline_info  # noqa: E402
 from review.persistence import _doc, cell_overrides, qc_params, view_state  # noqa: E402
-from review.persistence.cell_gating import save_to_pipeline_info as save_cell_gating  # noqa: E402
+from review.persistence.cell_gating import CANNOT_BE_READ, save_to_pipeline_info as save_cell_gating  # noqa: E402
 from review.persistence.registry import build_persistence_registry  # noqa: E402
 from tests._minimal_shell import minimal_shell  # noqa: E402
 from tests.fixtures.mini_dataset import CELLS_PER_TP, build_mini_dataset  # noqa: E402
@@ -1393,11 +1393,11 @@ def test_a_refused_gating_edit_is_said_on_screen(shell, tmp_path, content):
     refused_for_a_move = save_cell_gating(ctx)
 
     assert not refused_for_a_move, "the edit stays in the session, so the caller applies it"
-    assert said[-1] == _not_saved("cell gating"), said[-1]
-    assert toasts == [(_not_saved("cell gating"), "error", 8000)], toasts
+    assert said[-1] == CANNOT_BE_READ, said[-1]
+    assert toasts == [(CANNOT_BE_READ, "error", 8000)], toasts
     assert (root / "pipeline_info.json").read_bytes() == content
     controller._cell_gating_on_finished(ctx)
-    assert said[-1] == _not_saved("cell gating"), "the pass's own line replaced the warning"
+    assert said[-1] == CANNOT_BE_READ, "the pass's own line replaced the warning"
 
 
 @pytest.mark.parametrize("present", [True, False], ids=["readable", "absent"])

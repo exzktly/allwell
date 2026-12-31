@@ -20,6 +20,7 @@ from core.open_datasets import WindowRecord
 from util.fov import sort_key as _fov_sort_key
 from review.domain.acquisition_time import read_acquisition_record
 from review.data.data_loading import parse_timepoint_hours
+from review.data.dataset_layout import resolve as resolve_layout
 from review.data.row_cache import RowCache
 from review.data.well_summary import WellSummary, well_summaries
 from review.data.image_resolver import normalize_numeric_token
@@ -124,6 +125,12 @@ class DatasetState:
     persistence_doc_reads_again: bool = False
     # Whether one of those refused saves held an edit, and whether a load is saving the dataset it is about to leave.
     persistence_doc_edit_lost: bool = False
+    #: The data folder whose load left something to report on the status line — what did not come back, a refused save,
+    #: a load that could not finish — so the window keeps that line instead of naming the dataset over it
+    #: (:meth:`reports_on`). ``None`` for a load with nothing to report.
+    reported_for: Path | None = None
+    #: The load has restored this dataset's saved view, so the view on screen is this dataset's.
+    view_restored: bool = False
     persistence_doc_leaving: bool = False
     # Fields the user excluded by hand from QC triage, keyed ``(well, fov,
     # timepoint)`` -> ``{"reason", "at"}`` (``data/field_exclusions.py``,
@@ -192,6 +199,8 @@ class DatasetState:
         still holding a reference sees the empty collections.
         """
         self.data_dir = data_dir
+        self.reported_for = None
+        self.view_restored = False
         self.acquisition_record, self.acquisition_record_why = read_acquisition_record(data_dir)
         self.load_generation += 1
         self.persistence_doc = None
@@ -223,6 +232,11 @@ class DatasetState:
         # there would hand the new plate the old plate's numbers under the new
         # plate's name. Ticking here makes the key itself carry the swap.
         self.note_rows_changed()
+
+    def reports_on(self, path: Path) -> bool:
+        """Whether the load of *path* (a dataset folder or its ``out/``) was the last and left a report on the status
+        line. A later message may have replaced it since."""
+        return self.reported_for is not None and resolve_layout(path).out_dir.resolve() == self.reported_for.resolve()
 
     def reset_crop_scope(self) -> None:
         """Widen the crop back to every frame in the dataset.

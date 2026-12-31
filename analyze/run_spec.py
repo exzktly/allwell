@@ -48,7 +48,10 @@ from widgets import form_registry, touch_glyph
 class AnalyzeRunMixin(AnalyzeJobEditMixin, AnalyzeRunProblemsMixin):
     """Splits run-collection (``_collect_run_spec``) from run-starting
     (``start_run``) so a :class:`RunSpec` can be persisted and started later,
-    independent of the form state at collection time."""
+    independent of the form state at collection time.
+
+    Shared state: the host's ``_form_shared`` and ``_run_progress`` (``analyze.domain``).
+    """
 
     #: Emitted as a run starts, with that run's spec. The Job Queue takes in a
     #: run started from this pane (``QueueBridge._on_run_started``) so jobs
@@ -139,8 +142,6 @@ class AnalyzeRunMixin(AnalyzeJobEditMixin, AnalyzeRunProblemsMixin):
         for note in (resume_note, tracked_note):
             if note:
                 self._log_line(note, "INFO")
-        self._run_ok = False
-        self._run_error = None
         self._set_running_ui_state(
             remote=remote, tracking=bool(str(spec.opts.get("track") or "").strip()))
         if self._detection_note:
@@ -178,7 +179,7 @@ class AnalyzeRunMixin(AnalyzeJobEditMixin, AnalyzeRunProblemsMixin):
             # banner offering it too let a user resume from the banner while
             # the queue still held the job — the same plate running twice,
             # concurrently, into one output directory.
-            queued=bool(getattr(self, "_starting_from_queue", False)),
+            queued=self._starting_from_queue,
             # The interpreter that links cells on this computer; the runner checks it before anything is written.
             local_track_python=self._local_tracking_python() if remote is None else "",
             on_checked=on_checked,
@@ -309,12 +310,6 @@ class AnalyzeRunMixin(AnalyzeJobEditMixin, AnalyzeRunProblemsMixin):
         """
         return self._validate_run_request(for_queue=True) is not None
 
-    #: ``(path, note)`` while the input field holds a queued job's output that
-    #: is not written yet, else ``None``. Read by ``_refresh_output``, which
-    #: shows the note instead of planning a folder that does not exist, and
-    #: dropped there as soon as the field holds anything else.
-    _pending_input: tuple[str, str] | None = None
-
     def set_pending_inputs(self, pending: dict, projection: dict | None = None) -> None:
         """Show the input as the output of a queued job not yet run.
 
@@ -330,11 +325,11 @@ class AnalyzeRunMixin(AnalyzeJobEditMixin, AnalyzeRunProblemsMixin):
         """
         note = (pending or {}).get("opts.raw", "")
         if not note:
-            self._pending_input = None
+            self._form_shared.pending_input = None
             self._sync_run_for_pending()
             self._refresh_output()
             return
-        self._pending_input = (self._form_state.input_dir.strip(), note)
+        self._form_shared.pending_input = (self._form_state.input_dir.strip(), note)
         self._sync_run_for_pending()
         layout = (projection or {}).get("layout")
         if layout:
@@ -348,7 +343,7 @@ class AnalyzeRunMixin(AnalyzeJobEditMixin, AnalyzeRunProblemsMixin):
         self._refresh_output()
 
     def has_pending_inputs(self) -> bool:
-        return self._pending_input is not None
+        return self._form_shared.pending_input is not None
 
     def show_input_folder(self, path: str) -> None:
         """Put *path* in the input field, as choosing a folder does, without
@@ -489,7 +484,7 @@ class AnalyzeRunMixin(AnalyzeJobEditMixin, AnalyzeRunProblemsMixin):
         ``services.run_detect`` re-asks them of the detected layout.
         """
         problems = self._run_problems(for_queue=for_queue)
-        if not for_queue and self._pending_input is not None:
+        if not for_queue and self._form_shared.pending_input is not None:
             # The folder is a queued job's output, not written yet. If an
             # earlier run left something there, running now would analyse
             # that instead — and say nothing about it.

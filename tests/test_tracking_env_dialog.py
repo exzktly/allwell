@@ -903,8 +903,11 @@ def test_after_a_success_the_form_offers_the_box_unticked(qtbot, tmp_path, check
     ("package_missing", True, True, False, "This Python is being checked"),
 ])
 def test_each_reason_the_button_is_off(make, problem, path, checking, running, reason):
+    from analyze.domain.run_progress import RunProgress
+
     parent = QWidget()
     parent._running = running
+    parent._run_progress = RunProgress()
     dialog = make(parent)
     state = dialog._state
     dialog._committed = state.path = "/some/python" if path else ""
@@ -924,9 +927,9 @@ def test_a_run_on_this_computer_holds_the_button_and_a_remote_one_does_not(qtbot
     tab._running = True                             # a queued run starts while the dialog is open
     qtbot.waitUntil(lambda: not dialog._test_btn.isEnabled(), timeout=2500)
     assert dialog._foot.reason() == "A run is going on this computer"
-    tab._run_remote = True
+    tab._run_progress.remote = True
     qtbot.waitUntil(dialog._test_btn.isEnabled, timeout=2500)
-    tab._run_remote = False
+    tab._run_progress.remote = False
     dialog._test_btn.click()                        # pressed before the clock has looked again
     assert setup.calls == [] and not dialog._test_btn.isEnabled()
     tab._running = False

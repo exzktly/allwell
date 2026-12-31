@@ -3728,7 +3728,8 @@ the viewer always tracks the schema + channel tokens the dataset was built with
 
 A dataset opens even when a file of saved work beside it is damaged. The status line and a notice then say what
 did not come back, for example *Loaded with 2 item(s) missing: saved cells; field exclusions for A01, B02*, and
-the log lists every well when there are more than six. A long report is cut to its first six items on screen, each in a
+the log lists every well when there are more than six. The status line keeps it after the load; the window title
+names the dataset. A long report is cut to its first six items on screen, each in a
 few words, and ends in *see the log*. This covers `persistence.json` and each part of it,
 `cell_overrides.json`, `cell_sets.json`, and `pipeline_info.json` as a whole, which holds your gates, ON cutoffs,
 sample definitions and sample variables.
@@ -3741,6 +3742,10 @@ A saved view from a version this one cannot read is named as *saved view*, and a
 `pipeline_info.json` by what it holds (gates and ON cutoffs, sample definitions or sample variables) or by its name in
 the file. The plots are drawn without what is named, so cells you had excluded may be counted again.
 
+In the saved gating, a floor or ON cutoff that is not a number, a drawn gate without its four bounds, and a field or
+gate name of the wrong kind are left out and counted, for example *ThreshFracOn: 1 of 3 values unreadable*. Nothing is
+converted: `"5"` in quotes is not read as 5. The next change of gating writes only what was loaded.
+
 To repair a file, quit All-Well first, correct it in a text editor, and open the dataset again. An unreadable
 `persistence.json` is kept as `persistence.unreadable-1.json` (then `-2`, and so on) the next time Review saves:
 repair that copy and rename it to `persistence.json`, in place of the new one. If `persistence.json` becomes readable
@@ -3749,8 +3754,21 @@ it: a notice says that changes made now are not being saved. Open the dataset ag
 changes again. If you had changed something that was not saved, opening any dataset next says so, with the name of the
 dataset it was changed in. An unreadable `pipeline_info.json`
 is never written to, so changes to your gates or sample definitions are not saved until it is repaired. Each change
-of gates, ON cutoffs, fields of view, sample definitions or sample variables made meanwhile shows a warning that it
-could not be saved to disk; it stays in force until you close the dataset.
+of gates, ON cutoffs, fields of view, sample definitions or sample variables made meanwhile shows a warning; it stays
+in force until you close the dataset.
+
+If the file becomes unreadable (or disappears) while the dataset is open, the gates and cutoffs on screen stay as they
+are and the status line says *pipeline_info.json is missing or cannot be read, so changes to gates and cutoffs are on
+screen only and are not saved.* Once the file is repaired, the line says *Changes to gates and cutoffs are not saved
+yet; your next change of gating tries to save them*, and that change saves everything on screen. The same holds when the file
+can be read but refuses a save, as on a read-only share: your edits stay on screen, and the first save that works
+writes them all. If the file meanwhile holds other gating than before, Review shows the file's values instead and says
+that your unsaved changes are not among them. A dataset that has no `pipeline_info.json` at all has nowhere to keep
+gating, and says nothing.
+
+A **Reset** of gating that the file refuses is reported as failed, and the saved gates are still in the file: *Reset
+failed — see the log for details* when gating was the only thing ticked, *FAILED: gating* after the names of what was
+reset otherwise.
 
 ### Opening a plate larger than memory
 

@@ -9,7 +9,6 @@ the event so the value stays put while the cursor is still.
 """
 from __future__ import annotations
 
-from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -21,14 +20,16 @@ from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QApplication, QLabel, QToolTip
 
 from review.features.image_browser.image_table import controller as C
+from review.core.dataset_state import DatasetState
+from tests._real_state import app_state, real, viewer_ctx
 
 _app = QApplication.instance() or QApplication([])
 
 
 def _ctx():
     # _hover_text only reaches ctx.state.dataset.well_labels via well_display_label.
-    return SimpleNamespace(
-        state=SimpleNamespace(dataset=SimpleNamespace(well_labels={})),
+    return viewer_ctx(
+        state=app_state(dataset=real(DatasetState, well_labels={})),
     )
 
 

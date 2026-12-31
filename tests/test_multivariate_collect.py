@@ -15,6 +15,10 @@ import pandas as pd
 
 from review.features.multivariate import collect as mv_collect
 from review.domain import multivariate_compute as mvc
+from tests._real_state import viewer_ctx
+from tests._real_state import real
+from review.core.dataset_state import DatasetState
+from review.core.plot_state import PlotState
 
 
 def _well_df(seed, n=60):
@@ -33,7 +37,7 @@ def _well_df(seed, n=60):
 def _fake_app(frames):
     channel = types.SimpleNamespace(ratio_index={}, fluor_channels=["gfp", "mcherry"])
     # Seed the row cache so the ctx-native get_rows (A8) finds these frames.
-    dataset = types.SimpleNamespace(well_paths=dict.fromkeys(frames), data_dir=None,
+    dataset = real(DatasetState, well_paths=dict.fromkeys(frames), data_dir=None,
                                     cache=dict(frames))
     selection = types.SimpleNamespace(selected_wells=set(frames), selections=[])
 
@@ -42,6 +46,7 @@ def _fake_app(frames):
             self.channel = channel
             self.dataset = dataset
             self.selection = selection
+            self.plot = real(PlotState)
 
         def feature_slice(self, name):
             return self._mv if name == "multivariate" else None
@@ -56,7 +61,7 @@ def _fake_app(frames):
         _parse_rc=lambda label: (label[0], label[1:]),
     )
     from review.core.app_runtime import AppRuntime
-    app._ctx = types.SimpleNamespace(app=app, state=app_state, runtime=AppRuntime(app))
+    app._ctx = viewer_ctx(app=app, state=app_state, runtime=AppRuntime(app))
     return app
 
 

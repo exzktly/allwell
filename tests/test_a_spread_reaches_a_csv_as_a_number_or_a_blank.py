@@ -26,6 +26,9 @@ from __future__ import annotations
 import ast
 
 from tests._repo_scan import parse_source, python_sources, rel
+from review.core.dataset_state import DatasetState
+from review.core.plot_state import PlotState
+from tests._real_state import app_state, real, viewer_ctx
 
 #: A CSV row is built as a dict literal, so the rule is decidable from the key.
 #: These are the column names that carry an interval rather than a value.
@@ -272,7 +275,6 @@ def _agg_runtime(ticked: dict[str, bool]):
 
 def test_the_scatter_aggregate_exports_the_timepoints_its_picker_has_ticked(monkeypatch):
     """Every export of the aggregate Scatter stopped at "Please select at least one timepoint", whatever was ticked."""
-    import types
 
     import pytest
 
@@ -290,7 +292,7 @@ def test_the_scatter_aggregate_exports_the_timepoints_its_picker_has_ticked(monk
     monkeypatch.setattr(EX, "_scatter_collect_agg_data", collect)
     # ``state.plot`` with no Observations choice: a cell dataset, so the exporter asks whether the figure draws
     # nanowells (``tests/test_scatter_export_matches_its_observations.py``) and goes on to collect.
-    ctx = types.SimpleNamespace(window=None, state=types.SimpleNamespace(plot=types.SimpleNamespace()),
+    ctx = viewer_ctx(window=None, state=app_state(plot=real(PlotState)),
                                 runtime=_agg_runtime({"24.0": True, "0.0": True, "48.0": False}))
     with pytest.raises(_Collected) as reached:
         EX.export_scatter_agg_data(ctx)
@@ -326,11 +328,11 @@ def _agg_export(tmp_path, monkeypatch, *, x_err, y_err, per_fov=False,
     monkeypatch.setattr(EX, "ask_save_csv", lambda *_a, **_k: str(out))
     monkeypatch.setattr(EX, "figure_names_map", lambda _c: {})
 
-    ctx = types.SimpleNamespace(
+    ctx = viewer_ctx(
         window=None,
-        state=types.SimpleNamespace(
-            dataset=types.SimpleNamespace(well_paths={"A01": "A01"}),
-            plot=types.SimpleNamespace(use_sem=use_sem,
+        state=app_state(
+            dataset=real(DatasetState, well_paths={"A01": "A01"}),
+            plot=real(PlotState, use_sem=use_sem,
                                        use_fov_replicates=per_fov),
         ),
         runtime=_agg_runtime({"0.0": True}),

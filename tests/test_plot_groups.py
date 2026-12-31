@@ -2,6 +2,9 @@ from __future__ import annotations
 
 from domain.plot_groups import make_plot_group, validate_repair_plot_groups
 from domain.selections_format import from_block, to_block
+from review.core.dataset_state import DatasetState
+from review.core.selection_state import SelectionState
+from tests._real_state import app_state, real, viewer_ctx
 
 
 def test_plot_group_normalizes_wells_and_names():
@@ -60,11 +63,11 @@ def test_add_current_prefers_the_triggering_drawers_name_field(qapp, monkeypatch
     registry_edit = QLineEdit(); registry_edit.setText("MAIN")
     clicked_edit = QLineEdit(); clicked_edit.setText("FROM IMAGE TABLE")
 
-    ctx = SimpleNamespace(
-        state=SimpleNamespace(
-            selection=SimpleNamespace(selected_wells={"A01", "A02"}, selections=[],
+    ctx = viewer_ctx(
+        state=app_state(
+            selection=real(SelectionState, selected_wells={"A01", "A02"}, selections=[],
                                       plot_groups=[], active_solo_wells=set()),
-            dataset=SimpleNamespace(well_paths={"A01": 1, "A02": 1}),
+            dataset=real(DatasetState, well_paths={"A01": 1, "A02": 1}),
         ),
         widgets=SimpleNamespace(get_or_none=lambda _n: registry_edit),
         persistence=None,
@@ -87,7 +90,7 @@ def _persistence_fake_app(tmp_path, plot_groups):
     from review.core.selection_state import SelectionState
 
     app = SimpleNamespace(
-        _app_state=SimpleNamespace(
+        _app_state=app_state(
             dataset=DatasetState(data_dir=tmp_path),
             selection=SelectionState(plot_groups=list(plot_groups)),
         ),
@@ -96,7 +99,7 @@ def _persistence_fake_app(tmp_path, plot_groups):
     app._app_state.dataset.well_paths = {
         "A01": tmp_path / "A01.csv", "A02": tmp_path / "A02.csv",
     }
-    app._ctx = SimpleNamespace(app=app, state=app._app_state)
+    app._ctx = viewer_ctx(app=app, state=app._app_state)
     return app
 
 
@@ -127,7 +130,7 @@ def test_plot_groups_persistence_round_trip(tmp_path):
     from review.persistence import plot_groups as persist
 
     app = SimpleNamespace(
-        _app_state=SimpleNamespace(
+        _app_state=app_state(
             dataset=DatasetState(data_dir=tmp_path),
             selection=SelectionState(
                 plot_groups=[{"name": "Saved", "wells": ["A01", "A02"]}],
@@ -138,7 +141,7 @@ def test_plot_groups_persistence_round_trip(tmp_path):
     app._app_state.dataset.well_paths = {"A01": tmp_path / "A01.csv", "A02": tmp_path / "A02.csv"}
     # ``_doc.set_section``/``get_section`` read ``ctx.state`` (the typed AppState);
     # the fake app is its own ctx's app and exposes its state slice.
-    app._ctx = SimpleNamespace(app=app, state=app._app_state)
+    app._ctx = viewer_ctx(app=app, state=app._app_state)
 
     persist.save_to_data_dir(app)
     app._app_state.selection.plot_groups = []

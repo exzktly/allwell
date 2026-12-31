@@ -27,14 +27,17 @@ from types import SimpleNamespace
 import pytest
 
 from review.features.smfish.tab_view import _smfish_empty_reason
+from review.core.dataset_state import DatasetState
+from review.core.selection_state import SelectionState
+from tests._real_state import app_state, real, viewer_ctx
 
 
 def _ctx(pipeline_info: dict, *, runtime_tokens=(), wells=("A01",)):
-    return SimpleNamespace(
-        state=SimpleNamespace(
-            dataset=SimpleNamespace(pipeline_info=pipeline_info,
+    return viewer_ctx(
+        state=app_state(
+            dataset=real(DatasetState, pipeline_info=pipeline_info,
                                     well_paths={w: "/tmp" for w in wells}),
-            selection=SimpleNamespace(selected_wells=set(wells), selections={}),
+            selection=real(SelectionState, selected_wells=set(wells), selections={}),
         ),
         runtime=SimpleNamespace(smfish=SimpleNamespace(tokens=list(runtime_tokens))),
     )

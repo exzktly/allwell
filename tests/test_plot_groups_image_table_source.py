@@ -20,19 +20,22 @@ from review.core import saved_selections as SV
 from review.features.image_browser.image_table.controller import (
     image_table_active_wells,
 )
+from review.core.dataset_state import DatasetState
+from review.core.selection_state import SelectionState
+from tests._real_state import app_state, real, viewer_ctx
 
 
 def _ctx(*, active_wells, well_paths, selected_wells=frozenset(), selections=()):
     statuses: list[str] = []
-    ctx = SimpleNamespace(
-        state=SimpleNamespace(
-            selection=SimpleNamespace(
+    ctx = viewer_ctx(
+        state=app_state(
+            selection=real(SelectionState,
                 selected_wells=set(selected_wells),
                 selections=list(selections),
                 active_solo_wells=set(),
                 plot_groups=[],
             ),
-            dataset=SimpleNamespace(well_paths=well_paths),
+            dataset=real(DatasetState, well_paths=well_paths),
             image_table=SimpleNamespace(active_wells=set(active_wells)),
         ),
         widgets=SimpleNamespace(get_or_none=lambda _n: None),

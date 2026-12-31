@@ -393,7 +393,9 @@ def _picture_fits(viewer):
 
 
 def test_every_part_of_the_viewer_is_inside_it_at_each_inspector_width_and_back(page):
-    from PySide6.QtCore import Qt
+    import itertools
+
+    from PySide6.QtCore import QPoint, QRect, Qt
 
     _ctx, viewer, set_width = page
     for width in (360, 640, 280, 640, 360):
@@ -405,10 +407,18 @@ def test_every_part_of_the_viewer_is_inside_it_at_each_inspector_width_and_back(
         assert viewer._img_label.height() == min(viewer._img_label.width(), 300), (width, viewer._img_label.size())
         # The slider has a line of its own, at full width, and each caption keeps to its control's line.
         assert viewer._lut_slider.width() == viewer._img_label.width()
-        for field in (viewer._channel_dropdown, viewer._source_dropdown, viewer._lut_min_edit, viewer._lut_max_edit):
+        fields = (viewer._channel_dropdown, viewer._source_dropdown, viewer._lut_min_edit, viewer._lut_max_edit)
+        for field, words in zip(fields, ("Channel", "Source", "min", "max")):
             caption = field.parentWidget().layout().itemAt(0).widget()
-            assert caption.parentWidget() is field.parentWidget()
+            assert caption.text() == words and caption.parentWidget() is field.parentWidget()
             assert abs(caption.geometry().center().y() - field.geometry().center().y()) <= 2
+        # A caption that starts a line starts where the picture does.
+        for field in (viewer._channel_dropdown, viewer._lut_min_edit):
+            caption = field.parentWidget().layout().itemAt(0).widget()
+            assert caption.mapTo(viewer, QPoint(0, 0)).x() == viewer._img_label.x()
+        # No part lies over another: each one has its own place in the layout.
+        boxes = {name: QRect(w.mapTo(viewer, QPoint(0, 0)), w.size()) for name, w in _parts(viewer).items()}
+        assert not [(a, b) for a, b in itertools.combinations(boxes, 2) if boxes[a].intersects(boxes[b])], (width, boxes)
 
 
 def test_long_names_and_another_cell_do_not_widen_the_viewer(page, qtbot, qapp):

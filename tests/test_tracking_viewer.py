@@ -24,7 +24,7 @@ from tests.fixtures.tracked_dataset import build_tracked_dataset
 
 pytest.importorskip("tifffile")
 
-from tests._typing import type_box, type_range  # noqa: E402
+from tests._brightness_typing import type_box, type_range  # noqa: E402
 
 
 @pytest.fixture(autouse=True)

@@ -12,7 +12,7 @@ from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QPushButton, QScr
 
 from review.core.brightness_row import BrightnessRow  # noqa: E402
 from tests._screens import pump  # noqa: E402
-from tests._typing import type_box  # noqa: E402
+from tests._brightness_typing import type_box  # noqa: E402
 
 
 def _row(qtbot, decimals=1, now=None) -> tuple[BrightnessRow, list]:

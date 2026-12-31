@@ -26,7 +26,7 @@ from tests.fixtures.field_image_dataset import BOXES, build_field_image_dataset 
 LEAF = "Segmentation"
 PAD = 18      # ``cell_crop.CELL_PAD_PX``
 
-from tests._typing import type_box, type_range  # noqa: E402
+from tests._brightness_typing import type_box, type_range  # noqa: E402
 
 
 def _crop_shape(field: str, cell: int) -> tuple[int, int]:

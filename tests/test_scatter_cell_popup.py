@@ -17,7 +17,7 @@ pytest.importorskip("PySide6")
 
 from PySide6.QtCore import QPoint, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from tests._typing import type_box  # noqa: E402
+from tests._brightness_typing import type_box  # noqa: E402
 
 
 @pytest.fixture

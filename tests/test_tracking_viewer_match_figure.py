@@ -256,7 +256,7 @@ def test_a_viewer_built_while_the_switch_is_on_shows_it_and_reads_the_figures_ch
 
 def test_a_range_typed_while_the_frames_load_does_not_reach_the_next_channel(qtbot, tmp_path, worker, monkeypatch):
     from review.features.tracking import viewer_view
-    from tests._typing import type_box
+    from tests._brightness_typing import type_box
 
     monkeypatch.setattr(viewer_view, "LOAD_BATCH", 1)            # one frame a job, so some are still on their way
     ctx, _st = _page(qtbot, tmp_path)

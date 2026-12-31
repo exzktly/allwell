@@ -85,7 +85,7 @@ def _plot_subtabs(ctx) -> tuple[str, ...]:
     unit test with a stub window), which is the behaviour every caller had
     before and is right for every leaf that existed when it was written.
     """
-    features = getattr(ctx, "features", None)
+    features = ctx.features
     sub_leaves = getattr(features, "sub_leaves", None)
     if callable(sub_leaves):
         with swallow("view_state: reading the Plotting leaves from the registry"):
@@ -218,7 +218,7 @@ def snapshot(ctx) -> dict:
         # Which of its values a plate click has hidden. Without it a restored
         # view draws every dose under a plate the user had trimmed.
         "group_by_hidden_values": sorted(
-            getattr(ctx.state.plot, "group_by_hidden_values", None) or ()),
+            ctx.state.plot.group_by_hidden_values or ()),
         "colour_by_variable": str(ctx.state.plot.colour_by_variable or ""),
         "split_by_variable": str(ctx.state.plot.split_by_variable or ""),
         "sub_split_by_variable": str(ctx.state.plot.sub_split_by_variable or ""),
@@ -280,10 +280,10 @@ def _snapshot_fold_change(ctx) -> dict:
             if v is not None
         },
         "vs_t0_on": bool(plot.fc_vs_t0_on),
-        "baseline_tp": str(getattr(plot, "fc_baseline_tp", "") or ""),
-        "op_ctrl": str(getattr(plot, "fc_op_ctrl", "ratio") or "ratio"),
-        "op_t0": str(getattr(plot, "fc_op_t0", "ratio") or "ratio"),
-        "order": str(getattr(plot, "fc_order", "ctrl_first") or "ctrl_first"),
+        "baseline_tp": str(plot.fc_baseline_tp or ""),
+        "op_ctrl": str(plot.fc_op_ctrl or "ratio"),
+        "op_t0": str(plot.fc_op_t0 or "ratio"),
+        "order": str(plot.fc_order or "ctrl_first"),
     }
 
 

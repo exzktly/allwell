@@ -88,7 +88,7 @@ def _save(ctx, domain: str) -> None:
     ``schedule_save`` path: a reload racing a pending timer would read the
     pre-reset value back and the reset would appear to have been ignored.
     """
-    pers = getattr(ctx, "persistence", None)
+    pers = ctx.persistence
     if pers is None:
         return
     try:

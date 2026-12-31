@@ -199,7 +199,7 @@ def _apply_scope(ctx, scope, source: DatasetBlocks, written: list[str]) -> int:
         # ``_doc.write`` declines one silently — a copy reported as done that
         # never landed is the outcome this check exists to prevent.
         _doc.read(ctx.state)
-        if getattr(ctx.state.dataset, "persistence_doc_foreign", False):
+        if ctx.state.dataset.persistence_doc_foreign:
             raise OSError("this dataset's persistence.json was written by a "
                           "different build, and this one will not write over it")
     added = 0
@@ -248,7 +248,7 @@ def apply_recipe(ctx, source: DatasetBlocks, keys) -> ApplyResult:
     the same rule the reset runner follows. The caller reloads the dataset.
     """
     result = ApplyResult()
-    pers = getattr(ctx, "persistence", None)
+    pers = ctx.persistence
     if pers is not None:
         pers.flush_all()
     for key in keys:

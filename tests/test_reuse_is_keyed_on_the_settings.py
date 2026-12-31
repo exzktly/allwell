@@ -398,7 +398,7 @@ def test_a_short_circuited_well_is_not_stamped_with_this_runs_settings():
 
     for fn in (pm.process_well_zip_task,):
         src = inspect.getsource(fn)
-        assert "record_well_settings(output_dir, well_label, settings_key)" in src, (
+        assert "record_well_settings(output_dir, well_label, settings_key," in src, (
             f"{fn.__name__} does not record the settings its own output was "
             f"produced under, so nothing on disk says which run wrote it")
         stamp = src.index("record_well_settings(")

@@ -29,7 +29,9 @@ from __future__ import annotations
 
 import copy
 import logging
+import threading
 import time
+import weakref
 from dataclasses import dataclass
 from functools import partial
 
@@ -51,6 +53,7 @@ from review.core.plot_orchestrator import redraw_app
 from ui.controls.spec import Option
 from core.safe import swallow, swallowed
 from core.weak_slot import weak_ctx_slot
+from core.worker_bridge import keep_until_finished
 from review.core.selection_controller import invalidate_stats_cache, invalidate_threshold_results
 from review.data.curation import apply_curation_to_cache
 from review.data.data_loading import held_wells_note, resolve_value_series
@@ -69,6 +72,7 @@ from review.features.home.cell_gating.gating_compute import (
     VALIDITY_COLUMNS,
     _gate_geom_sig,
     _timepoint_label,
+    GATING_COLUMNS,
     apply_fluor_gating,
     format_inclusion_counts,
     gate_table_banks,
@@ -155,8 +159,8 @@ class GatingWorker(QThread):
     incrementally (1/N → 2/N → …). On clean completion, invalidates the stats
     cache and emits ``finished_ok``.
 
-    The cancellation flag is checked between wells; setting it via
-    ``cancel()`` aborts cleanly without touching the stats cache.
+    The cancellation flag is checked between wells, and again as each thing is written: once
+    :meth:`cancel` has returned, the pass writes no column of any frame and no gate configuration.
     """
 
     progress = Signal(int, int)  # (current, total)
@@ -167,6 +171,10 @@ class GatingWorker(QThread):
         super().__init__(parent)
         self._ctx = ctx
         self._cancelled = False
+        #: Held across "not cancelled" and the write that follows it, and by :meth:`cancel`, so a cancel cannot fall
+        #: between the two. Held for taking a well's frame and for assigning its columns, never for the gating or for
+        #: matching rows to the hand exclusions.
+        self._writing = threading.Lock()
         #: The nanowell rows a gate on a nanowell metric reads, set by whoever starts the pass, on the GUI thread:
         #: the Nanowells feature computes them and its memo is not for a worker (``nanowell_values_for``).
         self.nanowell_values = None
@@ -178,9 +186,19 @@ class GatingWorker(QThread):
         #: Why the pass failed, or ``""``. Kept beside the ``failed`` signal for a caller that asks once the pass is
         #: over and may have connected too late to hear it (``allwell_agent.py``).
         self.error = ""
+        #: Set when :meth:`run` is over, however it ended.
+        self.over = threading.Event()
+        #: The :attr:`over` of the pass this one replaces. A cancelled pass can still be computing inside a well, so this
+        #: one writes nothing until it has ended.
+        self.after: threading.Event | None = None
 
     def cancel(self) -> None:
-        self._cancelled = True
+        with self._writing:
+            self._cancelled = True
+
+    @property
+    def cancelled(self) -> bool:
+        return self._cancelled
 
     def run(self) -> None:
         # A raise in _run_inner previously killed the QThread with no signal:
@@ -188,12 +206,50 @@ class GatingWorker(QThread):
         # vanished into sys.excepthook (audit E7). Route it through ``failed``
         # so the caller can release the UI and report it.
         try:
+            if self.after is not None:
+                self.after.wait()       # also when cancelled meanwhile: the pass after this one waits only for this one
             self._run_inner()
         except Exception as exc:
             logger.exception("gating worker failed")
             self.error = str(exc) or type(exc).__name__
             self.ended = True
             self.failed.emit(str(exc))
+        finally:
+            self.over.set()
+
+    def _write_unless_cancelled(self, write) -> bool:
+        """Run *write* unless the pass has been cancelled; return whether it ran."""
+        with self._writing:
+            if self._cancelled:
+                return False
+            write()
+            return True
+
+    def _gate_well(self, df, config: dict) -> int | None:
+        """Gate one well's held frame and return its included count; ``None`` once cancelled, with nothing written.
+
+        The gating runs on a shallow copy, so it takes as long as it takes without the lock, and a cancelled pass
+        that is still computing touches nothing of *df*.
+        """
+        copy_of: list = []
+        if not self._write_unless_cancelled(lambda: copy_of.append(df.copy(deep=False))):
+            return None
+        gated = copy_of[0]
+        included = apply_fluor_gating(gated, **config)
+
+        def commit() -> None:
+            if df.empty:
+                return      # nothing was gated, and assigning a column back would change its type
+            for column in GATING_COLUMNS:
+                if column in gated.columns:
+                    df[column] = gated[column].to_numpy()
+
+        return included if self._write_unless_cancelled(commit) else None
+
+    def _record(self, config: dict) -> bool:
+        """Record *config* as the gating a reloaded well gets, unless cancelled."""
+        return self._write_unless_cancelled(
+            lambda: setattr(self._ctx.state.cell_gating, "applied_gating", config))
 
     def _run_inner(self) -> None:
         debug = _debug_flags.cell_gating_debug_enabled()
@@ -203,13 +259,10 @@ class GatingWorker(QThread):
         # Recorded before the first well is written, so a well evicted and
         # re-read at any point during or after this pass is gated the same way
         # by the projector (``gating_compute.apply_gating_to_cache``). Not by a
-        # pass already cancelled — its replacement has recorded, or is about to
-        # record, the configuration in force — and asserted again when the pass
-        # completes, which settles the one interleaving the check cannot: a
-        # cancel landing between it and the assignment.
-        if self._cancelled:
+        # pass already cancelled: its replacement has recorded, or is about to
+        # record, the configuration in force.
+        if not self._record(config):
             return
-        self._ctx.state.cell_gating.applied_gating = config
         labels = list(self._ctx.state.dataset.well_paths)
         total = len(labels)
 
@@ -257,7 +310,9 @@ class GatingWorker(QThread):
             # (audit A3) — it writes Included / Gate_Pass / Gate_On and returns
             # the included count. Pure (df + gate config in), so it's unit-tested
             # without a GUI fixture.
-            well_included = apply_fluor_gating(df, **config)
+            well_included = self._gate_well(df, config)
+            if well_included is None:
+                continue        # cancelled: the top of the loop ends the pass
 
             # This well's inclusion columns just changed, so any memoized
             # aggregation of it must decline. Bumped per well rather than once
@@ -281,14 +336,13 @@ class GatingWorker(QThread):
             time.sleep(0.01)
 
         if not self._cancelled:
-            # See the recording above: a cancelled predecessor can have written
-            # its configuration after this pass recorded its own.
-            self._ctx.state.cell_gating.applied_gating = config
+            # Recorded again, so a record replaced while the pass ran ends as what the pass applied.
+            self._record(config)
             # Re-apply user overrides on top of the gating-computed Included
             # so per-cell curation in the Segmentation tab is not clobbered by
             # threshold-based recomputes.
             try:
-                apply_curation_to_cache(self._ctx)
+                apply_curation_to_cache(self._ctx, guarded=self._write_unless_cancelled)
             except Exception:
                 swallowed()  # was: pass (silent except)
             # CRITICAL: Only invalidate stats cache, NOT _refresh_review_csv_rows.
@@ -1184,11 +1238,13 @@ def cell_gating_start_gating_worker(ctx, *, before_start=None) -> GatingWorker:
         prev.wait(50)
 
     worker = GatingWorker(ctx)
+    if prev is not None and prev.isRunning():
+        worker.after = prev.over
     worker.nanowell_values = nanowell_values_for(ctx)
     # The worker is kept on the context, so its connections name the context weakly (``core.weak_slot``).
-    worker.progress.connect(weak_ctx_slot(ctx, _cell_gating_on_progress))
-    worker.finished_ok.connect(weak_ctx_slot(ctx, _cell_gating_on_finished))
-    worker.failed.connect(weak_ctx_slot(ctx, _cell_gating_on_failed))
+    worker.progress.connect(weak_ctx_slot(ctx, _while_in_charge(worker, _cell_gating_on_progress)))
+    worker.finished_ok.connect(weak_ctx_slot(ctx, _while_in_charge(worker, _cell_gating_on_finished)))
+    worker.failed.connect(weak_ctx_slot(ctx, _while_in_charge(worker, _cell_gating_on_failed)))
     ctx.runtime.cell_gating.worker = worker
     bar = ctx.widgets.get_or_none("_progress_bar")
     if bar is not None:
@@ -1207,6 +1263,7 @@ def cell_gating_start_gating_worker(ctx, *, before_start=None) -> GatingWorker:
     # tells the Image Table's hover lookup not to copy a frame mid-rewrite.
     if ctx.runtime.jobs is not None:
         _hold_jobs_for_outside_passes(ctx)
+    keep_until_finished(worker)        # a later pass, or the window closing, may replace it while it runs
     worker.start()
     return worker
 
@@ -1517,6 +1574,7 @@ def cell_gating_auto_threshold(ctx) -> None:
         worker.finished.connect(handle.finish)
         handle.on_cancel = worker.cancel
         ctx.runtime.cell_gating.auto_worker = worker
+        keep_until_finished(worker)
         worker.start()
 
     progress_jobs.submit(
@@ -2044,6 +2102,22 @@ def _cell_gating_source_wells(ctx) -> list[str]:
     return sorted(selected, key=parse_rc)
 
 
+def _while_in_charge(worker, handler):
+    """*handler*, for *worker*'s signals, doing nothing once *worker* has been cancelled.
+
+    A signal it had already sent when it was cancelled is still delivered afterwards, and would write its line over
+    the one of whatever cancelled it: another pass, or a dataset load. The worker is named weakly, since it holds the
+    connection."""
+    ref = weakref.ref(worker)
+
+    def _handle(ctx, *args) -> None:
+        live = ref()
+        if live is not None and not live.cancelled:
+            handler(ctx, *args)
+
+    return _handle
+
+
 def _cell_gating_on_progress(ctx, current: int, total: int) -> None:
     bar = ctx.widgets.get_or_none("_progress_bar")
     if bar is None:
@@ -2095,7 +2169,8 @@ def cell_gating_recompute_now(ctx) -> bool:
 def _recompute_now_on_this_thread(ctx) -> bool:
     """The body of :func:`cell_gating_recompute_now`: cancel, gate, invalidate."""
     prev = ctx.runtime.cell_gating.worker
-    if prev is not None and prev.isRunning():
+    replaced = prev is not None and prev.isRunning()
+    if replaced:
         prev.cancel()
         # A literal, deliberately: ``test_state_lifecycle`` proves this bound is
         # small by reading it out of the syntax tree, and a named constant is an
@@ -2110,6 +2185,15 @@ def _recompute_now_on_this_thread(ctx) -> bool:
     except Exception:
         logger.exception("gating: synchronous recompute failed")
         return False
+    finally:
+        if replaced:
+            # That pass will not end, so its progress bar is taken down here, and what it owed is said now rather than
+            # after some later, unrelated one.
+            bar = ctx.widgets.get_or_none("_progress_bar")
+            if bar is not None:
+                bar.setValue(0)
+                bar.hide()
+            _post_notice_owed_after_pass(ctx)
     # The same three things ``_cell_gating_on_finished`` does, minus the progress
     # bar it never showed: the pass has rewritten Included / Gate_Pass / Gate_On
     # on every cached frame, so any statistic computed from them is stale.
@@ -2118,14 +2202,20 @@ def _recompute_now_on_this_thread(ctx) -> bool:
     return True
 
 
-def _post_notice_owed_after_pass(ctx) -> None:
-    """Show the message a refused save left, after the pass that just ended (``CellGatingState.notice_after_pass``).
+def _post_notice_owed_after_pass(ctx, failure: str = "") -> None:
+    """Show what is still owed to the user after the pass that just ended.
 
-    Kept, not consumed: every pass ends with its own status line, and a later pass (another control, a load) would
-    otherwise wipe it. A save that lands, or a dataset reset, clears it."""
-    notice = ctx.state.cell_gating.notice_after_pass
-    if notice:
-        ctx.notify.set_status(notice)
+    ``CellGatingState.notice_after_pass`` (a refused save) is kept, not consumed: every pass ends with its own status
+    line, and a later pass (another control, a load) would otherwise wipe it. A save that lands, or a dataset reset,
+    clears it. ``load_notice`` is said once, after the pass the load started, and belongs to no tab; *failure* is that
+    pass's own error, said before it so that neither replaces the other."""
+    cg = ctx.state.cell_gating
+    gap, cg.load_notice = cg.load_notice, None
+    notices = [n for n in (failure if gap else "", gap, cg.notice_after_pass) if n]
+    if notices:
+        ctx.notify.set_status(" — ".join(notices))
+        if gap:
+            ctx.notify.status_owner = None
 
 
 def _cell_gating_on_finished(ctx) -> None:
@@ -2173,7 +2263,7 @@ def _cell_gating_on_failed(ctx, msg: str) -> None:
         ctx.notify.set_status(f"Cell gating failed: {msg}")
     except Exception:
         logger.exception("failed to display gating-error status")
-    _post_notice_owed_after_pass(ctx)
+    _post_notice_owed_after_pass(ctx, failure=f"Cell gating failed: {msg}")
 
 
 def _cell_gating_persist_params(ctx) -> bool:

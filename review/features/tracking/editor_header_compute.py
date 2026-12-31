@@ -7,8 +7,6 @@ the editor's own, held here so a test reads them without building a window.
 
 from __future__ import annotations
 
-NOT_SAVED_PREFIX = "Not saved"
-
 #: The kinds of what the editor reports as a toast (row U67), in ``widgets.toast.Toast``'s own words: an edit saved (or
 #: undone, redone), an edit or a click the rules refused, a write that failed, and a plain note (a jump's find, a cancel).
 DONE, REFUSED, FAILED, NOTE = "success", "warn", "danger", "neutral"
@@ -51,14 +49,9 @@ def frame_chip(timepoint: str | None, index: int = -1, count: int = 0) -> str:
 
 def save_state(edits: int, refused: bool) -> tuple[str, str]:
     """The save-state chip: its words and its tone (``StatusChip`` tones) for *edits* saved in this window and whether the
-    last attempt was refused (a message beginning ``Not saved``)."""
+    last attempt to save was refused or failed."""
     if refused:
         return "Last edit not saved", "failure"
     if edits <= 0:
         return "No edits yet", "neutral"
     return f"{edits} edit{'' if edits == 1 else 's'} saved", "done"
-
-
-def is_refusal(message: str) -> bool:
-    """Whether *message* is the editor saying an edit was not written."""
-    return message.startswith(NOT_SAVED_PREFIX)

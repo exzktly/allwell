@@ -76,6 +76,8 @@ class MontageSource:
     #: How many pages the tiles hold (counted on the first, from its TIFF header), 0 when not counted. Counted only for a
     #: dataset whose run recorded no Z handling, which is the one that has no ``planes_total`` to say whether it is a stack.
     depth: int = 0
+    #: Placed tiles the archive holds no image of; ``reason`` then ends with the sentence that names them.
+    tiles_without_image: int = 0
 
     def extent_um(self) -> tuple[float, float, float, float]:
         """``(left, top, right, bottom)`` of every tile together, in the well frame."""
@@ -134,7 +136,7 @@ def montage_source(data, well: str, timepoint: str, channel: str = "") -> tuple[
     depth = 0 if (data.z_block or {}).get("handling") else _tile_depth(archive, tiles[0].member)
     return MontageSource(well, timepoint, archive, px, tuple(tiles),
                          (float(size["x"]) * px, float(size["y"]) * px), str(block.get("status") or ""),
-                         str(block.get("reason") or "") + note, block.get("origin_method"), channel, depth), ""
+                         str(block.get("reason") or "") + note, block.get("origin_method"), channel, depth, len(unfound)), ""
 
 
 def _tile_shape(archive: Path, member: str) -> tuple[int, int] | str:

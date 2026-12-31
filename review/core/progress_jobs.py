@@ -51,6 +51,7 @@ from dataclasses import dataclass
 from PySide6.QtCore import QObject, QThread, Signal, Slot
 
 from core.safe import swallow
+from core.worker_bridge import keep_until_finished
 
 _logger = logging.getLogger("review.progress_jobs")
 
@@ -255,6 +256,7 @@ class _Runner(QObject):
     def keep_thread(self, thread: QThread) -> None:
         self._forget_finished_threads()
         self._threads.add(thread)
+        keep_until_finished(thread)     # :meth:`stop` waits only briefly, and exit must find one still running
         # A bound method of this QObject, never a lambda: Qt holds a connected callable strongly and Python's collector cannot see
         # through that hold, so ``lambda t=thread: self._threads.discard(t)`` named the thread (its default argument) and this
         # runner (and through it the window) from the thread's own signal, and nothing could free either once the job had ended.

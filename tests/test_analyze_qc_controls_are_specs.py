@@ -91,6 +91,10 @@ def test_the_rows_each_method_takes_are_the_specs_visible_rule_and_nothing_else_
     tab._form_binder.write("analyze.background", "robust_mesh")
     assert hidden() == {"radius": [False, False], "fft": [True, True, True], "mesh": [False, False, False]}
     tab._form_binder.write("analyze.background", "fov_median")
+    # The rows stay for their Disable boxes; only the radius boxes go.
+    assert hidden() == {"radius": [False, False], "fft": [True, True, True], "mesh": [True, True, True]}
+    assert tab._tophat_radius_nir_edit.isHidden() and tab._tophat_radius_fluor_edit.isHidden()
+    tab._form_binder.write("analyze.background", "none")
     assert hidden() == {"radius": [True, True], "fft": [True, True, True], "mesh": [True, True, True]}
 
 

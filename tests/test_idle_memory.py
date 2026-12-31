@@ -123,7 +123,7 @@ def test_every_finished_load_arms_it(monkeypatch):
     """The real caller: the load's last step, ``_say_loaded``, installs the release for its context."""
     armed = []
     monkeypatch.setattr(idle_memory, "install", armed.append)
-    for name in ("_report_incomplete_wells", "_report_unusable_fov_labels", "_report_persistence_doc_state"):
+    for name in ("_report_incomplete_wells", "_report_unusable_fov_labels"):
         monkeypatch.setattr(load_controller, name, lambda ctx: None)
     ctx = _filled_ctx()
     app = SimpleNamespace(_set_status=lambda text: None)

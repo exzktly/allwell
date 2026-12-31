@@ -74,6 +74,17 @@ def radius_wanted(store) -> bool:
     return _background(store) in ("top_hat", "sliding_disk", "robust_mesh", "fft_bandpass")
 
 
+def disable_wanted(store) -> bool:
+    """A *Disable* box skips the background step, so it is offered for every method that has one, *From blank well(s)* and
+    *Field median* included: a ticked box applies to the run, so it must be on screen."""
+    return _background(store) != "none"
+
+
+def blank_background(store) -> bool:
+    """Whether the background method is *From blank well(s)*, under which the *Disable* boxes carry their note."""
+    return _background(store) == "empty_well"
+
+
 def fft_wanted(store) -> bool:
     return _background(store) == "fft_bandpass"
 
@@ -139,14 +150,24 @@ def radius_hint(method: str, pixel_size_um) -> str:
 RADIUS_NIR = row_text("analyze_tophat_radius_nir", "Segmentation-channel radius", "analyze.tophat_radius_nir",
                       _CORRECTION, width=60, visible=radius_wanted)
 NO_TOPHAT_NIR = row_check("analyze_no_tophat_nir", "Disable", "analyze.no_tophat_nir", _CORRECTION,
-                          visible=radius_wanted)
+                          visible=disable_wanted)
 RADIUS_FLUOR = row_text("analyze_tophat_radius_fluor", "Other channels' radius", "analyze.tophat_radius_fluor",
                         _CORRECTION, width=60, visible=radius_wanted)
 NO_TOPHAT_FLUOR = row_check("analyze_no_tophat_fluor", "Disable", "analyze.no_tophat_fluor", _CORRECTION,
-                            visible=radius_wanted)
+                            visible=disable_wanted)
 
-RADIUS_HELP = ("Radius = background scale (px); the second radius applies to every "
-               "channel other than the segmentation channel. For FFT band-pass it is "
+#: The two rows' labels: with a radius box, and without one (*From blank well(s)* and *Field median* take no radius).
+RADIUS_ROW_LABELS = ("Segmentation-channel radius", "Other channels' radius")
+PLAIN_ROW_LABELS = ("Segmentation channel", "Other channels")
+#: Beside the *Disable* boxes under *From blank well(s)*: which image each box covers, and what else goes with it.
+BLANK_DISABLE_NOTE = ("Segmentation channel: skips the step on the image nuclei or cells are found on. Other channels: "
+                      "skips it on the saved and measured image of every channel, the segmentation channel's too. A Phase "
+                      "channel is never corrected. With Flat-field correction also From blank well(s), the flat-field is "
+                      "skipped too.")
+
+RADIUS_HELP = ("Radius = background scale (px). The first radius applies to the image "
+               "segmentation runs on; the second applies to the saved and measured image of "
+               "every channel, the segmentation channel's too. For FFT band-pass it is "
                "the large-structure (low-frequency) cutoff; for Robust local mesh it "
                "is the tile size. Blank: 100 px, except for Robust local mesh when the "
                "pixel size is known (the input's acquisition record, or Pixel size for a "
@@ -255,6 +276,11 @@ def sync_hints(page) -> None:
     uses_blank = uses_blank_well(store)
     page._background_well_row.setVisible(uses_blank)
     page._background_well_needed_lbl.setVisible(blank_well_missing(store))
+    radius = radius_wanted(store)
+    for label, text in zip(page._bg_radius_labels, RADIUS_ROW_LABELS if radius else PLAIN_ROW_LABELS):
+        label.setText(text)
+    page._radius_help_icon.setVisible(radius)
+    page._disable_note_lbl.setVisible(blank_background(store))
     for widget in page._fft_small_rows[2:]:
         widget.setVisible(fft_wanted(store))
     for widget in page._mesh_param_rows[2:]:

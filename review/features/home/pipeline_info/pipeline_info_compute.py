@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 
 from review.features.home.collect import acquisition_record
 from ui.text_roles import NOT_RECORDED
+from util.json_write import JSON_READ_ERRORS
+
+_logger = logging.getLogger("review")
 
 #: The section whose first row the page writes in bold.
 QUALITY = "Background and quality control"
@@ -25,8 +29,8 @@ def raw_pipeline_info(ctx) -> dict:
                     data = json.loads(cand.read_text())
                     if isinstance(data, dict):
                         return data
-            except (OSError, json.JSONDecodeError):
-                pass
+            except JSON_READ_ERRORS as exc:
+                _logger.warning("Could not read %s for the Pipeline Info page: %s", cand, exc)
     return dict(ds.pipeline_info or {}) if ds is not None else {}
 
 

@@ -60,10 +60,9 @@ def file_figures(ctx, figures: list[dict]) -> list:
     before = list(store.records)
     try:
         for figure in figures:
-            held = len(store.records)
-            said = _save_figure(ctx, **figure, saved_by=AGENT, persist=False, refresh=False)
-            if len(store.records) == held:
-                raise Refused(f"The figure could not be saved: {said}.")
+            outcome = _save_figure(ctx, **figure, saved_by=AGENT, persist=False, refresh=False)
+            if not outcome.ok:
+                raise Refused(f"The figure could not be saved: {outcome.message}.")
         new = store.records[len(before):]
         _write(ctx, was, [*(was or []), *(record.to_dict() for record in new)])
     except Refused:

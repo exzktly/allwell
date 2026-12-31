@@ -1836,8 +1836,22 @@ follows the pixel size)"; a radius you typed is named by its flag,
 radius it scaled blank (so it scales again) and fills one it was given, and Home's
 Run parameters card shows a scaled radius as `297 px (60 µm, from the pixel size)`. The mesh tile is the radius divided by **Mesh tile ratio**
 (3): at 0.202 µm per pixel the 60 µm default is 297 px, a tile of about 99 px; with no pixel size recorded, 100 px gives about 33 px.
-Each channel has a **Disable** checkbox to skip background subtraction for that
-channel.
+Under every background method but **None** there are two **Disable** checkboxes to skip the background step: one
+beside the segmentation channel and one beside the other channels. They sit on the two radius rows; where the method
+takes no radius (**From blank well(s)** and **Field median**) the rows hold only the checkbox and are labelled
+**Segmentation channel** and **Other channels**. A box that is ticked applies to the run, and so does one that came with
+the settings of a loaded dataset or queued job, which the form shows ticked. To clear it, untick it.
+
+While a box is ticked, the strip above the form says which channels the run will leave uncorrected, before you press
+**Run**. It names the channels that will be saved and measured without background subtraction. For the segmentation
+channel's box it says what runs on the uncorrected image: the nuclei are found on it with StarDist and the classical
+threshold; with seeded watershed only the nuclei are, and the cells are grown from them on the cytoplasm channel's
+image, which the box does not change; with Cellpose the cells are outlined on it, and a nucleus channel, when one is
+named, is not changed. With **Label-free** the segmentation channel is the Phase channel, so the box changes nothing
+and the strip says nothing about it. It also says when the flat-field goes with them (see below). A **Phase** channel
+is never corrected and is not named. When the channels are read from the files at run time, the strip says so instead of naming them. The
+strip is up for this sentence even when the folder holds no earlier output, and **Dismiss**, which closes the folder's
+report, does not close it; unticking the box does.
 
 #### Combined empty-well correction (the special case)
 
@@ -1855,6 +1869,27 @@ mean-1 illumination field (which is just `B / mean(B)`). This assumes the additi
 background **tracks the illumination** — true for media autofluorescence under
 uneven excitation — and then recovers the underlying signal while mapping the
 empty well itself to ~0.
+
+That formula makes the corrected images, which are saved and measured.
+Segmentation reads some other frames (the seeded watershed's cytoplasm channel,
+Cellpose's nuclei channel), and these, like the overlay picture, are the raw
+frames divided by `B / mean(B)`, as in a run with only the flat-field set to
+`empty_well`. With the 2-D seeded watershed, the saved `*_cytoplasm_tophat.tif`
+and `*_cytoplasm_otsu_mask.tif` are made from that flat-fielded frame too.
+
+An earlier version of the app gave segmentation those frames without the
+flat-field in this mode, so running an older combined-mode plate again with the
+seeded watershed, or with a Cellpose nuclei channel, can give different cell
+outlines, different per-cell values and different cytoplasm images. Wells that
+are already finished are kept as they are unless you choose **Redo it**.
+
+Each well's `.aw_settings/<well>.json` has `segmentation_frames_rule`:
+`flatfielded_in_combined_mode` when this version measured the whole well. Without
+it, some of the well's rows may come from an earlier version; a well that
+**Fill in what's missing** added to, or created, gets it only if it had it before.
+It names the version's rule: a frame that got no flat-field is listed under
+`field_quality` → `uncorrected` (see *Background well*). **Subset**, **Merge
+plates** and **Concatenate** do not copy these files into the dataset they make.
 
 #### Background well
 
@@ -1875,18 +1910,23 @@ binning or crop), that channel's images are left as they were. The run log warns
 in each worker process, appends a `NOT CORRECTED:` sentence naming the channel and the number of field frames to the
 `Field quality: …` line (which begins `FIELD QUALITY PARTIAL:` when some wells were only partly measured), and records
 the same in `pipeline_info.json`, under `field_quality` → `uncorrected` → `flatfield` or `background`.
+A segmentation channel that got no flat-field it was to have, in any flat-field mode, is also named in a
+`SEGMENTATION INPUT:` sentence, which says that cell outlines, and so cell counts, areas and every channel's per-cell
+values, can differ from a corrected run. With both corrections from blank wells the same goes for a channel that
+segmentation reads besides it (the seeded watershed's cytoplasm channel, Cellpose's nuclei channel). The record is under
+`uncorrected` → `segmentation_unflatfielded`.
 
 With both corrections from blank wells they are one step, so an image whose background step is disabled gets neither.
-The segmentation channel is corrected twice: once for the image cells are segmented from, and once for the image that is
-saved and whose intensities are measured. The segmentation channel's **Disable** setting covers the first, the other
-channels' setting covers the second. The form does not show either setting when the background comes from blank wells, but
-one that was ticked under another background method, or that came with the settings of a loaded dataset, still applies. To
-clear it, choose a method that shows it (**Top-hat**, for example), untick it, and choose **From blank well(s)** again.
+The segmentation channel is corrected twice: once for the image segmentation runs on (under seeded watershed, the image
+the nuclei are found on), and once for the image that is saved and whose intensities are measured. The **Disable** box beside the segmentation channel covers the first, the one
+beside the other channels covers the second, the segmentation channel's saved image included. While the background comes
+from blank wells, a note under the two boxes says so.
 
 When only the segmentation channel's setting is on, the saved image is still corrected, and the channel is named as
 `NOT CORRECTED` only if the blank had no usable frame of it. The line says `SEGMENTATION INPUT:`, with the channel and
-the number of field frames, and the record is under `uncorrected` → `segmentation_input`. The run's numbers can still
-differ from those of a corrected run. Cells were outlined from an uncorrected image, so cell counts, areas and every
+the number of field frames, says the image was neither background-subtracted nor flat-field corrected, and the record is
+under `uncorrected` → `segmentation_input`. The run's numbers can still
+differ from those of a corrected run. Segmentation ran on an uncorrected image, so cell counts, areas and every
 channel's per-cell values can change, and the region area and focus columns are read from that uncorrected image.
 
 Multiple blank wells are **pooled** (their frames combined before the per-pixel
@@ -3672,6 +3712,24 @@ Per-well image ZIPs (`<well>_out.zip`) are discovered on demand the first time
 an image-using tab is opened. `pipeline_info.json` is re-read on every open, so
 the viewer always tracks the schema + channel tokens the dataset was built with
 — if you re-run the pipeline with different tokens, just re-open the folder.
+
+### When part of a dataset's saved state cannot be read
+
+A dataset opens even when a file of saved work beside it is damaged. The status line and a notice then say what
+did not come back, for example *Loaded with 2 item(s) missing: saved cells; field exclusions for A01, B02*, and
+the log lists every well when there are more than six. A long report is cut to its first six items on screen, each in a
+few words, and ends in *see the log*. This covers `persistence.json` and each part of it,
+`cell_overrides.json`, `cell_sets.json`, and `pipeline_info.json` as a whole, which holds your gates, ON cutoffs,
+sample definitions and sample variables. A single bad entry inside a part that can otherwise be read is skipped without a
+notice. The plots are drawn without what is named, so cells you had excluded may be counted again.
+
+To repair a file, quit All-Well first, correct it in a text editor, and open the dataset again. An unreadable
+`persistence.json` is kept as `persistence.unreadable-1.json` (then `-2`, and so on) the next time Review saves:
+repair that copy and rename it to `persistence.json`, in place of the new one. If `persistence.json` becomes readable
+while the dataset is open, because you repaired it or because only the first reading failed, Review does not write over
+it: a notice says that changes made now are not being saved. Open the dataset again to use the file, then make those
+changes again. An unreadable `pipeline_info.json`
+is never written to, so changes to your gates or sample definitions are not saved until it is repaired.
 
 ### Opening a plate larger than memory
 
@@ -5467,7 +5525,9 @@ row, holding five actions:
   the whole figure, title included. Either way the
   figure is captured twice — once as a high-resolution image, once as vector —
   which is what later lets the gallery export it to PowerPoint as shapes you can
-  edit rather than as a picture.
+  edit rather than as a picture. A save that cannot be made, because no dataset
+  is loaded or the picture cannot be written, says *Save failed: …* in red (the
+  Image Table and Cell Inspector pages say it on the status line, without colour).
 - **Appearance** — opens the Inspector's Appearance tab: the page's display
   options, then *Figure style*, which styles the active figure:
   axis label / tick / title sizes, grid on/off + alpha + linestyle, legend,

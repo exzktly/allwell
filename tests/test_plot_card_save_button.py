@@ -4,6 +4,7 @@ from __future__ import annotations
 import pytest
 
 from widgets.plot_card import PlotCard
+from widgets.outcome import Outcome
 
 pytestmark = pytest.mark.qt
 
@@ -13,7 +14,7 @@ def test_save_button_hidden_until_handler_set(qapp):
     card.figure.add_subplot(1, 1, 1)
     # No handler → save button is not among the hover buttons.
     assert card._save_btn not in card._hover_buttons()
-    card.set_save_handler(lambda png, label, svg, panel: "ok")
+    card.set_save_handler(lambda png, label, svg, panel: Outcome(True, "ok"))
     # Single-axis figure offers the save button; so does copy, which needs
     # no handler and is asserted in tests/test_axis_copy.py.
     assert card._save_btn in card._hover_buttons()
@@ -30,7 +31,7 @@ def test_save_click_invokes_handler_with_png_bytes(qapp):
         captured["label"] = label
         captured["svg"] = svg_bytes
         captured["panel_only"] = panel_only
-        return "Saved"
+        return Outcome(True, "Saved")
 
     card.set_save_handler(handler)
     card._hover_ax = ax            # emulate hovering the panel
@@ -54,7 +55,7 @@ def test_save_figure_button_multi_axis_only(qapp):
     card.figure.add_subplot(2, 1, 2).plot([0, 1], [1, 0])
     # No handler → neither save button is offered.
     assert card._save_fig_btn not in card._hover_buttons()
-    card.set_save_handler(lambda png, label, svg, panel: "ok")
+    card.set_save_handler(lambda png, label, svg, panel: Outcome(True, "ok"))
     # Multi-axis + handler → both the per-panel and whole-figure buttons show.
     btns = card._hover_buttons()
     assert card._save_btn in btns
@@ -64,7 +65,7 @@ def test_save_figure_button_multi_axis_only(qapp):
     # per-panel save).
     single = PlotCard(figsize=(3, 2))
     single.figure.add_subplot(1, 1, 1).plot([0, 1], [0, 1])
-    single.set_save_handler(lambda png, label, svg, panel: "ok")
+    single.set_save_handler(lambda png, label, svg, panel: Outcome(True, "ok"))
     assert single._save_btn in single._hover_buttons()
     assert single._save_fig_btn not in single._hover_buttons()
 
@@ -83,7 +84,7 @@ def test_save_figure_click_captures_whole_figure(qapp):
         captured["label"] = label
         captured["svg"] = svg_bytes
         captured["panel_only"] = panel_only
-        return "Saved"
+        return Outcome(True, "Saved")
 
     card.set_save_handler(handler)
     card._on_save_figure_clicked()

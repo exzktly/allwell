@@ -70,7 +70,7 @@ def test_every_view_draws_in_the_real_app_and_a_saved_plot_restores_the_view_and
     nwc.set_view(ctx, "array")
     nwc.set_well(ctx, "B01")
     nwc.set_timepoint(ctx, "t_a")
-    assert save_plot_from_card(ctx, "Nanowells", b"\x89PNG", "Nanowells").startswith("Saved")
+    assert save_plot_from_card(ctx, "Nanowells", b"\x89PNG", "Nanowells").ok
     view_state._activate_tab(ctx, "Home")
     st.view, st.well, st.timepoint = "distribution", "", ""
     st.layers.positions = "measured"
@@ -84,7 +84,7 @@ def test_a_saved_plot_restores_the_metric_the_axis_and_the_selected_nanowells(na
 
     ctx, st = _open(nanowell_app, qtbot)
     st.metric, st.axis, st.selected_sites = "confluence_fc", "wells", [["B01", 0, 0]]
-    assert save_plot_from_card(ctx, "Nanowells", b"\x89PNG", "Nanowells").startswith("Saved")
+    assert save_plot_from_card(ctx, "Nanowells", b"\x89PNG", "Nanowells").ok
     view_state._activate_tab(ctx, "Home")
     st.metric, st.axis, st.selected_sites = "n", "time", []
     restore_saved_plot(ctx, get_store(ctx).records[-1].id)

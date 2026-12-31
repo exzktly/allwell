@@ -209,28 +209,35 @@ merged: it is absent from the integration branch.
 | Id | Item | Depends | State | Evidence |
 |---|---|---|---|---|
 | A1 | `process_image_group` hands its arguments to `process_volume_group` with `**locals()` |  | review | `process_image_group` names every argument and `**_not_used` is gone. `tests/test_volume_path_is_passed_every_argument.py` failed before the fix with `AssertionError: ['_not_used'] == []`; it asserts each value arrives as itself. The patched binding is listed in `BINDING_SEAMS`. |
-| A2 | Six curation loads share one `try`, so one failure skips the rest unseen |  | open |  |
+| A2 | Six curation loads share one `try`, so one failure skips the rest unseen |  | review | Confirmed: a failing `load("cell_overrides")` left saved cells, field exclusions and triage unread with nothing on screen, and a corrupt file never raised at all because each loader caught its own read error. Each layer now loads on its own; a loader answers `False`, or the name of the part it lost, for a file or section that is there and unreadable. One `Loaded with N item(s) missing: …; …` line, in one toast with the load's other notices, names those layers, the wells field exclusions, QC thresholds or the crop could not be applied to, a `persistence.json` or `pipeline_info.json` that cannot be used at all, the malformed sections of a readable `persistence.json`, and saved-view gaps; it is posted again after the load's gating pass. The previous dataset's QC thresholds and saved cells are reset before the wells open, and its gating pass is cancelled (left running, it marked 18 cells in each of three wells of the next dataset as not included). A load that raises hides its bar and says so. Pinned by `tests/test_a_dataset_load_that_fails_part_way.py` with real corrupt files, with and without gating. Not covered: single bad records dropped inside a readable file, and what a later save does to an unreadable one. |
 | A3 | `qc_region_area` is written as `0.0` when it could not be computed |  | review | Built as ruled: `compute_region_areas` and the record writer give `NaN`, and `compute_qc_pass` already passes a `NaN` row, so no gate code changed. `tests/test_uncomputed_region_area_is_not_zero.py` failed before the fix with `AssertionError: an area that was not computed reads as {1: 0.0, 2: 0.0}`; its gate test passed before and after (it pins the unchanged behaviour). |
 | A4 | A frame whose flat-field is missing is saved as if corrected |  | review | Built as ruled: `pipeline/correction_shortfall.py` warns once per kind and channel per process and adds `uncorrected` to each field's quality record; `pipeline_info.json` totals it under `field_quality.uncorrected`. `test_a_correction_the_run_could_not_apply_is_named_in_pipeline_info` failed before the fix with `AssertionError: GFP was written uncorrected twice and the record says None`. A combined `empty_well` run also records the flat-field a channel with its background step disabled does not get (`test_a_disabled_top_hat_in_combined_mode_leaves_the_flatfield_unapplied_and_says_so`, failed first with `assert None == {'flatfield': {'GFP': 3}}`); which correction applies there is unchanged. The segmentation channel is corrected twice, for segmentation and for the saved and measured image, so a disabled first copy has its own kind, `segmentation_input`, and only the second decides the channel's `flatfield` record (`test_a_run_reports_the_saved_image_and_the_segmentation_input_separately` runs the command line on two workers; it failed first with `AssertionError: assert {'flatfield': {'DAPI': 6}} == {'segmentation_input': {'DAPI': 6}}`). It also holds that every saved image is identical and that every label image, and the per-cell area, intensities, region area and focus, are not, so the sentence says the numbers can differ rather than calling the measurements corrected. `test_region_area_and_focus_are_read_from_the_segmentation_copy` holds which columns come from the uncorrected copy, and `test_a_resumed_field_still_counts_in_the_total` that a field read back from its checkpoint is counted. The FOV checkpoint schema is 3, so fields saved by an older build are reprocessed once on resume; nanowell timepoint checkpoints share the schema and are measured again once too. Not covered: `fft_bandpass` with no usable cutoff and `fov_median` / `robust_mesh` with no finite pixels warn per frame, name no channel and are not in the record, because they use no field. |
 | A5 | Remote shell scripts interpolate paths without quoting |  | review | Confirmed at every named site (`_log_would_delete`, upload verification, `_remote_file_size`, cache GC `listing_script`) and at more: the `glob_script` callers (CSV, finished-wells, tracking and nanowell listings), the hold log header, a `$VAR` scratch folder and the env name echoed by the conda guard. `tests/test_remote_scripts_quote_paths.py`, 15 of its 16 cases failing before the fix; remote lane 2245 passed, 57 skipped. An `ssh_alias` starting with `-` is refused. Review round at 8844fdd fixed: `release_batch`'s two listings quote the output folder, and `tests/test_remote_listings_are_quoted.py` holds every listing path in `services/` (red on those two sites first); `alias_refusal` is used by the loader (which leaves out only the bad entry), `write_remote`, the form, Test SSH and the bootstrap; three listing scripts run in a local bash. Review round at dfefe34 fixed: `RemoteHost.ssh_argv` and the rsync transport refuse the alias (and a host after `user@` that starts with `-`), so Fetch and Setup SSH Key start nothing and say why; the checkpoint probe quotes a recorded scratch folder literally and reads only the host's setting by the export's rule; the guard follows the text of every script `services/` sends, through its builders, and turns red on an unquoted folder in `remote_final_pass.py` and `remote_finished_wells.py`; a left-out entry is named in Manage Remotes, in a saved job's error and by the bootstrap, and no save replaces it. Every new condition broken by hand, each with a test that died; at 48b2ae5 the remote lane 2278 passed, 57 skipped, the guard family 67 passed. After that, `allwell-remote` prints the reason and exits 2, and a run driven with such a host, up to its first ssh and up to its launch, single-shot and batched, with and without a scheduler, starts nothing and ends with the reason. Review round at 2b5aeb2 fixed: the guard starts at the two calls every remote command goes through, follows every caller's arguments, and fails on a shape it cannot follow; it then takes away each quoting call in `services/` in turn: of 207, 181 are noticed and 26 are harmless to lose, in 24 rows with a reason each, and 13 rows name what is unquoted on purpose. It found the well names in the resume, listing and nanowell-release scripts and the running wells in the final pass, now quoted. A quote in the scheduler command (`--comment='5" gel $(…)'`) no longer breaks the launch script (it did before this row, at dfefe34 too); a granted node's job id must be a number, where it is read and where `sbatch` answers. `alias_refusal` also refuses a space, a control or invisible character and an empty host or user. A save or a delete keeps the comment above the next entry, and finds a header written with quotes or followed by a comment (both faults were there at dfefe34). Not in this row: the remote folder in an rsync argument is unquoted, which matters on rsync before 3.2.4. |
 | A6 | The field name for crash diagnostics is a module global shared by threads |  | review | `pipeline/stardist.py`: the label is held in a `threading.local` and read through `fov_label()`. `tests/test_seg_fov_label_is_per_thread.py` failed before the fix with `AssertionError: {'A01_f1': 'B02_f7'} != {'A01_f1': 'A01_f1'}`. |
 | A7 | `_process_groups_in_worker` declares two return values and returns four |  | review | Annotation and docstring now name the four values returned; the one caller (`process_well_zip_task`) unpacks four. No new test (the row needs none). |
-| A8 | `LoadProgress` is entered by hand with no `try`/`finally` |  | open |  |
+| A8 | `LoadProgress` is entered by hand with no `try`/`finally` |  | review | Confirmed: an unguarded `load("sample_variables")` that raised left the progress bar on screen. The span is now `_restore_loaded_dataset` inside `with LoadProgress`; `_load_directory_held` went from complexity 48 to 22. Pinned by `tests/test_a_dataset_load_that_fails_part_way.py`. |
 | A9 | The OME importer's default experiment name differs from the other importers' |  | review | Measured: the one application caller (`datasets/ome_import/apply.py`) always passes a name, `params.experiment or strip_ome_suffix(src.name)`, so no plate was mislabelled; only a direct call got `"ome"`. The parameter of `explode_ome_tiff` is now required. `tests/test_ome_explode.py` pins that (`DID NOT RAISE TypeError` before) and that two sources converted with a blank name keep their own. |
-| A10 | Docstrings pushed below a statement are no longer docstrings |  | open |  |
+| A10 | Docstrings pushed below a statement are no longer docstrings |  | review | An AST scan found 22 (20 functions under `review/core` and `review/persistence` plus `build_image_table_tab`, and the class `PackedConverterController`); all moved first, and `tests/test_a_docstring_comes_first.py` holds it, with bite cases in `tests/test_guards_bite.py`. |
 | A11 | A remote folder is passed to rsync unquoted, and rsync older than 3.2.4 lets the remote shell split it | A5 | review | Reproduced with rsync 2.6.9, 3.0.9, 3.1.3, 3.2.3 (upstream and Debian 11's), 3.2.4 to 3.2.7 and 3.4.1 (upstream sources built in the scratch folder) through a local stand-in for ssh: below 3.2.4 a space splits the path and `$(touch stray)` ran on the host side; from 3.2.4 a space and `;` are safe but a backtick, a newline and `[...]` still are not. All 13 places now call `remote_transport.rsync_remote` (backslash escapes; `--old-args` from 3.2.4, `--no-s` on 3.0 to 3.2.3, also for a `~` path), measured on each version with 31 folder names, upload, file and folder pulls. `tests/test_rsync_remote_paths.py` holds the words and that no rsync command names a remote path another way; the container has no rsync, so no test transfers. openrsync was not measured. The six follow-ups from A5's review are done: the guard fails on templates filled by name and follows every part of `posixpath.join`, and 182 of its 182 noticed calls name the file that lost its quoting (142 before). After the first review: a re-anchored nanowell CSV is pulled by its real name (a `my plate` prefix had handed the `*_<well>` pattern to rsync), a failed `--version` probe is not cached, an `sbatch` answer with a number on a line keeps its record, and `~` after the start and a leading `:` are dealt with. Not covered: rsync below 3.0 refuses several `host:path` sources in one command, as before, so the tracking pull of two or more files fails there. |
-| A12 | The per-channel "Disable" boxes are hidden when background is `empty_well`, and a box ticked earlier still applies | A4 | open | Found by the second review of A4, by reading `analyze/qc_controls.py` and `analyze/domain/run_options.py`; the form was not driven. |
+| A12 | The per-channel "Disable" boxes are hidden when background is `empty_well`, and a box ticked earlier still applies | A4 | review | Reproduced through the real form: ticked under Top-hat, the flag reached `_collect_run_spec` under *From blank well(s)* **and under *Field median*** with both boxes hidden. The boxes now show under every method but None (where a tick has no effect), with the note under blank wells, and the pre-run strip names the channels a tick leaves uncorrected. The sentence says, per segmentation method, what runs on the uncorrected copy (StarDist and classical: the nuclei; seeded watershed: the nuclei only, cells grown on the cytoplasm image; Cellpose: the cell outlines, nucleus channel unchanged; Label-free: nothing). Pinned by `tests/test_analyze_disable_boxes.py`, whole sentences. |
 | A13 | `tests/test_home_plate_colors.py` builds a widget with no `QApplication`, so it aborts its worker when it runs first |  | review | Reproduced at `91bbbe872`: `scripts/test.sh tests/test_home_plate_colors.py` three times gave 5 failed, 12 passed each time (the five are one crash repeated); after the fix 13 passed, three times. A syntax-tree scan followed by running each of its 103 candidates alone found 10 other such tests, in 8 other files, which crashed in the same way; all 11 now take `qapp` and pass alone. No guard: deciding from the syntax tree gave 103 candidates of which 92 build no widget. The scan follows calls through imported names only, so a widget built by a method on an object is not covered. |
 | A14 | `test_the_rail_reaches_n_of_n` fails with "OverflowRow already deleted" after two other files in the same process |  | review | Reproduced at `91bbbe872`: the three-file command failed 4 of 5; either of the first two files with the third passed 3 of 3, so no earlier test leaves a widget behind. The stale reference was application code: `widgets/plate_progress.py` stored the bound method `self._well_tooltip` on its own child plate (dashboard -> plate -> grid -> `_tooltip_provider` -> dashboard), so a dropped dashboard lived until the cyclic collector ran, which could be inside `OverflowRow.event` of the dashboard's own plate row. The plate now holds it weakly. No path in the application today drops a parentless dashboard (each is built with a parent), so a user could not reach the error. After: the command passed 10 of 10. `tests/test_a_dashboard_dies_with_its_last_reference.py`: 6 of its 7 failed before the fix. The converter, CZI and ND2 dashboards are never freed at all (signal lambdas), which is a leak and not this error. |
 | A15 | Concatenate drops or misreports the uncorrected-frames record (`field_quality`) of the second dataset | A4 | review | Reproduced at `2982cda70`: a block only in dataset 2 was absent; a clean dataset 1 with an uncorrected dataset 2 read with no shortfall; Merge plates kept dataset 1's block (silent when only dataset 1 had one). `field_quality_record.combine_blocks` now adds both blocks for Concatenate and Merge plates and names a dataset with no usable record in `record_notes`; both tools warn. Pinned by `tests/test_concatenate_field_quality.py`. Fix round after review of `cb89e5697`: each block is cut to the wells and timepoints its dataset holds before combining (a stale well erased the other plate's uncorrected frames); notes state what they cover and are retired once measured or cut; Review scores a merged plate's plate-relative metrics within each source plate; the status line no longer reads clean over gaps. Third round, after review of `fb323611e`: which plate each well came from is the sidecar's own `plate_sources` block (`pipeline/plate_sources.py`), which every kind of run leaves in place, because tags on the field records were lost when a run replaced them (48/12 wells at focus 0.43/0.36 flag none after a full, `--only_wells`, incremental and forced run, local and remote; without the list over 20 fields); Cell Gating counts the fields too few to compare; notes name a folder and not its path, and cover fields of view. Pinned by `tests/test_plate_sources.py`. Fourth round, after review of `45be7ce93`: Concatenate listed the added dataset as one plate, so a later timepoint of a merged plate pooled its plates (12 of 96 good fields flagged, in place and in a new dataset); `join_over_time` now puts an added well on the plate the list has it on, and Concatenate in place gives the plates and flags (0) that adding the images to `in/` by hand does; a malformed list is warned of. Data checked: the inputs are synthetic sidecars built by the tests, whose field-quality blocks were read back before and after (no public dataset bears on it), 2026-12-31. |
 | A16 | Subset copies the source plate's `field_quality` totals without narrowing them to the wells it keeps | A4 | review | Reproduced at `2982cda70` through `execute_plan`: keeping 2 of 6 wells wrote 12 of 12 fields across 6 wells, 6 uncorrected DAPI frames, and Review scored all 6 wells. `field_quality_record.narrow_block` now cuts the block to the kept wells, timepoints and fields; one with no per-field entries keeps no totals and says `NOT NARROWED`. Pinned by `tests/test_subset_field_quality.py`. Fix round after review of `cb89e5697`: a part-measured well left with no field is no longer reported as analysed before field quality was recorded, its missing count is what the kept images lack (else called an upper bound), and the subset warns of notes, kept uncorrected frames and partly measured wells. Data checked: the inputs are synthetic sidecars built by the tests, whose field-quality blocks were read back before and after (no public dataset bears on it), 2026-12-31. |
-| A17 | With flat-field and background both `empty_well` and nothing disabled, the fluorescence frames given to the seeded watershed and to Cellpose are raw, and nothing records it | A4 | open | Found by the third review of A4 at `5058f1a`: the frame returned in `fluor_raws` equalled the raw input and nothing was recorded, while flat-field `empty_well` with background `none` returns it flat-fielded. The frame was confirmed; a full StarDist or Cellpose run was not made. |
+| A17 | With flat-field and background both `empty_well` and nothing disabled, the fluorescence frames given to the seeded watershed and to Cellpose are raw, and nothing records it | A4 | review | Reproduced first on an unevenly lit synthetic 128×128 plate with nine cells (StarDist stood in for; the watershed real): in combined mode the returned frames equalled the raw input, and the seeded-watershed outlines differed from a flat-field-only run by 756 of 16,384 label pixels (same 9 cells; 4,725 against 5,481 cell pixels; three cells 364, 361 and 346 px against 609), so area, every intensity column, region area, focus and the shape columns differed. After the fix: 0 pixels. Cellpose is not installed, so it was not run; its nuclei-channel image is checked by stubbing the model call. `_correct_image_group` returns the flat-fielded frames in combined mode and corrects the saved images from the unmodified raw. A missing field for a frame segmentation reads, the segmentation channel's included in either mode, is `segmentation_unflatfielded`; A4's disabled-step case keeps `segmentation_input`, so no stored record changes meaning. Each well's `.aw_settings/<well>.json` names the rule (`segmentation_frames_rule`) when this version wrote the well whole; an incremental run, a refused or failed well and a fetch merged into local rows leave it as it was, and no reuse reads it (`test_the_command_line_names_the_rule_only_for_the_wells_it_measured_whole`, `test_a_fetch_keeps_the_host_s_rule_only_when_it_is_true_of_the_rows_here`). A folder-wide key was built first and removed: two reviews found it true over wells it was not true of (a stopped forced run; a failed download; a disabled segmentation step). Checkpoint schema 4. `tests/test_combined_mode_flatfields_segmentation_input.py` pins it; its first form passed against the old behaviour and documented the difference. |
 | A18 | After a curation file fails to load, a later save can overwrite the unreadable file with the new, nearly empty state | A2 | open | Named by the A2 fixer at `8dc79b98e` for `cell_overrides.json` and `cell_sets.json`, by reading; not reproduced. The fresh review of A2 was asked to drive the real save path. |
-| A19 | A `persistence.json` that is not UTF-8 may abort the whole dataset load | A2 | open | Named by the A2 fixer, by reading: `_doc.read` does not catch `UnicodeDecodeError`, and the `sample_variables` load is unguarded. Not reproduced. |
+| A19 | A `persistence.json` that is not UTF-8 aborts the whole load | A2 | review | Reproduced through the real load: the load stopped with `UnicodeDecodeError` and `Could not finish loading … — see the log.` `_doc.read` and the migration of old sidecars now treat undecodable bytes as an unreadable file, which A2's line names, and a file with a byte-order mark is read. The same narrow handler sat in eight other readers (`sample_variables`, `sample_definitions`, two in `gating_state`, `viewer_state`, `smfish_frames`, `pipeline_info_compute`, and the old `qc_params.json`) and is widened there (`util.json_write.JSON_READ_ERRORS`); since those readers then answer as if there were no file, the load asks once whether `pipeline_info.json` is unreadable and names it, and no save replaces it. A `persistence.json` that reads again (repaired, or a first read that failed once) is neither set aside nor written over by a later save, and the first save refused for it is said on the status line and in a toast; an old `ratios.json`, `heatmap_layouts.json` or `line_order.json` repaired beside it is absorbed. The toast of a long report is cut to six short items. Pinned by the `not_utf8`, whole-document, reads-again, repaired-sidecar and byte-order-mark tests of `tests/test_a_dataset_load_that_fails_part_way.py`. |
 | A20 | A single bad record or value inside a readable curation file is dropped without being named | A2 | open | Named by the A2 fixer: a dropped row, or `"min_area": "large"` becoming unset; only whole files and sections are reported. |
-| A21 | "Save to Saved Plots" shows a failed save as a success toast | C11 | open | Reproduced by the second review of the c-tools batch at `b7d79e7c6`, offscreen: with no dataset the toast reads "Save failed: load a dataset first" in the success colour, and with an unwritable `saved_plots` folder "Save failed: could not write image" likewise. Whether the full app lets a user open those pages before loading was not checked. |
+| A21 | "Save to Saved Plots" shows a failed save as a success toast | C11 | review | Reproduced through the real card before the fix: with no dataset and with an unwritable `saved_plots` folder the hover buttons and Share's *Save to Saved Plots* showed *Save failed: …* in the success colour; the full app lets a user reach it (Plotting ▸ Heat Map with nothing loaded, Share ▸ Save to Saved Plots). `save_figure_to_gallery` returns `widgets.outcome.Outcome`, which replaces `CopyResult`; the card's toast, the Image Table, the Cell Inspector, Batch Export's count and the agent's refusal read it. `tests/test_a_failed_save_is_typed.py`, `tests/test_cell_inspector_app.py::test_the_save_button_says_what_the_save_did`, `tests/test_batch_export_destinations.py` (a refused record, and a batch part refused and part filed), a handler that returns no `Outcome` is toasted as a failure (`tests/test_a_failed_save_is_typed.py`), the copy default of a build without the library is a failure (`tests/test_plot_card_actions_a8.py`), `tests/test_agent_save_plot_app.py`. |
 | A22 | Four messages are untrue for a server left out of `remotes.toml` | A5 | open | Named by the A5 fixer at `2b5aeb2`, by reading and by its driven runs; none is a crash. |
-| A23 | The application aborts when a cancelled gating pass outlives the pass that replaces it | A2 | open | Reproduced by the fourth review of A2 at `9d57c1843` through the real load, with one well slowed (`QThread: Destroyed while thread is still running`, then `Fatal Python error: Aborted`); starting two passes in a row aborts the same way on the merge base with `main`. |
+| A23 | The application aborts when a cancelled gating pass outlives the pass that replaces it | A2 | review | Reproduced by the fourth review of A2 at `9d57c1843` through the real load, with one well slowed (`QThread: Destroyed while thread is still running`, then `Fatal Python error: Aborted`); starting two passes in a row aborts the same way on the merge base with `main`. Fixed on batch `a-review` at `c7f05a2e2`: `core/worker_bridge.py::keep_until_finished` holds a cancelled worker until its thread ends, and the pass that replaces it waits for it on its own thread; tests in a child process for another dataset, the same dataset again and the window closing. Quitting is row A25. |
+| A24 | A gating pass run on the UI thread does not wait for the pass it cancels | A23 | review | Reproduced: with the old pass held in the first, a middle or the last well, that well ended with the old gates' verdict. `GatingWorker` now checks for a cancel and writes under one lock that `cancel` takes. `tests/test_a_gating_pass_on_the_ui_thread_outranks_the_one_it_cancels.py`. |
+| A25 | Quitting while a gating pass is still inside a well aborts the process | A23 | review | Reproduced through `allwell.main()`: exit code -6 with a pass held in a well. Quitting now waits at most 5 s in all for kept threads after the window has gone, then flushes the log and ends with the event loop's exit code without destroying a thread (`core/worker_bridge.py::exit_past_running_threads`); an ordinary quit waits for nothing. `tests/test_quitting_with_a_pass_still_running_ends_cleanly.py`; the review measured 5.6 s and exit codes 0 and 7 through the real `main`. The Datasets workers are row A28. |
+| A26 | A refused save is announced on the very reopen that repairs it, or over another dataset | A19 | open | Reproduced by the A19 review at `c7f05a2e2`: nothing is lost, but the notice tells the user to do what they have just done, or says "this dataset" of the one they left. |
+| A27 | A cancelled gating pass writes the previous dataset's hand exclusions onto the next one | A24 | review | Reproduced before the fix: with X's pass held in its last step and Y opened and re-gated, Y's A02 had 5 cells with `Curation_Pass == 0` (expected 0); with the exclusions cleared during the step, A02 and B02 each kept 5. The step now takes and writes each well's frame under the pass's lock and reads each override after taking the frame; on two 3,000,000-row wells with 400,000 exclusions the longest hold was 11.1 ms of a 16.2 s step. `tests/test_a_cancelled_gating_pass_writes_no_curation.py`, `tests/test_quitting_with_a_pass_still_running_ends_cleanly.py`. Data checked: 2026-12-31, two synthetic datasets with the same well names, five cells excluded by hand in each of the first one's two wells and none in the second. |
+| A28 | Closing the window while a Datasets tool runs can abort the process | A25 | open | Read, not run: `ToolController.shutdown` waits 2 s, then logs that a crash may follow; the desk layout asks for no confirmation. |
+| A29 | Three remote defects the A11 review confirmed: several rsync sources on rsync 2.6.9, a Delete that does nothing, a `~user` folder | A11 | open | First: run with rsync 2.6.9, `box:a/1 box:a/2` prints the usage text and exits 1. Second: run for dotted keys (returns False, file unchanged), read for an inline table. Third: read only. |
+| A30 | A gating pass changes widgets from its worker thread | A27 | open | Confirmed by the A27 review: in one ordinary pass through the real `allwell.main`, the worker thread made 81 `setEnabled`, 156 `setProperty`, 84 `setToolTip`, 8 `update`, 2 `QLabel.setText`, 1 `setVisible` and 6 combo-box calls. No fault was seen in that run. |
 | B1a | `getattr` with a default on declared fields: `pipeline`, `process_microscopy.py`, `services`, `analyze` | A1, A5 | open |  |
 | B1b | `getattr` with a default on declared fields: `review` outside `features` | A2 | open |  |
 | B1c | `getattr` with a default on declared fields: `review/features` |  | review | PARTIAL. `getattr_with_default`: 3041 to 2452 app-wide, 1396 to 807 in `review/features` (589 converted). The 807 left, by reason: 612 untyped receiver, 55 computed name, 49 `ctx` may be `None`, 47 field not declared on the class, 31 `data` may be `None`, 9 feature slice (absent when its feature is disabled), 3 facade may be `None`, 1 not on `AppState`; they carry no per-site comment. A reviewer's sample of 30 untyped sites suggests about 490 of the 612 could be typed in a later round. Test stand-ins carry the fields the real classes declare, and `tests/_real_state.py` refuses a name a class does not declare. |
@@ -247,7 +254,7 @@ merged: it is absent from the integration branch.
 | C8 | `allwell.py` reaches into the panes' private attributes |  | open | Partly done on claude/quality-c-shell. Made public: Toast.hold_opaque(); figure export goes through card.toolbar.save(); the popup-widener flag is aw_popup_widened; _sync_mode_bar is sync_mode_bar (tests/test_export_active_figure.py, tests/test_mode_bar_collapse.py). Not done: about 88 private reads remain in allwell.py, because they need public members (and the hand-off method and dataset-loaded signal) in review/runtime_app.py and analyze/tab.py, which another worker finishes later. _nb has test users. |
 | C9 | The Analyze mixins share state through undeclared attributes | B1a | open |  |
 | C10 | `PipelineRunner` resets its per-run state field by field |  | review | The thirty per-run attributes are the fields of `_RunState`, replaced by `start()` on the caller's thread; `RunEventQueue(on_error=…)` replaces the assignment to a private attribute. `tests/test_a_second_run_starts_from_a_fresh_state.py` dirties every field and checks each default on the next run, checks that a remote run holds its host, runner, batch note and check callback, and that an earlier run's late suspend answer is ignored; `tests/test_a_stop_in_the_scheduling_gap_is_kept.py` holds the order. |
-| C11 | Progress events and cancellation are decided by strings |  | review | Cancellation is a type (`datasets/core/cancellation.py::CancelledText`; `tests/test_a_stop_is_a_type.py`), and `tests/test_stop_signals_are_declared_object.py` requires `Signal(object)` of every Datasets `failed` and `jobFinished` that can carry a stop (`ValidateWorker` and `SampleWorker` exempt by name). Progress events are frozen dataclasses (`services/progress_events.py`) drawn through `analyze/progress.py::_EVENT_HANDLERS`; they also read as `(kind, payload)` pairs, so `analyze/tab.py`, `agent_run.py` and `run_window.py` are unchanged. A figure copy returns `widgets.fig_clipboard.CopyResult`, read by the plot card, the Image Table and `review/core/plot_card_actions.py` (`tests/test_a_failed_copy_is_typed.py`). `type_ignores` is 58, fallen 15 from the baseline 73; `analyze/progress.py` has none. No `startswith("Cancelled")` decides an outcome (`datasets/job_queue/row.py` uses a prefix only to avoid writing the word twice). Status strings still read by their words, outside this row: `review/features/tracking/editor_header_compute.py::is_refusal` (`startswith("Not saved")`, read by `editor_tools_view.py::_report` to mark the save chip) and `datasets/job_queue/controller.py` (~136, `startswith("interrupted by an app restart")`, picks the jobs to journal). Seen beside them: `widgets/plot_card.py::_dispatch_saved_png` shows a returned `"Save failed: …"` status from `review/features/saved_plots/controller.py::save_figure_to_gallery` as a success, since it treats only a raise as failure. |
+| C11 | Progress events and cancellation are decided by strings |  | review | Cancellation is a type (`datasets/core/cancellation.py::CancelledText`; `tests/test_a_stop_is_a_type.py`), and `tests/test_stop_signals_are_declared_object.py` requires `Signal(object)` of every Datasets `failed` and `jobFinished` that can carry a stop (`ValidateWorker` and `SampleWorker` exempt by name). Progress events are frozen dataclasses (`services/progress_events.py`) drawn through `analyze/progress.py::_EVENT_HANDLERS`; they also read as `(kind, payload)` pairs, so `analyze/tab.py`, `agent_run.py` and `run_window.py` are unchanged. A figure copy returns `widgets.outcome.Outcome`, read by the plot card, the Image Table and `review/core/plot_card_actions.py` (`tests/test_a_failed_copy_is_typed.py`). `type_ignores` is 58, fallen 15 from the baseline 73; `analyze/progress.py` has none. No `startswith("Cancelled")` decides an outcome (`datasets/job_queue/row.py` uses a prefix only to avoid writing the word twice). Status strings read by their words that are outside this row, and the save to Saved Plots, are rows C23 and A21. |
 | C12 | The three importers repeat one orchestration | A9 | open |  |
 | C13 | The Datasets tool controllers and import views repeat one another |  | review | Queue request (all nine queue kinds, on `QueueingToolController`, which Sample Data does not derive from), worker-signal wiring, `jobFinished` emit, failed-run report, queued start and pending-inputs note are one body each on the two bases; the CZI and ND2 views share `set_running`, `set_progress`, the scan opening and the scan-failure report. `tests/test_datasets_controller_lifecycle.py`, `tests/test_zstack_shared_converter_helpers.py`; `identical_function_bodies` 9. `_on_finished`, `_on_succeeded`, `shutdown` stay per tool. Data checked: the row changes controller and view code only; "Datasets" is the pane's name and no data file's contents bear on it (measured: AST hashes of the method bodies), 2026-12-31. |
 | C14 | `app = ctx.window  # transitional bridge` lines | A10 | open |  |
@@ -259,7 +266,7 @@ merged: it is absent from the integration branch.
 | C20 | Guards for an optional matplotlib; demo blocks in `widgets/` |  | review | claude/quality-c-shell: both `_HAVE_MPL` guards removed (definitions identical to before apart from indentation, checked by AST). Demo blocks declined: ARCHITECTURE.md §7 documents running a widget standalone with `python widgets/foo.py`. |
 | C21 | `AggPoint` is read by position, with `0.0` for a missing field |  | open |  |
 | C22 | `BatchExportPanel` is one class of 2,892 lines | C16 | open |  |
-| C23 | The tracking editor decides a refused save by `startswith("Not saved")` | C11 | open | Listed by the C11 fixer at `b7d79e7c6`: `review/features/tracking/editor_header_compute.py::is_refusal`, used by `editor_tools_view.py::_report`. |
+| C23 | The tracking editor decides a refused save by `startswith("Not saved")` | C11 | review | `is_refusal` is gone: `EditorTools._report` marks the save chip for an `Outcome` that is not `ok`, at the four sites that refused or failed a save; a Redo that is written clears it, and a refused Redo leaves it as it was (`tests/test_tracking_editor_header.py`). The queue journals the jobs `JobQueue._repair_after_load` found stored as *running* (`interrupted_by_restart`; `tests/test_recipe_journal.py`). Also converted: the montage frame's note about missing tiles (`MontageSource.tiles_without_image`), the Cell Inspector's *no longer in the segmentation* (`cell_crop.NotInMaskText`), the omnibus left out under three groups (`Omnibus.too_few_groups`), and both readers of the scheduler's *allocation granted* line (`ALLOCATION_GRANTED`); `tests/test_outcomes_are_not_read_from_sentences.py`, `tests/test_cell_inspector_app.py`, `tests/test_stats_report_blocks.py`, `tests/test_agent_connection.py`. Still read from a sentence, none of them a save: `analyze/run_problems.py::_numeric_section` (`startswith` on the field label picks the form section; the messages come from six builders in `analyze/domain/fields.py`, each of which would have to return its section with its text); `review/features/nanowell/_array_key.py` (`'baseline: '` / `'baseline '` on an exclusion reason), `distribution_compute.py` (the same, and `'Fixed cohort'` in the figure's alerts), `identity_compute.py` (`'fewer than two'`), `qc_compute.py::_addresses_agree` and `full_montage_compute.py` (`'The anchor set by hand'`), the last three reading reasons the pipeline stored as text in `pipeline_info.json`; `array_compute.py` (the tone of lines the same function builds), `controller.py` (`_STATS_NOTES`), `rare_export_compute.py` (`'p capped'`, `'it needs '`, `'beta-binomial'`, the undefined-statistic reason); `review/domain/plate_map.py` (`named_by.startswith('the title above')`, a description the same module wrote); `review/domain/z_view.py` (`used.startswith('all ')`, the words of the recorded plane count); `datasets/job_queue/row.py` (a prefix only to avoid writing *Failed* or *Cancelled* twice); `review/features/agent/compare.py` (`endswith(NOT_ON)`, its own constant), `suggest_cutoff.py` (capitalisation only); `review/features/scatter/collect.py` (axis titles); `analyze/z_volume_rule.py` (`UNEVEN_KEPT_PLANES`, a reason from `util/acquisition_record.py`) and `analyze/domain/run_wells.py` (the note it wrote itself). Prefixes of codes, ids, column names, file names and paths are not listed. |
 | C24 | Gaps the reviews left in new guards and tests | C11, C19, A5 | open | Each gap is a mutation or an evasion a reviewer saw survive: listed in the brief. |
 | C25 | Widgets that keep themselves alive: reference cycles and never-freed widgets | A14 | open | Found by the A14 review at `4148a1a1b`; sites and measurements in the brief. |
 | D1 | Definitions that nothing references |  | open |  |
@@ -302,7 +309,11 @@ they depend on, or a row in the same files, is still being built.
 | 2 | `a-tests` | A13, A14 | `tests/test_home_plate_colors.py`, `tests/test_upload_rail_counts_wells.py`, and for A14 the widget that owns `OverflowRow` once the cause is found |
 | 2 | `a-datasets` | A15, A16 | `datasets/concatenate/concatenate_compute.py`, `datasets/subset/subset_compute.py` and the views that show their warnings, `pipeline/field_quality_record.py` for a function that merges or narrows a block; it starts when `a-pipeline` has merged |
 | 2 | `a17` | A17 | `process_microscopy.py` (`_correct_image_group` and its callers), `pipeline/correction_shortfall.py`, `pipeline/field_quality_record.py`; it starts when `a-pipeline` has merged, and `b1a` leaves `_correct_image_group` alone |
-| 2 | `a-curation` | A18, A20 | `review/persistence/` (the six loaders, their savers and `_doc.py`), `review/core/load_controller.py`; it starts when `a-review` has merged, and `b1b` leaves those files alone until it has merged |
+| 2 | `a-curation` | A18, A20, A26 | `review/persistence/` (the six loaders, their savers and `_doc.py`), `review/core/load_controller.py`; it starts when `a-review` has merged, and `b1b` leaves those files alone until it has merged |
+| 2 | `a-gating` | A24, A25 | `review/features/home/cell_gating/controller.py`, the quit path in `allwell.py`; it starts when `a-review` has merged |
+| 2 | `a-gating-2` | A27, then A28 | `review/features/home/cell_gating/controller.py`, `review/data/curation.py`; for A28 `datasets/core/tool_controller.py` and the close path in `allwell.py`; it starts when `a-gating` has merged |
+| 2 | `a29` | A29 | `services/remote_fetch_tracks.py`, `services/remote_config.py`, the Remotes dialogs; it starts when `a11` has merged |
+| 2 | `a30` | A30 | `review/features/home/cell_gating/controller.py`, `review/data/curation.py`, the callers of `invalidate_stats_cache`; it starts when `a-gating-2` has merged |
 | 2 | `a21` | A21, C23 | `widgets/plot_card.py` (`_dispatch_saved_png`), `review/features/saved_plots/controller.py`, `review/features/tracking/editor_header_compute.py`, `editor_tools_view.py`; it starts when `c-tools` has merged |
 | 2 | `a22` | A22 | `agent/protocol.py`, `analyze/agent_run.py`, the *Run on* lines of `analyze/tab.py`, `scripts/allwell_remote.py`, `scripts/ssh_command_line_probe.py`, the scheduler's "job closed" line; it starts when `a-remote` has merged |
 | 2 | `c24` | C24 | Test files only: `tests/test_stop_signals_are_declared_object.py`, `tests/test_a_failed_copy_is_typed.py`, `tests/test_agent_tool_defaults.py`, `tests/test_progress_events.py`, `tests/test_run_wells.py`; it starts when `c-tools` has merged |
@@ -364,7 +375,7 @@ This table is the coordinator's, and it is the only place on the integration bra
 before it merges: a builder sets its rows' State on its own branch, so the Rows table above reads `open` for a row
 until its batch is merged. Rewritten whenever a batch changes step; the commit that merges a batch removes its line.
 
-Written 2026-12-31 08:20 UTC. Merged so far: `c-shell` (C6, C7, C19, C20 and the built part of C8), accepted at
+Written 2026-12-31 10:10 UTC. Merged so far: `c-shell` (C6, C7, C19, C20 and the built part of C8), accepted at
 `9d69c40b4` after one rejection of C19; on that commit the whole selection gave 19,420 passed and 44 skipped, and
 the UI tests 1,048 passed and 5 skipped.
 `b1c` (B1c, partial: 589 of 1,396 sites converted, about 490 more typeable in a later round), accepted at `d7d82ef`
@@ -380,12 +391,19 @@ and 43 skipped; the review's six small findings are in A11's brief.
 `a-datasets` (A15, A16), A15 accepted at `1ebcf6074` after three rejections, where the whole selection gave 21,886
 passed, 48 skipped and 1 failed: an exemption in `tests/test_track_feature_removable.py` that the row's use of
 `widgets/breaking_label.py` made stale, removed in the merge.
+`a12` (A12), `a17` (A17) and `a-review` (A2, A8, A10, A19, A23), accepted at `1323e3e59` after one rejection, at
+`bdfe1291d` after three and at `c7f05a2e2` after four, and tested merged together: the whole selection gave 22,904
+passed, 48 skipped and 4 failed (one a time limit, one a word, two tests that the other batches had outdated), and at
+`707ce36a4`, resumed, passed whole.
+`a-gating` (A24, A25), accepted on its first review at `10c231bf8`: the whole selection passed at `4efc95930`.
+`a21` (A21, C23), accepted at `d94e15326` after one rejection: at `17db7d986`, which holds `a-gating`, the resumed
+selection passed.
 
 | Batch | Branch and head | Rows accepted by review | Rows not yet accepted | Whole selection on the head |
 |---|---|---|---|---|
-| `a-review` | `claude/quality-a-review-r4` `9d57c1843`; next round on `-r5` | A2 (fourth round), A8, A10 | A19: a save refused after the file is repaired is said in the log only. A23 is built in the same round | to be run on the accepted head |
-| `a17` | `claude/quality-a17` `3a1b486ba` | none | A17: the image fix is confirmed, rejected twice over a folder-wide key that could be untrue; the next round replaces it with a field in each well's own record; fix queued | 21,679 passed, 45 skipped at `3a1b486ba` |
-| `a12` | `claude/quality-a12` `df18ef3da` | none | A12: two sentences are untrue, what a run does is right; fix queued | to be run on the accepted head |
+| `a11` | `claude/quality-a11` `8f7d2d0b9` | none | A11: rejected once. The re-anchored well's CSV is pulled with a wildcard on purpose (`remote_fetch_nanowells.py:181`), which is now escaped, so a CSV prefix with a space leaves the older numbers in place | to be run on the accepted head |
+| `b1a` | `claude/quality-b1a` | none | B1a: being built | to be run on the accepted head |
+| `a-gating-2` | `claude/quality-a-gating-2` `a3fa035e9` | A27, accepted on its first review; its follow-ups are in row A30 | none | to be run once `a21` has merged |
 
 ## Extra sessions
 
@@ -1022,6 +1040,156 @@ same way. The interface never waits longer than it does today.
 
 **Done when** no sequence of gating passes or dataset switches can destroy a running thread.
 
+### A24 — a gating pass on the UI thread does not wait for the pass it cancels
+
+**Where.** `review/features/home/cell_gating/controller.py::_recompute_now_on_this_thread`, used by the Saved Plots
+export (`saved_plots/controller.py:1217`), the headless report, and an agent's change of the cell rules
+(`agent/_cell_rules.py:115`). It cancels the running worker, waits 50 ms, and gates every well itself. A worker still
+inside one well at that moment can finish that well afterwards and write it by the old gates.
+
+**Reproduce first**, with one well slowed: start a pass, change a gate, call `cell_gating_recompute_now`, let the old
+worker finish, and compare every well's `Included` and `Gate_Pass` with a fresh pass by the new gates. If the old worker
+cannot write after its cancel, record that with the evidence and close the row as `declined`.
+
+**Change.** The old worker's late result never reaches the cached frames. The interface must not wait longer than it
+does today, so prefer making a cancelled worker unable to write over a longer wait; `GatingWorker` already checks for a
+cancel between wells. Keep the asynchronous path as row A23 left it.
+
+**Also here, two tests the A23 review found missing.** Three passes in a row, with two replacements started before the
+first is let go: skipping the wait of a pass that was itself cancelled (`if self.after is not None and not
+self._cancelled`) kills no test today. And `keep_until_finished` removed from the auto-threshold worker (~1539) kills no
+test.
+
+**Test.** The sequence above: after the old worker has finished, every well holds the new gates' values.
+
+**Done when** no order of an asynchronous pass followed by a synchronous one leaves a well with the old gates.
+
+### A25 — quitting during a gating pass aborts the process
+
+**Where.** `review/features/home/cell_gating/controller.py` waits a bounded time for a cancelled worker when the window
+closes, and `allwell.py` (~2580) then leaves through `sys.exit`. A worker still inside a well is destroyed while it runs.
+
+**Reproduce first** through the application's own quit path, in a child process with one well slowed. If the real path
+ends cleanly, record that and close the row as `declined`.
+
+**Change.** Quitting ends with exit code 0 and no abort, and saves nothing less than it does today. Quitting must not
+hang either: say in the Evidence how long it can wait at most. Look at what the other `QThread` owners do at exit
+(`review/core/progress_jobs.py` ~255-284) and use one way for all of them.
+
+**Test.** A child process that quits with a pass held inside a well: exit code 0, inside the stated limit; and an
+ordinary quit takes no longer than before.
+
+**Done when** no worker still running at quit can abort the process.
+
+### A26 — the notice of a refused save is shown where it is not true
+
+**Where.** `review/persistence/_doc.py` (~66, ~279) and `review/core/load_controller.py` (~695). A load first saves the
+outgoing dataset's view, and that save raises the notice of row A19.
+
+**Reproduce first**: open a dataset whose `persistence.json` is unreadable, repair the file, and without any edit open
+(a) the same folder again and (b) another folder. Record the toast and the status line.
+
+**Change.** Reopening the same folder shows no notice, because the reopening is what the notice asks for. Leaving for
+another folder names the dataset it speaks of instead of "this dataset". An edit made before the reopen is still said
+to be lost.
+
+**Test.** Both sequences, with and without an edit, asserting the whole text. Also a document that holds a section as
+`null` beside a repaired legacy file: `section in doc` in place of `doc.get(section) is not None` kills no test today.
+
+**Done when** the notice is true, and names the right dataset, each time it is shown.
+
+### A27 — a cancelled gating pass writes hand exclusions onto another dataset
+
+**Where.** `GatingWorker` in `review/features/home/cell_gating/controller.py` (~342) ends by calling
+`review/data/curation.py::apply_curation_to_cache` outside the lock of row A24. That function (~98-120) takes the
+override map once, then looks each well's frame up through the live context, which by then may be another dataset's.
+
+**Reproduce first**: exclude cells by hand in two wells of dataset X, hold its finishing pass inside the last step,
+open dataset Y with the same well names, run `cell_gating_recompute_now`, let the old pass go, and read
+`Curation_Pass` in Y. Then the same with `reset_scopes.clear_curation` during that step, which was found by reading.
+
+**Change.** Each well's projection goes through `_write_unless_cancelled`, one well at a time, so the interface waits
+for one well at most. Other callers of `apply_curation_to_cache` keep their behaviour. Correct ARCHITECTURE's sentence
+that curation is "the same under any gates", which leaves out a change of dataset, and move its passage on quitting out
+of the `load_controller.py` row to the text on `core/worker_bridge.py`.
+
+**Also here, behaviours the A24 and A25 reviews could break without a test failing.** `_gate_well` committing without
+the lock (cancel during its own write, for example through a frame whose `__setitem__` blocks after `Included`); an
+already cancelled pass recording `applied_gating`; 5 s allowed per thread instead of in all; `exit_status[0]` always 0
+in `allwell.main` (a non-zero code through the real `main`); `arm_exit_past_running_threads(1)` made 0;
+`logging.shutdown()` removed. `test_an_ordinary_quit_waits_for_nothing` accepts a wait of 3 s: tighten it. A frame with
+no rows keeps its dtypes (`if not df.empty` before the commit).
+
+**Test.** The two sequences above, asserting every well's `Curation_Pass`, and one test per behaviour listed.
+
+**Done when** a cancelled pass writes no column of any frame, and each listed change makes a test fail.
+
+### A28 — closing the window while a Datasets tool runs
+
+**Where.** `datasets/core/tool_controller.py::shutdown` asks its worker to stop, waits 2 s, and logs that a crash may
+follow. The workers: `SampleWorker`, `WatchFolderWorker`, `ImageCheck`, `ImportLooseWorker`, `SubsetWorker`,
+`MergePlatesWorker`, `ValidateWorker`, `PackedConverterWorker`, `ConcatenateWorker`, `UndoAppendWorker`. Several write
+plate files. `_confirm_close_in_phone_layout` asks before closing in phone layout only.
+
+**Reproduce first** through the application's own close, in a child process, for one worker that writes and one that
+does not: the exit code, and what is left on disk.
+
+**Question for the user, before building.** Recommended: closing the window while a Datasets job runs asks first, on
+the desk too, naming the job; if the user goes on, the job is asked to stop, and past the limit of row A25 the process
+ends without an abort. The alternative is no question, ending the same way.
+
+**Test.** For each worker that writes: what a stop part way leaves behind is either complete or marked as unfinished
+by a file the tool already recognises, never a dataset that looks whole. Exit code 0 in each case.
+
+**Done when** no Datasets job running at quit can abort the process or leave output that looks complete and is not.
+
+### A29 — three remote defects confirmed by the A11 review
+
+1. **Several sources in one rsync command.** `services/remote_fetch_tracks.py` (~86) pulls a tracked well's files as
+   several `host:path` sources. rsync 2.6.9, which older macOS ships, accepts one, so every tracked remote run fetched
+   from such a computer fails there. Pull them one at a time when `_rsync_version()` is below 3.0, and keep the single
+   command otherwise. Look for the same shape in every other transfer.
+2. **Delete in Manage Remotes.** `services/remote_config.py::delete_remote` returns False and changes nothing for an
+   entry written as an inline table or with dotted keys. The user confirms, the entry stays, and nothing is said. Say
+   it, in the way `write_remote` refuses such a save.
+3. **`~user/…` as the staging or code folder.** rsync expands it and `_remote_quote` quotes it, so `mkdir` makes a
+   folder literally named `~user` while the files go to that user's home. Refuse it where the setting is read, naming
+   the two forms that work (`~/…` and an absolute path).
+
+**Test.** 1: the argument lists for both version ranges, through the real pull with the offline transport. 2: the dialog
+driven through its Delete button on both forms of entry. 3: the refusal, through a saved remote and through the form.
+
+**Done when** each of the three either works or is refused with a sentence that names the remedy. No test starts ssh or
+rsync.
+
+### A30 — a gating pass changes widgets from its worker thread
+
+**Where.** `GatingWorker` in `review/features/home/cell_gating/controller.py` calls `invalidate_stats_cache` on its own
+thread, in the loop's cancelled branch and after the curation step. That reaches `note_group_visibility_changed` ->
+`refresh_fov_btn_state` -> `statistics_specs.refresh_all` -> `binder.refresh()`, and `refresh_z_line`. Six combo-box
+calls (`clear`, `addItem`, `setCurrentIndex`) were also seen on the worker; their caller was not traced.
+
+**What is wrong.** Qt allows widgets to be changed only from the interface thread. The possible results are a crash
+with no Python traceback, or a control left half painted or stale. Neither has been observed.
+
+**Reproduce first**: run one pass through the real application in a child process and record the thread of every call
+to a `QWidget` setter. Trace the combo-box calls the same way.
+
+**Change.** Separate the two halves of `invalidate_stats_cache`: dropping the cached figures, which any thread may do,
+and refreshing the controls, which the interface thread does when the pass reports its end through a queued signal. A
+cancelled pass whose signals are dropped needs no refresh of its own, because the pass that replaced it makes one. Look
+at the other workers in `review/` (auto-threshold, the optimizer, the FOV jobs, QC's re-projection) for the same call.
+
+**Also here.** `review/data/curation.py`'s `write()` writes to the frame it took: a version that fetches the frame again
+passes every test, and marks wrong cells when the cached frame was replaced by one in another row order. Add the test
+the review describes, comparing the excluded cells by key, and one sentence in the docstring that held frames are never
+sorted or extended in place.
+
+**Test.** One pass of each worker with every page built: no `QWidget` setter runs off the interface thread, and the
+controls show the state the pass left.
+
+**Done when** no worker thread in `review/` calls a widget, and the test fails if one of the calls is moved back.
+
 ### B1a, B1b, B1c — `getattr` with a default on objects whose fields are declared
 
 **Where.** 3,041 three-argument `getattr` calls in application code. The ones this row removes read a field that the
@@ -1511,8 +1679,19 @@ Each item is a mutation or an evasion a reviewer saw survive. Close each with a 
    message that is exactly `"cancelled"`.
 7. `agent/detach.py`'s docstring: "A process the caller waits for is not detached" is not true of
    `agent/check/run.py` (~246), which waits and uses `child_kwargs()`. Make the sentence true.
+8. Two full-app tests in `tests/test_agent_worker_app.py` fail on the integration branch, and did before batch
+   `a-review`: `test_a_plot_drawn_by_the_worker_is_a_picture_and_what_it_shows`, and
+   `test_the_saved_gates_are_applied_before_the_open_is_answered`, whose last assertion meets an extra `metrics` key in
+   the nanowells reply. Run both on `origin/main` first, say what each is meant to hold, and fix the side that is wrong.
 
-**Done when** each of the seven has a test (or, for 7, a true sentence) and the Evidence names the mutation each
+9. `test_a_refused_redo_is_said_and_leaves_the_save_chip_as_it_was` (`tests/test_tracking_editor_header.py`) starts from
+   a neutral chip, so clearing `_refused` on a refused Redo passes. Refuse an edit before that Redo.
+10. `review/features/nanowell/identity_compute.py` (~723) shows a check as skipped only when the pipeline's reason
+   contains "fewer than two" (`pipeline/nanowell_identity.py`, ~793). Rewording that reason turns the row into a warning
+   and kills no test. Run the pipeline's own reason through `_tiles_check` in a test. The match itself stays, because
+   existing datasets store the text.
+
+**Done when** each of the ten has a test (or, for 7, a true sentence; for 8, a passing one for the right reason) and the Evidence names the mutation each
 test was seen to fail under.
 
 ### C25 — widgets that keep themselves alive

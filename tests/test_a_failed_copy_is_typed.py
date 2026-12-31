@@ -1,6 +1,6 @@
 """A figure copy says whether it failed as a value, and each place that asks is shown the right thing.
 
-The three readers of :class:`widgets.fig_clipboard.CopyResult` are driven through their own controls: a plot card's
+The three readers of :class:`widgets.outcome.Outcome` are driven through their own controls: a plot card's
 hover Copy button, the Image Table's Share menu and a plot tab's Share menu. The failure is made where the world makes
 it (nothing renders), and a sentence that merely begins "Copy failed" is not a failure.
 """
@@ -11,6 +11,7 @@ import pytest
 from matplotlib.figure import Figure
 
 import widgets.fig_clipboard as fc
+from widgets.outcome import Outcome
 
 FAILED = "Copy failed: the figure could not be rendered."
 LOOKALIKE = "Copy failed is only words here"
@@ -27,7 +28,7 @@ def clipboard(monkeypatch, qapp):
         if outcome == "broken":
             monkeypatch.setattr(fc, "_render_figure", lambda *a, **k: b"")
         elif outcome == "lookalike":
-            monkeypatch.setattr(fc, "copy_figure_to_clipboard", lambda *a, **k: fc.CopyResult(True, LOOKALIKE))
+            monkeypatch.setattr(fc, "copy_figure_to_clipboard", lambda *a, **k: Outcome(True, LOOKALIKE))
         else:
             assert fc.copy_figure_to_clipboard is real
 

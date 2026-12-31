@@ -119,6 +119,9 @@ class DatasetState:
     # renamed aside; this build simply refuses to write over state it cannot
     # read.
     persistence_doc_foreign: bool = False
+    # True once a save was refused because the *degraded* file can be read again (repaired, or a first read that failed
+    # for a moment). ``persistence/_doc.set_section`` says so on screen when it turns true, so once per dataset opened.
+    persistence_doc_reads_again: bool = False
     # Fields the user excluded by hand from QC triage, keyed ``(well, fov,
     # timepoint)`` -> ``{"reason", "at"}`` (``data/field_exclusions.py``,
     # persisted by ``persistence/field_exclusions.py``), and the triage
@@ -199,6 +202,7 @@ class DatasetState:
         self.fov_integrity.clear()
         self.persistence_doc_degraded = False
         self.persistence_doc_foreign = False
+        self.persistence_doc_reads_again = False
         self.field_exclusions.clear()
         self.triage_decisions.clear()
         self.released_wells = []

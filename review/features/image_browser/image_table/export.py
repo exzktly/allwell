@@ -822,9 +822,9 @@ def image_table_save_to_gallery(ctx) -> None:
         label = f"Image grid ({rows}×{cols})" if rows and cols else "Image grid"
 
         from review.features.saved_plots.controller import save_plot_from_card
-        status = save_plot_from_card(ctx, "Image Table", buf.getvalue(), label,
-                                     frames_bytes=_frame_plan_bytes(collector))
-        ctx.notify.set_status(status + partial_scan_clause(ctx)
+        outcome = save_plot_from_card(ctx, "Image Table", buf.getvalue(), label,
+                                      frames_bytes=_frame_plan_bytes(collector))
+        ctx.notify.set_status(outcome.message + partial_scan_clause(ctx)
                               + scale_bar_refusal_clause(ctx))
     finally:
         if dlg is not None:

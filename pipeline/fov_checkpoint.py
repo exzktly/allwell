@@ -42,9 +42,14 @@ log = logging.getLogger(__name__)
 #: 2 → 3: ``quality`` may hold ``uncorrected``, the corrections the group did
 #: not get. A version-2 quality has no such key whether or not one was skipped,
 #: so a resume that accepted it would report that field as fully corrected.
+#:
+#: 3 → 4: in combined empty-well mode the frames segmentation reads are flat-fielded.
+#: A version-3 checkpoint may hold cells outlined on raw frames, and resuming it
+#: would mix the two in one well.
+#:
 #: Nanowell timepoint checkpoints (``pipeline.nanowell_task``) share this schema,
-#: so one written under version 2 is measured again once too.
-_FOV_CHECKPOINT_SCHEMA = 3
+#: so one written under any earlier version is measured again once too.
+_FOV_CHECKPOINT_SCHEMA = 4
 
 
 def _json_safe(records: list[dict]) -> list[dict]:
@@ -173,11 +178,14 @@ def prepare_staging_dir(tmp_images: Path, well_label: str) -> None:
     """Keep a staging dir that holds per-FOV checkpoints (resume where the last attempt stopped); wipe any other."""
     if not tmp_images.exists():
         return
-    if any(tmp_images.glob(".fov_*.done")):
-        log.info(
-            "Well %s: resuming from %d FOV checkpoint(s) in %s",
-            well_label, sum(1 for _ in tmp_images.glob(".fov_*.done")), tmp_images.name,
-        )
+    markers = list(tmp_images.glob(".fov_*.done"))
+    if markers:
+        used = sum(_load_fov_checkpoint(tmp_images, m.name[len(".fov_"):-len(".done")]) is not None for m in markers)
+        if used:
+            log.info("Well %s: resuming from %d FOV checkpoint(s) in %s", well_label, used, tmp_images.name)
+        if used < len(markers):
+            log.info("Well %s: not using %d FOV checkpoint(s) that an earlier version of All-Well wrote or that cannot "
+                     "be read; they are measured again.", well_label, len(markers) - used)
     else:
         log.warning("Well %s: removing stale tmp dir %s", well_label, tmp_images.name)
         remove_directory(tmp_images)

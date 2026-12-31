@@ -1266,7 +1266,7 @@ class Fetcher:
             pull_again_after_a_stop(pull_small_file), self.host,
             f"{self.run.remote_output_dir}/{SETTINGS_DIRNAME}/{well}.json",
             self.run.local_output_dir / SETTINGS_DIRNAME / f"{well}.json",
-            stop_event=self._stop, what=f"the settings marker for {well}",
+            stop_event=self._stop, what=f"the settings marker for {well}", merging=self.run.merges_into_local(well),
         )
         # And the record of which of its FOV-groups finished — the fields that held no cells among them.
         pull_done_record(pull_again_after_a_stop(pull_small_file), self.host, self.run.remote_output_dir, self.run.local_output_dir, well,
@@ -1831,7 +1831,7 @@ class FetchedOutputVerifier:
         pull_settings_marker(
             pull_again_after_a_stop(pull_small_file), self.host, f"{run.remote_output_dir}/{SETTINGS_DIRNAME}/{well}.json",
             run.local_output_dir / SETTINGS_DIRNAME / f"{well}.json",
-            stop_event=self._cancelled, what=f"the settings marker for {well}")
+            stop_event=self._cancelled, what=f"the settings marker for {well}", merging=merging)
         pull_done_record(pull_again_after_a_stop(pull_small_file), self.host, run.remote_output_dir, run.local_output_dir, well,
                          incremental=merging, stop_event=self._cancelled,
                          what=f"the record of finished FOV-groups for {well}")

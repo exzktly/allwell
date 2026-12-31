@@ -178,7 +178,7 @@ from pipeline.fov_checkpoint import (
     prepare_staging_dir, release_staging, sweep_run_scratch, extract_dir_for,
 )
 from pipeline.settings_record import (
-    record_well_settings, refuse_mixed_incremental, well_settings_allow_reuse)
+    record_well_settings, refuse_mixed_incremental, well_settings_allow_reuse, wrote_whole_well)
 from util.settings_digest import settings_key_for
 from pipeline.well_skip import (
     _canonical_force_wells, scope_to_only_wells,
@@ -729,16 +729,17 @@ def _correct_image_group(
     tophat_nir, tophat_radius_nir, tophat_fluor, tophat_radius_fluor,
     fft_small_nir, fft_small_fluor, flatfield_mode, flatfield_models,
     background_method, background_models, smfish_tokens, mesh_ratio, mesh_sigma,
-    schema, sep, phase_token="", flatfield_override=None,
+    schema, sep, phase_token="", flatfield_override=None, segmented_tokens=frozenset(),
 ):
     """Flat-field + per-channel background correction (+ smFISH LoG).
 
-    Returns ``(nir_raw, fluor_raws, nir_corr, fluor_tophat, fluor_corr)``. The
-    *raws* are returned because the flat-field step rewrites them, and they are
-    what segmentation (the watershed's cytoplasm, Cellpose's nuclei channel) and
-    the overlay image consume downstream, so the orchestrator must use these, not
-    the originals. In combined empty-well mode the flat-field rides in the
-    background step instead, so there the raws come back without it.
+    Returns ``(nir_raw, fluor_raws, nir_corr, fluor_tophat, fluor_corr)``. The first two are the frames flat-fielded (when
+    a flat-field was asked for) and not background-subtracted: the watershed's cytoplasm and Cellpose's nuclei channel are
+    read from *fluor_raws*, the overlay is drawn on *nir_raw*, so the orchestrator must use these, not the originals. A
+    channel whose field is missing or of another shape comes back as it was. In combined empty-well mode the background
+    step carries the flat-field, so the corrected images are computed from the unmodified raw frames, not from these; there a
+    channel named in *segmented_tokens* (lower case, ``correction_shortfall.segmentation_reads``) that came back without
+    its flat-field is recorded as segmentation input. The segmentation channel without its flat-field is, in every mode.
 
     *phase_token* designates the phase/brightfield channel: that channel skips
     BOTH flat-field and background subtraction, so its ``nir_corr`` /
@@ -783,17 +784,31 @@ def _correct_image_group(
     def _bg_for(token: str):
         return _empty_well_field(background_models, token, _grp_tp)
 
-    # Flat-field up front for every channel, unless folded into the combined step.
-    if flatfield_mode and flatfield_mode != "none" and not combined_ew:
+    # Flat-field up front for every channel: the frames segmentation and the overlay get. The background step reads them
+    # too, except in combined mode, where it divides by the field itself and so must read the unmodified raw frames.
+    flat_nir, flat_fluors = nir_raw, fluor_raws
+    if flatfield_mode and flatfield_mode != "none":
         _t = time.perf_counter()
         # Skip flat-field on the phase channel so its raw is left untouched.
         if not _is_phase(nuclear_token):
-            nir_raw = apply_requested_flatfield(nir_raw, _flatfield_for(nuclear_token, nir_raw), nuclear_token)
-        fluor_raws = [
+            flat_nir = apply_requested_flatfield(nir_raw, _flatfield_for(nuclear_token, nir_raw), nuclear_token)
+        flat_fluors = [
             f if _is_phase(tok) else apply_requested_flatfield(f, _flatfield_for(tok, f), tok)
             for f, tok in zip(fluor_raws, fluor_tokens)
         ]
         log.info("  flatfield:   %.1f s  (mode=%s)", time.perf_counter() - _t, flatfield_mode)
+    step_nir, step_fluors = (nir_raw, fluor_raws) if combined_ew else (flat_nir, flat_fluors)
+    # What segmentation reads: its own channel in any mode, and in combined mode the frame it reads beside it.
+    read = [(nuclear_token, nir_raw, flat_nir, bool(flatfield_mode and flatfield_mode != "none"))]
+    read += [(tok, raw, flat, combined_ew and tok.lower() in segmented_tokens)
+             for tok, raw, flat in zip(fluor_tokens, fluor_raws, flat_fluors)]
+    for tok, raw, flat, asked in read:
+        if (asked and not _is_phase(tok) and flat is raw
+                and correction_shortfall.note(correction_shortfall.SEGMENTATION_UNFLATFIELDED, tok)):
+            log.warning(
+                "Segmentation input (%s): no flat-field could be applied to the image of this channel that segmentation "
+                "reads, so it is not flat-field corrected. Cell outlines, and so cell counts, areas and every channel's "
+                "per-cell values, can differ from a corrected run.", tok)
 
     # Background subtraction per channel (gated by the top-hat toggle). In
     # combined empty-well mode this step IS the full correction
@@ -814,10 +829,11 @@ def _correct_image_group(
             if (combined_ew and segmentation_input
                     and correction_shortfall.note(correction_shortfall.SEGMENTATION_INPUT, token)):
                 log.warning(
-                    "Segmentation input (%s): the background step is disabled for the segmentation channel, so the "
-                    "combined empty-well correction, which carries the flat-field, was not applied to the image "
-                    "segmentation used. Cell outlines, and so cell counts, areas and every channel's per-cell values, can "
-                    "differ from a corrected run; region area and focus are read from that image.", token)
+                    "Segmentation input (%s): the background step is disabled for the segmentation channel, and in "
+                    "combined empty-well mode it carries the flat-field, so the image segmentation used was neither "
+                    "background-subtracted nor flat-field corrected. Cell outlines, and so cell counts, areas and every "
+                    "channel's per-cell values, can differ from a corrected run; region area and focus are read from that "
+                    "image.", token)
             if (combined_ew and not (segmentation_input and token in fluor_tokens)
                     and correction_shortfall.note(correction_shortfall.FLATFIELD, token)):
                 log.warning(
@@ -835,11 +851,11 @@ def _correct_image_group(
     _t = time.perf_counter()
     if _is_phase(nuclear_token):
         # Phase channel: no correction — the raw is the output (resaved as-is).
-        nir_corr = nir_raw
+        nir_corr = step_nir
         log.info("  bg_nir:      skipped (phase channel %r — resaving original)",
                  nuclear_token)
     else:
-        nir_corr = _correct(nir_raw, nuclear_token, tophat_radius_nir, tophat_nir,
+        nir_corr = _correct(step_nir, nuclear_token, tophat_radius_nir, tophat_nir,
                             fft_small_nir, segmentation_input=True)
         log.info("  bg_nir:      %.1f s  (method=%s%s, radius %d, enabled=%s)",
                  time.perf_counter() - _t, background_method,
@@ -848,7 +864,7 @@ def _correct_image_group(
 
     fluor_tophat: list[np.ndarray] = []
     for i, (fraw, do_th, radius) in enumerate(
-            zip(fluor_raws, tophat_fluor, tophat_radius_fluor)):
+            zip(step_fluors, tophat_fluor, tophat_radius_fluor)):
         _t = time.perf_counter()
         if _is_phase(fluor_tokens[i]):
             # Phase channel: no correction — pass the raw through unchanged.
@@ -869,7 +885,7 @@ def _correct_image_group(
             _t = time.perf_counter()
             fluor_corr[i] = apply_smfish_log(fluor_tophat[i])
             log.info("  smfish_log_%s: %.1f s", tok.lower(), time.perf_counter() - _t)
-    return nir_raw, fluor_raws, nir_corr, fluor_tophat, fluor_corr
+    return flat_nir, flat_fluors, nir_corr, fluor_tophat, fluor_corr
 
 
 def _segment_image_group(
@@ -1115,6 +1131,8 @@ def process_image_group(
         background_models=background_models, smfish_tokens=smfish_tokens,
         mesh_ratio=mesh_ratio, mesh_sigma=mesh_sigma, schema=schema, sep=sep,
         phase_token=phase_token,
+        segmented_tokens=correction_shortfall.segmentation_reads(
+            segmentation_method, cytoplasm_token, cellpose_nuclei_channel),
     )
 
     labels, nuclear_points, cytoplasm_tophat, cytoplasm_binary_mask, seed_nuclei = (
@@ -2033,7 +2051,8 @@ def process_well_zip_task(
             # Here, and not in the parent's result loop: see
             # `record_well_settings` on why the caller has to be past every
             # short circuit and after both artefacts are written.
-            record_well_settings(output_dir, well_label, settings_key)
+            record_well_settings(output_dir, well_label, settings_key,
+                                 whole=wrote_whole_well(csv_path, records, incremental=incremental))
             seal_well_complete(output_dir, well_label, rewritten=not incremental)
             log.info("Well %s — done.", well_label)
             return records, failed

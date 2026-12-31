@@ -24,8 +24,13 @@ worker in it, so a handler that writes to a widget needs exactly this route.
 
 from __future__ import annotations
 
+import atexit
 import logging
+import os
+import sys
 import threading
+import time
+from functools import partial
 
 from PySide6.QtCore import QObject, Qt, Signal
 
@@ -200,6 +205,64 @@ class GuiLogRelay(QObject):
         self._line.emit(text)
 
 
+#: The threads :func:`keep_until_finished` holds, by ``id``.
+_running_threads: dict[int, object] = {}
+
+
+def keep_until_finished(thread) -> None:
+    """Hold *thread*, a ``QThread`` about to be started, until it has finished, whoever else lets go of it.
+
+    Qt aborts the process when a running ``QThread`` is destroyed, and Python destroys one with its last reference. An
+    owner that cancels its thread and puts another in its place, or clears it at teardown, does exactly that when the
+    old one is still inside a long step, so the owner's attribute may not be the only reference.
+
+    Call it before ``start()``: a thread that ended before the connection was made would be held for ever. The slot names
+    the thread by its ``id``, because Qt holds the slot for as long as the thread exists.
+    """
+    _running_threads[id(thread)] = thread
+    # Queued, so the last reference is dropped on the GUI thread and never on the thread being destroyed.
+    thread.finished.connect(partial(_running_threads.pop, id(thread), None), Qt.ConnectionType.QueuedConnection)
+
+
+#: How long a closing process waits, for all of them together, for the held threads still running.
+EXIT_WAIT_S = 5.0
+
+
+def arm_exit_past_running_threads(status: int = 0) -> list[int]:
+    """Register :func:`exit_past_running_threads` for this process's end; return its ``[status]``, to be rewritten."""
+    exit_status = [status]
+    atexit.register(exit_past_running_threads, exit_status)
+    return exit_status
+
+
+def exit_past_running_threads(status: list[int]) -> None:
+    """Keep a thread that is still running at exit from aborting the process.
+
+    A ``main`` arms this (:func:`arm_exit_past_running_threads`) before it builds anything, and writes its exit code into
+    *status* when its event loop returns. The end of the interpreter destroys what :func:`keep_until_finished` holds, and Qt aborts on a
+    running thread. So each held thread still running is waited for, :data:`EXIT_WAIT_S` seconds for all of them; if
+    one is still running then, the process ends here with ``status[0]``, destroying nothing.
+
+    It is cut off wherever it is, so only a thread that leaves nothing half written may be held this way: one that
+    writes no file, or writes through a staging file and ``os.replace``.
+
+    Registered early, this runs after the handlers registered since (``atexit`` is last in, first out) and before Qt's
+    own, which PySide6 registered when it was imported.
+    """
+    deadline = time.monotonic() + EXIT_WAIT_S
+    running = [type(thread).__name__ for thread in list(_running_threads.values())
+               if not thread.wait(max(0, int((deadline - time.monotonic()) * 1000)))]
+    if not running:
+        return
+    logging.getLogger(__name__).warning(
+        "quitting: %s still running after %.0fs; ending without it", ", ".join(running), EXIT_WAIT_S)
+    logging.shutdown()
+    for stream in (sys.stdout, sys.stderr):
+        if stream is not None:
+            stream.flush()
+    os._exit(status[0])
+
+
 def stop_runtime_workers(runtime, slice_name: str, attrs, *, wait_ms: int = 250) -> None:
     """Cancel and join the QThreads a runtime slice is holding.
 
@@ -222,8 +285,9 @@ def stop_runtime_workers(runtime, slice_name: str, attrs, *, wait_ms: int = 250)
     a cancelled worker disowns whatever it produces — so waiting is only a
     courtesy to let a thread unwind at its next checkpoint. Blocking the window
     close for seconds while a worker finishes reading a well is a worse
-    outcome than letting a daemon thread exit on its own after the pane is
-    gone, and the wait is what a user experiences as "the app won't quit".
+    outcome than letting it go on after the pane is gone, and the wait is what a
+    user experiences as "the app won't quit". A thread still running when the
+    process ends is :func:`exit_past_running_threads`'s.
     """
     slice_ = getattr(runtime, slice_name, None)
     if slice_ is None:

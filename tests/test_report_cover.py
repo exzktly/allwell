@@ -268,12 +268,14 @@ def test_without_a_cover_the_pdf_keeps_its_title_page(tmp_path, drawn_text):
 
 _FLATFIELD_SAID = "flat-field correction was requested and not applied to GFP on 1 field frame(s)"
 _SEGMENTATION_SAID = "segmentation used an image of DAPI that was not flat-field corrected, on 1 field frame(s)"
+_NEITHER_SAID = ("segmentation used an image of DAPI that was neither background-subtracted nor flat-field corrected, "
+                 "on 1 field frame(s)")
 
 
 @pytest.mark.parametrize("uncorrected, said", [
-    ({"flatfield": ["GFP"]}, [_FLATFIELD_SAID]), ({"segmentation_input": ["DAPI"]}, [_SEGMENTATION_SAID]),
-    ({"flatfield": ["GFP"], "segmentation_input": ["DAPI"]}, [_FLATFIELD_SAID, _SEGMENTATION_SAID]), (None, [])],
-    ids=["channel", "segmentation input", "both", "clean run"])
+    ({"flatfield": ["GFP"]}, [_FLATFIELD_SAID]), ({"segmentation_unflatfielded": ["DAPI"]}, [_SEGMENTATION_SAID]), ({"segmentation_input": ["DAPI"]}, [_NEITHER_SAID]),
+    ({"flatfield": ["GFP"], "segmentation_unflatfielded": ["DAPI"]}, [_FLATFIELD_SAID, _SEGMENTATION_SAID]), (None, [])],
+    ids=["channel", "segmentation not flat-fielded", "segmentation not corrected", "both", "clean run"])
 def test_the_cover_quotes_an_uncorrected_frame_and_only_then(uncorrected, said):
     from pipeline.field_quality_record import block_of
 
@@ -281,4 +283,4 @@ def test_the_cover_quotes_an_uncorrected_frame_and_only_then(uncorrected, said):
     block = block_of({"A01": {"well": "A01", "fields": [field], "measured": 1, "measured_of": 1}})
     shown = str(_cover(None, [], {}, info={**_INFO, "field_quality": block}).to_json())
     assert "Field quality" in shown
-    assert [s for s in (_FLATFIELD_SAID, _SEGMENTATION_SAID) if s in shown] == said, shown
+    assert [s for s in (_FLATFIELD_SAID, _SEGMENTATION_SAID, _NEITHER_SAID) if s in shown] == said, shown

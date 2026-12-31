@@ -269,4 +269,4 @@ def test_a_plot_saved_without_a_name_is_filed_under_what_it_shows(tmp_path):
     said = save_figure_to_gallery(ctx, tab="Nanowells", title=" ", png_bytes=b"x", params=_params("Nanowells", NW), refresh=False)
     save_figure_to_gallery(ctx, tab="Nanowells", title="Mine", png_bytes=b"x", params=_params("Nanowells", NW), refresh=False)
     named, mine = get_store(ctx).records
-    assert named.title == "Rare responders: Cell count at 24 h, against DMSO" and named.title in said and mine.title == "Mine"
+    assert named.title == "Rare responders: Cell count at 24 h, against DMSO" and named.title in said.message and mine.title == "Mine"

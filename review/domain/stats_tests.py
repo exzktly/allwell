@@ -283,6 +283,8 @@ class Omnibus:
     #: like one over all four, and the df alone will not tell a reader which.
     dropped: tuple[str, ...] = ()
     undefined: str = ""
+    #: Not run because there are fewer than three groups, which a report does not say.
+    too_few_groups: bool = False
 
     @property
     def ok(self) -> bool:
@@ -309,7 +311,7 @@ def omnibus(groups, *, parametric: bool = True) -> Omnibus:
     usable = [s for _n, s in named if s.size >= 2]
     dropped = tuple(n for n, s in named if s.size < 2)
     if len(usable) < 3:
-        return Omnibus(dropped=dropped,
+        return Omnibus(dropped=dropped, too_few_groups=True,
                        undefined="an omnibus needs 3 or more groups")
     # **Only when every group is constant at the *same* value.** The first
     # version also refused when each group was internally constant at a

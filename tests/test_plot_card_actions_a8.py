@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 from review.core import plot_card_actions as pca
 from review.viewer_context import ViewerContext
+from widgets.outcome import Outcome
 
 
 class _FakeCard:
@@ -82,7 +83,7 @@ def test_copy_sets_publication_theme_and_pushes_status(monkeypatch):
     # Stub the clipboard helper so the test stays Qt-free.
     import widgets.fig_clipboard as fig_clipboard
     monkeypatch.setattr(fig_clipboard, "copy_figure_to_clipboard",
-                        lambda fig: fig_clipboard.CopyResult(True, "Copied ✓"))
+                        lambda fig: Outcome(True, "Copied ✓"))
     statuses = []
     app = SimpleNamespace(_set_status=lambda s: statuses.append(s))
     card = _FakeCard("theFig")
@@ -98,6 +99,9 @@ def test_a_build_without_the_export_style_library_says_so():
     statuses = []
     app = SimpleNamespace(_set_status=lambda s: statuses.append(s))
     ctx = _ctx({"_scatter_card": _FakeCard("theFig")}, app)
-    object.__setattr__(ctx, "features", SimpleNamespace(query=lambda _name, *_a, default=None: default))
+    answered = []
+    object.__setattr__(ctx, "features", SimpleNamespace(
+        query=lambda _name, *_a, default=None: answered.append(default) or default))
     pca.copy_active_card_as_svg(ctx)
     assert statuses == ["Copying a figure is not available in this build."]
+    assert answered == [Outcome(False, "Copying a figure is not available in this build.")]   # a failure, not a copy

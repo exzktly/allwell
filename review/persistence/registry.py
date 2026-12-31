@@ -60,11 +60,14 @@ class PersistenceRegistry:
         """Run *name*'s save immediately."""
         self._save[name](self._ctx)
 
-    def load(self, name: str) -> None:
-        """Run *name*'s load (a no-op when the domain registered none)."""
+    def load(self, name: str):
+        """Run *name*'s load (a no-op when the domain registered none) and hand back what it says.
+
+        The curation domains say ``False`` when what is saved is there and cannot be read, or name the part of it that
+        cannot; ``view_state`` says which settings did not come back.
+        """
         load = self._load.get(name)
-        if load is not None:
-            load(self._ctx)
+        return load(self._ctx) if load is not None else None
 
     def schedule_save(self, name: str) -> None:
         """Debounced save — coalesces a burst of edits into one disk write.

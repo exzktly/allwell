@@ -245,4 +245,5 @@ def test_a_stack_records_an_uncorrected_channel_once_not_once_per_plane(tmp_path
         _group(tmp_path, depth=3, z_spec=ZSpec("volume"), flatfield_mode="empty_well", flatfield_models={})
         return [], {}
 
-    assert correction_shortfall.recording(run)[1] == {"uncorrected": {"flatfield": ["DAPI", "GFP"]}}
+    assert correction_shortfall.recording(run)[1] == {
+        "uncorrected": {"flatfield": ["DAPI", "GFP"], "segmentation_unflatfielded": ["DAPI"]}}

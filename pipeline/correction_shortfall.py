@@ -4,17 +4,25 @@ A run that asks for a flat-field or an empty-well background and has no usable f
 it was, under the usual corrected filename. The steps that do so call :func:`note`; :func:`recording` gathers what one
 field group missed into its quality record, so it reaches ``pipeline_info.json`` with the rest of that record
 (``pipeline.field_quality_record.block_of`` totals it) and survives a resume, an incremental run and a remote fetch.
+
+Segmentation reads some frames that are never saved; :func:`segmentation_reads` names them.
 """
 
 from __future__ import annotations
 
 import threading
 
+from util.settings_digest import CELLPOSE_METHODS
+
 FLATFIELD = "flatfield"
 BACKGROUND = "background"
-#: The copy of the segmentation channel that cells are segmented from went without its flat-field. Region area and focus are
-#: read from that copy too. Kept apart from ``FLATFIELD``, which is about the channel's saved image and the intensities
-#: measured on it: the segmentation channel is corrected once for each, and one can be skipped without the other.
+#: A frame segmentation reads went without the flat-field asked for: the segmentation channel's in any mode, and in a
+#: combined empty-well run the frame read beside it (the seeded watershed's cytoplasm, Cellpose's nuclei channel).
+SEGMENTATION_UNFLATFIELDED = "segmentation_unflatfielded"
+#: The copy of the segmentation channel that cells are segmented from went without its whole combined correction, the
+#: background and the flat-field. Region area and focus are read from that copy too. Kept apart from ``FLATFIELD``, which is
+#: about the channel's saved image and the intensities measured on it: the segmentation channel is corrected once for
+#: each, and one can be skipped without the other.
 SEGMENTATION_INPUT = "segmentation_input"
 #: The field record's key: ``{kind: [channel, ...]}``, present only when something was left uncorrected.
 RECORD_KEY = "uncorrected"
@@ -57,3 +65,13 @@ def recording(run):
         return records, quality
     finally:
         _current.missed = None
+
+
+def segmentation_reads(segmentation_method: str, cytoplasm_token: str, cellpose_nuclei_channel: str) -> frozenset[str]:
+    """The fluorescence channels (lower case) whose returned frames segmentation reads beside its segmentation channel."""
+    token = ""
+    if segmentation_method == "stardist_seeded_watershed_cell":
+        token = cytoplasm_token
+    elif segmentation_method in CELLPOSE_METHODS:
+        token = cellpose_nuclei_channel
+    return frozenset({str(token or "").strip().lower()} - {""})

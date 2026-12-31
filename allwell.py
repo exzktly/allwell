@@ -51,6 +51,7 @@ from ui import theme as theme_v2
 from core.log_view import append_entry, entries_text, log_formatter
 from core.open_datasets import WindowRecord
 from core.panes import pane_index
+from core.worker_bridge import arm_exit_past_running_threads
 from core import gui_busy as _gui_busy
 from core import user_activity as _user_activity
 from version import __version__ as _APP_VERSION
@@ -2481,6 +2482,8 @@ def use_bundled_fonts(app) -> None:
 
 
 def main() -> None:
+    # A pass still inside a well when the process ends must not abort it. First, so it runs after the other handlers.
+    exit_status = arm_exit_past_running_threads(1)
     # Restrict matplotlib to the bundled fonts BEFORE anything imports it (the
     # first plot pulls matplotlib.figure -> font_manager). Skips matplotlib's
     # full system-font enumeration, which can cost minutes on first launch on a
@@ -2572,6 +2575,7 @@ def main() -> None:
     # out of memory, Force Quit — never writes this, and the next launch keeps
     # its log because of that (startup.boot_diag._ended_uncleanly).
     _boot_diag.mark_clean_exit()
+    exit_status[0] = exit_code
     sys.exit(exit_code)
 
 

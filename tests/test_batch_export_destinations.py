@@ -612,11 +612,9 @@ def test_a_record_the_gallery_refused_is_not_counted_as_filed(tmp_path,
     """The gallery's writer reports a failed image write by *returning*.
 
     ``SavedPlotsStore.add`` returns False on an ``OSError`` writing the PNG and
-    appends nothing; ``save_figure_to_gallery`` turns that into a status string
-    and returns it. A count taken from the call *returning* therefore reported
-    ten records filed over an empty gallery — the §7 cardinal sin, in the one
-    method whose docstring promises the opposite. The count comes from the
-    store growing instead, which is the fact that matters.
+    appends nothing, and ``save_figure_to_gallery`` returns an ``Outcome`` that
+    is not ``ok``: the count is of the outcomes that are, not of the calls that
+    returned.
     """
     import review.features.saved_plots.controller as sp_controller
     from review.features.batch_export import _destinations
@@ -640,6 +638,29 @@ def test_a_record_the_gallery_refused_is_not_counted_as_filed(tmp_path,
     assert spool.gallery_failures == 3
     assert "3 could not be written to Saved Plots" in spool.shortfall()
     assert "to Saved Plots" not in spool.summary(), spool.summary()
+
+
+def test_a_batch_with_some_records_refused_counts_both(tmp_path, monkeypatch):
+    import review.features.saved_plots.controller as sp_controller
+    from review.features.batch_export import _destinations
+
+    class _OneRefused(_FakeStore):
+        def add(self, ctx, rec, png, svg=b"", frames=b"", *, persist=True):
+            return rec.title != "Drug B" and super().add(ctx, rec, png, svg, frames, persist=persist)
+
+    store = _OneRefused(tmp_path / "saved_plots")
+    monkeypatch.setattr(_destinations, "_get_store", lambda ctx: store)
+    monkeypatch.setattr(sp_controller, "get_store", lambda ctx: store)
+    monkeypatch.setattr(sp_controller, "refresh_saved_plots_gallery", lambda ctx: None)
+    monkeypatch.setattr(_destinations, "_refresh_gallery", lambda ctx: None)
+
+    spool = _spool(tmp_path)
+    for name in ("Drug A", "Drug B", "Drug C"):
+        spool.capture(_figure(), title=name)
+    spool.file_in_gallery(object())
+
+    assert [rec.title for rec in store.records] == ["Drug A", "Drug C"]
+    assert (spool.filed, spool.gallery_failures) == (2, 1)
 
 
 def test_a_figure_filed_without_its_settings_is_counted(tmp_path):

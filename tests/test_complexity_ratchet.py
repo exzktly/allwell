@@ -42,7 +42,8 @@ THRESHOLD = 40
 # pipeline.run_settings_log (the Z-stack flags' row needed the lines).
 # 501 -> 495: view_state.restore's selected wells moved to _restore_selected_wells.
 # 495 -> 492: its error bars moved to _restore_error_bars.
-TOTAL_ALLOWLISTED_CC_BUDGET = 492
+# 492 -> 444: load_controller._load_directory_held's restore phases moved to _restore_loaded_dataset.
+TOTAL_ALLOWLISTED_CC_BUDGET = 444
 
 _DECISION = (
     ast.If, ast.For, ast.AsyncFor, ast.While, ast.ExceptHandler,
@@ -161,8 +162,6 @@ ALLOWLIST = {
     # (_build_header_lines / _format_group_summary_lines / _format_pairwise_lines
     # / _resolve_sample_units / _sig_marker) were extracted and unit-tested; the
     # function is now CC 30. Removed from the allowlist.
-    # The body of the load, behind ``load_directory``'s plot hold (``core/plot_hold.py``).
-    "review/core/load_controller.py::_load_directory_held",
     # DONE: collect_line_series dropped below the threshold once the control
     # denominators moved behind ``fold_change_pairing.ControlDenominators`` and
     # the per-member normalize call became ``normalize_member_pts``, shared with

@@ -13,11 +13,12 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from agent.protocol import ReadCells, Refused, in_any_case, jsonable, need
+from agent.protocol import ReadCells, Refused, in_any_case, jsonable, need, sort_keys
 from domain.text_columns import fov_text
 from domain.tp_match import tp_close_mask
 from review.data.data_loading import df_included_mask, get_rows, get_timepoints_with_rows, resolve_value_series
 from review.data.metric_labels import split_metric_col
+from review.domain.multi_key_sort import KeyColumn, sorted_positions
 from review.domain.size_classes import shape_column_label
 
 from .describe import _gates, _notices, _quality_filters
@@ -81,16 +82,14 @@ def read_cells(ctx, params: ReadCells) -> dict:
         if asked.low is None and asked.high is None:
             raise Refused(f"where names {asked.property} without a low or a high, so it would choose nothing.")
     shown = list(dict.fromkeys(columns.find(c) for c in params.columns)) or _usual(ctx, columns)
-    order = columns.find(params.sort_by) if params.sort_by is not None else None
+    order = [(columns.find(key.property), key.highest_first) for key in sort_keys(params.sort_by, params.highest_first)]
     hours = _hours(ctx, params)
     _check_fields(tables, params.fovs)
-    needed = list(dict.fromkeys([*shown, *([order] if order else [])]))
+    needed = list(dict.fromkeys([*shown, *(column for column, _highest_first in order)]))
     parts = [_of_one_well(columns, well, table, needed, ranges, hours, params) for well, table in tables.items()]
     rows = pd.concat([p for p in parts if len(p)] or parts[:1], ignore_index=True)
-    if order is not None:
-        if len(rows) and not pd.api.types.is_numeric_dtype(rows[order]):
-            raise Refused(f"{order} holds words, so it gives no order.")
-        rows = rows.sort_values(order, ascending=not params.highest_first, kind="stable", na_position="last")
+    if order:
+        rows = _ordered(rows, order)
     page = rows.iloc[params.skip:params.skip + params.count]
     if rows.empty is False and page.empty:
         raise Refused(f"{len(rows)} rows match, and skip passes over {params.skip}.")
@@ -104,6 +103,16 @@ def read_cells(ctx, params: ReadCells) -> dict:
         "columns_there_are": columns.offered if not params.columns else None,
         "wells_that_could_not_be_read": unread, "gates": _gates(ctx), "quality_filters": _quality_filters(ctx),
         "notes": [NOT_BY_REPLICATE, *_notices(ctx.state.dataset)]})
+
+
+def _ordered(rows: pd.DataFrame, order: list[tuple[str, bool]]) -> pd.DataFrame:
+    """*rows* in the order of *order*, each ``(column, highest first)``, as the Cell Browser orders its cells."""
+    keys = []
+    for column, highest_first in order:
+        if len(rows) and not pd.api.types.is_numeric_dtype(rows[column]):
+            raise Refused(f"{column} holds words, so it gives no order.")
+        keys.append(KeyColumn(rows[column].to_numpy(dtype=float, na_value=np.nan), not highest_first))
+    return rows.iloc[sorted_positions(len(rows), keys)]
 
 
 def _usual(ctx, columns: _Columns) -> list[str]:

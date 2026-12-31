@@ -396,6 +396,14 @@ class CellRange(BaseModel):
     high: float | None = None
 
 
+class CellSort(BaseModel):
+    """One key of an order of cells."""
+
+    model_config = ConfigDict(extra="forbid")
+    property: str = Field(description="A property to order by, as sort_by takes it.")
+    highest_first: bool = Field(True, description="false for the lowest first.")
+
+
 class ChangedCellList(BaseModel):
     """The "before" of an earlier save_cell_list answer, unchanged."""
 

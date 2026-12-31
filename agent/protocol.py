@@ -832,6 +832,14 @@ class CellRange:
 
 
 @dataclass(frozen=True)
+class CellSort:
+    """One key of an order of cells: a property and which end comes first."""
+
+    property: str
+    highest_first: bool = True
+
+
+@dataclass(frozen=True)
 class ReadCells:
     """Rows of the measurement tables, as the *Review CSV* page lists them. Empty lists: all. ``columns`` empty: the usual few."""
 
@@ -840,7 +848,9 @@ class ReadCells:
     fovs: list[str] = field(default_factory=list)
     where: list[CellRange] = field(default_factory=list)
     columns: list[str] = field(default_factory=list)
-    sort_by: str | None = None
+    #: One column, or keys in order: a later key orders the rows that the earlier ones tie. See ``sort_keys``.
+    sort_by: str | list[CellSort] | None = None
+    #: Of ``sort_by`` as one column. A list says it for each key.
     highest_first: bool = True
     counted_only: bool = False
     count: int = 50
@@ -861,7 +871,8 @@ class CellImages:
     timepoints_h: list[float] = field(default_factory=list)
     fovs: list[str] = field(default_factory=list)
     where: list[CellRange] = field(default_factory=list)
-    sort_by: str | None = None
+    #: One property, or keys in order, as for ``ReadCells``.
+    sort_by: str | list[CellSort] | None = None
     highest_first: bool = True
     #: Only the cells that count in the dataset's results. The page shows the others too.
     counted_only: bool = False
@@ -878,6 +889,15 @@ class CellImages:
     #: ``planes`` and ``side view`` are of a dataset whose cells were measured through their whole depth.
     tile_shows: Literal["centre plane", "planes", "side view"] = "centre plane"
     max_px: int = 1200
+
+
+def sort_keys(sort_by: str | list[CellSort] | None, highest_first: bool) -> list[CellSort]:
+    """What ``sort_by`` and ``highest_first`` of ``ReadCells`` and ``CellImages`` ask for, as keys in order."""
+    if isinstance(sort_by, list):
+        if not highest_first:
+            raise Refused("highest_first says how one sort_by column orders the cells. In a list each key has its own.")
+        return list(sort_by)
+    return [] if sort_by is None else [CellSort(sort_by, highest_first)]
 
 
 @dataclass(frozen=True)
@@ -1846,7 +1866,11 @@ def _read(value, hint, where: str) -> Any:
     if origin in (typing.Union, types.UnionType):
         if value is None and type(None) in args:
             return None
-        (inner,) = [a for a in args if a is not type(None)]
+        options = [a for a in args if a is not type(None)]
+        # ``str | list[…]``: a list is read as the list, anything else as the other.
+        if len(options) > 1:
+            options = [a for a in options if (typing.get_origin(a) is list) == isinstance(value, list)]
+        (inner,) = options
         return _read(value, inner, where)
     if origin is list:
         if not isinstance(value, list):

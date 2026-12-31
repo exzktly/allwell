@@ -2800,3 +2800,16 @@ def test_a_snapshot_keeps_the_structure_and_no_wording():
         "$defs": [{"name": "M", "model": {"type": "string"}}, {"name": "M (2)", "model": {"type": "integer"}},
                   {"name": "M (3)", "model": {"type": "number"}}],
     }
+
+
+def test_a_sort_by_keys_is_sent_as_the_protocol_takes_it(tmp_path):
+    keys = [{"property": "Timepoint", "highest_first": False}, {"property": "area"}]
+
+    async def scenario(client):
+        for name in ("cell_images", "read_cells"):
+            assert not (await client.call_tool(name, {"sort_by": keys})).is_error
+
+    talk(tmp_path, scenario)
+    sent = [r for r in asked(tmp_path) if r["method"] != "shutdown"]
+    want = [{"property": "Timepoint", "highest_first": False}, {"property": "area", "highest_first": True}]
+    assert [(r["method"], r["params"]["sort_by"]) for r in sent] == [("cell_images", want), ("read_cells", want)]

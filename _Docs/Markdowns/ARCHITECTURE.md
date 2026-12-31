@@ -2730,6 +2730,7 @@ review/
 │   ├── gating_state.py, sample_definitions.py, viewer_state.py, stats_compute.py
 │   ├── well_population.py   ← a well's threshold-free cells, for threshold edits without a read
 │   ├── metric_registry.py, qc_params.py
+│   ├── multi_key_sort.py             ← the order under several sort keys (Cell Browser, ``cell_images``, ``read_cells``)
 │   ├── size_classes.py               ← two labelled cell-size classes (Cell Gating's rule: outlined in
 │   │                                    Segmentation, counted per nanowell, §6.2j)
 │   ├── channel_roles.py              ← which channel is phase: listed last, never the default plot channel
@@ -5831,6 +5832,11 @@ one the page itself makes in the same process.
   its 50 cells as fit. Like the page it also shows the cells that `df_included_mask` leaves out; it counts them and marks each with the rules
   that left it out, and `counted_only` drops them. `follow` asks the Tracking feature's `tracking.track_of` and `tracking.track_frames`, so a corrected track is followed as corrected.
   A nanowell run is refused: its cells are points, and `nanowell_image` shows them.
+- **Order.** `sort_by` of `cell_images` and `read_cells` is one name, with `highest_first`, or a list of `{property, highest_first}`
+  in order (`agent.protocol.sort_keys` reads both). The Cell Browser's sort rows and both requests order through
+  `review/domain/multi_key_sort.sorted_positions`: a later key breaks the ties of an earlier one, and an item with no value for a key
+  comes after those with one. `cell_images` takes Well, Timepoint and FOV as keys as the sort rows do; `read_cells` takes the table's
+  columns and ratios.
 - **Saved lists.** `save_cell_list` writes `cell_sets.json` through `replace_blocks`. A list can hold tens of thousands of cells, so
   `before` is the list's row without its cells, the cells put on and taken off, and how many were left. `restore` puts the file back
   byte for byte, and is refused once the list has another number of cells or other ones. A list that is in force anywhere cannot be emptied.

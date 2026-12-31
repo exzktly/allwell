@@ -14,6 +14,7 @@ from agent.mcp_server.schemas import (
     CellAddress,
     CellChannel,
     CellRange,
+    CellSort,
     ChangedCellList,
     Channel,
     First,
@@ -50,6 +51,11 @@ from agent.protocol import NanowellProblem
 TRY_WAIT_S = 45.0
 #: The states of a job that has not ended (``agent.jobs.LIVE``, whose module does not run in this Python).
 GOING = ("waiting", "starting", "running", "stopping")
+
+
+def _sort(sort_by: str | list[CellSort] | None) -> str | list[dict] | None:
+    """``sort_by`` as the protocol takes it."""
+    return [key.model_dump() for key in sort_by] if isinstance(sort_by, list) else sort_by
 
 
 def add(kit: Kit) -> None:
@@ -201,9 +207,9 @@ def add(kit: Kit) -> None:
         timepoints_h: Annotated[list[float], Field(description="Timepoints to look at, in hours. Left out: all.")] = [],
         fovs: Annotated[list[str], Field(description="Fields to look in. Left out: all.")] = [],
         where: Annotated[list[CellRange], Field(description="Only cells whose values are in all these ranges.")] = [],
-        sort_by: Annotated[str | None, Field(description='The property that orders the cells: a measured one, "Well", "Timepoint" or '
-                                        '"FOV".')] = None,
-        highest_first: Annotated[bool, Field(description="With sort_by: false for the lowest first.")] = True,
+        sort_by: Annotated[str | list[CellSort] | None, Field(description='The property that orders the cells: a measured one, "Well", '
+                                        '"Timepoint" or "FOV". Or a list of keys in order, each with its own direction.')] = None,
+        highest_first: Annotated[bool, Field(description="With sort_by as one property: false for the lowest first.")] = True,
         counted_only: Annotated[bool, Field(description="Only cells that the dataset's own gates and quality filters keep in its "
                                         "results.")] = False,
         cells: Annotated[list[CellAddress], Field(description="These cells, instead of a search.")] = [],
@@ -232,7 +238,7 @@ def add(kit: Kit) -> None:
         Not for a nanowell plate.
         """
         return await picture("cell_images", channels=[c.model_dump() for c in channels], wells=wells, timepoints_h=timepoints_h,
-                             fovs=fovs, where=[w.model_dump() for w in where], sort_by=sort_by, highest_first=highest_first,
+                             fovs=fovs, where=[w.model_dump() for w in where], sort_by=_sort(sort_by), highest_first=highest_first,
                              counted_only=counted_only, cells=[c.model_dump() for c in cells], saved_list=saved_list,
                              follow=follow.model_dump() if follow else None, values=values, count=count, skip=skip,
                              outlines=outlines, tile_shows=tile_shows, max_px=max_px)
@@ -245,8 +251,9 @@ def add(kit: Kit) -> None:
         where: Annotated[list[CellRange], Field(description="Only cells whose values lie in all these ranges.")] = [],
         columns: Annotated[list[str], Field(description="Columns to give, by the table's name or the app's. Empty: area and each "
                                         "channel's mean, with the names of all columns.")] = [],
-        sort_by: Annotated[str | None, Field(description="Order by this column. Left out: by well, as in the table.")] = None,
-        highest_first: Annotated[bool, Field(description="With sort_by: false for the smallest first.")] = True,
+        sort_by: Annotated[str | list[CellSort] | None, Field(description="Order by this column, or by a list of keys in order. Left "
+                                        "out: by well, as in the table.")] = None,
+        highest_first: Annotated[bool, Field(description="With sort_by as one column: false for the smallest first.")] = True,
         counted_only: Annotated[bool, Field(description="Only cells that the gates and filters keep in the results.")] = False,
         count: Annotated[int, Field(description="Rows to list, 1 to 200.")] = 50,
         skip: Annotated[int, Field(description="Rows to pass over first.")] = 0,
@@ -258,7 +265,7 @@ def add(kit: Kit) -> None:
         groups with it, use compare_groups. "counted" says whether a cell is in the results. cell_images shows cells by these addresses.
         """
         return said(await ask("read_cells", wells=wells, timepoints_h=timepoints_h, fovs=fovs, where=[w.model_dump() for w in where],
-                              columns=columns, sort_by=sort_by, highest_first=highest_first, counted_only=counted_only, count=count, skip=skip))
+                              columns=columns, sort_by=_sort(sort_by), highest_first=highest_first, counted_only=counted_only, count=count, skip=skip))
 
     @tool
     async def cell_lists(

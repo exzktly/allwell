@@ -308,16 +308,6 @@ def _natural_key(s: str):
         return (1, str(s))
 
 
-def _is_missing(v) -> bool:
-    """True for sort values we treat as "unmeasurable" → always sorted last."""
-    if v is None:
-        return True
-    try:
-        return bool(np.isnan(v))
-    except (TypeError, ValueError):
-        return False
-
-
 def _passes_criteria(df, criteria: list[Criterion], ratios) -> np.ndarray:
     """Boolean mask over *df* of cells satisfying every criterion (AND).
 
@@ -638,26 +628,8 @@ def _not_erased(df) -> np.ndarray:
 
 
 def _apply_sort(ctx, out, keys: list[SortKey], sort_cols: list[list]):
-    """Stable multi-key sort of *out* by *keys* (sort_cols holds each key's
-    per-cell value, aligned with *out*).
-
-    Implemented as successive stable passes from least- to most-significant key
-    (Python's ``sort`` is stable, so earlier passes break ties in later ones).
-    Missing/NaN values are pushed to the end on every pass, so a cell that can't
-    be measured against the primary key always lands last.
-    """
-
-    order = list(range(len(out)))
-    for k in range(len(keys) - 1, -1, -1):
-        sk = keys[k]
-        vals = sort_cols[k]
-        present = [i for i in order if not _is_missing(vals[i])]
-        missing = [i for i in order if _is_missing(vals[i])]
-        if sk.field == "well":
-            present.sort(key=lambda i: parse_rc(str(vals[i])), reverse=not sk.ascending)
-        elif sk.field == "fov":
-            present.sort(key=lambda i: _natural_key(vals[i]), reverse=not sk.ascending)
-        else:
-            present.sort(key=lambda i: vals[i], reverse=not sk.ascending)
-        order = present + missing
-    return [out[i] for i in order]
+    """*out* in the order of *keys* (sort_cols holds each key's per-cell value, aligned with *out*): wells by row and
+    column, fields naturally, everything else by value (``review.domain.multi_key_sort``)."""
+    rank = {"well": lambda v: parse_rc(str(v)), "fov": _natural_key}
+    columns = [KeyColumn(sort_cols[k], sk.ascending, rank.get(sk.field)) for k, sk in enumerate(keys)]
+    return [out[i] for i in sorted_positions(len(out), columns)]

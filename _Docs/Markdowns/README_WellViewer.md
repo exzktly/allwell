@@ -13960,7 +13960,8 @@ your channels, brightness, colors, labels and scale bar. *"Show me GFP in A01, B
 keeps the rest, and Claude says which parts came from your table. *"Make a movie of B03"* writes an MP4, AVI, GIF or ImageJ TIFF to a new file in
 a folder you allow, never over one that is there. As on the page, a movie without a brightness window stretches every image on its own, so ask for a
 fixed window when brightness over time matters. *"Show me the brightest cells of the drug wells"* gives the cells cut out of their
-images as in the Cell Browser, each with its number and values. Cells that your gates or quality filters leave out are shown there too, and are named
+images as in the Cell Browser, each with its number and values. Like the Cell Browser's *Sort by* rows, they can be ordered by several
+things in turn (*"by timepoint, then the brightest GFP first"*). Cells that your gates or quality filters leave out are shown there too, and are named
 as such; ask for counted cells only to be without them. In a tracked dataset Claude can
 follow one cell over time, and says when its track ends before the images do. An image that is missing is named with the reason
 and left empty in the picture; in a movie it is a gray box. Claude can also read your lists of Saved Cells and, when you ask, put
@@ -14151,7 +14152,7 @@ the square the run used, the second with an x on Claude's. Where the run found n
 away, and the change can be undone like any change of the groups. A well without one is named by its variables.
 
 *"How many cells of B02 have a GFP above 900 and an area under 200?"* or *"List the ten largest cells of C03"* reads the measurement table
-itself, as **Review CSV** shows it: any column, with ranges and an order, up to 200 rows at a time and a summary of every row that matched.
+itself, as **Review CSV** shows it: any column, with ranges and an order (by one column, or by several in turn), up to 200 rows at a time and a summary of every row that matched.
 Cells that your gates and filters leave out are shown too and marked. The summary pools the cells of different wells, so Claude uses the
 Statistics page's tests, and not this, to compare groups.
 

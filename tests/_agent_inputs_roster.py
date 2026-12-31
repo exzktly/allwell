@@ -316,10 +316,10 @@ WITHOUT_A_SPEC: dict[str, dict[tuple[str, str], Answer]] = {
         ("_add_row", "QLineEdit"): answer("a criterion's bounds", offered=("where",), by=("cell_images", "read_cells")),
     },
     "review.features.image_browser.cell_browser.sort_view": {
-        ("add_sort_row", "QComboBox"): answer(offered=("sort_by",), by=("cell_images",),
-            owed="no request sorts by more than one key"),
-        ("add_sort_row", "SegmentedControl"): answer("ascending or descending", offered=("highest_first",), by=("cell_images",),
-            owed="no request sorts by more than one key"),
+        ("add_sort_row", "QComboBox"): answer("a sort key: cell_images takes a list of them, read_cells one of the table's columns",
+                                              offered=("sort_by",), by=("cell_images", "read_cells")),
+        ("add_sort_row", "SegmentedControl"): answer("ascending or descending: cell_images and read_cells take it per key",
+                                                     offered=("sort_by", "highest_first"), by=("cell_images", "read_cells")),
     },
     "review.features.image_browser.cell_browser.tab_view": {
         ("cell_browser_refresh", "QCheckBox"): answer("which channels the gallery shows", offered=("channels",), by=("cell_images",)),

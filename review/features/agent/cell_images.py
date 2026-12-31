@@ -16,7 +16,7 @@ from importlib import import_module
 
 import numpy as np
 
-from agent.protocol import CellAddress, CellChannel, CellImages, Refused, in_any_case, need
+from agent.protocol import CellAddress, CellChannel, CellImages, Refused, in_any_case, need, sort_keys
 from domain.image_identity import CellKey
 from domain.tp_match import tp_close
 from review.core.lazy import lazy_names
@@ -161,7 +161,7 @@ def _check(params: CellImages) -> None:
         if beside:
             raise Refused(f"{given[0]} says which cells to show, so {', '.join(beside)} would have no effect. Leave "
                           f"{'it' if len(beside) == 1 else 'them'} out.")
-    if params.sort_by is None and not params.highest_first:
+    if not sort_keys(params.sort_by, params.highest_first) and not params.highest_first:
         raise Refused("highest_first says how sort_by orders the cells, and there is no sort_by.")
     low, high = MAX_PX_RANGE
     if not low <= params.max_px <= high:
@@ -259,7 +259,8 @@ def _token(ctx, cell: CellAddress) -> tuple[str, dict[str, float]]:
 def _found(page, params: CellImages, names: _Properties, wanted: list[CellAddress]) -> tuple[list, int, int]:
     """The cells in the order they are shown, how many the request matched, and how many of those do not count."""
     criteria = [_Criterion(names.find(w.property), w.low, w.high) for w in params.where]
-    order = [] if params.sort_by is None else [_SortKey(names.find(params.sort_by, order=True), not params.highest_first)]
+    order = [_SortKey(names.find(key.property, order=True), not key.highest_first)
+             for key in sort_keys(params.sort_by, params.highest_first)]
     for asked in params.values:
         names.find(asked)
     if wanted:
@@ -471,9 +472,11 @@ def _said(page, number: int, cell: _Cell, place: dict) -> dict:
 
 
 def _order(params: CellImages, names: _Properties) -> str:
-    if params.sort_by is not None:
-        by = names.label(names.find(params.sort_by, order=True))
-        return f"{by}, {'highest' if params.highest_first else 'lowest'} first; a cell without a value comes last"
+    keys = sort_keys(params.sort_by, params.highest_first)
+    if keys:
+        by = "; then ".join(f"{names.label(names.find(key.property, order=True))}, {'highest' if key.highest_first else 'lowest'} first"
+                           for key in keys)
+        return f"{by}; a cell without a value comes last"
     if params.follow is not None:
         return "over time"
     return "as asked" if params.cells else "as the table holds them, by well"

@@ -87,18 +87,18 @@ def test_the_strip_claims_the_flat_field_is_left_out_only_when_both_read_blank_w
     _methods(tab, background, flatfield)
     _tick(tab._no_tophat_nir_cb)
     assert _flags(tab) == (True, False)
-    assert _strip(tab) == f"Disable is ticked. Cells will be outlined from the NIR image with {steps}."
+    assert _strip(tab) == f"Disable is ticked. Nuclei will be found on the NIR image with {steps}."
     _tick(tab._no_tophat_fluor_cb)
     assert _flags(tab) == (True, True)
     assert _strip(tab) == (f"Disable is ticked. NIR, GFP will be saved and measured with {steps}. "
-                           f"Cells will be outlined from the NIR image with {steps}.")
+                           f"Nuclei will be found on the NIR image with {steps}.")
     _tick(tab._no_tophat_nir_cb)
     assert _strip(tab) == f"Disable is ticked. NIR, GFP will be saved and measured with {steps}."
     _tick(tab._no_tophat_fluor_cb)
     assert _strip(tab) == ""
 
 
-def test_the_strip_follows_the_channels_and_the_segmentation_method(tab):
+def test_the_strip_follows_the_channels_as_the_rows_change(tab):
     _methods(tab, "empty_well")
     _tick(tab._no_tophat_fluor_cb)
     _tick(tab._no_tophat_nir_cb)
@@ -106,7 +106,7 @@ def test_the_strip_follows_the_channels_and_the_segmentation_method(tab):
     tab._fluor_add_row("RFP")
     tab._fluor_add_row("BF")
     both = ("Disable is ticked. {0} will be saved and measured with no background subtraction. "
-            "Cells will be outlined from the DAPI image with no background subtraction.")
+            "Nuclei will be found on the DAPI image with no background subtraction.")
     assert _strip(tab) == both.format("DAPI, GFP, RFP, BF")
 
     # A phase channel is corrected by neither step, ticked or not, so it is not named.
@@ -121,27 +121,113 @@ def test_the_strip_follows_the_channels_and_the_segmentation_method(tab):
     tab._fluor_rows[0][3].click()                                                # remove GFP's row
     assert _strip(tab) == both.format("DAPI, BF")
 
-    # Seeded watershed quantifies the cytoplasm channel too.
-    _pick(tab._seg_method_cb, "stardist_seeded_watershed_cell")
+
+
+#: The whole sentence for every method, tick combination and channel list. "one" lists DAPI alone (Label-free: the Phase
+#: channel alone), "several" DAPI, GFP, WGA (Label-free: BF as Phase, then DAPI). A cytoplasm channel (WGA) and a Cellpose
+#: nucleus channel (gfp) are typed for every method: only the method that reads each may name it.
+_SENTENCES = {
+    ("stardist_nuclei", "one"): ("DAPI", f"Nuclei will be found on the DAPI image with {PLAIN}."),
+    ("stardist_nuclei", "several"): ("DAPI, GFP, WGA", f"Nuclei will be found on the DAPI image with {PLAIN}."),
+    ("classical_threshold", "one"): ("DAPI", f"Nuclei will be found on the DAPI image with {PLAIN}."),
+    ("classical_threshold", "several"): ("DAPI, GFP, WGA", f"Nuclei will be found on the DAPI image with {PLAIN}."),
+    ("stardist_seeded_watershed_cell", "one"): (
+        "DAPI, WGA", f"Nuclei will be found on the DAPI image with {PLAIN}, and cells grown from them on the WGA image, "
+                     "which Disable does not change."),
+    ("stardist_seeded_watershed_cell", "several"): (
+        "DAPI, GFP, WGA", f"Nuclei will be found on the DAPI image with {PLAIN}, and cells grown from them on the WGA "
+                          "image, which Disable does not change."),
+    ("cellpose", "one"): ("DAPI", f"Cellpose will outline cells on the DAPI image with {PLAIN}."),
+    ("cellpose", "several"): ("DAPI, GFP, WGA", f"Cellpose will outline cells on the DAPI image with {PLAIN}. Disable does "
+                                                "not change its nucleus channel, GFP."),
+    ("cellpose_labelfree", "one"): ("", ""),
+    ("cellpose_labelfree", "several"): ("DAPI", ""),
+}
+
+
+@pytest.mark.parametrize("nir, fluor", [(True, False), (False, True), (True, True)])
+@pytest.mark.parametrize("method, channels", list(_SENTENCES))
+def test_the_whole_sentence_for_each_method_and_tick(tab, method, channels, nir, fluor):
+    from widgets.value_combo import ValueCombo
+
+    _methods(tab, "empty_well")
+    _pick(tab._seg_method_cb, method)
     tab._form_binder.write("analyze.cytoplasm_token", "WGA")
-    assert _strip(tab) == both.format("DAPI, BF, WGA")
+    tab._form_binder.write("analyze.cellpose_nuclei_channel", "gfp")
+    tab._form_binder.write("analyze.nuclear_token", "DAPI")
+    labelfree = method == "cellpose_labelfree"
+    first = "BF" if labelfree else "DAPI"
+    tab._fluor_rows[0][0].setText(first)
+    for name in ({"one": [], "several": ["DAPI"] if labelfree else ["GFP", "WGA"]}[channels]):
+        tab._fluor_add_row(name)
+    if labelfree:
+        _pick(tab._fluor_rows[0][0].parentWidget().findChild(ValueCombo), "phase")
+    if nir:
+        _tick(tab._no_tophat_nir_cb)
+    if fluor:
+        _tick(tab._no_tophat_fluor_cb)
+    names, segmentation = _SENTENCES[method, channels]
+    parts = [f"{names} will be saved and measured with {PLAIN}." if fluor and names else "",
+             segmentation if nir else ""]
+    said = " ".join(part for part in parts if part)
+    assert _strip(tab) == (f"Disable is ticked. {said}" if said else "")
 
-    # Label-free segments the phase channel, which is never corrected: only the saved sentence is left.
-    _pick(tab._seg_method_cb, "cellpose_labelfree")
-    assert _strip(tab) == ("Disable is ticked. BF will be saved and measured with no background subtraction.")
 
-
-def test_channels_read_at_run_time_are_not_named_as_if_known(tab):
+def test_channels_added_at_run_time_are_said_to_be_added(tab):
     _methods(tab, "empty_well")
     _tick(tab._no_tophat_fluor_cb)
-    _tick(tab._no_tophat_nir_cb)
     _tick(tab._add_detected_channels_cb)
-    assert _strip(tab).startswith(
-        "Disable is ticked. NIR, GFP and any channel added from the input will be saved and measured")
+    assert _strip(tab) == (f"Disable is ticked. NIR, GFP and any channel added from the input will be saved and "
+                           f"measured with {PLAIN}.")
+
+
+def test_with_no_channel_named_the_added_ones_are_still_a_whole_sentence(tab):
+    """Label-free with only its Phase channel listed: nothing listed is corrected, what the input adds is."""
+    from widgets.value_combo import ValueCombo
+
+    _methods(tab, "empty_well")
+    _pick(tab._seg_method_cb, "cellpose_labelfree")
+    _pick(tab._fluor_rows[0][0].parentWidget().findChild(ValueCombo), "phase")
+    _tick(tab._no_tophat_fluor_cb)
+    _tick(tab._no_tophat_nir_cb)
+    assert _strip(tab) == ""
+    _tick(tab._add_detected_channels_cb)
+    assert _strip(tab) == (f"Disable is ticked. Any channel added from the input will be saved and measured with "
+                           f"{PLAIN}.")
+
+
+@pytest.mark.parametrize("method, segmentation", [
+    ("stardist_nuclei", f"Nuclei will be found on the segmentation channel's image with {PLAIN}."),
+    ("cellpose", f"Cellpose will outline cells on the segmentation channel's image with {PLAIN}."),
+    ("stardist_seeded_watershed_cell",
+     f"Nuclei will be found on the segmentation channel's image with {PLAIN}, and cells grown from them on the "
+     "cytoplasm channel's image, which Disable does not change."),
+    ("cellpose_labelfree", "")])
+def test_channels_read_at_run_time_are_not_named_as_if_known(tab, method, segmentation):
+    _methods(tab, "empty_well")
+    _pick(tab._seg_method_cb, method)
+    tab._form_binder.write("analyze.cellpose_nuclei_channel", "GFP")
+    _tick(tab._no_tophat_fluor_cb)
+    _tick(tab._no_tophat_nir_cb)
     tab._form_binder.write("analyze.auto_detect", True)
-    assert _strip(tab) == (
-        "Disable is ticked. Every channel found in the input will be saved and measured with no background "
-        "subtraction. Cells will be outlined from the segmentation channel's image with no background subtraction.")
+    said = f"Every channel found in the input except a Phase channel will be saved and measured with {PLAIN}."
+    assert _strip(tab) == " ".join(p for p in ("Disable is ticked.", said, segmentation) if p)
+
+
+_NOTE = ("Disable beside Segmentation channel applies to the image of that channel that nuclei or cells are found on. "
+         "Under seeded watershed only the nuclei are found there: cells are grown from them on the cytoplasm channel's "
+         "image, which it does not change. Disable beside Other channels applies to the saved and measured image of "
+         "each channel, the segmentation channel's too. A Phase channel is never corrected, whatever is ticked. With "
+         "Flat-field correction also From blank well(s), a disabled step leaves out the flat-field too.")
+
+
+@pytest.mark.parametrize("flatfield, background, shown", [
+    ("none", "empty_well", True), ("empty_well", "empty_well", True), ("empty_well", "top_hat", False),
+    ("empty_well", "fov_median", False), ("empty_well", "none", False)])
+def test_the_note_is_up_only_for_a_blank_well_background_and_says_this(tab, flatfield, background, shown):
+    _methods(tab, background, flatfield)
+    assert (not tab._disable_note_lbl.isHidden()) == shown
+    assert tab._disable_note_lbl.text() == _NOTE
 
 
 def test_a_nanowell_run_applies_no_correction_so_the_strip_says_nothing(tab):
@@ -194,9 +280,11 @@ def test_dismissing_the_folder_report_keeps_the_disable_sentence(tab, tmp_path):
 
     # The same folder, emptied: nothing of its earlier report is left beside the sentence.
     tab._preflight_coverage, tab._preflight_field_quality = "1 of 1 well(s) are complete.", "FIELD QUALITY: x."
+    tab._preflight_prior_z, tab._preflight_focus_cut = {"handling": "max"}, True
     (out / "pipeline_info.json").unlink()
     tab.settle_folder_banners()
     assert _strip(tab) == said and tab._preflight_actions.isHidden()
+    assert (tab._preflight_prior_z, tab._preflight_focus_cut) == ({}, False)
     (out / "pipeline_info.json").write_text(json.dumps({"schema": "well:channel", "separator": "_"}))
     tab.settle_folder_banners()
 

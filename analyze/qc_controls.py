@@ -160,10 +160,12 @@ NO_TOPHAT_FLUOR = row_check("analyze_no_tophat_fluor", "Disable", "analyze.no_to
 RADIUS_ROW_LABELS = ("Segmentation-channel radius", "Other channels' radius")
 PLAIN_ROW_LABELS = ("Segmentation channel", "Other channels")
 #: Beside the *Disable* boxes under *From blank well(s)*: which image each box covers, and what else goes with it.
-BLANK_DISABLE_NOTE = ("Disable beside Segmentation channel applies to the image cells are outlined from. Disable "
-                      "beside Other channels applies to the saved and measured image of every channel, the "
-                      "segmentation channel included. With Flat-field correction also From blank well(s), a disabled "
-                      "step leaves out the flat-field too.")
+BLANK_DISABLE_NOTE = ("Disable beside Segmentation channel applies to the image of that channel that nuclei or cells "
+                      "are found on. Under seeded watershed only the nuclei are found there: cells are grown from them "
+                      "on the cytoplasm channel's image, which it does not change. Disable beside Other channels applies "
+                      "to the saved and measured image of each channel, the segmentation channel's too. A Phase channel "
+                      "is never corrected, whatever is ticked. With Flat-field correction also From blank well(s), a "
+                      "disabled step leaves out the flat-field too.")
 
 RADIUS_HELP = ("Radius = background scale (px); the second radius applies to every "
                "channel other than the segmentation channel. For FFT band-pass it is "

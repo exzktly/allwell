@@ -12126,8 +12126,11 @@ buttons and no words; it comes up when the scan lands.
 
 **It also says what the form's *Disable* boxes will leave uncorrected.**
 `analyze.domain.run_options.uncorrected_sentence` reads the typed state and returns one sentence (or two) naming the
-quantified channels a tick leaves saved and measured without background subtraction, and the image cells are outlined
-from; "and no flat-field" is added only when flat-field and background both come from blank wells, the one case where
+quantified channels a tick leaves saved and measured without background subtraction, and, for the segmentation
+channel's box, what runs on the uncorrected copy under the chosen method (`_segmentation_sentence`: the nuclei under
+StarDist and the classical threshold; only the nuclei under seeded watershed, whose cells are grown on the cytoplasm
+channel's image; Cellpose's cell outlines, beside an untouched nucleus channel; nothing under Label-free, which
+segments the phase image); "and no flat-field" is added only when flat-field and background both come from blank wells, the one case where
 skipping the step skips the flat-field too. A Phase channel is never named (neither box touches it), a nanowell run and
 a None background say nothing, and channels read at run time are not listed as if known. The sentence leads the strip
 and is not part of the folder's report: it shows with no folder, on a folder that holds nothing, and after *Dismiss*

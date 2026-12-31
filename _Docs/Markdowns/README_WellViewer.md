@@ -1843,9 +1843,13 @@ takes no radius (**From blank well(s)** and **Field median**) the rows hold only
 the settings of a loaded dataset or queued job, which the form shows ticked. To clear it, untick it.
 
 While a box is ticked, the strip above the form says which channels the run will leave uncorrected, before you press
-**Run**. It names the channels that will be saved and measured without background subtraction, and the image cells will
-be outlined from. It also says when the flat-field goes with them (see below). A **Phase** channel is never corrected
-and is not named. When the channels are read from the files at run time, the strip says so instead of naming them. The
+**Run**. It names the channels that will be saved and measured without background subtraction. For the segmentation
+channel's box it says what runs on the uncorrected image: the nuclei are found on it with StarDist and the classical
+threshold; with seeded watershed only the nuclei are, and the cells are grown from them on the cytoplasm channel's
+image, which the box does not change; with Cellpose the cells are outlined on it, and a nucleus channel, when one is
+named, is not changed. With **Label-free** the segmentation channel is the Phase channel, so the box changes nothing
+and the strip says nothing about it. It also says when the flat-field goes with them (see below). A **Phase** channel
+is never corrected and is not named. When the channels are read from the files at run time, the strip says so instead of naming them. The
 strip is up for this sentence even when the folder holds no earlier output, and **Dismiss**, which closes the folder's
 report, does not close it; unticking the box does.
 
@@ -1887,15 +1891,15 @@ in each worker process, appends a `NOT CORRECTED:` sentence naming the channel a
 the same in `pipeline_info.json`, under `field_quality` → `uncorrected` → `flatfield` or `background`.
 
 With both corrections from blank wells they are one step, so an image whose background step is disabled gets neither.
-The segmentation channel is corrected twice: once for the image cells are segmented from, and once for the image that is
-saved and whose intensities are measured. The **Disable** box beside the segmentation channel covers the first, the one
+The segmentation channel is corrected twice: once for the image segmentation runs on (under seeded watershed, the image
+the nuclei are found on), and once for the image that is saved and whose intensities are measured. The **Disable** box beside the segmentation channel covers the first, the one
 beside the other channels covers the second, the segmentation channel's saved image included. While the background comes
 from blank wells, a note under the two boxes says so.
 
 When only the segmentation channel's setting is on, the saved image is still corrected, and the channel is named as
 `NOT CORRECTED` only if the blank had no usable frame of it. The line says `SEGMENTATION INPUT:`, with the channel and
 the number of field frames, and the record is under `uncorrected` → `segmentation_input`. The run's numbers can still
-differ from those of a corrected run. Cells were outlined from an uncorrected image, so cell counts, areas and every
+differ from those of a corrected run. Segmentation ran on an uncorrected image, so cell counts, areas and every
 channel's per-cell values can change, and the region area and focus columns are read from that uncorrected image.
 
 Multiple blank wells are **pooled** (their frames combined before the per-pixel

@@ -43,10 +43,11 @@ def correction_options(state, background_map: str) -> dict:
 def uncorrected_sentence(state) -> str:
     """What the two *Disable* boxes will leave uncorrected in a run started from *state*, or ``""``.
 
-    The segmentation channel's box covers the copy cells are outlined from; the other channels' box covers the saved and
+    The segmentation channel's box covers the copy segmentation runs on; the other channels' box covers the saved and
     measured copy of every quantified channel, the segmentation channel's among them
-    (``process_microscopy._correct_image_group``). A phase channel is corrected by neither, so it is never named. With
-    both corrections from blank wells they are one step, so skipping it leaves out the flat-field too.
+    (``process_microscopy._correct_image_group``). What that first copy decides depends on the method
+    (``_segment_image_group``): see :func:`_segmentation_sentence`. A phase channel is corrected by neither, so it is
+    never named. With both corrections from blank wells they are one step, so skipping it leaves out the flat-field too.
     """
     if state.nanowell_on or state.background == "none" or not (state.no_tophat_nir or state.no_tophat_fluor):
         return ""
@@ -56,22 +57,41 @@ def uncorrected_sentence(state) -> str:
     method = state.seg_method or "stardist_nuclei"
     phase = state.phase_token().lower()
     nuclear = state.phase_token() if method in LABELFREE_METHODS else state.nuclear_token.strip() or "NIR"
-    cytoplasm = state.cytoplasm_token.strip() if method == "stardist_seeded_watershed_cell" else ""
     saved = [t for t in quantified_channel_tokens(state.fluor_tokens(), nuclear_token=nuclear,
-                                                  segmentation_method=method, cytoplasm_token=cytoplasm)
+                                                  segmentation_method=method, cytoplasm_token=state.cytoplasm_token)
              if t.lower() != phase]
-    outline = f"the {nuclear} image" if nuclear.lower() != phase else ""
-    names = ", ".join(saved)
     if state.auto_detect:       # the run reads its channels from the files, replacing the ones listed here
-        names, outline = "Every channel found in the input", "the segmentation channel's image"
-    elif state.add_detected_channels:
-        names += " and any channel added from the input"
+        names, image = "Every channel found in the input except a Phase channel", "the segmentation channel's image"
+    else:
+        names, image = ", ".join(saved), f"the {nuclear} image"
+        if state.add_detected_channels:
+            names = f"{names} and any channel added from the input" if names else "Any channel added from the input"
+    if method in LABELFREE_METHODS or (not state.auto_detect and nuclear.lower() == phase):
+        image = ""              # the phase image is segmented, and it is never corrected
     sentences = []
     if state.no_tophat_fluor and names:
         sentences.append(f"{names} will be saved and measured with {steps}.")
-    if state.no_tophat_nir and outline:
-        sentences.append(f"Cells will be outlined from {outline} with {steps}.")
+    if state.no_tophat_nir and image:
+        listed = [] if state.auto_detect else [nuclear, *state.fluor_tokens()]
+        sentences.append(_segmentation_sentence(state, method, image, steps, listed))
     return " ".join(["Disable is ticked.", *sentences]) if sentences else ""
+
+
+def _segmentation_sentence(state, method: str, image: str, steps: str, listed: list[str]) -> str:
+    """What skipping the step on the segmentation channel's *image* means for *method*, as ``_segment_image_group``
+    reads it. StarDist and the classical threshold find the nuclei on it. Seeded watershed finds only the nuclei
+    there and grows the cells on the cytoplasm channel's own image. Cellpose outlines cells on it, beside an
+    untouched nucleus channel when one of the *listed* channels is named as that."""
+    if method == "cellpose":
+        wanted = state.cellpose_nuclei_channel.strip().lower()
+        nucleus = next((t.strip() for t in listed if wanted and t.strip().lower() == wanted), "")
+        also = f" Disable does not change its nucleus channel, {nucleus}." if nucleus else ""
+        return f"Cellpose will outline cells on {image} with {steps}.{also}"
+    if method == "stardist_seeded_watershed_cell":
+        cytoplasm = state.cytoplasm_token.strip() or "cytoplasm channel's"
+        return (f"Nuclei will be found on {image} with {steps}, and cells grown from them on the {cytoplasm} image, "
+                "which Disable does not change.")
+    return f"Nuclei will be found on {image} with {steps}."
 
 
 def focus_cut_setting_json(state, z: dict) -> str | None:

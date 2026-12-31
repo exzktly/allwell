@@ -593,17 +593,6 @@ def _normalize_pts_t0_first(pts, fields, *, baseline_tp, op_ctrl: str, op_t0: st
     return pts
 
 
-def pts_to_mean_by_t(pts) -> dict[float, float]:
-    """Build a ``{t: mean}`` dict from an AggPoint list, skipping NaN means."""
-    out: dict[float, float] = {}
-    for pt in pts or ():
-        t = float(pt[0])
-        m = pt[1]
-        if is_number(m):
-            out[t] = float(m)
-    return out
-
-
 def _match_control_mean(t: float, control_means: dict[float, float]) -> float | None:
     """Resolve the control mean at timepoint *t*: an exact key, else one within ``domain.tp_match.tp_tolerance``.
 
@@ -1077,23 +1066,6 @@ def member_n_series(
         rset_stat=rset_stat,
         well_stat=lambda pt: _pt_n_above(pt, per_fov_spread),
     )
-
-
-def control_n_at_for_bar(
-    ctx, control_label: str, target_t: float, *,
-    threshold: float, val_col: str, use_sem: bool,
-    per_fov_spread: bool,
-    fluor_gates,
-) -> tuple[float, float] | None:
-    """``(n_above, n_above_spread)`` of the control at *target_t* for the
-    bar's N-events panel. Returns ``None`` when the control can't be
-    resolved or has no sample at *target_t*."""
-    return _series_at(member_n_series(
-        ctx, control_label,
-        threshold=threshold, val_col=val_col, use_sem=use_sem,
-        per_fov_spread=per_fov_spread,
-        fluor_gates=fluor_gates,
-    ), target_t)
 
 
 def member_first_tp_n_resolved(
@@ -1742,32 +1714,6 @@ def member_baseline_value(
     return float(pt[1])
 
 
-def member_first_tp_value(
-    ctx, label: str, *,
-    threshold: float, val_col: str, use_sem: bool,
-    per_fov_spread: bool,
-    fluor_gates,
-) -> float | None:
-    """Earliest finite mean for a member (using the member's own stat).
-
-    The t0 baseline counterpart to :func:`control_mean_at_for_bar`. Used
-    for the ``vs t0`` axis so the baseline divisor matches the numerator's
-    statistic — for a rep-set member this is mean-of-per-well-means at
-    the earliest tp where the rep-set has data, not the pool-of-cells
-    mean of the prior implementation.
-    """
-    series = member_mean_series(
-        ctx, label,
-        threshold=threshold, val_col=val_col, use_sem=use_sem,
-        per_fov_spread=per_fov_spread,
-        fluor_gates=fluor_gates,
-    )
-    if not series:
-        return None
-    earliest = min(series)
-    return series[earliest]
-
-
 def member_stats_series(
     ctx, label: str, *,
     threshold: float, val_col: str, use_sem: bool,
@@ -1930,23 +1876,6 @@ def member_frac_series(
     )
 
 
-def control_frac_at_for_bar(
-    ctx, control_label: str, target_t: float, *,
-    threshold: float, val_col: str, use_sem: bool,
-    per_fov_spread: bool,
-    fluor_gates,
-) -> tuple[float, float] | None:
-    """``(frac, frac_spread)`` of the control at *target_t* for the bar's frac
-    panel. Returns ``None`` when the control can't be resolved or has no
-    sample at *target_t*."""
-    return _series_at(member_frac_series(
-        ctx, control_label,
-        threshold=threshold, val_col=val_col, use_sem=use_sem,
-        per_fov_spread=per_fov_spread,
-        fluor_gates=fluor_gates,
-    ), target_t)
-
-
 def member_first_tp_frac_resolved(
     ctx, label: str, *,
     threshold: float, val_col: str, use_sem: bool,
@@ -2052,14 +1981,3 @@ def scale_bar_value(
     if not math.isfinite(val):
         return float("nan"), 0.0
     return val, (float("nan") if spread_undefined else sp)
-
-
-def first_tp_value(pts) -> float | None:
-    """Return the mean of the earliest finite-mean AggPoint, or None."""
-    if not pts:
-        return None
-    for pt in sorted(pts, key=lambda p: p[0]):
-        m = pt[1]
-        if is_number(m):
-            return float(m)
-    return None

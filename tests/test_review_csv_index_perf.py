@@ -9,6 +9,7 @@ and sizes columns to their header text so long column names don't clip.
 from __future__ import annotations
 
 import pytest
+from review.features.image_browser.review_image.controller import refresh_review_csv_rows
 
 pytestmark = pytest.mark.qt
 
@@ -20,7 +21,7 @@ def test_review_csv_builds_row_index_and_unclipped_headers(loaded_app):
     assert app._notebook.setCurrentByName("Review CSV")
     # Load rows for every well so the table is populated.
     app._set_selected_wells(set(app._app_state.dataset.well_paths), commit=False)
-    app._refresh_review_csv_rows()
+    refresh_review_csv_rows(app._ctx)
 
     table = app._review_csv_table
     if table.rowCount() == 0:
@@ -53,7 +54,7 @@ def test_review_csv_index_keyed_by_well(loaded_app):
     app = loaded_app
     assert app._notebook.setCurrentByName("Review CSV")
     app._set_selected_wells(set(app._app_state.dataset.well_paths), commit=False)
-    app._refresh_review_csv_rows()
+    refresh_review_csv_rows(app._ctx)
     table = app._review_csv_table
     if table.rowCount() == 0:
         pytest.skip("no review rows materialised for the mini dataset")

@@ -101,10 +101,6 @@ class FieldVerdict:
         return any(v.metric in ACQUISITION_METRICS and (v.z is not None or v.declined == SAME_VALUE)
                    for v in self.verdicts)
 
-    @property
-    def scored_metrics(self) -> tuple[str, ...]:
-        return tuple(v.metric for v in self.verdicts if v.z is not None)
-
     def describe(self) -> str:
         if self.driver is None:
             return ""

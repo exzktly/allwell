@@ -23,7 +23,7 @@ from review.features.image_browser.cell_browser._tiles_load import (
 )
 from review.features.image_browser.cell_browser.tiles_compute import CENTRE, PLANES, SIDE, Layer, burn_outline, paint, widen_extents, window_over
 from widgets.lut_cmaps import resolve_channel_tint
-from review.data.cell_crop import CELL_PAD_PX, NO_CENTRE_PIXELS_NOTE, bbox_for, normalise, volume_site
+from review.data.cell_crop import CELL_PAD_PX, NO_CENTRE_PIXELS_NOTE, bbox_for, volume_site
 from review.data.frame_load import field_label, load_frame_array, load_mask_array, plane_view
 from review.data.mask_source import edit_frame_mask
 from review.data.volume_mask import is_volume
@@ -35,12 +35,6 @@ _logger = logging.getLogger("review")
 def _bbox_for(mask_arr, nucleus_id: int, pad: int) -> tuple | None:
     """Padded (r0, c0, r1, c1) bounding box of ``mask == nucleus_id``; None if absent."""
     return bbox_for(mask_arr, nucleus_id, pad)
-
-
-def _norm01(crop, bounds: tuple | None = None) -> np.ndarray:
-    """Scale a 2-D float crop to 0..1 by the shared window, else the crop's 1–99th percentile
-    (``review/data/cell_crop.display_window`` — the rule the Scatter cell popup uses too)."""
-    return normalise(crop, window_over(crop, bounds))
 
 
 def compose_cell_rgb(ctx, desc: CellDescriptor, channels: list[str],

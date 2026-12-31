@@ -196,10 +196,8 @@ def test_what_cannot_be_drawn_says_why(tmp_path, change, says):
     assert source is None and says in why
 
 
-def test_the_view_maps_a_pixel_to_the_well_and_back():
+def test_zooming_keeps_the_point_under_the_pointer():
     region = (100.0, 50.0, 300.0, 150.0)
-    x, y = fmc.to_well(region, 400, 200, 100.0, 50.0)
-    assert (x, y) == (150.0, 75.0) and fmc.to_view(region, 400, 200, x, y) == (100.0, 50.0)
     zoomed = fmc.zoom_region(region, 0.5, (150.0, 75.0))
     assert zoomed == (125.0, 62.5, 225.0, 112.5)             # the point under the pointer stays put
 

@@ -28,13 +28,11 @@ def _df(timepoints, fovs=None) -> pd.DataFrame:
 def test_defaults():
     ds = DatasetState()
     assert ds.has_data is False
-    assert ds.well_count == 0
 
 
 def test_has_data_tracks_well_paths():
     ds = DatasetState(well_paths={"A01": "x", "A02": "y"})
     assert ds.has_data is True
-    assert ds.well_count == 2
 
 
 # ── load lifecycle ───────────────────────────────────────────────────────────

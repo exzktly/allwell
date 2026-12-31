@@ -29,9 +29,8 @@ from PySide6.QtWidgets import QPushButton, QWidget
 
 from widgets.multi_select import MultiSelectButton as CheckableDropdown
 from review.features.crop.controller import CROP_SCOPE
-from review.features.preview.crop_scope_view import (
-    build_crop_scope_control, describe_crop_scope,
-)
+from review.core.frame_scope import describe_scope
+from review.features.preview.crop_scope_view import build_crop_scope_control
 
 
 _QTBOT: list = [None]
@@ -81,7 +80,7 @@ def test_starts_unarmed_and_says_all_frames(built):
     assert (ds.crop_scope_wells, ds.crop_scope_fovs, ds.crop_scope_tps) == (
         None, None, None,
     )
-    assert describe_crop_scope(ctx) == "Crop scope: all frames"
+    assert describe_scope(ctx, CROP_SCOPE) == "Crop scope: all frames"
     assert as_read(btn).startswith("Crop scope: all frames")
 
 

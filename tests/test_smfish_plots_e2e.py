@@ -43,11 +43,18 @@ from review.core.channel_state_controller import (
     set_active_channel,
     set_active_metric,
     set_thresh_frac_on,
+    _set_count_cutoff,
+    COUNT_BANK,
 )
 
 COUNT_COL = f"{SMFISH_CHANNEL}_smfish_count"
 COUNT_STAT = f"smFISH Count {SMFISH_CHANNEL.upper()}"
 TP = 0.0
+
+
+def set_thresh_count_on(ctx, value, channel):
+    """Edit the channel's count cutoff, the bank Cell Gating keeps for ``<channel>_smfish_count``."""
+    _set_count_cutoff(ctx, COUNT_BANK, value, channel)
 
 
 def _select(ctx, *wells):
@@ -118,9 +125,7 @@ def test_the_count_cutoff_does_cut(loaded_app_smfish):
 
     Above 2 spots, A01 keeps cells carrying 3, 4 and 5 — mean 4.0.
     """
-    from review.core.channel_state_controller import (
-        get_thresh_count_on, set_thresh_count_on,
-    )
+    from review.core.channel_state_controller import get_thresh_count_on
     ctx = _select(loaded_app_smfish._ctx, "A01")
     set_thresh_count_on(ctx, 2.0, SMFISH_CHANNEL)
     assert get_thresh_count_on(ctx, SMFISH_CHANNEL) == 2.0
@@ -133,7 +138,6 @@ def test_zero_spot_cells_count_at_the_default(loaded_app_smfish):
     A cutoff of 0 keeps only 1–5 (mean 3.0). The default keeps the zero-spot
     cell too, and the mean drops to 2.5 — the honest number.
     """
-    from review.core.channel_state_controller import set_thresh_count_on
     ctx = _select(loaded_app_smfish._ctx, "A01")
     assert _agg_x(ctx) == 2.5
     set_thresh_count_on(ctx, 0.0, SMFISH_CHANNEL)
@@ -148,7 +152,6 @@ def test_bar_plot_collects_the_same_population(loaded_app_smfish):
     At the default every cell is on, so the fraction panel reads 1.00 — correct
     for "no cut", and the visible consequence documented in the manual.
     """
-    from review.core.channel_state_controller import set_thresh_count_on
     from review.features.barplot.collect import collect_bar_items
     ctx = _select(loaded_app_smfish._ctx, "A01", "A02")
     _use_groups, items, _band = collect_bar_items(ctx, TP)
@@ -167,7 +170,7 @@ def test_bar_plot_collects_the_same_population(loaded_app_smfish):
 def test_the_resolver_picks_the_cutoff_from_the_column(loaded_app_smfish):
     """One channel, two metrics, two cutoffs — resolved by what is being measured."""
     from review.core.channel_state_controller import (
-        on_cutoff_for_column, set_thresh_count_on,
+        on_cutoff_for_column,
     )
     ctx = _select(loaded_app_smfish._ctx, "A01")
     set_thresh_frac_on(ctx, 500.0, SMFISH_CHANNEL)
@@ -237,9 +240,7 @@ def test_only_smfish_channels_get_a_count_field(loaded_app_smfish):
 
 def test_the_count_cutoff_persists_and_reloads(loaded_app_smfish, mini_dataset_smfish):
     """Written into the sidecar beside ThreshFracOn, and read back on open."""
-    from review.core.channel_state_controller import (
-        get_thresh_count_on, set_thresh_count_on,
-    )
+    from review.core.channel_state_controller import get_thresh_count_on
     ctx = _select(loaded_app_smfish._ctx, "A01")
     set_thresh_count_on(ctx, 2.0, SMFISH_CHANNEL)
 
@@ -266,7 +267,7 @@ def test_heat_map_fraction_matches_the_bar_plot(loaded_app_smfish):
     cells carry more than 2 spots.
     """
     from review.core.channel_state_controller import (
-        refresh_heatmap_aggregation_options, set_thresh_count_on,
+        refresh_heatmap_aggregation_options,
     )
     from review.domain.metric_registry import metric_has_own_cutoff
     from review.features.heatmap import controller as HM
@@ -337,7 +338,6 @@ def test_the_cut_cells_notice_does_not_outlive_its_plot(loaded_app_smfish):
     ``ctx.notify.set_status``, because the tab's internal flag was right in the
     broken version too.
     """
-    from review.core.channel_state_controller import set_thresh_count_on
     from review.features.scatter.controller import redraw_scatter_agg_orchestrate
 
     ctx = _select(loaded_app_smfish._ctx, "A01")
@@ -367,7 +367,6 @@ def test_the_notice_clears_when_no_timepoints_are_ticked(loaded_app_smfish):
     and returns without calling ``redraw_scatter_agg`` at all, so clearing inside
     the redraw would have missed this one.
     """
-    from review.core.channel_state_controller import set_thresh_count_on
     from review.features.scatter.controller import redraw_scatter_agg_orchestrate
 
     ctx = _select(loaded_app_smfish._ctx, "A01")

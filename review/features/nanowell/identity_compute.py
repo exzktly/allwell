@@ -126,13 +126,6 @@ def default_timepoint(data, well: str, timepoints) -> str:
     return others[0] if others else (tps[0] if tps else "")
 
 
-def ring_of(address, kind: str) -> int:
-    """How many lattice steps *address* is from the central nanowell: ``max(|q|, |r|, |q + r|)`` on the hexagonal
-    lattice (its ``r`` axis is 60° from ``q``), ``max(|q|, |r|)`` on the square one."""
-    q, r = int(address[0]), int(address[1])
-    return max(abs(q), abs(r)) if kind == "square" else max(abs(q), abs(r), abs(q + r))
-
-
 @dataclass
 class IdentityPair:
     """One timepoint of one well and the reference it was compared with, as the sidecar and the tables say."""

@@ -153,19 +153,6 @@ def tally_focus(focus_values, cut: float | None = None) -> FocusTally:
                       median=median, soft=soft)
 
 
-def score_well(well: str, focus_values, *, cut: float | None = None,
-               flagged_fields: int = 0, flagged_note: str = "") -> WellVerdict:
-    """The composite for one well, from its focus values (see :func:`tally_focus`).
-
-    *cut* is the user's threshold. Without one the focus reasons cannot be
-    evaluated at all and are not: a well is then surfaced only by its flagged
-    fields and by how much of it is unmeasurable, both of which stand on their
-    own. Inventing a cut here is the thing §D.2d measured and refused.
-    """
-    return score_tally(well, tally_focus(focus_values, cut), cut=cut,
-                       flagged_fields=flagged_fields, flagged_note=flagged_note)
-
-
 def score_tally(well: str, tally: FocusTally, *, cut: float | None = None,
                 flagged_fields: int = 0, flagged_note: str = "") -> WellVerdict:
     """The composite for one well, from a :class:`FocusTally` taken at *cut*."""

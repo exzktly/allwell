@@ -19,6 +19,7 @@ import pytest
 
 from agent.protocol import DrawPlot, Group, Refused
 from tests.fixtures.mini_dataset import CELLS_PER_TP, build_mini_dataset, cell_gfp, cell_mcherry
+from review.core.selection_controller import sel_add
 
 FLOOR, CUTOFF = 165.0, 86.0
 DIMMER = 45.0
@@ -165,8 +166,8 @@ def _give_doses(ctx):
 
 def _leave_a_busy_view(ctx):
     """A person's saved view that names other groups, wells, timepoints, channels and another unit than a request does."""
-    ctx.window._sel_add(name="zeta", wells=["A01"], replicates=None, source="user", make_current=True)
-    ctx.window._sel_add(name="kept", wells=["A02", "B01"], replicates=None, source="user", make_current=True)
+    sel_add(ctx, name="zeta", wells=["A01"], replicates=None, source="user", make_current=True)
+    sel_add(ctx, name="kept", wells=["A02", "B01"], replicates=None, source="user", make_current=True)
     ctx.state.selection.selections[-1]["hidden"] = True
     ctx.state.selection.selected_wells = {"A01"}
     ctx.state.selection.active_solo_wells = {"A01"}

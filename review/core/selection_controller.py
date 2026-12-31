@@ -1914,14 +1914,3 @@ def flush_plate_clicks(ctx) -> None:
         on_plate_sel_change(ctx)
     if rebuild is not None:
         rebuild_all(ctx, invalidate=rebuild)
-
-
-def labels_clear_all(ctx) -> None:
-    if ctx.state.dataset.well_labels:
-        ctx.state.dataset.well_labels.clear()
-        ctx.features.call("labels.grid_refresh", ctx)
-        invalidate_stats_cache(ctx)
-        _schedule_sample_def_autosave(ctx)
-
-
-

@@ -3976,7 +3976,8 @@
             "enum": [
               "array",
               "extremes",
-              "gallery"
+              "gallery",
+              "identity"
             ],
             "type": "string"
           },

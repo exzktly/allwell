@@ -30,9 +30,10 @@ NO_REQUEST: dict[str, tuple[str, str, tuple[str, ...]]] = {
         "bg_map_mode",
         ("plan_run",)),
     "review.features.nanowell._section_controls": (
-        "the Identity view, which shows how the run told one nanowell from the next. No request draws it.",
+        "the Identity view's choice of picture and colors: nanowell_view draws its Blink alone, so which other of its "
+        "pictures the page shows is the person's.",
         "identity_colour identity_mode",
-        ()),
+        ("nanowell_view",)),
     "review.features.nanowell._subset_controls": (
         "a part of the Subset editor: the rules of draw_nanowells, test_nanowells, nanowell_view and "
         "nanowell_image give conditions, how they combine and saved subsets by name.",
@@ -587,6 +588,14 @@ COMMANDS: dict[str, dict[str, tuple[tuple[str, ...], str]]] = {
             ("plan_run", "start_run"),
             "runs the anchored wells again; plan_run takes rerun_for_anchors and start_run does it."),
         "array_one": ((), "zooms the picture on screen to one screen pixel to one image pixel."),
+        "go_to_popout": (
+            ("nanowell_view",),
+            "nanowell_view with view identity and center_on draws the Identity view's Blink zoomed onto that nanowell; "
+            "the button also moves the person's page there, which is theirs."),
+        "go_to_strip": (
+            ("nanowell_view",),
+            "nanowell_view with view identity and center_on draws the Identity view's Blink zoomed onto that nanowell; "
+            "the button also moves the person's page there, which is theirs."),
         "display_range": (
             ("nanowell_view", "save_nanowell_settings"),
             "opens the page that sets the brightness of the pictures; nanowell_view takes window_low and window_high, "
@@ -691,12 +700,6 @@ OWED_COMMANDS: dict[str, dict[str, dict[str, tuple[tuple[str, ...], str]]]] = {"
             "no request removes a plot the person saved; remove_saved_plot removes only those an agent saved."),
     },
     "review.features.nanowell._section_controls": {
-        "go_to_popout": (
-            (),
-            "no request draws the Identity view's Blink zoomed onto a nanowell, which Go to nanowell shows."),
-        "go_to_strip": (
-            (),
-            "no request draws the Identity view's Blink zoomed onto a nanowell, which Go to nanowell shows."),
         "*identity_check": ((), "no request runs the identity check or draws its figures."),
     },
     "review.features.nanowell._subset_controls": {

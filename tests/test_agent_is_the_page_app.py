@@ -216,7 +216,7 @@ def _tested(worker, ctx, controller, spec: dict, channel: str) -> list:
 NO_REQUEST = {
     "qc": "the plate's run records, which describe_dataset and get_run_errors report",
     "trajectories": "no request draws it yet", "position": "no request draws it yet",
-    "identity": "the identity check's own pictures, which no request draws yet",
+    "identity": "drawn zoomed onto one nanowell, and held against Go to nanowell by test_agent_nanowell_identity_view.py",
 }
 NAMED = {"Drug": ["B03", "B01", "B02"], "Untreated": ["A03", "A01", "A02", "A04"], "Weak": ["C02", "C01"]}
 

@@ -338,12 +338,13 @@ def add(kit: Kit) -> None:
 
     @tool
     async def nanowell_view(
-        view: Annotated[Literal["array", "extremes", "gallery"], Field(
+        view: Annotated[Literal["array", "extremes", "gallery", "identity"], Field(
             description='"array": one well at one timepoint, its nanowells over its image. "extremes": its largest and smallest '
                         'fold changes, as rows of crops. "gallery": every nanowell whose value is in a range, as rows or as one '
-                        "hexagon.")],
+                        'hexagon. "identity": the Identity view\'s Blink zoomed onto one nanowell (what Go to nanowell shows), as two '
+                        "pictures: the reference timepoint and the compared one.")],
         metric: Metric = None,
-        well: Annotated[str | None, Field(description="The well, for array and extremes. Left out: the page's.")] = None,
+        well: Annotated[str | None, Field(description="The well, for array, extremes and identity. Left out: the page's.")] = None,
         groups: Annotated[list[Group], Field(description="The groups to look through, for gallery. Empty: those the page shows.")] = [],
         channel: NanowellChannel = None,
         timepoint_h: At = None,
@@ -356,7 +357,7 @@ def add(kit: Kit) -> None:
         value_high: Annotated[float | None, Field(description="For gallery: the highest.")] = None,
         page: Annotated[int, Field(description="For gallery: which page of nanowells, from 1.")] = 1,
         center_on: Annotated[ArrayPlace | None, Field(description="For array: look closely at this nanowell. Left out: the whole "
-                                                                  "well.")] = None,
+                                                                  "well. For identity: the nanowell to zoom onto, required.")] = None,
         plane: Plane = None,
         projection: Projection = None,
         window_low: Annotated[float | None, Field(description="The value drawn black. Give both ends or neither.")] = None,
@@ -370,7 +371,9 @@ def add(kit: Kit) -> None:
 
         "drawn" names the nanowells shown with their values, the rules that chose them, the brightness and the plane. The array's
         layers, the hexagon's layout, color and order, and how many rows are settings: ask list_settings. The hexagon is not a
-        real array: it puts nanowells of several wells side by side. Only for a nanowell plate.
+        real array: it puts nanowells of several wells side by side. The identity view takes only well, center_on, timepoint_h and dpi:
+        it needs the run's identity check of that well, and returns the reference frame and the compared frame, in that order.
+        Its "drawn" says the verdict of the check. It has no "figure_id". Only for a nanowell plate.
         """
         return await picture("nanowell_view", view=view, metric=metric, well=well, groups=[g.model_dump() for g in groups],
                              channel=channel, timepoint_h=timepoint_h, first_timepoint_h=first_timepoint_h,

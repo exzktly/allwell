@@ -486,15 +486,16 @@ class ArrayPlace:
 
 @dataclass(frozen=True)
 class NanowellView:
-    """A picture the Nanowells page makes of many nanowells: ``well``'s array at one timepoint, its largest and smallest fold
-    changes, or the nanowells of ``groups`` whose ``metric`` lies from ``value_low`` to ``value_high``.
+    """A picture the Nanowells page makes: ``well``'s array at one timepoint, its largest and smallest fold changes, the
+    nanowells of ``groups`` whose ``metric`` lies from ``value_low`` to ``value_high``, or the Identity view's Blink of
+    ``well`` zoomed onto the nanowell ``center_on``, as two pictures: the reference timepoint and ``timepoint_h``.
 
     ``timepoints_h`` are the columns of crops. The brightness is ``window_low`` to ``window_high``, else the
     Display range saved on the page, which ``saved_window`` insists on, else taken from the picture itself. What else is not
     given is as the page opens on the dataset.
     """
 
-    view: Literal["array", "extremes", "gallery"]
+    view: Literal["array", "extremes", "gallery", "identity"]
     metric: str | None = None
     well: str | None = None
     groups: list[Group] = field(default_factory=list)

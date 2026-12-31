@@ -1,9 +1,10 @@
 """``agent.nanowell_view``: the Nanowells page's own pictures of an array and of many nanowells at once.
 
-Three of them. ``array`` is the Array view, one well at one timepoint: the stitched image, or the raw tiles, under the
+Four of them. ``array`` is the Array view, one well at one timepoint: the stitched image, or the raw tiles, under the
 layers the page can put on it. ``extremes`` is the Extremes view, a well's largest and smallest fold changes as rows of
 crops. ``gallery`` is the pop-out's window of the Distribution view: every nanowell whose value lies in a range, as rows of
-crops or put together as one hexagon.
+crops or put together as one hexagon. ``identity`` is the Identity view's Blink of a well, zoomed onto one nanowell, which
+is what **Go to nanowell** shows: two pictures, the reference timepoint and the compared one mapped into its pixels.
 
 Each is composed by the function the page calls, on the request's own page (``_agent_page``), whose pictures are read at
 once. What the answer states of the nanowells is read back from what was drawn and held against the request's own table.
@@ -14,14 +15,17 @@ from __future__ import annotations
 import base64
 import io
 import math
-from dataclasses import replace
+from dataclasses import fields, replace
 
 
 from agent.protocol import Group, NanowellView, Refused, jsonable, need
+from review.domain.time_rescale import rescale_for
 
 from . import _agent_data as nd
 from . import _agent_look as look
 from . import _agent_page as ap
+from . import _identity_controller as idc
+from . import _identity_zoom as izoom
 from . import _window_controller as wnc
 from . import controller as nwc
 from . import window_compute as wc
@@ -38,10 +42,14 @@ MAX_CROPS = 400
 PHASE = look.PHASE
 #: Which fields of the request each picture has a use for, beyond those they share.
 _OWN = {"array": {"well", "center_on"}, "extremes": {"well", "timepoints_h"},
-        "gallery": {"groups", "timepoints_h", "value_low", "value_high", "page"}}
+        "gallery": {"groups", "timepoints_h", "value_low", "value_high", "page"}, "identity": {"well", "center_on"}}
 _IS = {"array": "The nanowells of one well where the run found them, over its image.",
        "extremes": "The nanowells of one well whose fold change is largest and smallest, one row each.",
-       "gallery": "Every nanowell whose value lies in the range asked for."}
+       "gallery": "Every nanowell whose value lies in the range asked for.",
+       "identity": "The Identity view's Blink of one well, zoomed onto one nanowell: the reference timepoint, then the "
+                   "compared one mapped into the reference's pixels. Labels that stay put name the same nanowells."}
+#: The fields the Identity view has a use for. Its picture draws no nanowell's value, over the montages the run saved.
+_IDENTITY_FIELDS = {"view", "well", "center_on", "timepoint_h", "dpi"}
 
 
 def nanowell_view(ctx, params: NanowellView) -> dict:
@@ -49,6 +57,8 @@ def nanowell_view(ctx, params: NanowellView) -> dict:
     nd.need_nanowell_run(ctx, "field_image")
     tables = nd.Tables()
     params = _checked(ctx, params, tables)
+    if params.view == "identity":
+        return _identity(ctx, params)
     plate, fig, png, said = _made(ctx, params, tables)
     plate.force.find_idle(lambda settings: _made(ctx, replace(params, settings=settings), tables)[2], png)
     st, params = plate.asked, plate.params
@@ -63,6 +73,14 @@ def _checked(ctx, params: NanowellView, tables) -> NanowellView:
     that names none is of the page's own."""
     own = _OWN[params.view]
     blank = NanowellView(view=params.view)
+    if params.view == "identity":
+        given = [f.name for f in fields(NanowellView) if f.name not in _IDENTITY_FIELDS
+                 and getattr(params, f.name) != getattr(blank, f.name)]
+        if given:
+            raise Refused(f'{", ".join(given)} would change nothing: the view identity draws the run\'s identity check '
+                          "and montages, and takes only well, center_on, timepoint_h and dpi.")
+        if params.center_on is None:
+            raise Refused("Give center_on, the nanowell to zoom onto: the view identity is what Go to nanowell shows.")
     for name in sorted(set().union(*_OWN.values()) - own):
         if getattr(params, name) != getattr(blank, name):
             of = " and ".join(view for view, names in _OWN.items() if name in names)
@@ -80,6 +98,45 @@ def _checked(ctx, params: NanowellView, tables) -> NanowellView:
     if params.page < 1:
         raise Refused(f"page counts from 1, so it cannot be {params.page}.")
     return params
+
+
+def _identity(ctx, params: NanowellView) -> dict:
+    """The Identity view's Blink of ``params.well`` zoomed onto ``params.center_on``, both frames: the page's own
+    composition (``_identity_controller.draw_identity``) from the page's own inputs, then its own zoom onto the nanowell."""
+    nd._check_dpi(params.dpi)
+    well = params.well
+    need(well, sorted(ctx.state.dataset.well_paths), "well")
+    data = nd.read_tables(ctx, [well])
+    page = ap.AskedPage(ctx, ap.saved_state(ctx, data, {well: [well]}, "identity"), "identity")
+    st = page.st
+    if params.timepoint_h is not None:
+        named = nd.timepoint_named(data, params.timepoint_h, rescale_for(ctx.state.plot))
+        st.timepoint = need(named, data.timepoints(well), f"timepoint of {well}")
+    site = (well, params.center_on.q, params.center_on.r)
+    nwc.blink_on(st, site)
+    timepoint = idc.page_timepoint(st, well)
+    idc.page_inputs(page, st, well, timepoint, nwc._fetch)          # reads the montages, and is asked again for them
+    fig = page.takes(nd.page_figure(10, 9))
+    drawn = idc.draw_identity(fig, data, well=well, timepoint=timepoint,
+                              **idc.page_inputs(page, st, well, timepoint, nwc._fetch))
+    if drawn is None:
+        raise Refused(f"The Identity view cannot blink {well} there. {nd.said_instead(fig)}")
+    if not drawn.focus.found:
+        raise Refused(drawn.focus.text)
+    izoom.restore(st, drawn)
+    page.style(fig)
+    pictures, names = [], []
+    for frame, artists in enumerate(drawn.frames):
+        idc.ir.show_frame(drawn, frame)
+        buf = io.BytesIO()
+        fig.savefig(buf, format="png", dpi=params.dpi, facecolor=fig.get_facecolor())
+        pictures.append(base64.b64encode(buf.getvalue()).decode("ascii"))
+        names += [a.get_text() for a in artists if a.get_gid() == "nw-identity-frame"]
+    return jsonable({"png": pictures[0], "more_png": pictures[1:], "drawn": {
+        "kind": "Nanowells, Identity", "view": "identity", "is": _IS["identity"], "well": well,
+        "nanowell": site_name(site), "zoomed": bool(st.identity_zoom), "says": drawn.focus.text, "pictures": names,
+        "timepoint": nd.timepoint_said(data, timepoint), "reference": nd.timepoint_said(data, drawn.pair.reference),
+        "verdict": data.identity[well][timepoint][0], "notes": list(nd._notices(ctx.state.dataset))}})
 
 
 def _range(params: NanowellView) -> tuple[float, float]:

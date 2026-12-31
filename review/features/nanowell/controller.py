@@ -2269,6 +2269,15 @@ def pop_out_crops(ctx) -> None:
     draw_popout(ctx)
 
 
+def blink_on(st, site) -> None:
+    """Put *st* on the Identity view's Blink of *site*'s well with that nanowell gone to and no zoom kept, so the next draw
+    centres on it — what **Go to nanowell** and an agent's ``nanowell_view`` with view ``identity`` both set."""
+    well, q, r = site
+    st.view, st.well, st.identity_mode = "identity", well, "blink"
+    st.identity_focus = f"{int(q)},{int(r)}"
+    st.identity_zoom, st.identity_zoom_for = {}, None
+
+
 def go_to_site_in_blink(ctx) -> None:
     """**Go to nanowell**: show the nanowell whose crops are shown (:func:`crops_site`) on the Identity view's Blink,
     in its well, zoomed onto it (``identity_focus_compute``) — at the page's timepoint when the well has it, else the
@@ -2278,10 +2287,7 @@ def go_to_site_in_blink(ctx) -> None:
     if site is None:
         ctx.notify.set_status("Select a nanowell first: Go to nanowell shows the selected one on Identity ▸ Blink.")
         return
-    well, q, r = site
-    st.view, st.well, st.identity_mode = "identity", well, "blink"
-    st.identity_focus = f"{int(q)},{int(r)}"
-    st.identity_zoom, st.identity_zoom_for = {}, None
+    blink_on(st, site)
     _save_soon(ctx)
     _call(ctx, "_nw_refresh_controls")
     redraw(ctx)

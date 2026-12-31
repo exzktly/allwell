@@ -301,6 +301,40 @@ def test_an_edit_not_saved_because_the_file_is_gone_is_said(shell, tmp_path, seq
     assert cg.fluor_gates["gfp"] == 9.0 and cg.unsaved
 
 
+def test_a_file_that_appeared_broken_and_went_away_is_not_called_saved(shell, tmp_path):
+    ctx, window, said = shell
+    window._toast = lambda msg, **kw: None
+    bare = build_mini_dataset(tmp_path / "bare")
+    sidecar = bare / "pipeline_info.json"
+    sidecar.unlink()
+    load_controller.load_directory(ctx, bare)
+    cg = ctx.state.cell_gating
+    sidecar.write_text("{")
+    cg.fluor_gates["gfp"] = 9.0
+    cell_gating.save_to_pipeline_info(ctx)
+    assert said[-1] == cell_gating.CANNOT_BE_READ
+    sidecar.unlink()
+
+    cg.fluor_gates["gfp"] = 10.0
+    cell_gating.save_to_pipeline_info(ctx)
+
+    assert said[-1] == cell_gating.CANNOT_BE_READ and cg.unsaved
+    assert not sidecar.exists()
+
+
+def test_an_edit_after_a_reset_with_the_file_gone_is_said(session):
+    from review.persistence import reset_scopes
+
+    ctx, cg, said, root, _toasts = session
+    (root / "pipeline_info.json").unlink()
+    reset_scopes.clear_analysis(ctx, ["gating"])
+
+    cg.fluor_gates["gfp"] = 9.0
+    cell_gating.save_to_pipeline_info(ctx)
+
+    assert said[-1] == cell_gating.CANNOT_BE_READ and cg.unsaved
+
+
 def test_a_dataset_that_never_had_the_file_is_told_nothing_even_after_one_that_did(shell, tmp_path):
     ctx, window, said = shell
     window._toast = lambda msg, **kw: None

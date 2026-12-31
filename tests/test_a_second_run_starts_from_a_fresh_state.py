@@ -7,6 +7,7 @@ added later is covered without naming it here.
 from __future__ import annotations
 
 from dataclasses import fields
+from types import SimpleNamespace
 
 import services.pipeline_runner as pr
 
@@ -62,3 +63,40 @@ def test_the_queue_tells_the_runner_of_an_error_from_any_writer():
     q.put(("line", "x"))
     q.put_nowait(("error", "boom"))
     assert got == ["boom"]
+
+
+class _FakeRemoteRunner:
+    can_request_suspend = True
+
+    def __init__(self, host):
+        self.host = host
+
+
+def test_a_remote_run_holds_its_host_its_runner_its_note_and_its_check_callback(monkeypatch):
+    monkeypatch.setattr(pr.PipelineRunner, "_run_pipeline_thread", lambda self, *a: None)
+    monkeypatch.setattr(pr, "RemoteRunner", _FakeRemoteRunner)
+    monkeypatch.setattr(pr, "resolve_batch_size", lambda opts, host: (3, "3 wells a batch"))
+    host, checked = object(), lambda: None
+    runner = pr.PipelineRunner()
+
+    _start(runner, remote=host, on_checked=checked)
+
+    state = runner._run
+    assert state.remote is host
+    assert type(state.remote_runner) is _FakeRemoteRunner and state.remote_runner.host is host
+    assert state.batch_note == "3 wells a batch"
+    assert state.on_checked is checked
+
+
+def test_an_earlier_run_s_late_suspend_answer_does_not_clear_this_run_s_suspend(monkeypatch):
+    monkeypatch.setattr(pr.PipelineRunner, "_run_pipeline_thread", lambda self, *a: None)
+    runner = pr.PipelineRunner()
+    _start(runner)
+    earlier_seq, earlier_generation = runner._suspend_seq, runner._run_generation
+    _start(runner)
+    runner._run.suspend_requested.set()
+    asked_the_host = SimpleNamespace(request_suspend=lambda proc, log_fn: False)
+
+    runner._ask_remote_to_suspend(asked_the_host, earlier_seq, earlier_generation)
+
+    assert runner._run.suspend_requested.is_set()

@@ -82,3 +82,18 @@ def test_the_dashboard_is_told_what_a_well_counts():
     host._apply_progress_event("well_fov", ("A01", 1, 4))
     host._apply_progress_event("well_fov", ("A01", 1, 4, "step"))
     assert host.said == [("fov", "FOV"), ("fov", "step")]
+
+
+def test_a_well_that_is_not_tracked_means_the_transfer_is_over():
+    host = _Host()
+    host._dashboard = SimpleNamespace(set_transfer=lambda *a: host.said.append(("transfer", a)),
+                                      set_well_not_tracked=lambda well, fields: host.said.append(("untracked", well, fields)))
+    host._apply_progress_event("well_untracked", ("A01", 2))
+    assert host.said == [("transfer", (None,)), ("untracked", "A01", 2)]
+
+
+def test_a_payload_that_cannot_hold_the_fields_is_refused():
+    """A two-letter string has two items, and would otherwise build a transfer out of its letters."""
+    with pytest.raises(TypeError):
+        pe.event_from("remote_xfer", "up")
+    assert pe.event_from("remote_xfer", ["up", 0.5]) == pe.RemoteXfer("up", 0.5)

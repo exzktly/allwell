@@ -134,10 +134,6 @@ def load_from_data_dir(ctx) -> bool:
         ctx.state.qc.params = None
         legacy = _legacy_path(ctx)
         return not (legacy is not None and legacy.exists())
-    if not isinstance(data, dict):
-        _logger.warning("qc_params: section is not an object; ignored")
-        ctx.state.qc.params = None
-        return False
     _drop_a_stale_focus_cut(ctx, data)
     params = QCParams.from_dict(data)
     if "focus_min" not in data:

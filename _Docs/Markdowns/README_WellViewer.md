@@ -9453,7 +9453,7 @@ begins by naming the well on show (**Well A01**).
 
 **The focused cell.** Clicking a nucleus here, a point on the per-cell Scatter
 plot, a cell in the Cell Browser or a row in Review CSV makes that cell the
-*focused cell*. The status bar names it — `● A02 · F001 · 24h · #28 ✕` — on
+*focused cell*. A `#` before a number means a track (`#8`); a cell is written `cell 28`. The status bar names it — `● A02 · F001 · 24h · cell 28 ✕` — on
 every page: click the name to come back to it here, or ✕ to let it go.
 **Show in Segmentation** — from the chip, the Scatter cell popup or the Cell
 Browser — opens the cell's field zoomed in so the cell fills about 40% of the

@@ -1,6 +1,6 @@
 """FocusChip — a status-bar pill naming one item, with a way back to it and a ✕.
 
-``●  B03 · F001 · 24h · #187  ✕``. The text is a flat button (``activated``);
+``●  B03 · F001 · 24h · cell 187  ✕``. The text is a flat button (``activated``);
 the ✕ clears (``cleared``). Hidden while it names nothing. Pure display widget:
 it knows nothing about cells or the app — the caller supplies the text and
 decides what the two signals do.

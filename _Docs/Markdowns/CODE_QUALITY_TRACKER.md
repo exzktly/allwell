@@ -236,6 +236,7 @@ merged: it is absent from the integration branch.
 | A26 | A refused save is announced on the very reopen that repairs it, or over another dataset | A19 | open | Reproduced by the A19 review at `c7f05a2e2`: nothing is lost, but the notice tells the user to do what they have just done, or says "this dataset" of the one they left. |
 | A27 | A cancelled gating pass writes the previous dataset's hand exclusions onto the next one | A24 | open | Reproduced by the A24 review at `10c231bf8` and identically at `08c770df5`: with dataset X's finishing pass held in its last step and dataset Y opened, Y's A02 went from 0 to 5 cells with `Curation_Pass == 0`, and a new pass leaves them. |
 | A28 | Closing the window while a Datasets tool runs can abort the process | A25 | open | Read, not run: `ToolController.shutdown` waits 2 s, then logs that a crash may follow; the desk layout asks for no confirmation. |
+| A29 | Three remote defects the A11 review confirmed: several rsync sources on rsync 2.6.9, a Delete that does nothing, a `~user` folder | A11 | open | First: run with rsync 2.6.9, `box:a/1 box:a/2` prints the usage text and exits 1. Second: run for dotted keys (returns False, file unchanged), read for an inline table. Third: read only. |
 | B1a | `getattr` with a default on declared fields: `pipeline`, `process_microscopy.py`, `services`, `analyze` | A1, A5 | open |  |
 | B1b | `getattr` with a default on declared fields: `review` outside `features` | A2 | open |  |
 | B1c | `getattr` with a default on declared fields: `review/features` |  | review | PARTIAL. `getattr_with_default`: 3041 to 2452 app-wide, 1396 to 807 in `review/features` (589 converted). The 807 left, by reason: 612 untyped receiver, 55 computed name, 49 `ctx` may be `None`, 47 field not declared on the class, 31 `data` may be `None`, 9 feature slice (absent when its feature is disabled), 3 facade may be `None`, 1 not on `AppState`; they carry no per-site comment. A reviewer's sample of 30 untyped sites suggests about 490 of the 612 could be typed in a later round. Test stand-ins carry the fields the real classes declare, and `tests/_real_state.py` refuses a name a class does not declare. |
@@ -310,6 +311,7 @@ they depend on, or a row in the same files, is still being built.
 | 2 | `a-curation` | A18, A20, A26 | `review/persistence/` (the six loaders, their savers and `_doc.py`), `review/core/load_controller.py`; it starts when `a-review` has merged, and `b1b` leaves those files alone until it has merged |
 | 2 | `a-gating` | A24, A25 | `review/features/home/cell_gating/controller.py`, the quit path in `allwell.py`; it starts when `a-review` has merged |
 | 2 | `a-gating-2` | A27, then A28 | `review/features/home/cell_gating/controller.py`, `review/data/curation.py`; for A28 `datasets/core/tool_controller.py` and the close path in `allwell.py`; it starts when `a-gating` has merged |
+| 2 | `a29` | A29 | `services/remote_fetch_tracks.py`, `services/remote_config.py`, the Remotes dialogs; it starts when `a11` has merged |
 | 2 | `a21` | A21, C23 | `widgets/plot_card.py` (`_dispatch_saved_png`), `review/features/saved_plots/controller.py`, `review/features/tracking/editor_header_compute.py`, `editor_tools_view.py`; it starts when `c-tools` has merged |
 | 2 | `a22` | A22 | `agent/protocol.py`, `analyze/agent_run.py`, the *Run on* lines of `analyze/tab.py`, `scripts/allwell_remote.py`, `scripts/ssh_command_line_probe.py`, the scheduler's "job closed" line; it starts when `a-remote` has merged |
 | 2 | `c24` | C24 | Test files only: `tests/test_stop_signals_are_declared_object.py`, `tests/test_a_failed_copy_is_typed.py`, `tests/test_agent_tool_defaults.py`, `tests/test_progress_events.py`, `tests/test_run_wells.py`; it starts when `c-tools` has merged |
@@ -395,9 +397,10 @@ passed, 48 skipped and 4 failed (one a time limit, one a word, two tests that th
 
 | Batch | Branch and head | Rows accepted by review | Rows not yet accepted | Whole selection on the head |
 |---|---|---|---|---|
-| `a11` | `claude/quality-a11` | none | A11: being built | to be run on the accepted head |
+| `a11` | `claude/quality-a11` `8f7d2d0b9` | none | A11: rejected once. The re-anchored well's CSV is pulled with a wildcard on purpose (`remote_fetch_nanowells.py:181`), which is now escaped, so a CSV prefix with a space leaves the older numbers in place | to be run on the accepted head |
 | `a21` | `claude/quality-a21` `d94e15326` | A21, C23, accepted on their second review; two test gaps it named are items 9 and 10 of row C24 | none | to be run once `a-gating`, which it is merged on top of, has finished |
 | `b1a` | `claude/quality-b1a` | none | B1a: being built | to be run on the accepted head |
+| `a-gating-2` | `claude/quality-a-gating-2` | none | A27: being built | to be run on the accepted head |
 
 ## Extra sessions
 
@@ -1136,6 +1139,25 @@ ends without an abort. The alternative is no question, ending the same way.
 by a file the tool already recognises, never a dataset that looks whole. Exit code 0 in each case.
 
 **Done when** no Datasets job running at quit can abort the process or leave output that looks complete and is not.
+
+### A29 — three remote defects confirmed by the A11 review
+
+1. **Several sources in one rsync command.** `services/remote_fetch_tracks.py` (~86) pulls a tracked well's files as
+   several `host:path` sources. rsync 2.6.9, which older macOS ships, accepts one, so every tracked remote run fetched
+   from such a computer fails there. Pull them one at a time when `_rsync_version()` is below 3.0, and keep the single
+   command otherwise. Look for the same shape in every other transfer.
+2. **Delete in Manage Remotes.** `services/remote_config.py::delete_remote` returns False and changes nothing for an
+   entry written as an inline table or with dotted keys. The user confirms, the entry stays, and nothing is said. Say
+   it, in the way `write_remote` refuses such a save.
+3. **`~user/…` as the staging or code folder.** rsync expands it and `_remote_quote` quotes it, so `mkdir` makes a
+   folder literally named `~user` while the files go to that user's home. Refuse it where the setting is read, naming
+   the two forms that work (`~/…` and an absolute path).
+
+**Test.** 1: the argument lists for both version ranges, through the real pull with the offline transport. 2: the dialog
+driven through its Delete button on both forms of entry. 3: the refusal, through a saved remote and through the form.
+
+**Done when** each of the three either works or is refused with a sentence that names the remedy. No test starts ssh or
+rsync.
 
 ### B1a, B1b, B1c — `getattr` with a default on objects whose fields are declared
 

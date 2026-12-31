@@ -57,12 +57,12 @@ def is_path(bind: str) -> bool:
 
 
 def _variables(ctx) -> list:
-    vset = getattr(ctx.state.selection, "variables", None)
+    vset = ctx.state.selection.variables
     return list(getattr(vset, "variables", ()) or ())
 
 
 def _split_by_variable(ctx) -> str:
-    return str(getattr(ctx.state.plot, "split_by_variable", "") or "")
+    return str(ctx.state.plot.split_by_variable or "")
 
 
 def have_variables(ctx) -> bool:
@@ -91,7 +91,7 @@ def settle(ctx) -> None:
         if str(getattr(plot, field, "") or "") not in ids | {""}:
             setattr(plot, field, "")
     split = _split_by_variable(ctx)
-    sub = str(getattr(plot, "sub_split_by_variable", "") or "")
+    sub = str(plot.sub_split_by_variable or "")
     if sub and (not split or sub == split or sub not in ids):
         plot.sub_split_by_variable = ""
 

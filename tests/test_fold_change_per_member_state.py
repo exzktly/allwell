@@ -23,10 +23,13 @@ from review.domain.control_ref import ControlRef
 from review.domain.state_defaults import restore_defaults
 from review.persistence import group_rename
 from review.persistence import view_state as vs
+from review.core.dataset_state import DatasetState
+from review.core.selection_state import SelectionState
+from tests._real_state import app_state, real, viewer_ctx
 
 
 def _ctx(plot=None):
-    return SimpleNamespace(state=SimpleNamespace(plot=plot or PlotState()))
+    return viewer_ctx(state=app_state(plot=plot or PlotState()))
 
 
 # ── defaults and instance isolation ──────────────────────────────────────────
@@ -123,9 +126,9 @@ def test_none_leaves_each_field_alone():
 
 def _rename(ps, old, new):
     """Whether a rename of the group *old* changed anything the plots hold."""
-    ctx = SimpleNamespace(
-        state=SimpleNamespace(plot=ps, selection=SimpleNamespace(selections=[]), feature_slice=lambda _name: None,
-                              dataset=SimpleNamespace(well_paths={})),
+    ctx = viewer_ctx(
+        state=app_state(plot=ps, selection=real(SelectionState, selections=[]), feature_slice=lambda _name: None,
+                              dataset=real(DatasetState, well_paths={})),
         runtime=AppRuntime(store={}))
     return bool(group_rename.follow(ctx, {old: new}))
 
@@ -283,12 +286,12 @@ def test_a_block_that_is_not_a_mapping_is_ignored():
 # correct while the group is renamed straight past it.
 
 def _rename_ctx(plot, selections, well_paths):
-    return SimpleNamespace(
-        state=SimpleNamespace(
+    return viewer_ctx(
+        state=app_state(
             plot=plot,
-            selection=SimpleNamespace(selections=selections,
+            selection=real(SelectionState, selections=selections,
                                       current_selection_id=None),
-            dataset=SimpleNamespace(well_paths=well_paths), feature_slice=lambda _name: None,
+            dataset=real(DatasetState, well_paths=well_paths), feature_slice=lambda _name: None,
         ),
         runtime=AppRuntime(store={}), persistence=SimpleNamespace(schedule_save=lambda _name: None),
         coordinator=SimpleNamespace(rebuild_all=lambda: None),

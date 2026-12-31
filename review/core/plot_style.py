@@ -1087,6 +1087,7 @@ def regate_properties(ctx, fig) -> None:
     """
     from core.safe import swallow
 
+    # getattr: written for a caller that passes no context, or a partial one.
     widgets = getattr(ctx, "widgets", None)
     if widgets is None:
         return

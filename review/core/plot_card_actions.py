@@ -50,7 +50,7 @@ def _captured_at_full_fidelity(ctx, card_attr: str | None):
     from review.core.plot_orchestrator import redraw_app
 
     plot = ctx.state.plot
-    saved = getattr(plot, "export_full_fidelity", False)
+    saved = plot.export_full_fidelity
     plot.export_full_fidelity = True
     try:
         redraw_app(ctx)

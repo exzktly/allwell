@@ -29,6 +29,10 @@ from review.core.channel_state_controller import (
 )
 from review.core.channel_state_controller import get_thresh_frac_on
 from review.core.channel_state_controller import set_thresh_frac_on
+from tests._real_state import viewer_ctx
+from review.core.channel_state import ChannelState
+from tests._real_state import real
+from review.core.dataset_state import DatasetState
 
 
 # ── controller layer (fakes only for the Qt widgets) ─────────────────────────
@@ -122,18 +126,6 @@ class _FakeLabel:
         self._text = str(t)
 
 
-class _FakeChannel:
-    active_channel = "gfp"
-    active_metric = "mean_intensity"
-    threshold = 50.0
-    # Only "gfp" carries a spot-count column here, matching the count edit bank.
-    smfish_channels = frozenset({"gfp"})
-
-
-class _FakeDataset:
-    data_dir = "/tmp/somewhere"
-
-
 class _FakeSignal:
     def emit(self, *args) -> None:
         pass
@@ -147,8 +139,10 @@ class _FakeState:
     def __init__(self) -> None:
         from types import SimpleNamespace
         from review.core.cell_gating_state import CellGatingState
-        self.channel = _FakeChannel()
-        self.dataset = _FakeDataset()
+        # Only "gfp" carries a spot-count column here, matching the count edit bank.
+        self.channel = real(ChannelState, active_channel="gfp", active_metric="mean_intensity",
+                            smfish_channels={"gfp"})
+        self.dataset = real(DatasetState, data_dir="/tmp/somewhere")
         # Doubles as the plot_options_changed emit payload AND the source the
         # ctx-native invalidate_stats_cache → refresh_fov_btn_state reads.
         self.plot = SimpleNamespace(use_fov_replicates=False)
@@ -169,7 +163,6 @@ class _FakeApp:
     """A SimpleNamespace-ish app exposing exactly what the controller touches."""
 
     def __init__(self) -> None:
-        from types import SimpleNamespace
         self._app_state = _FakeState()
         self._cell_gating_thresh_frac_edits = {
             "gfp": _FakeEdit("50.0"),
@@ -200,7 +193,7 @@ class _FakeApp:
         # silently stop short of the handler, which is the half these tests are
         # about.
         from review.features.registry import build_feature_registry
-        self._ctx = SimpleNamespace(
+        self._ctx = viewer_ctx(
             state=self._app_state, app=self, bus=self._event_bus,
             runtime=AppRuntime(self), widgets=WidgetRegistry(self),
             features=build_feature_registry(),

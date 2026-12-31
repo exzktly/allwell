@@ -140,7 +140,7 @@ def _ref_moved(ref, renames: dict[str, str]):
 
 
 def _variables(ctx) -> VariableSet:
-    held = getattr(getattr(ctx.state, "selection", None), "variables", None)
+    held = ctx.state.selection.variables
     return held if isinstance(held, VariableSet) else VariableSet()
 
 

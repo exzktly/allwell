@@ -15,7 +15,6 @@ from __future__ import annotations
 import io
 import zipfile
 from pathlib import Path
-from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -26,6 +25,8 @@ from domain.image_identity import normalize_tp
 from review.data import smfish_frames
 from review.data.smfish_frames import SPOT_CONNECTIVITY, spot_counts, spot_counts_3d
 from review.features.smfish import worker
+from tests._real_state import app_state, real, viewer_ctx
+from review.core.dataset_state import DatasetState
 
 H = W = 12
 THRESHOLD = 5.0
@@ -242,8 +243,8 @@ def _ctx(*, smfish=("mcherry",), spots3d=(), handling="volume"):
 
     channel = ChannelState(smfish_channels=set(smfish), smfish_spots3d_channels=set(spots3d),
                            fluor_channels=["mcherry", "gfp"])
-    dataset = SimpleNamespace(pipeline_info={"z": {"handling": handling}} if handling else {})
-    return SimpleNamespace(state=SimpleNamespace(channel=channel, dataset=dataset))
+    dataset = real(DatasetState, pipeline_info={"z": {"handling": handling}} if handling else {})
+    return viewer_ctx(state=app_state(channel=channel, dataset=dataset))
 
 
 def _offered(ctx, channel):

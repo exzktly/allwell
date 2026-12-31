@@ -22,6 +22,9 @@ from review.data.border_gate import (
     plate_border_counts,
 )
 from review.domain.qc_params import QCParams
+from review.core.dataset_state import DatasetState
+from review.core.qc_state import QcState
+from tests._real_state import app_state, real, viewer_ctx
 
 
 # ── the pipeline's flag ─────────────────────────────────────────────────────
@@ -133,12 +136,8 @@ def test_the_setting_survives_a_save_and_reload():
 
 class _Ctx:
     def __init__(self, cache, params=None):
-        self.state = type("S", (), {})()
-        self.state.dataset = type("D", (), {})()
-        self.state.dataset.cache = cache
-        self.state.dataset.well_paths = dict.fromkeys(cache)
-        self.state.qc = type("Q", (), {})()
-        self.state.qc.params = params
+        self.state = app_state(dataset=real(DatasetState, cache=cache, well_paths=dict.fromkeys(cache)),
+                               qc=real(QcState, params=params))
 
 
 def test_the_projector_writes_and_then_removes_its_column():
@@ -353,10 +352,10 @@ def _persisted_ctx(monkeypatch, section, info):
     from review.persistence import _doc
 
     monkeypatch.setattr(_doc, "get_section", lambda _ctx, _key: section)
-    st = SimpleNamespace(
-        dataset=SimpleNamespace(data_dir="/x", pipeline_info=info),
-        qc=SimpleNamespace(params=None))
-    return SimpleNamespace(state=st, window=SimpleNamespace(_app_state=st))
+    st = app_state(
+        dataset=real(DatasetState, data_dir="/x", pipeline_info=info),
+        qc=real(QcState, params=None))
+    return viewer_ctx(state=st, window=SimpleNamespace(_app_state=st))
 
 
 @pytest.mark.parametrize("info, expected", [({}, True), (_NANOWELL_INFO, False)])

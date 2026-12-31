@@ -46,7 +46,7 @@ def well_plate_tooltip_provider(ctx) -> Callable[[str], str]:
     def _tooltip(well_id: str) -> str:
         parts = []
         try:
-            labels = getattr(ctx.state.dataset, "well_labels", None) or {}
+            labels = ctx.state.dataset.well_labels or {}
             name = labels.get(well_id)
         except Exception:
             name = None
@@ -64,7 +64,7 @@ def _variable_clauses(ctx, well_id: str) -> list[str]:
     vset = None
     variables = ()
     with swallow("read the sample variables for a well tooltip"):
-        vset = getattr(ctx.state.selection, "variables", None)
+        vset = ctx.state.selection.variables
         variables = list(getattr(vset, "variables", ()) or ())
     out = []
     for variable in variables:
@@ -1248,6 +1248,7 @@ def commit_pending_qc_bounds(ctx) -> None:
     the commit on ``ctx.runtime.qc.commit_pending_cb`` (it is a no-op when the
     panel was never built), so this module names no feature.
     """
+    # getattr: a context need not carry this runtime namespace (Tracking's agent page has only ``export``).
     runtime = getattr(ctx, "runtime", None)
     commit = getattr(getattr(runtime, "qc", None), "commit_pending_cb", None)
     if callable(commit):
@@ -1272,6 +1273,7 @@ def _commit_notes_text(ctx, text: str) -> None:
     if text == (ctx.state.selection.notes_text or ""):
         return
     ctx.state.selection.notes_text = text
+    # getattr: written for a caller that passes no context, or a partial one.
     persistence = getattr(ctx, "persistence", None)
     schedule = getattr(persistence, "schedule_save", None)
     if callable(schedule):

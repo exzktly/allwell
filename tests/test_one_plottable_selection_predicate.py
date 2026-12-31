@@ -20,6 +20,9 @@ import ast
 import pathlib
 
 import pytest
+from review.core.dataset_state import DatasetState
+from review.core.selection_state import SelectionState
+from tests._real_state import app_state, real, viewer_ctx
 
 _ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -64,15 +67,14 @@ def test_every_renderer_asks_the_shared_predicate(rel):
 
 def test_the_predicate_filters_by_well_paths():
     """The half the inline copies got wrong first: a stale label plots nothing."""
-    import types
 
     from review.core.selection_controller import has_plottable_selection
 
     def _ctx(selected, well_paths, selections=()):
-        return types.SimpleNamespace(state=types.SimpleNamespace(
-            selection=types.SimpleNamespace(
+        return viewer_ctx(state=app_state(
+            selection=real(SelectionState,
                 selected_wells=list(selected), selections=list(selections)),
-            dataset=types.SimpleNamespace(well_paths=dict(well_paths)),
+            dataset=real(DatasetState, well_paths=dict(well_paths)),
         ))
 
     assert has_plottable_selection(_ctx(["A01"], {"A01": "x"})) is True

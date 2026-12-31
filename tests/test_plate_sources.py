@@ -13,7 +13,6 @@ import random
 import shutil
 import zipfile
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -33,6 +32,7 @@ from review.domain.viewer_state import read_pipeline_info
 from services.remote_fetch_sidecar import read_prior_blocks, restore_prior_blocks
 from tests.fixtures.dataset_builder import build_dataset
 from tests.test_only_wells_run import SCHEMA, _plate, _run_main, stubbed_segmenter  # noqa: F401 - a fixture
+from tests._real_state import app_state, viewer_ctx
 
 ONE = [f"{r}{c:02d}" for r in "ABCD" for c in range(1, 13)]
 TWO = [f"H{c:02d}" for c in range(1, 13)]
@@ -56,7 +56,7 @@ def _ctx(info: dict):
     dataset = DatasetState()
     dataset.pipeline_info = info
     dataset.summaries = {}
-    return SimpleNamespace(state=SimpleNamespace(dataset=dataset))
+    return viewer_ctx(state=app_state(dataset=dataset))
 
 
 def _flagged(info: dict) -> int:

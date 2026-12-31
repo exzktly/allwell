@@ -126,7 +126,7 @@ def figure_names_map(ctx) -> dict:
     from review.domain.sample_variables import label_for_well
 
     out = dict(ctx.state.dataset.well_labels or {})
-    vset = getattr(getattr(ctx.state, "selection", None), "variables", None)
+    vset = ctx.state.selection.variables
     if vset is None:
         return out
     for well in (ctx.state.dataset.well_paths or {}):
@@ -161,11 +161,11 @@ def well_display_label_and_source(ctx, lbl: str) -> tuple[str, str]:
     from review.domain.sample_variables import label_for_well
     from review.domain.viewer_state import extract_well_token
     tok = extract_well_token(lbl) or lbl
-    custom = str((getattr(ctx.state.dataset, "well_labels", None) or {})
+    custom = str((ctx.state.dataset.well_labels or {})
                  .get(tok, "") or "").strip()
     if custom:
         return custom, LABEL_FROM_CUSTOM
-    vset = getattr(getattr(ctx.state, "selection", None), "variables", None)
+    vset = ctx.state.selection.variables
     if vset is not None:
         composed = label_for_well(vset, tok)
         if composed:

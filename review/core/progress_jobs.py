@@ -355,6 +355,7 @@ def _runner(ctx) -> _Runner:
     slot = ctx.runtime.jobs
     runner = slot.runner
     if runner is None:
+        # getattr: written for a caller that passes no context, or a partial one.
         runner = _Runner(getattr(ctx, "window", None))
         slot.runner = runner
         # App-close teardown reaches the runner the way it reaches every other
@@ -455,6 +456,7 @@ def add_blocker(ctx, predicate: Callable[[], bool]) -> None:
 
 def busy(ctx) -> bool:
     """Whether a job is running or waiting — data may be mid-rewrite."""
+    # getattr: a context need not carry this runtime namespace (Tracking's agent page has only ``export``).
     slot = getattr(getattr(ctx, "runtime", None), "jobs", None)
     runner = getattr(slot, "runner", None) if slot is not None else None
     return bool(runner is not None and (runner.current is not None or runner._queue))
@@ -473,6 +475,7 @@ def frames_busy(ctx) -> bool:
     """
     if busy(ctx):
         return True
+    # getattr: a context need not carry this runtime namespace (Tracking's agent page has only ``export``).
     slot = getattr(getattr(ctx, "runtime", None), "jobs", None)
     runner = getattr(slot, "runner", None) if slot is not None else None
     return bool(runner is not None and runner._blocked())

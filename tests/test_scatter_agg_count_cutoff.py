@@ -35,6 +35,12 @@ from types import SimpleNamespace
 import pandas as pd
 
 from review.features.scatter.collect import collect_scatter_agg_data
+from review.core.cell_gating_state import CellGatingState
+from review.core.channel_state import ChannelState
+from review.core.dataset_state import DatasetState
+from review.core.plot_state import PlotState
+from review.core.selection_state import SelectionState
+from tests._real_state import app_state, real, viewer_ctx
 
 
 def _well_df(counts, *, tp_hours=24.0, channel="w3cy5"):
@@ -66,19 +72,19 @@ def _ctx(label_to_df, *, thresh_frac_on=None, thresh_count_on=None,
     not got.
     """
     cache = dict(label_to_df)
-    state = SimpleNamespace(
-        dataset=SimpleNamespace(
+    state = app_state(
+        dataset=real(DatasetState,
             well_paths=dict.fromkeys(label_to_df),
             well_labels={},
             cache=cache,
         ),
-        channel=SimpleNamespace(
+        channel=real(ChannelState,
             ratio_index={},
             label_to_channel_key={},
             fluor_channels=list(fluor_channels),
             active_channel="w3cy5",
         ),
-        cell_gating=SimpleNamespace(
+        cell_gating=real(CellGatingState,
             fluor_gates={},
             thresh_frac_on=dict(thresh_frac_on or {}),
             thresh_count_on=dict(thresh_count_on or {}),
@@ -86,14 +92,14 @@ def _ctx(label_to_df, *, thresh_frac_on=None, thresh_count_on=None,
             scatter_gates=[],
             thresh_choices=None,
         ),
-        selection=SimpleNamespace(selected_wells=list(label_to_df), selections=[]),
-        plot=SimpleNamespace(use_sem=False, use_fov_replicates=False),
+        selection=real(SelectionState, selected_wells=list(label_to_df), selections=[]),
+        plot=real(PlotState, use_sem=False, use_fov_replicates=False),
         repo=SimpleNamespace(rows_or_none=cache.get, rows=cache.get),
     )
     # ``aggregate.well`` is the pure-logic MockApp's precomputed-points delegate;
     # None takes the production DataFrame path, which is what we are measuring.
     runtime = SimpleNamespace(aggregate=SimpleNamespace(well=None))
-    return SimpleNamespace(state=state, runtime=runtime)
+    return viewer_ctx(state=state, runtime=runtime)
 
 
 def test_smfish_axes_survive_the_intensity_cutoff():

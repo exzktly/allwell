@@ -34,6 +34,8 @@ from review.core.cell_gating_state import CellGatingState
 from review.core.channel_state import ChannelState
 from review.core.plot_state import PlotState
 from review.features.barplot.state import BarPlotState
+from review.core.dataset_state import DatasetState
+from tests._real_state import app_state, real, viewer_ctx
 
 _WELLS = ["A01", "A02"]
 _PLATE = ["#4488CC", "#CC4488"]
@@ -85,10 +87,10 @@ def stub_ctx(monkeypatch):
     channel = ChannelState()
     channel.active_channel = "gfp"
     channel.active_val_col = _VAL_COL
-    return SimpleNamespace(
-        state=SimpleNamespace(
+    return viewer_ctx(
+        state=app_state(
             plot=PlotState(), channel=channel, bar=BarPlotState(),
-            dataset=SimpleNamespace(well_paths={w: w for w in _WELLS}, cache={}),
+            dataset=real(DatasetState, well_paths={w: w for w in _WELLS}, cache={}),
             # Real state objects, not stand-ins: the events panel routes
             # through ``stats_compute``, which reads the gating flags to
             # decide which column counts as "on". A SimpleNamespace here would

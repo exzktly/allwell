@@ -149,10 +149,10 @@ def controls_for_scope(ctx, scope: str):
     plot = ctx.state.plot
     return build_per_member_controls(
         ctx, _members.plotted_member_keys(ctx, scope),
-        dict(getattr(plot, "fc_control_map", {}) or {}),
+        dict(plot.fc_control_map or {}),
         member_wells=_members.member_wells(ctx, scope),
         member_rsets=_members.member_replicate_sets(ctx),
-        render=str(getattr(plot, "fc_control_render", "self") or "self"),
+        render=str(plot.fc_control_render or "self"),
     )
 
 
@@ -262,6 +262,7 @@ def _reset_bar_ylim_edits(ctx) -> None:
     no-op when nothing is stored yet."""
     from review.core.plot_style import drop_axis_limits
 
+    # getattr: written for a caller that passes no context, or a partial one.
     export_prefs = getattr(getattr(ctx, "state", None), "export_prefs", None)
     axis_prefs = getattr(export_prefs, "axis_prefs", None)
     if not isinstance(axis_prefs, dict):

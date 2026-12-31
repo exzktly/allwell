@@ -64,8 +64,8 @@ _FIELDS = {"op_ctrl": ("fc_op_ctrl", "ratio", ("ratio", "subtract")),
 def per_sample_on(ctx) -> bool:
     """Whether per-sample controls are in force: the render choice is offered then, and only then."""
     plot = ctx.state.plot
-    return str(getattr(plot, "fc_control_mode", "single")) == "per_member" and bool(
-        getattr(plot, "fc_vs_control_on", False))
+    return str(plot.fc_control_mode) == "per_member" and bool(
+        plot.fc_vs_control_on)
 
 
 def _ctx(store):
@@ -81,7 +81,7 @@ def control_options(ctx, scope: str) -> list[Option]:
 
     entries = view._all_member_entries(ctx)
     saved = view._upgrade_saved_control(ctx)
-    per_member = str(getattr(ctx.state.plot, "fc_control_mode", "single")) == "per_member"
+    per_member = str(ctx.state.plot.fc_control_mode) == "per_member"
     options = [
         Option(None, view._NO_CONTROL_LABEL),
         Option(view.PER_SAMPLE, view.per_sample_combo_text(ctx, scope) if per_member else view._PER_SAMPLE_LABEL),
@@ -99,7 +99,7 @@ def control_value(ctx):
     from review.core import fold_change_controls_view as view
 
     saved = view._upgrade_saved_control(ctx)
-    if str(getattr(ctx.state.plot, "fc_control_mode", "single")) == "per_member":
+    if str(ctx.state.plot.fc_control_mode) == "per_member":
         return view.PER_SAMPLE
     return saved
 
@@ -119,7 +119,7 @@ def baseline_value(ctx) -> str:
     plot = ctx.state.plot
     if not bool(plot.fc_vs_t0_on):
         return BASELINE_OFF
-    chosen = str(getattr(plot, "fc_baseline_tp", "") or "").strip()
+    chosen = str(plot.fc_baseline_tp or "").strip()
     return chosen if chosen and chosen in view._available_timepoint_strs(ctx) else BASELINE_EARLIEST
 
 

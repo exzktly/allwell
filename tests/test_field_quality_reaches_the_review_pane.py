@@ -25,6 +25,9 @@ from pipeline.field_quality import FIELD_QUALITY_BLOCK
 from review.data import field_quality_cache as fq
 from review.domain.fov_integrity import FovIntegrity
 from review.domain.qc_params import QCParams
+from review.core.dataset_state import DatasetState
+from review.core.qc_state import QcState
+from tests._real_state import app_state, real, viewer_ctx
 
 WELLS = ("A01", "A02", "A03", "B01", "B02", "B03")
 
@@ -74,12 +77,12 @@ def _frame(well, fovs=("1", "2", "3")):
 
 def _ctx(block, *, exclude=True, integrity=None, cache=None):
     cache = cache if cache is not None else {w: _frame(w) for w in WELLS}
-    return SimpleNamespace(state=SimpleNamespace(
-        dataset=SimpleNamespace(
+    return viewer_ctx(state=app_state(
+        dataset=real(DatasetState,
             pipeline_info=({FIELD_QUALITY_BLOCK: block} if block else {}),
             fov_integrity=dict(integrity or {}),
             cache=cache, well_paths=dict.fromkeys(cache)),
-        qc=SimpleNamespace(
+        qc=real(QcState,
             params=QCParams(exclude_flagged_fields=exclude))))
 
 
@@ -374,15 +377,15 @@ def _panel_ctx(block, *, exclude=False, integrity=None):
     from review.core.widget_registry import WidgetRegistry
 
     app = SimpleNamespace()
-    app._app_state = SimpleNamespace(
-        dataset=SimpleNamespace(
+    app._app_state = app_state(
+        dataset=real(DatasetState,
             data_dir=None,
             cache={w: _frame(w) for w in WELLS},
             well_paths=dict.fromkeys(WELLS),
             fov_integrity=dict(integrity or {}),
             pipeline_info=({FIELD_QUALITY_BLOCK: block} if block else {})),
         qc=QcState(params=QCParams(exclude_flagged_fields=exclude)))
-    app._ctx = SimpleNamespace(
+    app._ctx = viewer_ctx(
         state=app._app_state, app=app, widgets=WidgetRegistry(app),
         runtime=SimpleNamespace(qc=SimpleNamespace(refresh_widgets_cb=None)))
     return app

@@ -36,6 +36,10 @@ from review.domain.plot_members import (
     variable_replicate_sets,
     wells_without_variable,
 )
+from review.core.dataset_state import DatasetState
+from review.core.selection_state import SelectionState
+from review.core.plot_state import PlotState
+from tests._real_state import app_state, real, viewer_ctx
 
 #: Both raw pooling functions. ``active_replicate_sets`` is the visible sets and
 #: ``replicate_sets_loaded`` the same list including hidden ones — a distinction
@@ -83,12 +87,12 @@ def _ctx(*, wells, variables=(), assignments=None, group_by="", selections=(),
     vset = sv.VariableSet(variables=tuple(variables),
                           assignments=dict(assignments or {}))
     names = [s.get("name") for s in selections] or sorted(wells)
-    return SimpleNamespace(
-        state=SimpleNamespace(
-            dataset=SimpleNamespace(well_paths={w: f"/{w}.csv" for w in wells}),
-            selection=SimpleNamespace(selections=list(selections),
+    return viewer_ctx(
+        state=app_state(
+            dataset=real(DatasetState, well_paths={w: f"/{w}.csv" for w in wells}),
+            selection=real(SelectionState, selections=list(selections),
                                       selected_wells=set(), variables=vset),
-            plot=SimpleNamespace(group_by_variable=group_by,
+            plot=real(PlotState, group_by_variable=group_by,
                                  bar_pool_replicates=True,
                                  line_order_rsets=[], line_order_wells=[]),
         ),
@@ -368,17 +372,11 @@ def test_choosing_a_variable_says_what_it_left_out(qtbot):
 
 
 def test_the_real_plot_state_always_carries_the_setting():
-    """The seam tolerates a context with no ``plot`` slice, because the headless
-    export and CSV paths build one with only what they read. That tolerance
-    must not be able to hide a *real* context that stopped honouring the
-    setting, so the field's presence on the shipped state is pinned here.
-    """
+    """``plot_members`` reads the field directly, so every context's plot slice must have it."""
     from review.core.plot_state import PlotState
 
     assert hasattr(PlotState(), "group_by_variable"), (
-        "PlotState lost group_by_variable, so plot_replicate_sets now reads "
-        "the fallback on every real context and no plot ever groups by a "
-        "variable — silently, because the seam tolerates the absence"
+        "PlotState lost group_by_variable, which plot_replicate_sets reads for every plot"
     )
 
 

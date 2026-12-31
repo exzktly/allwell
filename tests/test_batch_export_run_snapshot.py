@@ -40,6 +40,10 @@ from PySide6.QtWidgets import (  # noqa: E402
 
 from review.features.batch_export.base_panel import BatchExportPanel  # noqa: E402
 from tests._repo_scan import parse_source
+from review.core.channel_state import ChannelState
+from review.core.dataset_state import DatasetState
+from review.core.plot_state import PlotState
+from tests._real_state import app_state, real, viewer_ctx
 
 
 # ── item 104: the value-column scope restores what was there ────────────────
@@ -48,8 +52,8 @@ class _ScopeStub:
     _app_val_col_scope = BatchExportPanel._app_val_col_scope
 
     def __init__(self, pre):
-        self._ctx = SimpleNamespace(
-            state=SimpleNamespace(channel=SimpleNamespace(active_val_col=pre)))
+        self._ctx = viewer_ctx(
+            state=app_state(channel=real(ChannelState, active_val_col=pre)))
 
 
 def test_the_value_column_scope_restores_a_real_column():
@@ -89,7 +93,7 @@ def test_the_channel_and_the_column_are_read_together(qapp):
     selection.
     """
     s = _ReadStub()
-    s._ctx = SimpleNamespace(state=SimpleNamespace(channel=SimpleNamespace(
+    s._ctx = viewer_ctx(state=app_state(channel=real(ChannelState,
         active_channel="gfp", active_metric="mean_intensity",
         ratio_metrics=[], smfish_channels=set(), label_to_channel_key={},
     )))
@@ -185,10 +189,10 @@ def test_the_multi_tp_scatter_aggregate_draws_each_point_in_its_timepoint_colour
         # carried only what the code happened to read at the time, which is the
         # shape CLAUDE.md §7.8 warns about: a fixture that cannot disagree with
         # the implementation it was written beside.
-        _ctx = SimpleNamespace(state=SimpleNamespace(
-            dataset=SimpleNamespace(
+        _ctx = viewer_ctx(state=app_state(
+            dataset=real(DatasetState,
                 well_labels={"A01": "A01"}, well_paths={"A01": "/x"}),
-            plot=SimpleNamespace(use_sem=True, use_fov_replicates=False)))
+            plot=real(PlotState, use_sem=True, use_fov_replicates=False)))
         _tps_note = ScatterBatchExportPanel._tps_note
         _sc_agg_x_cb = _sc_agg_metric_x_cb = None
         _sc_agg_y_cb = _sc_agg_metric_y_cb = None
@@ -245,8 +249,8 @@ def _fc_panel(mode, control_map):
     from review.domain.control_ref import ControlRef
 
     s = _FcStub()
-    s._ctx = SimpleNamespace(state=SimpleNamespace(
-        dataset=SimpleNamespace(well_paths={"A01": "/x", "B01": "/y"})))
+    s._ctx = viewer_ctx(state=app_state(
+        dataset=real(DatasetState, well_paths={"A01": "/x", "B01": "/y"})))
     s._groups = []
     s._fc_vs_control_on = True
     s._fc_control = None

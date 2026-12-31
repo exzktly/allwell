@@ -76,7 +76,7 @@ def drop_verdict_column(ctx, label: str | None, *, column: str) -> None:
     An absent column is the one state every consumer already reads as
     all-pass.
     """
-    cache = getattr(ctx.state.dataset, "cache", None) or {}
+    cache = ctx.state.dataset.cache or {}
     labels = [label] if label is not None else list(cache.keys())
     for lbl in labels:
         df = cache.get(lbl)

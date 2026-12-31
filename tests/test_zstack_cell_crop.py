@@ -23,6 +23,7 @@ from review.data.cell_crop import bbox_for, load_cell, outline, volume_plane_for
 from review.domain.z_view import VOLUME_TILES_NOTE, tiles_note
 from review.features.image_browser.cell_browser import worker
 from review.features.image_browser.cell_browser.collect import CellDescriptor
+from tests._real_state import app_state, viewer_ctx
 
 H, W, DEPTH = 64, 270, 11
 SHAPED = 7           # centred on plane 6, a different disc on each of planes 4 to 8
@@ -84,7 +85,7 @@ class _World:
         dataset.data_dir = tmp_path
         dataset.pipeline_info = {"nuclear_token": "dapi", "z": {
             "handling": "volume", "planes_total": DEPTH, "plane_indices": list(self.kept), "page0_wells": []}}
-        self.ctx = SimpleNamespace(state=SimpleNamespace(dataset=dataset, image_view=ImageViewState()),
+        self.ctx = viewer_ctx(state=app_state(dataset=dataset, image_view=ImageViewState()),
                                    features=SimpleNamespace(service=lambda *_a, **_k: None,
                                                             query=lambda *_a, default=None, **_k: default))
         self.stack_reads = 0
@@ -510,7 +511,7 @@ def test_a_frame_the_door_answered_none_for_says_its_z_read_error_without_the_lo
         raise ZReadError("Plane 7 is not in this stack of 5 planes. (read: ZRead(kind='plane', plane_index=7))")
 
     monkeypatch.setattr(ImageRepository, "array", staticmethod(refuse))
-    ctx = SimpleNamespace(state=SimpleNamespace(images=SimpleNamespace(array=lambda *_a, **_k: None)))
+    ctx = viewer_ctx(state=app_state(images=SimpleNamespace(array=lambda *_a, **_k: None)))
     arr, why = renderer._decode_frame(ctx, SimpleNamespace(name="A01_GFP.tif"), None)
     assert arr is None
     assert why == "Plane 7 is not in this stack of 5 planes."

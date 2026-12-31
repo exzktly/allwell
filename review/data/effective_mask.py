@@ -328,7 +328,7 @@ def load_effective_mask(ctx, cache, well, tp, fov, decode_errors: set | None = N
     if original is None:
         return None
     dataset = ctx.state.dataset
-    info = getattr(dataset, "pipeline_info", None) or {}
+    info = dataset.pipeline_info or {}
     result = effective_frame(
         Path(dataset.data_dir), well, str(fov), str(tp), original,
         schema=info.get("schema"), sep=info.get("separator"),

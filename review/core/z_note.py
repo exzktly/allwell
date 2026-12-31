@@ -44,9 +44,9 @@ def measured_on_line(ctx, wells=None) -> str:
     what that count is (:func:`review.data.metric_labels.volume_metric_note`), so a plot of voxels or of 3-D spots is never
     read as a 2-D pixel count."""
     dataset = ctx.state.dataset
-    z = (getattr(dataset, "pipeline_info", None) or {}).get("z")
-    acquisition = getattr(dataset, "acquisition_record", None)
-    counted = dict(getattr(dataset, "well_paths", None) or {}) if wells is None else {str(w): None for w in wells}
+    z = (dataset.pipeline_info or {}).get("z")
+    acquisition = dataset.acquisition_record
+    counted = dict(dataset.well_paths or {}) if wells is None else {str(w): None for w in wells}
     line = measured_on_sentence(z if isinstance(z, dict) else None, acquisition, wells=counted)
-    note = volume_metric_note(getattr(getattr(ctx.state, "channel", None), "active_metric", ""), volume=is_volume_block(z))
+    note = volume_metric_note(ctx.state.channel.active_metric, volume=is_volume_block(z))
     return f"{line} {note}" if line and note else line

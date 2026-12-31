@@ -23,6 +23,7 @@ import pytest
 from review.core.plot_state import PlotState
 from review.data.data_loading import _beeswarm_jitter
 from tests.test_bar_color_mode_per_cell import stub_ctx  # noqa: F401 — the fixture
+from tests._real_state import app_state, viewer_ctx
 
 
 # ── the packing ────────────────────────────────────────────────────────────
@@ -49,7 +50,7 @@ def test_a_pitch_too_wide_for_the_column_is_held_to_the_column():
 def _ctx(spacing: float):
     plot = PlotState()
     plot.swarm_spacing = spacing
-    return SimpleNamespace(state=SimpleNamespace(plot=plot))
+    return viewer_ctx(state=app_state(plot=plot))
 
 
 def _ax():

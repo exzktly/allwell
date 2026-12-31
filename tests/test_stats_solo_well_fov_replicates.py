@@ -25,6 +25,10 @@ import pandas as pd
 import pytest
 
 from review.domain import stats_compute as sc
+from review.core.cell_gating_state import CellGatingState
+from review.core.channel_state import ChannelState
+from review.core.dataset_state import DatasetState
+from tests._real_state import app_state, real, viewer_ctx
 
 N_FOV = 6
 N_CELL = 300
@@ -51,16 +55,16 @@ def _well_frame(seed: int, *, loc: float, n_fov: int = N_FOV) -> pd.DataFrame:
 def ctx_with(monkeypatch):
     """Build a stub ctx whose ``_safe_rows`` serves the given per-well frames."""
     def _build(frames: dict[str, pd.DataFrame]):
-        ctx = types.SimpleNamespace(
-            state=types.SimpleNamespace(
-                dataset=types.SimpleNamespace(
+        ctx = viewer_ctx(
+            state=app_state(
+                dataset=real(DatasetState,
                     well_paths={k: f"/tmp/{k}.csv" for k in frames},
                     cache=dict(frames)),
-                channel=types.SimpleNamespace(
-                    ratio_index={}, active_val_col=VAL_COL, threshold=0.0,
+                channel=real(ChannelState,
+                    ratio_index={}, active_val_col=VAL_COL,
                     fluor_channels=[], active_channel="gfp"),
-                cell_gating=types.SimpleNamespace(
-                    use_scatter_thresh=False, thresh_gate_ids=[]),
+                cell_gating=real(CellGatingState,
+                    use_scatter_thresh=False),
             ),
             runtime=types.SimpleNamespace(
                 aggregate=types.SimpleNamespace(well=None, group=None)),

@@ -696,8 +696,8 @@ def cells_upper_bound(ctx, wells) -> int:
     from review.data.data_loading import get_rows
 
     dataset = ctx.state.dataset
-    summaries = getattr(dataset, "summaries", None) or {}
-    cache = getattr(dataset, "cache", None) or {}
+    summaries = dataset.summaries or {}
+    cache = dataset.cache or {}
     total = 0
     for well in dict.fromkeys(wells):
         summary = summaries.get(well)

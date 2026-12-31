@@ -12,13 +12,17 @@ CI's lane that has PySide6/matplotlib available.
 from __future__ import annotations
 
 from types import SimpleNamespace
+from review.core.dataset_state import DatasetState
+from review.core.plot_state import PlotState
+from review.core.selection_state import SelectionState
+from tests._real_state import app_state, real, viewer_ctx
 
 
 def _app(*, rsets, selections, selected, well_paths, bar_order=None):
-    state = SimpleNamespace(
-        selection=SimpleNamespace(selections=selections, selected_wells=selected),
-        dataset=SimpleNamespace(well_paths={w: None for w in well_paths}),
-        plot=SimpleNamespace(bar_order=bar_order),
+    state = app_state(
+        selection=real(SelectionState, selections=selections, selected_wells=selected),
+        dataset=real(DatasetState, well_paths={w: None for w in well_paths}),
+        plot=real(PlotState, bar_order=bar_order),
     )
     app = SimpleNamespace(
         _app_state=state,
@@ -26,7 +30,7 @@ def _app(*, rsets, selections, selected, well_paths, bar_order=None):
         _parse_rc=lambda w: (w[:1], w[1:]),
     )
     from review.core.app_runtime import AppRuntime
-    app._ctx = SimpleNamespace(app=app, state=app._app_state,
+    app._ctx = viewer_ctx(app=app, state=app._app_state,
                                runtime=AppRuntime(app))
     return app
 

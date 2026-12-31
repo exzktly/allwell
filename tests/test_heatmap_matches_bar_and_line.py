@@ -30,6 +30,7 @@ from review.core.dataset_state import DatasetState  # noqa: E402
 from review.features.heatmap.state import HeatmapState  # noqa: E402
 from review.core.plot_state import PlotState  # noqa: E402
 from tests._real_state import real  # noqa: E402
+from tests._real_state import app_state, viewer_ctx
 
 _VAL = "gfp_mean_intensity"
 _TP = 0.0
@@ -58,8 +59,8 @@ def ctx():
         return [(_TP, num / den, 0.0, n_above / den, n_above, den,
                  0.0, 0.0, 0.0, 0.0)]
 
-    return types.SimpleNamespace(
-        state=types.SimpleNamespace(
+    return viewer_ctx(
+        state=app_state(
             dataset=real(DatasetState, well_paths={"A01": "a", "A02": "b"}),
             channel=real(ChannelState, ratio_index={}, active_val_col=_VAL),
             plot=real(PlotState, use_fov_replicates=False),

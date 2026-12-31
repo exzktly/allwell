@@ -43,7 +43,7 @@ def from_section(raw) -> dict[str, dict]:
 
 
 def save_to_data_dir(ctx) -> None:
-    decisions = getattr(ctx.state.dataset, "triage_decisions", None) or {}
+    decisions = ctx.state.dataset.triage_decisions or {}
     _doc.set_section(ctx, SECTION, dict(sorted(decisions.items())) or None)
 
 

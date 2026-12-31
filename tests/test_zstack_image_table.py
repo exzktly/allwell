@@ -26,6 +26,7 @@ from review.features.image_browser.image_table import builder_view as B
 from review.features.image_browser.image_table import image_compose as IC
 from review.features.image_browser.image_table import state as S
 from review.features.image_browser.image_table.state import ImageTableState, plane_token, plane_view, spec_from_state
+from tests._real_state import app_state, viewer_ctx
 
 _app = QApplication.instance() or QApplication([])
 
@@ -60,7 +61,7 @@ def _ctx(block, fixed=None, *, labels=None):
     table = ImageTableState()
     table.fixed_vals = dict(fixed or {})
     notes: list[str] = []
-    return SimpleNamespace(state=SimpleNamespace(dataset=ds, image_table=table),
+    return viewer_ctx(state=app_state(dataset=ds, image_table=table),
                            notify=SimpleNamespace(set_status=notes.append), notes=notes)
 
 
@@ -357,5 +358,5 @@ def test_a_dataset_swap_forgets_the_drawn_plane_and_the_restore_clamp():
     table.clear_caches()
     assert table.drawn_plane is None
     assert table.plane_clamp is None
-    ctx = SimpleNamespace(state=SimpleNamespace(image_table=table))
+    ctx = viewer_ctx(state=app_state(image_table=table))
     assert IC.plane_clamp_clause(ctx) == ""

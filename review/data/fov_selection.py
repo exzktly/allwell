@@ -68,8 +68,8 @@ def fov_match_key(value) -> object:
 
 def selected_fovs(ctx) -> set[str] | None:
     """The live selection, or ``None`` when every field counts."""
-    cell_gating = getattr(ctx.state, "cell_gating", None)
-    selection = getattr(cell_gating, "fov_selection", None)
+    cell_gating = ctx.state.cell_gating
+    selection = cell_gating.fov_selection
     return None if selection is None else set(selection)
 
 
@@ -102,8 +102,9 @@ def available_fovs(ctx) -> list[str]:
     from review.data.dataset_dims import fov_options
 
     ds = ctx.state.dataset
-    key = (str(getattr(ds, "data_dir", "") or ""),
-           tuple(sorted(getattr(ds, "well_paths", None) or ())))
+    key = (str(ds.data_dir or ""),
+           tuple(sorted(ds.well_paths or ())))
+    # getattr: a context need not carry this runtime namespace (Tracking's agent page has only ``export``).
     runtime = getattr(getattr(ctx, "runtime", None), "cell_gating", None)
     memo = getattr(runtime, "fov_options_memo", None)
     if memo is not None and memo[0] == key:
@@ -139,10 +140,7 @@ def apply_fov_selection_to_cache(ctx, label: str | None = None) -> list[str]:
     from review.data.field_quality_cache import untrusted_wells
 
     selection = selected_fovs(ctx)
-    # Read as a plain attribute so ``tests/test_row_cache_readers.py`` sees it;
-    # a hand-built context may carry no dataset slice at all.
-    ds = getattr(ctx.state, "dataset", None)
-    cache = (ds.cache if hasattr(ds, "cache") else None) or {}
+    cache = ctx.state.dataset.cache or {}       # a plain attribute, so ``tests/test_row_cache_readers.py`` sees it
     labels = [label] if label is not None else list(cache.keys())
     if selection is None:
         if not cache:

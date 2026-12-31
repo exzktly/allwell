@@ -24,6 +24,8 @@ import types
 import pytest
 
 from review.features.smfish import tab_view
+from review.core.dataset_state import DatasetState
+from tests._real_state import app_state, real, viewer_ctx
 
 
 class _Sig:
@@ -80,10 +82,10 @@ def harness(monkeypatch, tmp_path):
             after_csv=_Sig(invoke=True),
         ),
     )
-    ctx = types.SimpleNamespace(
+    ctx = viewer_ctx(
         runtime=types.SimpleNamespace(smfish=smfish),
-        state=types.SimpleNamespace(
-            dataset=types.SimpleNamespace(data_dir=plate_a, well_paths={}, cache={}),
+        state=app_state(
+            dataset=real(DatasetState, data_dir=plate_a, well_paths={}, cache={}),
             # The channel the page shows is state (``controls.selected``), not a widget's text.
             smfish=types.SimpleNamespace(channel="w3cy5", channel_options=["w3cy5"]),
         ),

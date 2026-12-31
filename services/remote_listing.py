@@ -114,10 +114,10 @@ def list_completed_wells(ssh_script, remote_dir: str, *,
         if on_failure is not None:
             on_failure(describe_failure(None, exc=exc))
         return None
-    rc = getattr(listing, "returncode", None) if listing is not None else None
+    rc = listing.returncode if listing is not None else None
     if rc != 0:
         if on_failure is not None:
-            on_failure(describe_failure(rc, str(getattr(listing, "stderr", "") or "")))
+            on_failure(describe_failure(rc, str((listing.stderr if listing is not None else "") or "")))
         return None
     wells: set[str] = set()
     for line in str(listing.stdout or "").splitlines():

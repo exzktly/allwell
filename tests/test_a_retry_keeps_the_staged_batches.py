@@ -29,7 +29,7 @@ from pathlib import Path
 
 from services.remote_batch_staging import prune_staged
 from services.remote_transport import _remote_join
-from tests.test_batch_driver import _batched, _FakeProc
+from tests.test_batch_driver import _batched, _FakeProc, _host
 
 _REAL_POPEN = subprocess.Popen
 
@@ -69,11 +69,10 @@ def _remote(p, proc, remote_root: Path, sent: list[str]):
         _run=types.SimpleNamespace(
             remote_input_dir=str(run_dir / "in"),
             remote_output_dir=str(run_dir / "out"),
-            remote_pidfile=str(run_dir / "run.pid")),
-        host=types.SimpleNamespace(
-            remote_staging_dir=str(remote_root),
-            compute_launcher="srun --time=1:00:00", launch_command="srun --time=1:00:00",
-            remote_scratch_dir="", ssh_argv=lambda **kw: ["ssh", "h"]),
+            remote_pidfile=str(run_dir / "run.pid"), reattached=False, registration_dir=""),
+        host=_host(str(remote_root)),
+        _host_argv_extras=lambda output_filter: [],
+        node_pending=lambda: False,
         env_selector=("name", "allwell"), track_requested=False,
         _build_remote_argv=lambda *a, **k: ["python", "pm.py"],
         _sweep_orphaned_allocation=lambda *a, **k: None,

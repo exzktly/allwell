@@ -174,7 +174,7 @@ def queue_wait_seconds(host) -> int:
     it, and this is the one place it becomes a deadline (``wrap_srun_launch``).
     """
     try:
-        minutes = int(getattr(host, "queue_wait_timeout_min", 0) or 0)
+        minutes = int(host.queue_wait_timeout_min or 0)
     except (TypeError, ValueError):
         return 0
     return max(0, minutes) * 60

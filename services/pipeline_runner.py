@@ -1615,8 +1615,8 @@ class PipelineRunner:
             return
         self._run.job_settled = True
         remote = self._run.remote_runner
-        host = getattr(remote, "host", None)
-        scheduler = bool(str(getattr(host, "compute_launcher", "") or "").strip())
+        host = remote.host
+        scheduler = bool(str(host.compute_launcher or "").strip())
         stopping = self._run.stop_requested.is_set()
         cancel = self._cancel_thread
         if stopping and cancel is not None and cancel.is_alive():
@@ -1752,7 +1752,7 @@ class PipelineRunner:
             return False
         if self._silence_probe is not None and self._silence_probe.is_alive():
             return False
-        scheduler = bool(str(getattr(host, "compute_launcher", "") or "").strip())
+        scheduler = bool(str(host.compute_launcher or "").strip())
         advice = {
             ALIVE: "the run is still going there, so it is only quiet; nothing to do",
             GONE: "the run is not running there any more — press Stop, then Resume from the "
@@ -2340,7 +2340,7 @@ class PipelineRunner:
         """
         grouped = [wz.stem for wz in zipped.well_zips]
         grouped += [w for w in zipped.up_to_date_wells if w not in grouped]
-        grouped += [w for w in getattr(zipped, "outside_subset_wells", ()) if w not in grouped]
+        grouped += [w for w in zipped.outside_subset_wells if w not in grouped]
         blanks = ()
         if "empty_well" in (opts.get("background"), opts.get("flatfield")):
             blanks = blank_wells_for_run(opts.get("background_well", ""),

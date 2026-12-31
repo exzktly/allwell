@@ -163,7 +163,7 @@ class _UploadHeartbeat:
         except Exception:
             self._missed(None)
             raise
-        rc = getattr(result, "returncode", None)
+        rc = result.returncode
         took = self._monotonic() - started
         if took >= SLOW_BEAT_S:
             self._log(f"[remote] the heartbeat took {took:.0f} s to "
@@ -174,14 +174,14 @@ class _UploadHeartbeat:
                 self._log(f"[remote] the heartbeat is reaching the host again after {self._failures} missed beat(s)\n")
             self._failures, self._last_ok = 0, self._clock()
         else:
-            self._missed(rc, _reason(getattr(result, "stderr", "")))
+            self._missed(rc, _reason(result.stderr))
 
     def _make_dir(self) -> None:
         """Create the heartbeat's folder, once. A failure is not fatal here: the
         ``touch`` that follows fails too, and is counted and reported as a miss."""
         result = self._cache._ssh_run(["mkdir", "-p", posixpath.dirname(self._path)],
                                       check=False, timeout_s=self._beat_timeout)
-        if getattr(result, "returncode", None) == 0:
+        if result.returncode == 0:
             self._needs_dir = False
 
     def _missed(self, rc: int | None, why: str = "") -> None:

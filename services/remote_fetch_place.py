@@ -146,7 +146,7 @@ def local_output_mb(run, well: str) -> float | None:
         return None
     if folder.is_dir():
         return directory_bytes(folder) / (1024 * 1024)
-    if getattr(run, "output_filter", None) == OutputFilter.CSV_ONLY:
+    if run.output_filter == OutputFilter.CSV_ONLY:
         return 0.0
     return None
 

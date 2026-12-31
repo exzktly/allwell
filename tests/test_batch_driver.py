@@ -20,6 +20,7 @@ from pathlib import Path
 
 import pytest
 
+from services.remote_batch_step import upload_ahead_mode
 from services.remote_config import (
     MAX_HELD_ALLOCATION_S,
     launcher_time_seconds,
@@ -33,6 +34,7 @@ from services.remote_commands import (
     _batch_driver_snippet,
     _compose_driver_cmd,
 )
+from services.remote_config import RemoteHost
 from services.remote_process import _BatchedRemoteProcess, _QueueLineIterator
 from services.remote_run_state import OutputFilter
 
@@ -541,6 +543,8 @@ def _batched(tmp_path, wells, batch_size=1):
     p._heartbeat = None
     p._run_id = "run-test"
     p._output_filter = OutputFilter.CSV_ONLY    # a CSV alone is a finished well here (``finished_here(require_archive=False)``)
+    p._upload_ahead, p._upload_ahead_mode = None, upload_ahead_mode(None)    # as ``__init__`` leaves them
+    p._reservation, p._journal_keys, p._legacy_digests = None, None, ()
     p._progress = None
     p._fetcher = types.SimpleNamespace(
         run=types.SimpleNamespace(well_count_total=0, fetched_wells=set(), nanowell=False),
@@ -552,6 +556,16 @@ def _batched(tmp_path, wells, batch_size=1):
     p._run_local_auto_threshold = lambda: None
     p._auto_threshold_off_by_user = lambda: True
     return p
+
+
+class _Host(RemoteHost):
+    def ssh_argv(self, **kw):
+        return ["ssh", "h"]     # nothing is dialled
+
+
+def _host(staging_dir):
+    """A real host record with a scheduler launcher."""
+    return _Host(name="h", ssh_alias="h", remote_staging_dir=staging_dir, compute_launcher="srun --time=1:00:00")
 
 
 def _stub_runner(p, proc, ordering):
@@ -573,15 +587,15 @@ def _stub_runner(p, proc, ordering):
         _run=types.SimpleNamespace(
             remote_input_dir="/r/run-test/in",
             remote_output_dir="/r/run-test/out",
-            remote_pidfile="/r/run-test/run.pid"),
-        host=types.SimpleNamespace(
-            remote_staging_dir="/r", compute_launcher="srun --time=1:00:00", launch_command="srun --time=1:00:00",
-            remote_scratch_dir="", ssh_argv=lambda **kw: ["ssh", "h"]),
+            remote_pidfile="/r/run-test/run.pid", reattached=False, registration_dir=""),
+        host=_host("/r"),
         env_selector=("name", "allwell"), track_requested=False,
         launcher=lambda: p._runner.host.launch_command,       # RemoteRunner.launcher(): the host's command, no node granted
         _build_remote_argv=lambda *a, **k: ["python", "pm.py"],
         _sweep_orphaned_allocation=lambda *a, **k: None,
         _claim_run_dirs=lambda *a, **k: "",
+        _host_argv_extras=lambda output_filter: [],
+        node_pending=lambda: False,
     )
     return proc
 
@@ -1048,12 +1062,14 @@ def test_handshake_files_that_cannot_be_cleared_stop_the_run_before_it_launches(
 
 
 def test_a_stop_before_the_first_batch_reaches_nothing_remote(tmp_path):
-    """Ordering that is load-bearing twice: no allocation should be left
-    behind, and the object is built without a `_runner` in this state."""
+    """Ordering that is load-bearing: no allocation should be left behind."""
     p = _batched(tmp_path, ["A01", "A02"])
+    ordering: list[str] = []
+    _stub_runner(p, _FakeProc(), ordering)
     p._stop.set()
     p._run_batches()
     assert p._returncode == 130
+    assert ordering == []
 
 
 def test_a_second_session_on_the_same_plate_does_not_clear_the_first_s_input(

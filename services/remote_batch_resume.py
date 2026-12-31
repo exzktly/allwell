@@ -132,7 +132,7 @@ def find_leftovers(cache, *, own_run_dir: str, own_output_dir: str, earlier: Ite
         f"| sed 's|^|{i}\t|'; fi\n" for i, r in enumerate(roots)) + "true\n"
     result = cache._ssh_script(script, check=False)
     found = Leftovers()
-    if result is None or getattr(result, "returncode", 1) != 0:
+    if result is None or result.returncode != 0:
         return found
     # Per output directory, in listing order (own first): the wells with an out.zip, and those sealed.
     outputs: dict[str, tuple[set[str], set[str]]] = {}
@@ -222,7 +222,7 @@ def adopt_finished(cache, wells: Iterable[str], found: Leftovers, *, own_output_
     if not adoptable:
         return []
     result = cache._ssh_script("\n".join(lines) + "\n", check=False)
-    if result is None or getattr(result, "returncode", 1) != 0:
+    if result is None or result.returncode != 0:
         return []
     failed = {line.split(": ", 1)[1].strip() for line in (result.stdout or "").splitlines()
               if line.startswith("allwell-adopt-failed: ")}
@@ -255,7 +255,7 @@ def mark_part_way(cache, found: Leftovers, *, own_output_dir: str, log: Callable
     seals = f"{own_output_dir}/{COMPLETE_DIRNAME}"
     notes = " ".join(_remote_quote(f"{seals}/{w}{WITHDRAWN_SUFFIX}") for w in wells)
     result = cache._ssh_script(f"mkdir -p {_remote_quote(seals)} && touch {notes}\n", check=False)
-    if getattr(result, "returncode", None) != 0:
+    if result.returncode != 0:
         log(f"[remote] WARN could not mark {len(wells)} well(s) left part way in {own_output_dir} "
             f"({', '.join(wells[:12])}); the host decides from its own records whether they are finished\n")
 
@@ -291,7 +291,7 @@ def stage_from_leftovers(cache, batches: list[list], found: Leftovers, *, own_ru
             lines.append(f"mkdir -p {q_dest} && {move} || true")
     if lines:
         result = cache._ssh_script("\n".join(lines) + "\n", check=False)
-        if result is None or getattr(result, "returncode", 1) != 0:
+        if result is None or result.returncode != 0:
             return 0
     for name in placed_names:
         # The upload line the plate paints from: the archive is on the remote. A copy rsync then finds different is
@@ -320,7 +320,7 @@ def take_from_remote(proc, zips: list, *, force: bool) -> tuple[list, list[str]]
     from services.remote_run_id import _forced_from_argv, remote_run_dir
 
     proc._leftovers = Leftovers()
-    keys = getattr(proc, "_journal_keys", None)
+    keys = proc._journal_keys
     if keys is None or not zips:            # an object built without __init__ (a unit test of another path)
         return list(zips), []
     runner, run = proc._runner, proc._runner._run
@@ -329,7 +329,7 @@ def take_from_remote(proc, zips: list, *, force: bool) -> tuple[list, list[str]]
         # Every attempt, not one per output directory: an intermediate attempt that re-attached to the first one's
         # output directory staged its batches in a run directory of its own (tracker F5). `_roots` drops repeats.
         earlier = run_journal.recorded_remote_attempts(
-            proc._local_output_dir, argv_digests=[keys["argv_digest"], *getattr(proc, "_legacy_digests", ())],
+            proc._local_output_dir, argv_digests=[keys["argv_digest"], *proc._legacy_digests],
             source_key=keys["source_key"], host_alias=keys["host_alias"])
     except OSError:
         earlier = []
@@ -342,13 +342,13 @@ def take_from_remote(proc, zips: list, *, force: bool) -> tuple[list, list[str]]
     mark_part_way(runner._cache, found, own_output_dir=own_output, log=proc._log)
     # A well named in --force_wells is to be computed again, so its finished output is not taken — per well, rather
     # than the whole plate declining (tracker F2). Its uploaded archive is still reused: the input is the same.
-    _all, forced = _forced_from_argv(list(getattr(proc, "_pipeline_argv", []) or []))
+    _all, forced = _forced_from_argv(list(proc._pipeline_argv or []))
     wanted = [w for w in (canonical_well_label(z.stem) for z in zips)
               if w and w in found.finished and w not in forced]
     adopted = set(adopt_finished(runner._cache, wanted, found, own_output_dir=own_output,
                                  nanowell=bool(proc._fetcher.run.nanowell), log=proc._log))
     remaining = [z for z in zips if canonical_well_label(z.stem) not in adopted]
-    if getattr(run, "reattached", False):
+    if run.reattached:
         report_resumable_checkpoints(runner, run, [canonical_well_label(z.stem) or z.stem for z in remaining],
                                      scratch=_recorded_scratch(earlier, own_output),
                                      settings_stamps=_settings_stamps(_remote_argv(proc) + _blank_argv(proc)),
@@ -433,21 +433,21 @@ def download_adopted(proc) -> None:
 
     from services.remote_fetch_nanowells import release_batch
 
-    adopted, proc._adopted_pending = list(getattr(proc, "_adopted_pending", ()) or ()), []
+    adopted, proc._adopted_pending = list(proc._adopted_pending or ()), []
     for well in adopted:
         proc._fetcher.observe(remote_done_marker(well))
     if adopted and proc._fetcher.run.nanowell:
         # A well an earlier attempt held for the re-anchoring is kept until this run's final pass has re-run it from
         # these very files (`remote_final_pass.adopt_earlier_holds`, which runs before batch 1 is handed over).
-        holds = set(getattr(proc._fetcher.run, "nanowell_adopted_holds", ()) or ())
+        holds = set(proc._fetcher.run.nanowell_adopted_holds or ())
         proc._fetcher.after_queued(functools.partial(release_batch, wells=adopted, log=proc._log, held=holds))
 
 
 def stage_leftovers(proc, run_dir: str) -> None:
     """Put the remote's archives into this run's batch directories, before ``in/`` is cleared."""
-    found, batches = getattr(proc, "_leftovers", None), getattr(proc, "_batches", None) or []
-    blank_stems = getattr(proc, "_blank_stems", ())
-    blanks = [z for z in getattr(getattr(proc, "_zipped", None), "well_zips", ()) if z.stem in blank_stems]
+    found, batches = proc._leftovers, proc._batches or []
+    blank_stems = proc._blank_stems
+    blanks = [z for z in proc._zipped.well_zips if z.stem in blank_stems]
     if found is None or not found.inputs or not (batches or blanks):
         return
     out = proc._runner._run.remote_output_dir
@@ -483,7 +483,7 @@ def reattach_output_dir(runner, local_output_dir, keys: dict, legacy_digests, *,
         if not out or out == fresh:
             return fresh                  # the newest match is this run's own directory
         probe = runner._cache._ssh_run(["test", "-d", out], check=False)
-        if probe is not None and getattr(probe, "returncode", 1) == 0:
+        if probe is not None and probe.returncode == 0:
             log(f"[remote] resuming in the earlier attempt's output directory {out}: its finished wells, and the "
                 f"checkpoints of any well it left part-way, carry over.\n")
             return out
@@ -497,7 +497,7 @@ _SCRATCH_LINE = re.compile(r"Scratch\s{1,4}:\s+(\S.*?)(?:\s+\(= output dir\))?\s
 
 def note_remote_scratch(proc, line: str) -> None:
     """Record, once per run, the scratch base the remote pipeline names on its ``Scratch  :`` line."""
-    if getattr(proc, "_scratch_noted", False) or "Scratch" not in line:
+    if proc._scratch_noted or "Scratch" not in line:
         return
     m = _SCRATCH_LINE.search(line)
     if not m:
@@ -530,12 +530,12 @@ def background_aliases(proc, run_dir: str, has_blank: bool) -> list[str]:
     """
     from services import run_journal
 
-    keys, run = getattr(proc, "_journal_keys", None), proc._runner._run
+    keys, run = proc._journal_keys, proc._runner._run
     if not has_blank or keys is None:
         return []
     try:
         attempts = run_journal.recorded_remote_attempts(
-            proc._local_output_dir, argv_digests=[keys["argv_digest"], *getattr(proc, "_legacy_digests", ())],
+            proc._local_output_dir, argv_digests=[keys["argv_digest"], *proc._legacy_digests],
             source_key=keys["source_key"], host_alias=keys["host_alias"])
     except OSError:
         attempts = []
@@ -550,11 +550,11 @@ def background_aliases(proc, run_dir: str, has_blank: bool) -> list[str]:
 
 def _remote_argv(proc) -> list[str]:
     """The pipeline arguments as the host receives them: the local argv plus the flags the host adds."""
-    argv = list(getattr(proc, "_pipeline_argv", []) or [])
-    extras = getattr(proc._runner, "_host_argv_extras", None)
+    argv = list(proc._pipeline_argv or [])
+    extras = proc._runner._host_argv_extras
     if callable(extras):
         try:
-            argv += list(extras(getattr(proc, "_output_filter", None)))
+            argv += list(extras(proc._output_filter))
         except (AttributeError, TypeError, ValueError):
             pass
     return argv
@@ -565,7 +565,7 @@ def _blank_argv(proc) -> list[str]:
     settings the checkpoints were stamped with."""
     from services.remote_run_id import remote_run_dir
 
-    if not getattr(proc, "_blank_stems", ()):
+    if not proc._blank_stems:
         return []
     run_dir = remote_run_dir(proc._runner.host, proc._run_id)
     return [f"--background_dir={run_dir}/bg", "--background_dir_carried", *background_aliases(proc, run_dir, True)]
@@ -617,7 +617,7 @@ def report_resumable_checkpoints(runner, run, wells: list[str], *, scratch: str,
         return
     configured = (runner.host.remote_scratch_dir or "").strip()
     base = scratch or configured or resolved
-    unseen = ("" if scratch or configured or not getattr(runner.host, "compute_launcher", "")
+    unseen = ("" if scratch or configured or not runner.host.compute_launcher
               else " (a Slurm job that used its node's own disk kept its checkpoints there, which cannot be seen "
                    "from here)")
     stamp = hashlib.blake2b(resolved.encode(), digest_size=6).hexdigest()

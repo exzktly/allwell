@@ -88,7 +88,7 @@ def write_launch_script(host, remote_pidfile: str, script: str) -> str:
         ssh_control(host, [write_command(path)], check=True, timeout_s=WRITE_TIMEOUT_S,
                     stdin=script.encode("utf-8"), what=f"write {path}")
     except Exception as exc:
-        alias = getattr(host, "ssh_alias", "the host")
+        alias = host.ssh_alias
         raise LaunchScriptError(f"could not write the launch script {path} on {alias} ({exc}); "
                                 "nothing was launched") from exc
     return path

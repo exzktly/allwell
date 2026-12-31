@@ -18,6 +18,7 @@ import stat
 import types
 from pathlib import Path
 
+from services.remote_config import RemoteHost
 import pytest
 
 import services.sleep_guard as sleep_guard
@@ -87,6 +88,7 @@ def _run_remote(monkeypatch, tmp_path, *, macos: bool, spawn_raises=None):
     r = pr.PipelineRunner()
     r._run.remote = types.SimpleNamespace(name="h")
     r._run.remote_runner = types.SimpleNamespace(
+        host=RemoteHost(name="h", ssh_alias="h"),
         claim_granted_node=lambda **k: None,  # no granted node on this host
         estimate=lambda z: types.SimpleNamespace(format=lambda: "est"),
         spawn=spawn, verify_and_cleanup=lambda ok, **k: True,

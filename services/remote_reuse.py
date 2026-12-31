@@ -125,8 +125,8 @@ def holds_pending(cache, run_dir: str) -> bool:
 
     result = cache._ssh_script(f"ls {_remote_quote(f'{run_dir}/{HOLD_DIR}')}/*.zip >/dev/null 2>&1 "
                                f"&& echo AW_HELD; echo AW_LISTED\n", check=False)
-    out = (getattr(result, "stdout", "") or "") if result is not None else ""
-    return result is None or getattr(result, "returncode", 1) != 0 or "AW_LISTED" not in out or "AW_HELD" in out
+    out = (result.stdout or "") if result is not None else ""
+    return result is None or result.returncode != 0 or "AW_LISTED" not in out or "AW_HELD" in out
 
 
 #: Removes the run directory it is given unless a scheduler job recorded there may still be running, its heartbeat
@@ -235,7 +235,7 @@ def clean_earlier_attempts(runner, *, log: Callable[[str], None]) -> None:
     script = (remove_if_idle_script(runs_root, stale=UPLOAD_HEARTBEAT_STALE_S)
               + "".join(f"_aw_clean {_remote_quote(d)}\n" for d in removable))
     result = runner._cache._ssh_script(script, check=False)
-    for line in ((getattr(result, "stdout", "") or "") if result is not None else "").splitlines():
+    for line in ((result.stdout or "") if result is not None else "").splitlines():
         if line.startswith("AW_GONE "):
             log(f"[remote] removed an earlier attempt's run dir {line[len('AW_GONE '):]}.\n")
         elif line.startswith("AW_LIVE "):

@@ -98,10 +98,10 @@ def well_shortfall(run, well: str, *, replace: bool) -> list[str]:
             # over that is the failure mode this check exists for — hours of remote compute discarded with nothing
             # on screen saying so.
             missing.append(f"{well}_out.zip was not replaced (same size and timestamp as before the run)")
-    reason = (getattr(run, "fetch_shortfalls", None) or {}).get(well)
+    reason = (run.fetch_shortfalls or {}).get(well)
     if reason:
         missing.append(f"{well}: {reason}")
-    if well in (getattr(run, "tracks_unfetched", None) or ()):
+    if well in (run.tracks_unfetched or ()):
         missing.append(f"{well}: {UNFETCHED}")
     missing.extend(missing_nanowell_tables(run, well))
     return missing

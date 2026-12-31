@@ -29,6 +29,8 @@ import zipfile
 from pathlib import Path
 
 import numpy as np
+from services.remote_batch_step import upload_ahead_mode
+from tests.test_batch_driver import _host
 import pytest
 import tifffile
 
@@ -235,6 +237,7 @@ def test_the_pipeline_is_told_where_the_blank_is(tmp_path):
     runner.host = RemoteHost(name="h", ssh_alias="h")
     runner.env_selector = ("name", "allwell")
     runner.track_requested = False
+    runner._code_dir = ""
     argv = ["py", "process_microscopy.py", "--input_dir", "/local/in",
             "--output_dir", "/local/out", "--background", "empty_well"]
     from services.remote_runner import LocalInputMode, OutputFilter
@@ -342,6 +345,8 @@ def _batched(tmp_path, wells, batch_size=1):
     p._heartbeat = None
     p._run_id = "run-test"
     p._output_filter = OutputFilter.CSV_ONLY
+    p._upload_ahead, p._upload_ahead_mode = None, upload_ahead_mode(None)    # as ``__init__`` leaves them
+    p._reservation, p._journal_keys, p._legacy_digests = None, None, ()
     p._progress = None
     p._cancelled = []
     p._fetcher = types.SimpleNamespace(
@@ -367,10 +372,10 @@ def _stub_runner(p, proc, upload_subset):
         _run=types.SimpleNamespace(
             remote_input_dir="/r/run-test/in",
             remote_output_dir="/r/run-test/out",
-            remote_pidfile="/r/run-test/run.pid"),
-        host=types.SimpleNamespace(
-            remote_staging_dir="/r", compute_launcher="srun --time=1:00:00", launch_command="srun --time=1:00:00",
-            remote_scratch_dir="", ssh_argv=lambda **kw: ["ssh", "h"]),
+            remote_pidfile="/r/run-test/run.pid", reattached=False, registration_dir=""),
+        host=_host("/r"),
+        _host_argv_extras=lambda output_filter: [],
+        node_pending=lambda: False,
         env_selector=("name", "allwell"), track_requested=False,
         _build_remote_argv=lambda *a, **k: ["python", "pm.py"],
         _sweep_orphaned_allocation=lambda *a, **k: None,

@@ -396,6 +396,19 @@ class _BatchedRemoteProcess:
     can consume either transparently.
     """
 
+    # Set as the run goes, by the `remote_batch_*`, `remote_handoff` and `remote_final_pass` modules too.
+    _ledger: object | None = None
+    _driver_started: bool = True            # False once a driver is about to be launched and has not spoken
+    _driver_last_line: str = ""
+    _handoff: object | None = None
+    _leftovers: object | None = None
+    _adopted_pending: list | tuple = ()
+    _batches: list | None = None
+    _blank_stems: tuple = ()
+    _link_blank_stems: tuple = ()
+    _scratch_noted = _final_pass = False
+    _deferred_driver: tuple | None = None
+
     def __init__(
         self,
         runner: RemoteRunner,
@@ -691,7 +704,7 @@ class _BatchedRemoteProcess:
         # already flagged ready and start against an empty input directory.
         # A nanowell run's re-anchoring is one more batch at the end (`remote_final_pass`), over the wells the
         # data batches hold in `keep/`; a resumed run takes over the earlier attempt's (`adopt_earlier_holds`).
-        self._final_pass = bool(getattr(self._fetcher.run, "nanowell", False))
+        self._final_pass = bool(self._fetcher.run.nanowell)
         total = n_batches + (1 if self._final_pass else 0)
         # Each checked, and the run stops before launching anything when one fails: run on stale flags, the
         # driver swaps in a half-uploaded batch and reports it finished. Never `keep/`: the wells an earlier attempt
@@ -716,7 +729,7 @@ class _BatchedRemoteProcess:
         # by `_upload_blanks` once it has been launched, so the node request is not held behind a whole well's
         # transfer — the driver reads them only when batch 1 is handed over, after that upload.
         blanks = [z for z in self._zipped.well_zips
-                  if z.stem in getattr(self, "_blank_stems", ())]
+                  if z.stem in self._blank_stems]
 
         # The heartbeat runs for the whole run, not just one upload: the driver
         # checks it at every batch boundary, so an app that dies between
@@ -743,11 +756,11 @@ class _BatchedRemoteProcess:
         driver = _batch_driver_snippet(run_dir, n_batches, remote_argv,
                                        heartbeat, per_batch_s,
                                        link_blanks=(
-                                           getattr(self, "_link_blank_stems", ())
+                                           self._link_blank_stems
                                            if blanks else ()),
                                        suspend_request=paths.suspend_request,
                                        final_pass=self._final_pass)
-        if getattr(self._runner, "node_pending", lambda: False)():
+        if self._runner.node_pending():
             # The granted node this run claimed is still being granted: the blanks and batch 1 go up while it queues,
             # and the driver is launched once it is granted, after batch 1's upload (`launch_deferred_driver`).
             self._deferred_driver = (host, run, driver, total, heartbeat)
@@ -759,7 +772,7 @@ class _BatchedRemoteProcess:
     def launch_deferred_driver(self) -> bool:
         """Launch the driver `_start_driver` left for a granted node still being granted, once it is; ``True`` when
         there is nothing left to launch or it launched. Called after each batch's upload; only batch 1's finds one."""
-        deferred, self._deferred_driver = getattr(self, "_deferred_driver", None), None
+        deferred, self._deferred_driver = self._deferred_driver, None
         if deferred is None:
             return True
         try:
@@ -783,7 +796,7 @@ class _BatchedRemoteProcess:
         # The job queued before staging, sized then for every batch the plate could hold, takes the driver when it
         # still can; otherwise one is asked for now.
         proc = None
-        reservation = getattr(self, "_reservation", None)
+        reservation = self._reservation
         if reservation is not None:
             try:
                 proc = reservation.hand_over(
@@ -881,19 +894,19 @@ class _BatchedRemoteProcess:
         """
         # Read through `getattr`: this runs in a ``finally``, so it also runs
         # for a crash that happened before `_start_driver` ever set any of it.
-        heartbeat = getattr(self, "_heartbeat", None)
+        heartbeat = self._heartbeat
         self._heartbeat = None
         if heartbeat is not None:
             with swallow("stopping the upload heartbeat"):
                 heartbeat.stop()
-        reservation = getattr(self, "_reservation", None)
+        reservation = self._reservation
         if reservation is not None:     # a no-op once the driver took it
             with swallow("giving back the node asked for early"):
                 reservation.release("the run ended before it needed a node")
-        if not getattr(self, "_owns_allocation", False):
+        if not self._owns_allocation:
             return          # never launched: nothing here is ours to cancel
-        lock = getattr(self, "_current_proc_lock", None)
-        if lock is None or getattr(self, "_runner", None) is None:
+        lock = self._current_proc_lock
+        if lock is None or self._runner is None:
             return          # nothing was ever launched
         with lock:
             proc = self._current_proc
@@ -997,7 +1010,7 @@ class _BatchedRemoteProcess:
         skipped by the batch filter, which on a re-run would otherwise leave the whole plate uncorrected.
         """
         run_dir = remote_run_dir(self._runner.host, self._run_id)
-        blanks = [z for z in self._zipped.well_zips if z.stem in getattr(self, "_blank_stems", ())]
+        blanks = [z for z in self._zipped.well_zips if z.stem in self._blank_stems]
         if not blanks:
             return True
         prune_staged(self._runner._cache, f"{run_dir}/bg", blanks, "empty-well reference", self._log)
@@ -1085,12 +1098,9 @@ class _BatchedRemoteProcess:
             # sends it as the correction's input.
             from services.remote_finished_wells import finished_here
 
-            extras_of = getattr(getattr(self, "_runner", None), "_host_argv_extras", None)
             # The flags every batch's host argv carries beyond the run's own: the host's extras, and the blank's
-            # `--background_dir` in this run's directory with each earlier attempt's as an alias, so a well an
-            # earlier attempt measured against its own copy of the blank still matches (`_blank_argv`).
-            extras = [*(extras_of(getattr(self, "_output_filter", None)) if callable(extras_of) else ()),
-                      *_blank_argv(self)]
+            # `--background_dir` in this run's directory with each earlier attempt's as an alias (`_blank_argv`).
+            extras = [*self._runner._host_argv_extras(self._output_filter), *_blank_argv(self)]
             # An incremental run's archives carry only their new fields, and its wells have a local CSV by
             # definition: it is never asked (its staging split already decided).
             done = set() if self._zipped.incremental else set(finished_here(
@@ -1110,9 +1120,9 @@ class _BatchedRemoteProcess:
             # `_run_prepared` sent the reference only if staging had already left its well out. Dropped here
             # instead — complete locally, or adopted from the remote — it is not measured in any batch, so every
             # batch reads the one this computer holds (`services.remote_plate_grids`).
-            runner = getattr(self, "_runner", None)
+            runner = self._runner
             if len(all_zips) < staged_total and runner is not None:
-                seed_confluence_reference(runner._cache, getattr(runner, "_run", None),
+                seed_confluence_reference(runner._cache, runner._run,
                                           [z.stem for z in all_zips], self._log)
 
             # Inject a synthetic "Zip mode: <total> wells" banner BEFORE
@@ -1201,7 +1211,7 @@ class _BatchedRemoteProcess:
                 f"[remote] batched mode: {len(all_zips)} well(s) in "
                 f"{n_batches} batch(es) of up to {self._batch_size} "
                 # Two batches at the peak when the whole next one uploads while one runs (remote_batch_step).
-                f"(peak remote disk ≈ {peak_batches(getattr(self, '_upload_ahead_mode', None), n_batches) * self._batch_size + len(blanks)} "
+                f"(peak remote disk ≈ {peak_batches(self._upload_ahead_mode, n_batches) * self._batch_size + len(blanks)} "
                 f"well-input)\n"
             )
 

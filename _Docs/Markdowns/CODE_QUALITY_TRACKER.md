@@ -418,7 +418,8 @@ failed, and the nanowell lane passed. The three were stand-ins of tests, replace
 | Batch | Branch and head | Rows accepted by review | Rows not yet accepted | Whole selection on the head |
 |---|---|---|---|---|
 | `a29` | `claude/quality-a29` `d5cfc2a18`, which holds `b1a`, `a30` and `d` | A29 (second review) and A31 (first), both at `4dac4767e` | none | running, for the four batches |
-| `a-report` | `claude/quality-a-report`, on top of `a30` | none | A32, A33: being built | to be run on the accepted head |
+| `a-report` | `claude/quality-a-report` `ea29c037a`, on top of `a30` | none | A32, A33: built, under their first review | to be run on the accepted head |
+| `c9` | `claude/quality-c9`, on top of `a29` | none | C9: being built | to be run on the accepted head |
 | `a30` | `claude/quality-a30` `a17178791`, which holds `b1a` | A30, accepted on its first review at `c6f71d3c5`; its test gaps are closed | none | in the run of `a29` |
 | `d` | `claude/quality-d` `c25f9420e` | D1, D2 (first review) | none | in the run of `a29` |
 | `b1b` | `claude/quality-b1b`, on top of `a30` and `d` | none | B1b: being built | to be run on the accepted head |

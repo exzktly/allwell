@@ -39,8 +39,9 @@ from pathlib import Path
 
 from util.aw_safe import swallow
 from pipeline.field_quality_record import (
-    FIELD_QUALITY_BLOCK, combine_blocks, held_part, relabel_block, shortfall_warning,
+    FIELD_QUALITY_BLOCK, combine_blocks, dataset_name, held_part, relabel_block, shortfall_warning,
 )
+from pipeline.plate_sources import plate_sources, relabel_sources, set_plate_sources, sources_held
 from pipeline.sidecar import without_per_run_blocks
 from util.acquisition_record import AcquisitionRecordError, pixel_size_difference, read_record, scales_differ, z_record_differences
 from util.csv_gz import open_csv_text
@@ -790,8 +791,7 @@ def _ordered_union(first, second) -> list:
 
 
 def merge_info(info1: dict, info2: dict, *, offset_hours: float, tp_format: TimepointFormat,
-               names: tuple[str, str] = ("dataset 1", "dataset 2"),
-               wells: tuple[set[str], set[str]] = (frozenset(), frozenset())) -> dict:
+               wells: tuple[set[str], set[str]], names: tuple[str, str] = ("dataset 1", "dataset 2")) -> dict:
     """Build the merged sidecar.
 
     Structural fields and the user-side blocks (``cell_gating``,
@@ -825,22 +825,42 @@ def merge_info(info1: dict, info2: dict, *, offset_hours: float, tp_format: Time
     if block is not None:
         merged["z"] = block
 
-    def relabel(token: str) -> str:
-        hours = parse_hours(token)
-        if hours is None or not math.isfinite(hours):
-            return token            # the image keeps its name too
-        return render_timepoint(hours + offset_hours, tp_format)
-
-    holds = [{w: [str(t).strip() for t in info.get("available_timepoints", []) or [] if str(t).strip()]
-              for w in held} for info, held in ((info1, wells[0]), (info2, wells[1]))]
-    mine, theirs = (held_part(info.get(FIELD_QUALITY_BLOCK), held) for info, held in zip((info1, info2), holds))
+    relabel = _shifted(offset_hours, tp_format)
+    holds = [{w: _timepoints(info) for w in held} for info, held in ((info1, wells[0]), (info2, wells[1]))]
+    mine, theirs = (held_part(info.get(FIELD_QUALITY_BLOCK), held, name)
+                    for info, held, name in zip((info1, info2), holds, names, strict=True))
     quality = combine_blocks([
-        (names[0], mine, holds[0]),
+        (names[0], mine, holds[0], info1.get("available_fovs") or ()),
         (names[1], relabel_block(theirs, timepoint=relabel),
-         {w: [relabel(t) for t in tps] for w, tps in holds[1].items()})])
+         {w: [relabel(t) for t in tps] for w, tps in holds[1].items()}, info2.get("available_fovs") or ())])
     if quality is not None:
         merged[FIELD_QUALITY_BLOCK] = quality
     return merged
+
+
+def _timepoints(info: dict) -> list[str]:
+    return [str(t).strip() for t in info.get("available_timepoints", []) or [] if str(t).strip()]
+
+
+def _shifted(offset_hours: float, tp_format: TimepointFormat):
+    """The function that gives a dataset 2 timepoint its new name. One that is no time keeps its own, as its image
+    does."""
+    def relabel(token: str) -> str:
+        hours = parse_hours(token)
+        if hours is None or not math.isfinite(hours):
+            return token
+        return render_timepoint(hours + offset_hours, tp_format)
+    return relabel
+
+
+def _join_plate_sources(merged_info: dict, info1: dict, info2: dict, wells: tuple[set[str], set[str]], relabel) -> None:
+    """Where either dataset was made by Merge plates, list its plates and the other dataset as one more, dataset 2's
+    under their new timepoints. Two unmerged datasets need no list: they share no timepoint, so Review never compares
+    their fields."""
+    if not (plate_sources(info1) or plate_sources(info2)):
+        return
+    set_plate_sources(merged_info, sources_held(info1, wells[0], _timepoints(info1)) + relabel_sources(
+        sources_held(info2, wells[1], _timepoints(info2)), timepoint=relabel))
 
 
 def known_channel_tokens(info1: dict, info2: dict) -> tuple[str, ...]:
@@ -1080,7 +1100,9 @@ def plan_pair(ds1: DatasetPaths, ds2: DatasetPaths, info1: dict, info2: dict, ki
     # nothing of it (channel tokens, say) belongs in dataset 1's sidecar.
     merged_info = (without_per_run_blocks(info1) if ds2_raw
                    else merge_info(info1, info2, offset_hours=offset, tp_format=tp_format,
-                                   names=(str(ds1.root), str(ds2.root)), wells=(wells1, wells2)))
+                                   names=(dataset_name(ds1.root, ds2.root, info1, info2),
+                                          dataset_name(ds2.root, ds1.root, info1, info2)), wells=(wells1, wells2)))
+    _join_plate_sources(merged_info, info1, info2, (wells1, wells2), _shifted(offset, tp_format))
     if "nanowell" in merged_info:
         merged_info["nanowell"] = carried_nanowell_block(merged_info["nanowell"])
     nanowell_link = None

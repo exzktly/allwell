@@ -62,7 +62,8 @@ from datasets.subset.raw_compute import (
     require_axes,
     resolve_raw_source,
 )
-from pipeline.field_quality_record import FIELD_QUALITY_BLOCK, narrow_block, shortfall_warning
+from pipeline.field_quality_record import FIELD_QUALITY_BLOCK, dataset_name, narrow_block, shortfall_warning
+from pipeline.plate_sources import plate_sources, set_plate_sources, sources_held
 from pipeline.sidecar import without_per_run_blocks
 from pipeline.zstack import plane_number, plane_words
 from pipeline.zstack_record import handling_phrase
@@ -399,6 +400,8 @@ def build_subset_plan(
             if normalize_fov(str(f)) in filt.fov_tokens
         ]
 
+    if plate_sources(info):
+        set_plate_sources(merged_info, sources_held(info, wells_kept, merged_info.get("available_timepoints") or ()))
     quality_warning = _narrow_field_quality(merged_info, info, src, dest, wells_kept, filt, schema, channels)
 
     return SubsetPlan(
@@ -423,9 +426,11 @@ def _narrow_field_quality(merged_info: dict, info: dict, src: DatasetPaths, dest
     def keep_time(token: str) -> bool:
         return timepoint_kept(token, filt)
 
+    def keep_fov(token) -> bool:
+        return filt.fov_tokens is None or normalize_fov(token) in filt.fov_tokens
+
     def keep_field(entry: dict) -> bool:
-        return (keep_time(str(entry.get("timepoint", "")))
-                and (filt.fov_tokens is None or normalize_fov(entry.get("fov", "")) in filt.fov_tokens))
+        return keep_time(str(entry.get("timepoint", ""))) and keep_fov(entry.get("fov", ""))
 
     def lacking(label: str, record: dict) -> int | None:
         """The fields the subset's images of *label* show and *record* has no entry for; ``None`` if unreadable."""
@@ -439,7 +444,8 @@ def _narrow_field_quality(merged_info: dict, info: dict, src: DatasetPaths, dest
     block = narrow_block(
         source, keep_well=lambda w: (canonical_well_label(w) or w) in kept,
         keep_field=keep_field if cuts else None, keep_timepoint=keep_time if filt.timepoint_hours is not None else None,
-        lacking=lacking, holds={w: times for w in wells_kept}, name=str(dest.root))
+        keep_fov=keep_fov, lacking=lacking, holds={w: times for w in wells_kept},
+        name=dataset_name(dest.root, None, info))
     if block is None:
         merged_info.pop(FIELD_QUALITY_BLOCK)
         return None

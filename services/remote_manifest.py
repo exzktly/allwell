@@ -356,6 +356,7 @@ _REQUIRED_REMOTE_FILES: tuple[str, ...] = (
     # The sidecar blocks the user owns (cell_gating / sample_definitions /
     # ratios / notes), shared by write_pipeline_info and the end-of-run fetch.
     "pipeline/sidecar.py",
+    "pipeline/plate_sources.py",
     "pipeline/shape_features.py",
     "pipeline/stardist.py",
     # Cooperative wind-down: the remote pipeline catches SIGTERM and finishes

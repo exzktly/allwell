@@ -12476,7 +12476,7 @@ What it does to the data:
   When both datasets are analysed, their field-quality records are added
   together, including the counts of frames whose requested flat-field or
   background correction was not applied. If only one has a record, the merged
-  record says which dataset folder it does not cover (`NOT RECORDED: …`): its frames
+  record names the dataset folder it does not cover (`NOT RECORDED: …`): its frames
   are unknown, not clean. The sentence goes once those frames are measured. When
   there is anything to report, the log and the summary line end with that
   `Field quality: …` text.
@@ -13044,8 +13044,12 @@ Home says the merged plate has no completeness record until you run
 **Validate & Repair** on it. Both plates' field-quality records are added
 together under the wells' new positions, counts of uncorrected frames included.
 Review goes on scoring each plate's fields for sharpness and dynamic range against
-that plate only, so two plates imaged differently do not flag each other;
-a plate with no record is named in the merged one (`NOT RECORDED: …`), and the
+that plate only, so two plates imaged differently do not flag each other. That
+stays true when you analyse the merged plate again, in whole or in part, and in a
+subset of it or a dataset concatenated from it. Fields of a well you add to the
+merged plate later belong to neither plate: they are compared only with each
+other, and the line in Cell Gating counts any field that had fewer than eight to
+be compared with. A plate with no record is named in the merged one (`NOT RECORDED: …`), and the
 log and summary line end with the `Field quality: …` text whenever it reports
 anything.
 

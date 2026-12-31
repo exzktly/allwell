@@ -34,11 +34,10 @@ import tempfile
 from pathlib import Path
 
 from pipeline import correction_shortfall
+from pipeline.plate_sources import plate_sources, source_finder, timepoint_key, well_key
 from pipeline.run_report import merge_into_pipeline_info
 from util.aw_safe import swallowed
 from util.json_write import write_json_atomic
-from util.timepoint import parse_hours
-from util.well_token import canonical_well_label
 
 #: The per-cell focus column's name, as it appears in every well CSV.
 #:
@@ -83,10 +82,6 @@ FOCUS_SCORE_CEILING = 1.0 / 1.2
 #: Hidden so it never looks like dataset output; removed once collected.
 FIELD_QUALITY_DIRNAME = ".aw_field_quality"
 
-#: A field record's key for the plate it came from, set when plates are merged. Review compares a field's
-#: plate-relative metrics only with the fields of the same source.
-SOURCE_KEY = "source"
-
 #: The key the collected block takes inside ``pipeline_info.json``.
 FIELD_QUALITY_BLOCK = "field_quality"
 
@@ -110,15 +105,7 @@ def merge_well_records(prior: dict, new: dict) -> dict:
         return (str(field.get("fov", "")), str(field.get("timepoint", "")))
 
     merged = {_key(f): f for f in (prior.get("fields") or []) if isinstance(f, dict)}
-    # A merged plate's field keeps the plate it came from when it is measured again, and a field added to a well
-    # whose fields all come from one plate is that plate's (:data:`SOURCE_KEY`).
-    sources = {f.get(SOURCE_KEY) for f in merged.values()}
-    only = sources.pop() if len(sources) == 1 else None
-    for field in new.get("fields") or []:
-        if not isinstance(field, dict):
-            continue
-        source = (merged.get(_key(field)) or {}).get(SOURCE_KEY, only)
-        merged[_key(field)] = field if source is None or SOURCE_KEY in field else {**field, SOURCE_KEY: source}
+    merged.update({_key(f): f for f in (new.get("fields") or []) if isinstance(f, dict)})
     fields = list(merged.values())
     totals = [int(t) for t in (prior.get("measured_of"), new.get("measured_of"))
               if t is not None]
@@ -250,10 +237,12 @@ def merge_wells(prior_wells: dict, new_wells: dict | None, *,
 
 # ── Blocks of more than one dataset, and of part of one ────────────────────
 
-#: What a block's figures do not cover: ``[{"text": sentence, "covers": {well: [timepoint, …]}}]``, an empty list of
-#: timepoints meaning all of the well's. A note is retired as what it covers is measured (:func:`_with_notes`) or cut
-#: away (:func:`narrow_block`). :func:`summarize` appends the sentences, and every function that rebuilds a block
-#: carries them, since :func:`block_of` derives a block from its wells alone.
+#: What a block's figures do not cover, one mapping for each sentence: ``text``, the sentence; ``of``, the folder name it
+#: calls the dataset by; ``covers``, ``{well: [timepoint, …]}``, an empty list where the timepoints are not known; and
+#: ``fovs``, the fields of view covered at each of them, left out where they are not known. A note is retired as what
+#: it covers is measured (:func:`_with_notes`) or cut away (:func:`narrow_block`). :func:`summarize` appends the
+#: sentences, and every function that rebuilds a block carries them, since :func:`block_of` derives a block from its
+#: wells alone.
 NOTES_KEY = "record_notes"
 
 
@@ -270,46 +259,60 @@ def block_notes(block: dict | None) -> list[str]:
     return [n["text"] for n in _notes(block)]
 
 
-def _well_key(label) -> str:
-    return canonical_well_label(str(label)) or str(label)
+def dataset_name(root, other=None, *infos) -> str:
+    """What a note calls the dataset at *root*: its folder's name, after its parent folder's where the *other* dataset
+    or one an earlier note of *infos* (sidecars) names is called the same."""
+    root = Path(root)
+    taken = {str(n.get("of", "")).rpartition("/")[2] for info in infos for n in _notes((info or {}).get(FIELD_QUALITY_BLOCK))}
+    if other is not None:
+        taken.add(Path(other).name)
+    return f"{root.parent.name}/{root.name}" if root.name in taken and root.parent.name else root.name
 
 
-def _tp_key(token):
-    hours = parse_hours(str(token).strip())
-    return str(token).strip() if hours is None else hours
+def _fov_key(fov) -> str:
+    text = str(fov).strip()
+    return str(int(text)) if text.isdigit() else text
 
 
 def _measured(wells: dict) -> dict:
-    """``{well: timepoints}`` of the wells that are measured whole and have a field."""
-    return {_well_key(label): {_tp_key(f.get("timepoint", "")) for f in record["fields"]}
-            for label, record in wells.items()
-            if isinstance(record, dict) and record.get("fields") and not well_is_partial(record)}
+    """``{well: {timepoint: fields of view}}`` of the wells that are measured whole and have a field."""
+    out: dict = {}
+    for label, record in wells.items():
+        if isinstance(record, dict) and record.get("fields") and not well_is_partial(record):
+            for f in record["fields"]:
+                out.setdefault(well_key(label), {}).setdefault(
+                    timepoint_key(f.get("timepoint", "")), set()).add(_fov_key(f.get("fov", "")))
+    return out
 
 
 def _with_notes(block: dict, notes, *, remeasured=()) -> dict:
     """*block* with what is still true of *notes* on it, one per sentence.
 
-    A well and timepoint the block has a field for is no longer unrecorded, and *remeasured* wells were measured
-    whole. A note that covers nothing any more is dropped.
+    A well's timepoint is no longer unrecorded once the block has a field for it, and for every field of view the note
+    names. *remeasured* wells were measured whole. A note that covers nothing any more is dropped.
     """
     measured = _measured(block["wells"])
-    whole = {_well_key(label) for label in remeasured}
+    whole = {well_key(label) for label in remeasured}
     left: dict[str, dict] = {}
     for note in notes:
-        covers = left.get(note["text"], {})
+        kept = left.get(note["text"]) or {**note, "covers": {}}
+        fovs = {_fov_key(f) for f in note.get("fovs") or ()}
         for label, tps in note["covers"].items():
-            key = _well_key(label)
-            if key in whole:
+            if well_key(label) in whole:
                 continue
-            if key in measured:
-                tps = [tp for tp in tps if _tp_key(tp) not in measured[key]]
-                if not tps:
-                    continue
-            covers[label] = list(dict.fromkeys([*covers.get(label, []), *tps]))
-        if covers:
-            left[note["text"]] = covers
+            done = measured.get(well_key(label), {})
+            still = [tp for tp in tps if timepoint_key(tp) not in done or not fovs <= done[timepoint_key(tp)]]
+            if tps and not still:
+                continue
+            kept["covers"][label] = list(dict.fromkeys([*kept["covers"].get(label, []), *still]))
+        if kept.get("fovs") and note.get("fovs"):
+            kept["fovs"] = list(dict.fromkeys([*kept["fovs"], *note["fovs"]]))
+        else:
+            kept.pop("fovs", None)
+        if kept["covers"]:
+            left[note["text"]] = kept
     if left:
-        block[NOTES_KEY] = [{"text": text, "covers": covers} for text, covers in left.items()]
+        block[NOTES_KEY] = list(left.values())
     return block
 
 
@@ -357,27 +360,29 @@ def _add_records(first: dict, second: dict) -> dict:
 
 
 def combine_blocks(parts) -> dict | None:
-    """The block of a dataset made of several, from ``(name, block, holds)`` for each of them.
+    """The block of a dataset made of several, from ``(name, block, holds, fovs)`` for each of them.
 
-    *holds* is ``{well: timepoints}`` of what the source dataset holds. Block and *holds* must already use the labels
-    of the combined dataset (:func:`held_part`, then :func:`relabel_block`). A source with no block, or with one that
+    *holds* is ``{well: timepoints}`` of what the source dataset holds, *fovs* its fields of view (empty where they are
+    not known). Block and *holds* must already use the labels of the combined dataset (:func:`held_part`, then
+    :func:`relabel_block`). A source with no block, or with one that
     cannot be added, is named in the result's notes: its frames are unknown, not clean. ``None`` when no source has a
     block at all.
     """
     parts = list(parts)
-    if not any(isinstance(block, dict) for _name, block, _holds in parts):
+    if not any(isinstance(block, dict) for _name, block, _holds, _fovs in parts):
         return None
     wells: dict = {}
     notes: list[dict] = []
-    for name, block, holds in parts:
+    for name, block, holds, fovs in parts:
+        about = {"of": name, "covers": holds, **({"fovs": list(fovs)} if fovs else {})}
         if not isinstance(block, dict):
-            notes.append({"covers": holds, "text": (
+            notes.append({**about, "text": (
                 f"NOT RECORDED: {name} has no field-quality record, so these figures do not include its fields and "
                 "nothing is known about corrections not applied to them.")})
             continue
         notes += _notes(block)
         if not has_per_field_entries(block):
-            notes.append({"covers": holds, "text": (
+            notes.append({**about, "text": (
                 f"NOT RECORDED: the field-quality record of {name} {_unfit_reason(block)}, so these figures do not "
                 f"include its fields.{_listed_uncorrected(block)}")})
             continue
@@ -386,33 +391,30 @@ def combine_blocks(parts) -> dict | None:
     return _with_notes(block_of(wells), notes)
 
 
-def held_part(block: dict | None, holds: dict) -> dict | None:
-    """*block* without the wells and timepoints its dataset does not hold (*holds*: ``{well: timepoints}``, an empty
-    list for all). A block that cannot be cut comes back as it is, for :func:`combine_blocks` to name."""
+def held_part(block: dict | None, holds: dict, name: str) -> dict | None:
+    """*block* without the wells and timepoints its dataset, called *name*, does not hold (*holds*:
+    ``{well: timepoints}``, an empty list for all). A block that cannot be cut comes back as it is, for
+    :func:`combine_blocks` to name."""
     if not isinstance(block, dict) or not has_per_field_entries(block):
         return block
-    tps = {_well_key(w): {_tp_key(t) for t in held} for w, held in holds.items()}
+    tps = {well_key(w): {timepoint_key(t) for t in held} for w, held in holds.items()}
     every = set().union(*tps.values()) if tps else set()
-    return narrow_block(
-        block, keep_well=lambda w: _well_key(w) in tps,
-        keep_field=lambda f: not every or str(f.get("timepoint", "")) == "" or _tp_key(f.get("timepoint", "")) in every)
+
+    def keep_time(token: str) -> bool:
+        return not every or token == "" or timepoint_key(token) in every
+
+    return narrow_block(block, keep_well=lambda w: well_key(w) in tps, holds=holds, name=name,
+                        keep_field=lambda f: keep_time(str(f.get("timepoint", ""))), keep_timepoint=keep_time)
 
 
-def relabel_block(block: dict | None, *, well=None, timepoint=None, source: str | None = None) -> dict | None:
+def relabel_block(block: dict | None, *, well=None, timepoint=None) -> dict | None:
     """A copy of *block* under other well labels (*well*: old → new) or timepoint tokens (*timepoint*: old → new),
-    its notes included. With *source*, every field is marked as that plate's (:data:`SOURCE_KEY`), in front of the
-    plate it already came from, so that plates merged before stay apart."""
+    its notes included."""
     if not isinstance(block, dict) or not isinstance(block.get("wells"), dict):
         return block
 
     def renamed(field: dict) -> dict:
-        field = dict(field)
-        if timepoint is not None:
-            field["timepoint"] = timepoint(str(field.get("timepoint", "")))
-        if source is not None:
-            earlier = field.get(SOURCE_KEY)
-            field[SOURCE_KEY] = source if earlier is None else f"{source}/{earlier}"
-        return field
+        return field if timepoint is None else {**field, "timepoint": timepoint(str(field.get("timepoint", "")))}
 
     def relabel(label):
         return label if well is None else well(label)
@@ -427,13 +429,13 @@ def relabel_block(block: dict | None, *, well=None, timepoint=None, source: str 
         wells[new] = record
     out = {**block, "wells": wells}
     if _notes(block):
-        out[NOTES_KEY] = [{"text": n["text"], "covers": {
+        out[NOTES_KEY] = [{**n, "covers": {
             relabel(w): [t if timepoint is None else timepoint(str(t)) for t in tps]
             for w, tps in n["covers"].items()}} for n in _notes(block)]
     return out
 
 
-def _cut_notes(notes: list[dict], keep_well, keep_timepoint) -> list[dict]:
+def _cut_notes(notes: list[dict], keep_well, keep_timepoint, keep_fov) -> list[dict]:
     """*notes* without what the cut removes from what they cover."""
     cut = []
     for note in notes:
@@ -442,13 +444,19 @@ def _cut_notes(notes: list[dict], keep_well, keep_timepoint) -> list[dict]:
             kept = tps if keep_timepoint is None else [t for t in tps if keep_timepoint(str(t))]
             if keep_well(label) and (kept or not tps):
                 covers[label] = kept
-        cut.append({"text": note["text"], "covers": covers})
+        note = {**note, "covers": covers}
+        if keep_fov is not None and note.get("fovs"):
+            note["fovs"] = [f for f in note["fovs"] if keep_fov(f)]
+            if not note["fovs"]:
+                continue
+        cut.append(note)
     return cut
 
 
-def narrow_block(block: dict | None, *, keep_well, keep_field=None, keep_timepoint=None, lacking=None,
-                 holds: dict | None = None, name: str = "this dataset") -> dict | None:
-    """The block of the wells ``keep_well(label)`` accepts and, with *keep_field*, of the fields it accepts.
+def narrow_block(block: dict | None, *, keep_well, holds: dict, name: str, keep_field=None, keep_timepoint=None,
+                 keep_fov=None, lacking=None) -> dict | None:
+    """The block of the wells ``keep_well(label)`` accepts and, with *keep_field*, of the fields it accepts
+    (*keep_timepoint* and *keep_fov* cut what the notes cover the same way).
 
     For a well measured in part, ``lacking(label, record)`` is how many of the kept fields have no entry. Where it
     cannot say and fields are removed, the well keeps the number it was missing and a note calls that an upper bound.
@@ -457,10 +465,11 @@ def narrow_block(block: dict | None, *, keep_well, keep_field=None, keep_timepoi
     """
     if not isinstance(block, dict):
         return None
-    notes = _cut_notes(_notes(block), keep_well, keep_timepoint)
+    notes = _cut_notes(_notes(block), keep_well, keep_timepoint, keep_fov)
+    held = {well_key(w): list(tps) for w, tps in holds.items()}
     wells: dict = {}
     if not has_per_field_entries(block):
-        notes.append({"covers": holds or {}, "text": (
+        notes.append({"of": name, "covers": holds, "text": (
             f"NOT NARROWED: the field-quality record that {name} was cut from {_unfit_reason(block)}, so it could not "
             f"be cut, and no figures are held for {name}.{_listed_uncorrected(block)}")})
     else:
@@ -478,7 +487,7 @@ def narrow_block(block: dict | None, *, keep_well, keep_field=None, keep_timepoi
                     if not fields and not missing:
                         continue
                     if missing and known is None:
-                        notes.append({"covers": {label: list((holds or {}).get(label, []))}, "text": (
+                        notes.append({"of": name, "covers": {label: held.get(well_key(label), [])}, "text": (
                             f"UPPER BOUND: well {label} of {name} may lack fewer fields than stated, because which "
                             "of its unmeasured fields were cut away is not known.")})
                     record = {**record, "fields": fields, "measured": len(fields),
@@ -723,16 +732,20 @@ def merge_fetched_field_quality(info_path, prior_block: dict | None, *,
     return True
 
 
-def records_for_scoring(block: dict | None) -> list[dict]:
+def records_for_scoring(block: dict | None, info: dict | None = None) -> list[dict]:
     """Flatten a collected block into the rows the Review-side scorer takes.
 
     Each row carries its well and timepoint, because those are the axes the
     scorer groups on, and a ``partial_plate`` flag drawn from
     ``partial_wells`` — so a scorer handed a biased subset can say so rather
     than reporting a plate median it has no right to.
+
+    With *info*, the sidecar, each row of a merged dataset carries the plate it came from as ``source``
+    (:mod:`pipeline.plate_sources`), which the scorer compares within; ``None`` in any other dataset.
     """
     if not isinstance(block, dict):
         return []
+    source = source_finder(plate_sources(info))
     partial = set(block.get("partial_wells") or ())
     rows: list[dict] = []
     for well, rec in (block.get("wells") or {}).items():
@@ -741,5 +754,6 @@ def records_for_scoring(block: dict | None) -> list[dict]:
             row.setdefault("well", well)
             row["key"] = (well, fld.get("fov"), fld.get("timepoint"))
             row["partial_plate"] = well in partial
+            row["source"] = source(well, fld.get("timepoint", ""))
             rows.append(row)
     return rows

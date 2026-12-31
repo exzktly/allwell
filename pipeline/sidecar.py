@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 import shutil
+from pipeline.plate_sources import PLATE_SOURCES_BLOCK
 from util.aw_safe import swallow
 from util.json_write import write_json_atomic
 from pathlib import Path
@@ -42,6 +43,9 @@ USER_SIDE_BLOCKS: tuple[str, ...] = (
     "sample_definitions",
     "ratios",
     "notes",
+    # Which plate each well came from (``pipeline.plate_sources``). Merge plates writes it, not the user, but a run
+    # can no more work it out again than it can the blocks above.
+    PLATE_SOURCES_BLOCK,
 )
 
 

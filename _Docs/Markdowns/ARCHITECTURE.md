@@ -2184,6 +2184,8 @@ allwell/
 │   │                              through, and the CSV column's name.
 │   │                              Stdlib-only: the remote client merges this
 │   │                              block without the imaging stack behind it
+│   ├── plate_sources.py        ← which plate each well of a merged dataset
+│   │                              came from
 │   ├── stardist_cache.py       ← the pretrained-weights cache dir and the
 │   │                              cross-process download lock
 │   ├── auto_threshold_pass.py  ← the post-run pass: which estimator this run's
@@ -25853,14 +25855,25 @@ wells by label (a well both hold keeps both sets of fields, `measured_of` added,
 `uncorrected` re-totalled from the per-field entries, so it covers every kind. Each source's block is first cut to the
 wells and timepoints that dataset holds (`held_part`), so a stale record neither counts nor overwrites another.
 `merge_info` then puts dataset 2's fields on their new timepoints; Merge plates puts dataset 2's wells under their new
-labels and marks every field with its plate (`relabel_block`, `SOURCE_KEY`: `1`, `2`, and `1/1`, `1/2` after a further
-merge), which `score_fields` uses to compare `focus` and `dyn_range` within (source, timepoint). Untagged fields form one
-group per timepoint; Subset keeps the tags, and a field measured again keeps its tag.
+labels (`relabel_block`).
 
-**What a block does not cover is a note on it** (`record_notes`: a sentence and the wells and timepoints it covers, a
-dataset named by its folder path). `combine_blocks` notes a source with no block, or with one whose totals its per-field
+**A merged dataset lists which plate each well came from.** The sidecar's `plate_sources` block
+(`pipeline/plate_sources.py`) holds one `{well: [timepoint, …]}` for each plate. `records_for_scoring(block, info)` puts
+its answer on each row as `source`, and `score_fields` compares `focus` and `dyn_range` within (source, timepoint), so
+plates imaged at different sharpness do not flag each other. The list is kept apart from the field records because a run
+replaces those: it is one of `pipeline.sidecar.USER_SIDE_BLOCKS`, so every run leaves it in place, local or remote, full,
+incremental or `--only_wells`. A timepoint a later run adds to a listed well belongs to the last plate listed that holds
+the well; a well no plate lists is compared only with others of that kind. Merge plates builds the list from both
+inputs. Concatenate builds one only where an input has one, with the other dataset as a plate of its own, and Subset
+cuts it. A dataset of one plate has no list and is scored whole.
+
+**What a block does not cover is a note on it** (`record_notes`: a sentence and the wells, timepoints and, where the
+sidecar lists them, fields of view it covers). `dataset_name` calls a dataset by its folder's name, after the parent
+folder's when the other dataset or an earlier note has the same one; no full path is written. `combine_blocks` notes a source with no block, or with one whose totals its per-field
 entries do not account for (`has_per_field_entries`): an unrecorded frame is unknown, not clean. Relabelling moves what
-a note covers, a cut removes it, a measured field retires it (a run that is not incremental retires the whole well), and
+a note covers, a cut removes it, a timepoint is retired once every field of view named is measured there (any field,
+where none is named), a run that is not incremental retires the whole well, a well whose timepoints are not known is
+retired only that way, and
 a note that covers nothing is dropped. `finalize_field_quality` and `merge_fetched_field_quality` carry notes on the
 same terms. `summarize` appends the sentences. All three dataset tools put `shortfall_warning(block)` (the summary, when
 it reports uncorrected frames, a partly measured well or a note) in the log, the run's summary and the agent's notes
@@ -25869,7 +25882,9 @@ there are not measured yet.
 
 In Review, `field_quality_status` (the Cell Gating line) appends `gaps_text` (uncorrected frames and notes) and the
 partly measured wells to whatever it says, in the problem register; `flagged_fields` returns the warning as its refusal
-when nothing is flagged; a block with no field gives no Home plate markers or triage rows.
+when nothing is flagged; a block with no field gives no Home plate markers or triage rows. The line says that fields
+look like the rest of the plate only of those compared (`FieldVerdict.compared`: a plate-relative metric in a group of at
+least `MIN_FIELDS_FOR_SCORING`), and counts the others, naming up to four of their wells.
 
 Subset cuts the block to what it keeps (`narrow_block`): the kept wells' records and, with a timepoint or field cut,
 their kept fields, re-totalled by `block_of`. For a well measured in part it counts the kept images that have no record;

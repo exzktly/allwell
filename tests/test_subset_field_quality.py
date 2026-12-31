@@ -122,7 +122,7 @@ def test_where_the_images_cannot_be_listed_the_missing_count_is_called_an_upper_
     record = _record("A01")
     record["measured_of"] = 6
     block = fqr.narrow_block(fqr.block_of({"A01": record}), keep_well=lambda w: True,
-                             keep_field=lambda f: f["timepoint"] == "24h", name="cut")
+                             keep_field=lambda f: f["timepoint"] == "24h", holds={"A01": ["24h"]}, name="cut")
     assert block["wells"]["A01"]["measured_of"] == 4
     assert fqr.block_notes(block) == ["UPPER BOUND: well A01 of cut may lack fewer fields than stated, because which "
                                       "of its unmeasured fields were cut away is not known."]
@@ -140,21 +140,23 @@ def _ctx(block):
 
 
 def _half_recorded(**kw) -> dict:
-    record = {"well": "A01", "fields": [{"fov": str(n), "timepoint": "0h", **kw} for n in range(4)],
-              "measured": 4, "measured_of": 4}
-    return fqr.combine_blocks([("one", fqr.block_of({"A01": record}), {}), ("two", None, {"B02": ["0h"]})])
+    record = {"well": "A01", "fields": [
+        {"fov": str(n), "timepoint": "0h", "focus": 0.4 + n / 1000, **kw} for n in range(8)],
+              "measured": 8, "measured_of": 8}
+    return fqr.combine_blocks([("one", fqr.block_of({"A01": record}), {}, ()), ("two", None, {"B02": ["0h"]}, ())])
 
 
 @pytest.mark.parametrize("block", [
     _half_recorded(),
-    fqr.block_of({"A01": {"well": "A01", "measured": 4, "measured_of": 4, "fields": [
-        {"fov": str(n), "timepoint": "0h", "uncorrected": {"flatfield": ["DAPI"]}} for n in range(4)]}}),
+    fqr.block_of({"A01": {"well": "A01", "measured": 8, "measured_of": 8, "fields": [
+        {"fov": str(n), "timepoint": "0h", "focus": 0.4 + n / 1000, "uncorrected": {"flatfield": ["DAPI"]}}
+        for n in range(8)]}}),
 ])
 def test_review_does_not_call_a_record_with_gaps_clean(block):
     from review.data.field_quality_cache import flagged_fields
 
     text, register = field_quality_status(_ctx(block))
-    assert text == "All 4 measured fields look like the rest of the plate." + fqr.gaps_text(block)
+    assert text == "All 8 measured fields look like the rest of the plate." + fqr.gaps_text(block)
     assert fqr.gaps_text(block) and register == "problem"
     assert flagged_fields(_ctx(block)) == (set(), fqr.summarize(block))
 
@@ -165,7 +167,7 @@ def test_a_refusal_to_score_and_a_missing_well_keep_the_gaps():
     block["partial_wells"] = ["C03"]
     text, _ = field_quality_status(_ctx(block))
     assert "Only partly measured: C03." in text and "NOT RECORDED: two" in text
-    block["wells"]["A01"]["measured_of"] = 5
+    block["wells"]["A01"]["measured_of"] = 9
     block["partial_wells"] = ["A01", "C03"]
     text, _ = field_quality_status(_ctx(block))
     assert "partly measured: A01" in text and "NOT RECORDED: two" in text
@@ -178,16 +180,23 @@ def test_a_refusal_to_score_and_a_missing_well_keep_the_gaps():
     (sc.SubsetFilter(timepoint_labels=frozenset({"0h"})), [1]),
 ])
 def test_a_note_follows_what_it_covers_through_a_cut(tmp_path, filt, notes):
-    block = fqr.combine_blocks([("one", fqr.block_of({"A01": _record("A01")}), {}), ("two", None, {"A02": ["0h"]})])
+    block = fqr.combine_blocks([("one", fqr.block_of({"A01": _record("A01")}), {}, ()), ("two", None, {"A02": ["0h"]}, ())])
     plan, _summary, _lines, cut = _subset(tmp_path, filt, block)
     assert len(fqr.block_notes(cut)) == len(notes)
     if notes:
         assert fqr.block_notes(cut)[0] in plan.field_quality_warning
 
 
+def test_a_note_follows_the_fields_of_view_a_cut_keeps(tmp_path):
+    block = fqr.combine_blocks([("one", fqr.block_of({"A01": _record("A01")}), {}, ()),
+                                ("two", None, {"A02": ["0h"]}, ("F001", "F002"))])
+    *_, cut = _subset(tmp_path, sc.SubsetFilter(fovs=frozenset({"F002"})), block)
+    assert [n["fovs"] for n in cut["record_notes"]] == [["F002"]]
+
+
 def test_a_block_left_with_only_a_note_keeps_it():
-    block = fqr.combine_blocks([("one", fqr.block_of({"A01": _record("A01")}), {}), ("two", None, {"B02": []})])
-    cut = fqr.narrow_block(block, keep_well=lambda w: w == "B02")
+    block = fqr.combine_blocks([("one", fqr.block_of({"A01": _record("A01")}), {}, ()), ("two", None, {"B02": []}, ())])
+    cut = fqr.narrow_block(block, keep_well=lambda w: w == "B02", holds={"B02": []}, name="cut")
     assert cut["wells"] == {} and fqr.block_notes(cut) == fqr.block_notes(block)
 
 
@@ -198,7 +207,7 @@ def test_a_record_spelled_a1_is_kept_with_well_a01(tmp_path):
 
 def test_a_cut_that_holds_no_measured_field_of_a_well_drops_the_well():
     block = fqr.block_of({"A01": _record("A01")})
-    assert fqr.narrow_block(block, keep_well=lambda w: True, keep_field=lambda f: False) is None
+    assert fqr.narrow_block(block, keep_well=lambda w: True, keep_field=lambda f: False, holds={"A01": []}, name="cut") is None
 
 
 def test_a_kept_well_the_source_never_measured_leaves_no_block(tmp_path):
@@ -217,7 +226,7 @@ def _note(name) -> str:
 
 def test_totals_that_cannot_be_cut_are_not_kept_and_the_tool_says_so(tmp_path):
     plan, summary, lines, block = _subset(tmp_path, _wells("A01"), STALE)
-    note = _note(tmp_path / "cut")
+    note = _note("cut")
     assert fqr.block_notes(block) == [note]
     assert block["measured"] == 0 and "uncorrected" not in block
     assert fqr.summarize(block) == note
@@ -259,7 +268,7 @@ def test_the_page_s_run_shows_the_warning(qapp, tmp_path):
     page._run_btn.click()
     run_worker_to_completion(ctrl)
     assert ctrl._last_result[0] is True, shown
-    assert f"Note: {_note(tmp_path / 'cut')}" in shown and ctrl._last_result[1].endswith(_note(tmp_path / "cut"))
+    assert f"Note: {_note('cut')}" in shown and ctrl._last_result[1].endswith(_note("cut"))
     ctrl.shutdown()
 
 
@@ -271,7 +280,7 @@ def test_the_agent_s_notes_carry_the_warning(tmp_path):
     agent.request = type("R", (), dict.fromkeys(("wells", "timepoints", "fovs", "channels", "z_plane_indices"), 1))()
     agent.here = tmp_path / "src"
     agent.filter = agent.plan.filt
-    assert _note(tmp_path / "cut") in agent.notes()
+    assert _note("cut") in agent.notes()
 
 
 def test_an_in_place_cut_of_an_analysed_dataset_is_refused(tmp_path):

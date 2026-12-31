@@ -156,6 +156,25 @@ def test_a_viewer_built_later_starts_as_the_last_was_left_and_the_folds_are_not_
     again.hide()
 
 
+def _on_its_own(qtbot, viewer, width: int = 300):
+    """*viewer* on show in a window of the test's, once the switch of layout has settled: a switch takes the viewer back
+    from where it was and hides it a few turns of the event loop later, and a hidden widget is not resized."""
+    from PySide6.QtWidgets import QVBoxLayout, QWidget
+
+    qtbot.wait(200)
+    holder = QWidget()
+    qtbot.addWidget(holder)
+    lay = QVBoxLayout(holder)
+    lay.setContentsMargins(0, 0, 0, 0)
+    lay.addWidget(viewer)
+    holder.resize(width, 1400)
+    holder.show()
+    viewer.show()
+    qtbot.wait(100)
+    assert viewer.isVisible()
+    return holder
+
+
 def _rows_needed(viewer) -> int:
     return len({t.y() for t in viewer._thumbs})
 
@@ -165,23 +184,27 @@ def test_folded_frames_still_step_and_open_on_the_thumbnails_of_where_the_player
     ctx, st, _ds = _open(qtbot, tmp_path)
     viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
     phone.set_on(phone_on)
-    viewer.resize(300, 900)
-    viewer.show()
-    qtbot.wait(50)
+    holder = _on_its_own(qtbot, viewer)                 # noqa: F841 — kept, or the window and the viewer go
     _press(viewer, "frames")
     _focus(qtbot, ctx, "A01", 1, frames=12)                                   # thumbnails made while folded
     viewer._fwd_btn.click()
     assert viewer.position() == 1 and st.frame == viewer._timepoints[1]
     viewer.set_position(11)
     _press(viewer, "frames")
-    qtbot.wait(100)
     last = viewer._thumbs[11]
     viewport = viewer._scroll.viewport()
-    assert viewport.rect().contains(last.rect().translated(last.mapTo(viewport, QPoint(0, 0))))
+    assert viewer.isVisible()
+    def settled() -> bool:
+        if not viewport.rect().contains(last.rect().translated(last.mapTo(viewport, QPoint(0, 0)))):
+            return False
+        if phone_on:
+            return True
+        rows = _rows_needed(viewer)                                        # at the desk the sheet takes its rows
+        return rows > 1 and viewport.height() >= rows * last.height()
+
+    # The strip is laid out over a few turns of the event loop (about 0.1 s here), so it is waited for.
+    qtbot.waitUntil(settled, timeout=3000)
     assert last.property("current") and not last.icon().isNull()
-    if not phone_on:
-        rows = _rows_needed(viewer)
-        assert rows > 1 and viewport.height() >= rows * last.height()
 
 
 def test_folding_and_opening_starts_no_load_and_the_load_goes_on(qtbot, tmp_path, worker):
@@ -230,9 +253,7 @@ def test_frames_stepped_while_folded_open_on_the_frame_on_show(qtbot, tmp_path, 
     ctx, _st, _ds = _open(qtbot, tmp_path)
     viewer = _focus(qtbot, ctx, "A01", track, frames={1: 12, 6: 4}[track])
     phone.set_on(phone_on)
-    viewer.resize(300, 900)
-    viewer.show()
-    qtbot.wait(100)
+    holder = _on_its_own(qtbot, viewer)                 # noqa: F841 — kept, or the window and the viewer go
     _press(viewer, "frames")
     viewer.set_position(len(viewer._frames) - 1)
     qtbot.wait(50)
@@ -240,3 +261,78 @@ def test_frames_stepped_while_folded_open_on_the_frame_on_show(qtbot, tmp_path, 
     qtbot.wait(100)
     last, viewport = viewer._thumbs[-1], viewer._scroll.viewport()
     assert viewport.rect().contains(last.mapTo(viewport, QPoint(last.width() // 2, last.height() // 2)))
+
+
+def _keys_on_a_switch_in_the_header(qtbot, section) -> list[bool]:
+    """Return, Enter and Space pressed on a switch in *section*'s header: whether the section was open after each."""
+    from widgets.toggle_switch import ToggleSwitch
+
+    switch = ToggleSwitch()
+    section.addHeaderWidget(switch)
+    section.show()
+    switch.setFocus()
+    qtbot.waitUntil(switch.hasFocus, timeout=2000)
+    seen = []
+    for key in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space):
+        QTest.keyClick(switch, key)
+        seen.append(section.isExpanded())
+    return seen
+
+
+@pytest.mark.parametrize("opted_in", [False, True])
+def test_a_key_that_a_control_in_a_header_ignores_does_not_fold_the_section(qtbot, opted_in):
+    from widgets.collapsible_section import CollapsibleSection
+
+    section = CollapsibleSection("Auto-threshold", animated=False)
+    qtbot.addWidget(section)
+    if opted_in:
+        section.takeKeyboard()
+    assert _keys_on_a_switch_in_the_header(qtbot, section) == [True, True, True]
+
+
+def test_a_section_that_did_not_opt_in_keeps_its_header_out_of_the_keyboard(qtbot):
+    from widgets.collapsible_section import CollapsibleSection
+
+    section = CollapsibleSection("Auto-threshold", animated=False)
+    qtbot.addWidget(section)
+    header = section.header()
+    assert header.focusPolicy() == Qt.NoFocus and header.property("keyboard") is None
+    section.show()
+    header.setFocus()                                   # given the focus by hand, it still folds on no key
+    qtbot.waitUntil(header.hasFocus, timeout=2000)
+    for key in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space):
+        QTest.keyClick(header, key)
+        assert section.isExpanded()
+
+
+# The two widths are ones where leaving out the section's margins (312) or the scroll bar (280) changes the answer.
+@pytest.mark.parametrize(("rows", "narrow"), [(1, 280), (6, 312)])
+def test_page_down_steps_by_the_row_of_the_width_on_show_while_frames_is_folded(qtbot, tmp_path, monkeypatch, rows, narrow):
+    from PySide6.QtWidgets import QVBoxLayout, QWidget
+
+    from review.features.tracking import viewer_view
+
+    monkeypatch.setattr(viewer_view, "STRIP_ROWS", rows)                  # one row: the open sheet has a scroll bar
+    ctx, _st, _ds = _open(qtbot, tmp_path)
+    viewer = _focus(qtbot, ctx, "A01", 1, frames=12)
+    holder = QWidget()
+    qtbot.addWidget(holder)
+    lay = QVBoxLayout(holder)
+    lay.setContentsMargins(0, 0, 0, 0)
+    lay.addWidget(viewer)
+    holder.resize(640, 1400)
+    holder.show()
+    viewer.show()
+    qtbot.wait(100)
+    wide = viewer._per_row()
+    _press(viewer, "frames")
+    holder.resize(narrow, 1400)
+    qtbot.wait(100)
+    viewer.set_position(0)
+    QTest.keyClick(viewer, Qt.Key_PageDown)
+    landed = viewer.position()
+    _press(viewer, "frames")
+    qtbot.wait(100)
+    shown = sum(t.y() == viewer._thumbs[0].y() for t in viewer._thumbs)         # the first row, as laid out
+    assert landed == shown < wide, (landed, shown, wide)
+    assert viewer._per_row() == shown

@@ -19,6 +19,8 @@ from __future__ import annotations
 from tests._remotes import add_remote
 
 import pytest
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
 
 pytest.importorskip("PySide6")
 
@@ -361,3 +363,16 @@ def test_the_phase_storage_option_shows_only_with_a_phase_channel(tab):
     assert not box.isHidden()
     tab._fluor_rows[0][2].setChecked(False)
     assert box.isHidden()
+
+
+@pytest.mark.parametrize("key", [Qt.Key_Return, Qt.Key_Enter])
+def test_return_on_the_auto_threshold_switch_leaves_its_section_folded(tab, qtbot, key):
+    """The switch sits in the section's header and ignores Return, which then reaches the header: a header that took no
+    keys of its own must not fold or unfold on it."""
+    switch, section = tab._auto_threshold_cb, tab._section_cards["Auto-threshold"]
+    assert section.header().isAncestorOf(switch) and not section.isExpanded()
+    tab.show()
+    switch.setFocus()
+    qtbot.waitUntil(switch.hasFocus, timeout=2000)
+    QTest.keyClick(switch, key)
+    assert not section.isExpanded()

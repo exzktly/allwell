@@ -102,7 +102,9 @@ class _SectionHeader(QWidget):
         super().mousePressEvent(event)
 
     def keyPressEvent(self, event) -> None:  # noqa: N802 — Qt naming
-        if event.key() in (Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter):
+        # Only for a header that opted in (``takeKeyboard``) and itself has the focus: a key that a control in the header
+        # ignores travels up to here, and it is not the header's to fold on.
+        if self.property("keyboard") and self.hasFocus() and event.key() in (Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter):
             if not event.isAutoRepeat():
                 self.clicked.emit()
             return                          # accepted: a host's own Space or Return is not for the header

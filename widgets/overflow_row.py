@@ -357,6 +357,13 @@ class OverflowRow(QWidget):
         """Decide now which items are shown (a test, or a caller that has just set the width)."""
         self._fit()
 
+    def _lay_out_if_hidden(self) -> None:
+        """Qt lays nothing out for a hidden row, so an item a fit just showed would keep the place and width it had when
+        the row last hid it: lay the items out now."""
+        if not self.isVisible():
+            self._column.invalidate()
+            self._column.activate()
+
     def _fit(self) -> None:
         self._queued = False
         width = self.contentsRect().width()
@@ -427,6 +434,7 @@ class OverflowRow(QWidget):
         finally:
             self._toggling = False
         self.more.setVisible(len(shown) < len(wanted))
+        self._lay_out_if_hidden()
 
     def _lead_width(self) -> int:
         """The width the leading widget needs on one line. A word-wrapping label's size hint is narrower than its

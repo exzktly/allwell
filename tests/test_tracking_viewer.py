@@ -1313,11 +1313,11 @@ def _tab_stops(viewer) -> list:
     return stops
 
 
-def test_the_brightness_is_under_the_legend_at_a_desk_and_under_the_filmstrip_on_a_phone(qtbot, tmp_path, phone):
+def test_the_brightness_is_under_the_legend_at_a_desk_and_under_the_scrubber_on_a_phone(qtbot, tmp_path, phone):
     ctx, _st, _ds = _open(qtbot, tmp_path)
     viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
     desk = ["heading", "facts", "combos", "frame", "legend", "brightness", "scrub", "frames", "relatives", "goto"]
-    held = ["heading", "frame", "legend", "scrub", "frames", "brightness", "relatives", "facts", "combos", "goto"]
+    held = ["heading", "frame", "legend", "scrub", "brightness", "frames", "relatives", "facts", "combos", "goto"]
     for on, expected in ((False, desk), (True, held), (False, desk)):
         phone.set_on(on)
         qtbot.wait(50)
@@ -1341,7 +1341,7 @@ def _expected_stops(ctx, viewer, *, on_a_phone: bool) -> list:
     actions = _actions_on_show(viewer)
     assert actions
     if on_a_phone:
-        return [viewer._clear_btn, *picture, frames, *thumbs, *bright, relatives, *cards, *choices, goto, entry, *actions]
+        return [viewer._clear_btn, *picture, *bright, frames, *thumbs, relatives, *cards, *choices, goto, entry, *actions]
     return [viewer._clear_btn, *choices, *bright, *picture, frames, *thumbs, relatives, *cards, goto, entry, *actions]
 
 

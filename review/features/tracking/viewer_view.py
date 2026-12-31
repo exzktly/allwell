@@ -4,7 +4,7 @@
 square window with the nucleus outlined, and a filmstrip of every frame of the track. It answers one question, *is this
 track really one cell?*, and it has no editing tools. It is built so that an editor can be added without changing it
 (tracker section 5.12 point 5): it knows the cell under the scrubber (:meth:`TrackViewer.current_cell`) and which track
-is on show (:meth:`TrackViewer.focused_track`), and it holds an empty, hidden row (``TrackViewerEditRow``) in its$
+is on show (:meth:`TrackViewer.focused_track`), and it holds an empty, hidden row (``TrackViewerEditRow``) in its
 *Go to* section for an editor's buttons.
 
 The filmstrip, the relatives and the ways out to other places are three folding sections, *Frames*, *Relatives* and *Go
@@ -601,6 +601,9 @@ class TrackViewer(QWidget):
         bvert.addWidget(self._flow_host)
         bvert.addWidget(self._row_host)
         self._scroll.setWidget(body)
+        # A strip whose scrollable range changes (it narrowed, or was laid out on opening) keeps the frame on show in it.
+        for bar in (self._scroll.horizontalScrollBar(), self._scroll.verticalScrollBar()):
+            bar.rangeChanged.connect(lambda *_: QTimer.singleShot(0, self, self._show_current_thumb))
         self._frame.installEventFilter(self)                 # the picture is drawn at the size it is shown
         self._scroll.viewport().installEventFilter(self)     # the strip is as tall as its rows need once it has a width
         frames.addWidget(self._scroll)
@@ -739,7 +742,6 @@ class TrackViewer(QWidget):
     def eventFilter(self, obj, event) -> bool:  # noqa: N802 — Qt naming
         if obj is self._scroll.viewport() and event.type() == QEvent.Resize:
             self._fit_strip()
-            QTimer.singleShot(0, self, self._show_current_thumb)       # a strip that narrows keeps the frame on show in it
         elif obj is self._frame and event.type() == QEvent.Resize and self._frame.has_image():
             if self._frame.figure_width():
                 if self._frame.figure_width() != self._frame.width():                  # the figure is laid out for a width: lay it out again
@@ -768,8 +770,15 @@ class TrackViewer(QWidget):
             self._scroll.ensureWidgetVisible(self._thumbs[self._pos])
 
     def _per_row(self) -> int:
-        px = _viewer_phone.thumb_px(self._phone)
-        return max(1, self._scroll.viewport().width() // (px + _STRIP_GAP))
+        """How many thumbnails a row of the strip holds (on a phone, how many its one row shows), from the width of the
+        *Frames* section: the strip itself keeps the width it last had open while the section is folded."""
+        step = _viewer_phone.thumb_px(self._phone) + _STRIP_GAP
+        frames = self._sections["frames"]
+        margins = frames.contentLayout().contentsMargins()
+        width = frames.width() - margins.left() - margins.right()
+        if not self._phone and len(self._thumbs) > STRIP_ROWS * (width // step):     # the sheet scrolls: its bar takes room
+            width -= self._scroll.verticalScrollBar().sizeHint().width()
+        return max(1, width // step)
 
     # ── the interface other rows rely on ────────────────────────────────────────────────────────────────────
 

@@ -9137,7 +9137,7 @@ every timepoint (so the cell does not seem to grow or shrink), and the display r
 track (so a cell that gets brighter looks brighter). **Image channel** and **Image source** (*Raw*, or *Corrected*, the pipeline's
 top-hat output) choose the picture; the figure's own channel is the **Data** tab's **Channel**, and changing one leaves the
 other as it is. The brightness controls are directly under the picture and its outline legend (on a
-phone, under the **Frames** section). The brightness slider spans the track's own pixels: drag either end and every frame
+phone, under the scrubber and its side views). The brightness slider spans the track's own pixels: drag either end and every frame
 is redrawn as you go; **min** and **max** type an exact range, and **Auto** returns to the track's own. A
 scrubber with step-back, play and step-forward buttons moves through the track.
 

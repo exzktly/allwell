@@ -62,7 +62,7 @@ def test_the_popup_shows_the_cell_it_was_asked_for(qtbot, plate_ctx):
 
 
 def test_the_heading_of_a_cell_without_a_field_or_time_leaves_no_gap():
-    from review.features.scatter.cell_viewer_view import CellAddress
+    from review.core.cell_viewer_view import CellAddress
 
     assert CellAddress("A01", "", "", 7).caption == "Cell 7 · A01"
 
@@ -136,9 +136,9 @@ def test_a_load_that_finishes_after_another_click_is_dropped(qtbot, plate_ctx, m
 def test_the_popup_has_no_diagnostics_box():
     from PySide6.QtWidgets import QTextEdit
 
-    from review.features.scatter import cell_viewer_view as mod
+    from review.core import cell_viewer_view as mod
 
-    assert not hasattr(mod.ScatterCellViewer, "_debug")
+    assert not hasattr(mod.CellViewer, "_debug")
     assert "QTextEdit" not in vars(mod) and QTextEdit is not None
 
 
@@ -324,7 +324,7 @@ def test_dragging_the_brightness_slider_previews_and_letting_go_shares_it(qtbot,
     assert slider.isVisible() and slider.width() > 100, slider.width()
     left, right = slider._track()
     y = slider.height() // 2
-    from review.features.scatter import cell_viewer_view as V
+    from review.core import cell_viewer_view as V
     drawn = []
     real = V.grey_with_outline
     monkeypatch.setattr(V, "grey_with_outline",

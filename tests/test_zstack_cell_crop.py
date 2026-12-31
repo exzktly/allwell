@@ -217,7 +217,7 @@ def test_the_loader_hands_the_token_to_the_tile(world, qtbot):
 
 def test_the_popup_chip_names_the_centre_plane(world):
     pytest.importorskip("PySide6")
-    from review.features.scatter.cell_viewer_view import CellAddress, measured_chips
+    from review.core.cell_viewer_view import CellAddress, measured_chips
 
     chips = measured_chips(world.ctx, CellAddress("A01", "F001", "0", SHAPED), ["gfp"])
     assert chips == {"gfp": "Centre plane 7 of 11 · measured as a whole volume"}
@@ -305,11 +305,11 @@ def _gap_world(tmp_path, monkeypatch):
 
 def _popup(ctx, nucleus_id, qtbot, monkeypatch):
     from core import worker_bridge
-    from review.features.scatter import cell_viewer_view as cv
+    from review.core import cell_viewer_view as cv
 
     monkeypatch.setattr(worker_bridge, "run_off_thread", lambda fn, on_done, on_failed=None, **_k: on_done(fn()))
     monkeypatch.setattr(cv, "popup_channels", lambda _ctx: ["gfp"])
-    viewer = cv.ScatterCellViewer(None, ctx)
+    viewer = cv.CellViewer(None, ctx, is_current=lambda _v: True)
     qtbot.addWidget(viewer)
     viewer.address = cv.CellAddress("A01", "F001", "0", nucleus_id)
     viewer.reload()

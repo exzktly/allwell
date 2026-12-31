@@ -126,14 +126,14 @@ def test_a_best_focus_field_with_no_record_is_named_not_called_a_missing_image(c
 
 
 def test_the_popup_crop_is_the_measured_plane_whatever_the_shared_view(ctx, qtbot, monkeypatch):
-    """Drives ``ScatterCellViewer.reload`` itself (the call that passes the view), the off-thread hop run inline."""
+    """Drives ``CellViewer.reload`` itself (the call that passes the view), the off-thread hop run inline."""
     from core import worker_bridge
-    from review.features.scatter import cell_viewer_view as cv
+    from review.core import cell_viewer_view as cv
 
     monkeypatch.setattr(worker_bridge, "run_off_thread",
                         lambda fn, on_done, on_failed=None, **_k: on_done(fn()))
     monkeypatch.setattr(cv, "popup_channels", lambda _ctx: ["gfp"])
-    viewer = cv.ScatterCellViewer(None, ctx)
+    viewer = cv.CellViewer(None, ctx, is_current=lambda _v: True)
     qtbot.addWidget(viewer)
     viewer.address = SimpleNamespace(well="A01", fov="F001", tp="0", nucleus_id=NUCLEUS)
     viewer.reload()
@@ -209,13 +209,13 @@ def test_generating_again_does_not_count_the_blank_tiles_twice(qtbot, world, mon
 
 def test_the_popup_refusal_reads_as_one_sentence(ctx, qtbot, monkeypatch):
     from core import worker_bridge
-    from review.features.scatter import cell_viewer_view as cv
+    from review.core import cell_viewer_view as cv
 
     ctx.state.dataset.pipeline_info["field_quality"] = {"wells": {}}
     monkeypatch.setattr(worker_bridge, "run_off_thread",
                         lambda fn, on_done, on_failed=None, **_k: on_done(fn()))
     monkeypatch.setattr(cv, "popup_channels", lambda _ctx: ["gfp"])
-    viewer = cv.ScatterCellViewer(None, ctx)
+    viewer = cv.CellViewer(None, ctx, is_current=lambda _v: True)
     qtbot.addWidget(viewer)
     viewer.address = SimpleNamespace(well="A01", fov="F001", tp="0", nucleus_id=NUCLEUS)
     viewer.reload()
@@ -224,12 +224,12 @@ def test_the_popup_refusal_reads_as_one_sentence(ctx, qtbot, monkeypatch):
 
 def _popup(ctx, qtbot, monkeypatch):
     from core import worker_bridge
-    from review.features.scatter import cell_viewer_view as cv
+    from review.core import cell_viewer_view as cv
 
     monkeypatch.setattr(worker_bridge, "run_off_thread",
                         lambda fn, on_done, on_failed=None, **_k: on_done(fn()))
     monkeypatch.setattr(cv, "popup_channels", lambda _ctx: ["gfp"])
-    viewer = cv.ScatterCellViewer(None, ctx)
+    viewer = cv.CellViewer(None, ctx, is_current=lambda _v: True)
     qtbot.addWidget(viewer)
     viewer.address = SimpleNamespace(well="A01", fov="F001", tp="0", nucleus_id=NUCLEUS)
     viewer.reload()

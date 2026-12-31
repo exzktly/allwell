@@ -242,10 +242,10 @@ def test_the_scatter_plot_s_cell_carries_the_line_wrapped_in_the_narrowest_inspe
 
 
 def test_scatter_s_viewer_the_3d_card_and_back_each_say_their_own_line(world, monkeypatch):  # noqa: F811
-    from review.features.scatter.cell_viewer_view import ScatterCellViewer
+    from review.features.scatter.cell_viewer_view import new_viewer
 
     monkeypatch.setattr(svc, "current_leaf", lambda _ctx: "Scatter Plot")
-    viewer = ScatterCellViewer(world.window, world.ctx)
+    viewer = new_viewer(world.window, world.ctx)
     svc.show_detail(world.ctx, viewer, "Cell")
     insp = svc.inspector(world.ctx)
     assert _shown(insp, "detail") == DETAIL

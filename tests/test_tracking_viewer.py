@@ -24,6 +24,8 @@ from tests.fixtures.tracked_dataset import build_tracked_dataset
 
 pytest.importorskip("tifffile")
 
+from tests._typing import type_box, type_range  # noqa: E402
+
 
 @pytest.fixture(autouse=True)
 def clean_memo():
@@ -171,7 +173,7 @@ def test_every_frame_is_drawn_with_the_one_range_of_the_track_once_the_last_has_
     assert {c[2] for c in composed.of(viewer)} == {final}
     assert len(composed.of(viewer)) == 4                                    # the frame on show only: no thumbnail is redrawn
     lo, hi = final
-    assert viewer._brightness.text() == (
+    assert viewer._brightness.sentence() == (
         f"Brightness: one range for the whole track ({round(lo):,} to {round(hi):,}), so a brighter frame is a brighter "
         f"cell.")
 
@@ -529,7 +531,7 @@ def test_an_abandoned_load_never_paints_and_its_track_keeps_the_loading_text(qtb
     qtbot.addWidget(viewer)
     viewer.set_track("A01", 6)
     viewer.set_track("A01", 7)
-    assert len(worker) == 2 and viewer._brightness.text() == "Brightness: reading the track…"
+    assert len(worker) == 2 and viewer._brightness.sentence() == "Brightness: reading the track…"
     _deliver(worker, 0)                                                      # track 6's frames, after track 7 was asked for
     assert composed == [] and viewer.frame_text() == "Loading…" and viewer.loaded_count() == 0
     _deliver(worker, 1)
@@ -639,7 +641,7 @@ def test_without_images_the_frame_says_where_they_were_looked_for_and_the_button
     assert viewer.frame_text() == ("The images for A01 were not found: this dataset was opened without its images.\n"
                                    "The figures still work; they need only the tables.")
     assert not viewer._pop_btn.isEnabled() and viewer.loaded_count() == 0
-    assert viewer._brightness.text() == "Brightness: no frames to read."
+    assert viewer._brightness.sentence() == "Brightness: no frames to read."
 
 
 def test_with_the_archive_missing_the_sentence_names_the_file_and_the_folder(qtbot, tmp_path):
@@ -657,14 +659,14 @@ def test_a_typed_range_replaces_the_track_s_and_auto_returns_to_it(qtbot, tmp_pa
     ctx, _st, _ds = _open(qtbot, tmp_path)
     viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
     auto = viewer.display_range()
-    viewer._lo_edit.setText("500")
-    viewer._hi_edit.setText("1800")
+    type_box(viewer._brightness.low, "500", None)
+    type_box(viewer._brightness.high, "1800", None)
     composed.clear()
-    viewer._lo_edit.editingFinished.emit()
+    QTest.keyClick(viewer._brightness.high, Qt.Key_Return)
     drawn = composed.of(viewer)
     assert viewer.display_range() == (500.0, 1800.0) and drawn and all(c[2] == (500.0, 1800.0) for c in drawn)
-    viewer._auto_btn.click()
-    assert viewer.display_range() == auto and viewer._lo_edit.text() == f"{auto[0]:.0f}"
+    viewer._brightness.auto_button.click()
+    assert viewer.display_range() == auto and viewer._brightness.low.text() == f"{auto[0]:.0f}"
 
 
 def test_dragging_the_brightness_slider_redraws_the_track_with_the_dragged_range(qtbot, tmp_path, composed):
@@ -678,7 +680,7 @@ def test_dragging_the_brightness_slider_redraws_the_track_with_the_dragged_range
     viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
     loaded = [v for v in viewer._loaded.values() if v.crop is not None]
     extent = film_compute.track_extent([v.crop for v in loaded], [v.valid for v in loaded])
-    slider = viewer._range
+    slider = viewer._brightness.slider
     assert slider.isEnabled() and slider.extent() == extent and slider.values() == viewer.display_range()
 
     left, right = slider._track()
@@ -690,7 +692,7 @@ def test_dragging_the_brightness_slider_redraws_the_track_with_the_dragged_range
     drawn = composed.of(viewer)
     last = drawn[-len(loaded):]                                         # the press redrew once, the move again
     assert len(drawn) >= 2 * len(loaded) and all(c[2] == window for c in last)   # every frame redrawn with it, live
-    assert viewer._hi_edit.text() == f"{window[1]:.0f}"
+    assert viewer._brightness.high.text() == f"{window[1]:.0f}"
     qtbot.mouseRelease(slider, Qt.LeftButton, pos=QPoint(round((left + right) / 2), slider.height() // 2))
 
 
@@ -1103,7 +1105,7 @@ def test_the_brightness_line_says_when_there_are_no_frames_to_read(qtbot, tmp_pa
     ctx, _st, _ds = _open(qtbot, tmp_path, in_dir=False)
     controller.set_focus(ctx, "A01", 6)
     viewer = ctx.widgets.get("_tr_viewer")
-    assert viewer._brightness.text() == "Brightness: no frames to read."
+    assert viewer._brightness.sentence() == "Brightness: no frames to read."
 
 
 def test_a_typed_range_is_dropped_on_a_change_of_track_or_source(qtbot, tmp_path):
@@ -1111,9 +1113,7 @@ def test_a_typed_range_is_dropped_on_a_change_of_track_or_source(qtbot, tmp_path
     viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
     for change in (lambda: viewer.set_track("A01", 7),
                    lambda: viewer._source.setCurrentIndex(1 - viewer._source.currentIndex())):
-        viewer._lo_edit.setText("500")
-        viewer._hi_edit.setText("1800")
-        viewer._on_typed()
+        type_range(viewer._brightness, "500", "1800")
         assert viewer.display_range() == (500.0, 1800.0)
         change()
         assert viewer.display_range() != (500.0, 1800.0)
@@ -1123,15 +1123,81 @@ def test_text_that_is_no_range_puts_the_current_range_back_in_the_fields(qtbot, 
     ctx, _st, _ds = _open(qtbot, tmp_path)
     viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
     shown = viewer.display_range()
-    for edit in (viewer._lo_edit, viewer._hi_edit):
+    for edit in (viewer._brightness.low, viewer._brightness.high):
         edit.hasFocus = lambda: True              # Enter was pressed in a field that keeps the focus: a refresh leaves it be
-    viewer._lo_edit.setText("abc")
-    viewer._on_typed()
-    assert (viewer._lo_edit.text(), viewer._hi_edit.text()) == (f"{shown[0]:.0f}", f"{shown[1]:.0f}")
-    viewer._lo_edit.setText("900")
-    viewer._hi_edit.setText("100")                                               # a minimum above the maximum
-    viewer._on_typed()
-    assert (viewer._lo_edit.text(), viewer._hi_edit.text()) == (f"{shown[0]:.0f}", f"{shown[1]:.0f}")
+    type_box(viewer._brightness.low, "abc")
+    assert (viewer._brightness.low.text(), viewer._brightness.high.text()) == (f"{shown[0]:.0f}", f"{shown[1]:.0f}")
+    type_range(viewer._brightness, "900", "100")                                   # a minimum above the maximum
+    assert (viewer._brightness.low.text(), viewer._brightness.high.text()) == (f"{shown[0]:.0f}", f"{shown[1]:.0f}")
+
+
+def test_letting_go_of_a_handle_draws_nothing_the_drag_has_not(qtbot, tmp_path, composed):
+    ctx, _st, _ds = _open(qtbot, tmp_path)
+    viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
+    viewer._brightness.slider.rangeChanged.emit(500.0, 1800.0)
+    composed.clear()
+    viewer._brightness.slider.rangeCommitted.emit(500.0, 1800.0)
+    assert not composed and viewer.display_range() == (500.0, 1800.0)
+
+
+def test_a_redraw_leaves_the_box_being_typed_in_alone(qtbot, tmp_path):
+    ctx, _st, _ds = _open(qtbot, tmp_path)
+    viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
+    low = viewer._brightness.low
+    low.hasFocus = lambda: True
+    low.setText("12")
+    viewer._brightness_text()                          # as each batch of frames does while a track is read
+    assert low.text() == "12"
+
+
+def test_tabbing_through_the_boxes_leaves_the_track_its_own_range(qtbot, qapp, tmp_path):
+    ctx, _st, _ds = _open(qtbot, tmp_path)
+    viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
+    row, own = viewer._brightness, viewer.display_range()
+    viewer.window().activateWindow()
+    row.low.setFocus()
+    for _ in range(2):
+        QTest.keyClick(qapp.focusWidget(), Qt.Key_Tab)
+    qtbot.wait(30)
+    assert viewer._override is None and viewer.display_range() == own and "you set" not in row.sentence()
+    type_box(row.high, "1800")
+    assert viewer.display_range() == (own[0], 1800.0) and "the range you set" in row.sentence()
+
+
+def test_a_range_typed_while_the_new_source_is_read_waits_for_every_frame(qtbot, tmp_path, worker):
+    from review.features.tracking import film_compute
+
+    ctx, _st, _ds = _open(qtbot, tmp_path)
+    viewer = _focus_viewer(ctx, 1)                         # twelve frames, read in two batches
+    _deliver(worker, 0)
+    _deliver(worker, 1)
+    viewer._source.setCurrentIndex(1 - viewer._source.currentIndex())
+    _deliver(worker, 2)                                    # the first batch of the new source
+    type_box(viewer._brightness.low, "7")
+    qtbot.wait(30)
+    assert viewer._override is None and viewer._brightness.low.text() == "7"
+    _deliver(worker, 3)
+    qtbot.waitUntil(lambda: viewer._override is not None)
+    own = film_compute.track_window([v.crop for v in viewer._loaded.values()], [v.valid for v in viewer._loaded.values()])
+    assert viewer.display_range() == (7.0, own[1])
+
+
+def test_a_range_spelled_another_way_is_written_as_the_track_writes_it(qtbot, tmp_path):
+    ctx, _st, _ds = _open(qtbot, tmp_path)
+    viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
+    row = viewer._brightness
+    type_range(row, "100", "1000")
+    row.high.hasFocus = lambda: True                    # as after Enter: the box keeps the keyboard
+    type_box(row.high, "1e3")
+    assert row.high.text() == "1000"
+
+
+def test_a_cleared_track_leaves_no_sentence(qtbot, tmp_path):
+    ctx, _st, _ds = _open(qtbot, tmp_path)
+    viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
+    assert viewer._brightness.sentence()
+    viewer.clear()
+    assert viewer._brightness.sentence() == ""
 
 
 # ── a phone ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -1337,7 +1403,7 @@ def _expected_stops(ctx, viewer, *, on_a_phone: bool) -> list:
     frames, relatives, goto = [viewer._sections[n].header() for n in ("frames", "relatives", "goto")]
     choices = [viewer._channel, viewer._source]
     picture = [viewer._back_btn, viewer._play_btn, viewer._fwd_btn, viewer._slider]
-    bright = [viewer._range, viewer._lo_edit, viewer._hi_edit, viewer._auto_btn]
+    bright = [viewer._brightness.slider, viewer._brightness.low, viewer._brightness.high, viewer._brightness.auto_button]
     actions = _actions_on_show(viewer)
     assert actions
     if on_a_phone:

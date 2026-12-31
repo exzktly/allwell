@@ -300,7 +300,12 @@ def test_the_viewer_is_the_detail_tab_of_the_sheet_and_every_part_fits_it(held, 
         # Never a panel below the figure: the viewer is under the inspector and nowhere in the page.
         assert not ctx.widgets.get("_tr_status").parentWidget().isAncestorOf(viewer)
         placed = {n: viewer.layout().indexOf(w) for n, w in viewer._sections.items()}
-        assert sorted((n for n, i in placed.items() if i >= 0), key=placed.get) == list(_viewer_phone.PHONE_ORDER)
+        expected = list(_viewer_phone.PHONE_ORDER)
+        if held == "sideways":          # the frame and the brightness stand side by side, together where the frame was
+            expected = [n for n in expected if n not in ("frame", "brightness")]
+            pair = viewer._frame.parentWidget()
+            assert viewer._brightness.parentWidget() is pair and viewer.layout().indexOf(pair) == 1
+        assert sorted((n for n, i in placed.items() if i >= 0), key=placed.get) == expected
         limit = phone.sheet.holder.width()
         assert viewer.width() <= limit and viewer.minimumSizeHint().width() <= limit
         # Nothing squeezed: the viewer is as tall as its wrapped captions need at its width (the Detail tab scrolls down

@@ -100,6 +100,9 @@ NO_REQUEST: dict[str, tuple[str, str]] = {
         "field_image and image_grid take the stage, window and outlines as arguments, and image_grid the binary mask; the "
         "colors of the outlines and the side views are the person's.",
         "binary color_* layers lut outline side_follow stage"),
+    "review.core.brightness_row": (
+        "how the tracking film is shown; track_images takes them as its own fields.",
+        "brightness_row.high brightness_row.low"),
     "review.features.saved_cells.controls": (
         "what a person does with a list: save_cell_list changes only which cells are on it.",
         "exclude highlight rename"),
@@ -114,7 +117,7 @@ NO_REQUEST: dict[str, tuple[str, str]] = {
         "track_editor_auto_advance"),
     "review.features.tracking.viewer_view": (
         "how the tracking film is shown; track_images takes them as its own fields.",
-        "tracking.viewer.channel tracking.viewer.high tracking.viewer.low tracking.viewer.source"),
+        "tracking.viewer.channel tracking.viewer.source"),
     "review.features.view_3d.controls": (
         "the 3-D view, which no request draws.",
         "channel show stretch"),

@@ -147,7 +147,7 @@ def _shown(ctx, page: ap.AskedPage, film: _Film, params: TrackImages) -> dict:
         "field": str(row["fov"]), "in_words": life(data, row, cells), "channel": channel, "stage": film._source_name().lower(),
         "frames": frames, "frames_in_the_track": len(film._frames),
         **({"frames_not_shown": len(film._frames) - len(at)} if len(at) < len(film._frames) else {}),
-        "brightness": {"low": av.number(window[0]), "high": av.number(window[1]), "in_words": film._brightness.text()},
+        "brightness": {"low": av.number(window[0]), "high": av.number(window[1]), "in_words": film._brightness.sentence()},
         "outlines": "The followed cell is outlined; the color says whether it is linked to the frame before and after, as each "
                     "frame's links does in words.",
         "image_of_the_stack": film._z_note() or None, "units": av.units_said({params.track.well: data}), **rules_in_force(ctx)}}

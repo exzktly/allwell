@@ -768,7 +768,6 @@ def restore(ctx, state: dict, *, prefer_home: bool = False) -> list[str]:
     target = state.get("active_centre_tab")
     if prefer_home and _has_home(ctx):
         _activate_tab(ctx, "Home")
-        report_restore_gaps(ctx, failed)
         return failed
     if isinstance(target, str) and target:
         _activate_tab(ctx, target)
@@ -776,12 +775,26 @@ def restore(ctx, state: dict, *, prefer_home: bool = False) -> list[str]:
     # redraw, and those write their own text to the status line. Reporting
     # first would put this message on screen and then have it overwritten
     # before the user could read it.
-    report_restore_gaps(ctx, failed)
+    _report_unless_arriving(ctx, failed, prefer_home)
     return failed
 
 
+def _report_unless_arriving(ctx, failed: list[str], arriving: bool) -> None:
+    """A dataset that is arriving is the loader's to report: it names these with whatever else of the saved state did
+    not come back, in one line."""
+    if not arriving:
+        report_restore_gaps(ctx, failed)
+
+
+def restore_gap_text(failed: list[str]) -> str:
+    """The one line that says which saved settings did not come back; ``""`` when all did."""
+    if not failed:
+        return ""
+    return f"Restored with {len(failed)} setting(s) missing: {', '.join(failed)}"
+
+
 def report_restore_gaps(ctx, failed: list[str]) -> None:
-    """Say on the status line and in the app log what did not come back.
+    """Say on the status line, in a toast and in the app log what did not come back.
 
     Silence here is the failure mode the whole change exists to remove, so
     this is deliberately not conditional on a debug flag: a restored view that
@@ -790,15 +803,13 @@ def report_restore_gaps(ctx, failed: list[str]) -> None:
     """
     if not failed:
         return
-    _logger.warning(
-        "Restored the saved view with %d setting(s) missing: %s",
-        len(failed), ", ".join(failed),
-    )
+    msg = restore_gap_text(failed)
+    _logger.warning("%s.", msg)
     with swallow("view_state: reporting restore gaps"):
-        ctx.notify.set_status(
-            f"Restored with {len(failed)} setting(s) missing: "
-            f"{', '.join(failed)}"
-        )
+        ctx.notify.set_status(msg)
+        # About the dataset, not the tab on screen: a tab change must not clear it.
+        ctx.notify.status_owner = None
+        ctx.notify.toast(msg, kind="warn", msec=12000)
 
 
 def _has_home(ctx) -> bool:
@@ -972,10 +983,11 @@ def _without_pages_of_their_own(ctx, state: dict) -> dict:
     return {**state, "tabs": {page: block for page, block in tabs.items() if page not in stale}}
 
 
-def load_from_data_dir(ctx) -> None:
+def load_from_data_dir(ctx) -> list[str]:
+    """Restore the arriving dataset's saved view; returns the settings that did not come back, for the loader to say."""
     app = ctx.window  # transitional bridge (B4)
     if not app._app_state.dataset.data_dir:
-        return
+        return []
     # Before the section is read, and therefore before every path that can
     # return without reaching ``restore``: a plate with no saved view, a doc
     # that cannot be migrated, a section that is not a dict. Each of those
@@ -984,7 +996,7 @@ def load_from_data_dir(ctx) -> None:
     default_replicate_unit(ctx)
     state = _doc.get_section(ctx, "view_state")
     if not isinstance(state, dict):
-        return
+        return []
     sv = state.get("schema_version")
     if sv is not None and sv != SCHEMA_VERSION:
         # X7: try to migrate an old doc forward instead of silently dropping the
@@ -995,15 +1007,16 @@ def load_from_data_dir(ctx) -> None:
             _logger.warning(
                 "view_state schema_version=%r cannot be migrated to %d; "
                 "ignoring saved state.", sv, SCHEMA_VERSION)
-            return
+            return []
         _logger.info(
             "view_state migrated from schema_version=%r to %d.", sv, SCHEMA_VERSION)
         state = migrated
     try:
         # The dataset-arrival path, and the only one that lands on Home.
-        restore(ctx, _without_pages_of_their_own(ctx, state), prefer_home=True)
+        return restore(ctx, _without_pages_of_their_own(ctx, state), prefer_home=True) or []
     except Exception:
         _logger.exception("view_state: restore failed; continuing with defaults")
+        return ["saved view"]
 
 
 def reset(ctx) -> None:

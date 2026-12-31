@@ -2118,14 +2118,20 @@ def _recompute_now_on_this_thread(ctx) -> bool:
     return True
 
 
-def _post_notice_owed_after_pass(ctx) -> None:
-    """Show the message a refused save left, after the pass that just ended (``CellGatingState.notice_after_pass``).
+def _post_notice_owed_after_pass(ctx, failure: str = "") -> None:
+    """Show what is still owed to the user after the pass that just ended.
 
-    Kept, not consumed: every pass ends with its own status line, and a later pass (another control, a load) would
-    otherwise wipe it. A save that lands, or a dataset reset, clears it."""
-    notice = ctx.state.cell_gating.notice_after_pass
-    if notice:
-        ctx.notify.set_status(notice)
+    ``CellGatingState.notice_after_pass`` (a refused save) is kept, not consumed: every pass ends with its own status
+    line, and a later pass (another control, a load) would otherwise wipe it. A save that lands, or a dataset reset,
+    clears it. ``load_notice`` is said once, after the pass the load started, and belongs to no tab; *failure* is that
+    pass's own error, said before it so that neither replaces the other."""
+    cg = ctx.state.cell_gating
+    gap, cg.load_notice = cg.load_notice, None
+    notices = [n for n in (failure if gap else "", gap, cg.notice_after_pass) if n]
+    if notices:
+        ctx.notify.set_status(" — ".join(notices))
+        if gap:
+            ctx.notify.status_owner = None
 
 
 def _cell_gating_on_finished(ctx) -> None:
@@ -2173,7 +2179,7 @@ def _cell_gating_on_failed(ctx, msg: str) -> None:
         ctx.notify.set_status(f"Cell gating failed: {msg}")
     except Exception:
         logger.exception("failed to display gating-error status")
-    _post_notice_owed_after_pass(ctx)
+    _post_notice_owed_after_pass(ctx, failure=f"Cell gating failed: {msg}")
 
 
 def _cell_gating_persist_params(ctx) -> bool:

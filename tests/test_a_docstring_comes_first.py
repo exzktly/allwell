@@ -1,8 +1,9 @@
 """A docstring is the first statement of its function or class, or it is not a docstring.
 
 A statement written above it (``app = ctx.window``, a signal declaration) leaves the string as a plain expression:
-``help()``, ``__doc__`` and an editor's hover show nothing, and nothing at run time says so. Only the second statement
-is looked at, so a string that documents the attribute above it deeper in a body is not reported.
+``help()``, ``__doc__`` and an editor's hover show nothing, and nothing at run time says so. Every function and class is
+read, nested ones and methods included. Module docstrings are not read, and only the second statement of a body is
+looked at: a string two or more statements down is not reported, since it usually documents the attribute above it.
 """
 
 from __future__ import annotations

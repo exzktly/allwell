@@ -8863,6 +8863,7 @@ DISPLACED_DOCSTRINGS = {
     "function": 'def f(ctx):\n    app = ctx.window\n    """Docs."""\n    return app\n',
     "class": 'class C:\n    changed = Signal(str)\n\n    """Docs."""\n',
     "async": 'async def f():\n    x = 1\n    """Docs."""\n',
+    "method": 'class C:\n    """Docs."""\n\n    def f(self):\n        app = self.window\n        """Docs."""\n',
 }
 
 

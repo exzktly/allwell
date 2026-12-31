@@ -80,6 +80,15 @@ These are decisions of the user. A worker follows them and does not reopen them.
    the plate-relative metrics are compared within one source plate and timepoint. Pooling two plates imaged with
    different focus flagged 43 of 48 good fields on a small second plate and hid a truly soft field on each of two
    equal plates, in the review's simulation at `cb89e5697`.
+6. **A18, a damaged curation file** (user, 2026-12-31): before the first save over a file that could not be read, keep
+   it beside the new one under a name that says what it is (`cell_overrides.unreadable-<date>.json`), and say so on
+   the status line. The kept copy is never rewritten or deleted.
+7. **A22, *Run on* a server that cannot be used** (user, 2026-12-31): the run does not start. The form names the
+   server and what is wrong with its entry in `remotes.toml`; the user corrects it or picks Local. The choice never
+   changes to Local by itself.
+8. **A28, closing the window while a Datasets job runs** (user, 2026-12-31): ask first, on the desk and on the phone,
+   for every job, naming it. If the user goes on, the job is stopped, the process ends without an abort, and output
+   that is not complete is marked as unfinished.
 
 ## Rules for every worker
 
@@ -947,8 +956,7 @@ unreadable file. The layer's state is then empty, and the next save of that laye
 layers lose the file. Run the same on the commit before A2 to say whether A2 changed it.
 
 **Change.** A layer whose file existed and could not be read is marked unreadable for that dataset, and a save of
-that layer does not replace the file silently. The recommended reading, to confirm with the user before building
-because it decides what happens to a person's curation: before the first save over an unreadable file, the file is
+that layer does not replace the file silently. As ruled (ruling 6): before the first save over an unreadable file, the file is
 kept beside it under a name that says what it is (`cell_overrides.unreadable-<date>.json`), once, and the status
 line says so. Never delete or rewrite the kept copy. A file that was merely absent is saved as today.
 
@@ -1036,15 +1044,14 @@ only entry is left out; and, with a scheduler, a refused launch logging
 orders, and record the text.
 
 **Change.** Each place asks `services.remote_config.left_out_remotes` and says that the server is in the file and
-left out, with the reason, using A5's sentence. *Run on* says in the run log and on the form why it fell back,
-rather than running locally in silence: a run the user meant for a cluster must not start on their own machine
-without a line saying so; confirm with the user whether it should start at all. The "job closed" line is logged
+left out, with the reason, using A5's sentence. *Run on* keeps the chosen server and, as ruled (ruling 7), does not start the run: the form says
+why, before Run is pressed as well as after. The "job closed" line is logged
 only when a job was submitted.
 
 **Test.** Each place driven through its real entry, asserting the exact text and that no ssh or rsync is started
 (`offline_transport`).
 
-**Done when** no message says a left-out server does not exist, and no remote run falls back to Local silently.
+**Done when** no message says a left-out server does not exist, and no run meant for a server starts on this computer.
 
 ### A23 — a cancelled gating pass that outlives its replacement aborts the application
 
@@ -1159,9 +1166,9 @@ plate files. `_confirm_close_in_phone_layout` asks before closing in phone layou
 **Reproduce first** through the application's own close, in a child process, for one worker that writes and one that
 does not: the exit code, and what is left on disk.
 
-**Question for the user, before building.** Recommended: closing the window while a Datasets job runs asks first, on
+**Change, as ruled (ruling 8).** Closing the window while a Datasets job runs asks first, on
 the desk too, naming the job; if the user goes on, the job is asked to stop, and past the limit of row A25 the process
-ends without an abort. The alternative is no question, ending the same way.
+ends without an abort.
 
 **Test.** For each worker that writes: what a stop part way leaves behind is either complete or marked as unfinished
 by a file the tool already recognises, never a dataset that looks whole. Exit code 0 in each case.

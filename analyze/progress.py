@@ -23,10 +23,34 @@ completion twice is reported rather than folded into the count.
 from __future__ import annotations
 
 import time as _time
+from typing import ClassVar
 
 from PySide6.QtCore import QTimer
 
 from services import run_journal
+from services.progress_events import (
+    RemoteXfer,
+    Scheduler,
+    SlurmJob,
+    Stage,
+    StageTotal,
+    Status,
+    WellDone,
+    WellFov,
+    WellNotStarted,
+    WellNotTracked,
+    WellPartial,
+    WellReanchor,
+    WellRepeat,
+    WellSites,
+    WellStage,
+    WellTotal,
+    WellTrack,
+    WellUntracked,
+    WellXfer,
+    XferEnd,
+    event_from,
+)
 from core.safe import swallow
 
 
@@ -639,8 +663,8 @@ class AnalyzeProgressMixin:
             # by the (typically short) grouping phase.
             self._pipeline_started_at = self._now()
         elif kind == "stage_total":
-            stage, total = payload  # type: ignore[misc]
-            self._dashboard.set_stage_total(str(stage), int(total))
+            count = StageTotal(*payload)  # type: ignore[misc]
+            self._dashboard.set_stage_total(str(count.stage), int(count.total))
         elif kind == "stage":
             # The runner's own, around the local tracking check: every other ``stage`` event is parsed out of the
             # pipeline's lines and goes straight to ``_apply_progress_event``.
@@ -653,7 +677,7 @@ class AnalyzeProgressMixin:
     #: last tick before rsync exits can be any value, and in batched mode it is
     #: scaled per batch. The label used to be left holding whatever that last
     #: number was for the whole compute phase.
-    _COMPUTE_PHASE_EVENTS = ("well_total", "well_done", "well_fov", "well_sites", "well_track", "well_untracked")
+    _COMPUTE_PHASE_EVENTS = (WellTotal, WellDone, WellFov, WellSites, WellTrack, WellUntracked)
 
     def _on_remote_xfer(self, payload: object) -> None:
         """The plate-wide transfer moved: ``("up"|"down", fraction)``.
@@ -663,15 +687,40 @@ class AnalyzeProgressMixin:
         nothing rather than writing a guessed figure.
         """
         try:
-            direction, pct = payload  # type: ignore[misc]
-            pct = float(pct)
+            xfer = RemoteXfer(*payload)  # type: ignore[misc]
+            fraction = float(xfer.fraction)
         except (TypeError, ValueError):
             return
-        self._dashboard.set_transfer(pct, str(direction))
+        self._dashboard.set_transfer(fraction, str(xfer.direction))
+
+    #: Which method draws each event. A kind with no entry is drawn by nobody.
+    _EVENT_HANDLERS: ClassVar[dict[type, str]] = {
+        Scheduler: "_show_sched",
+        SlurmJob: "_show_slurm_job",
+        WellTotal: "_show_well_total",
+        WellDone: "_show_well_done",
+        WellRepeat: "_show_well_repeat",
+        Stage: "_show_stage",
+        WellStage: "_show_well_stage",
+        WellPartial: "_show_well_partial",
+        WellNotStarted: "_show_well_not_started",
+        WellFov: "_show_well_fov",
+        WellSites: "_show_well_sites",
+        WellTrack: "_show_well_track",
+        WellNotTracked: "_show_well_not_tracked",
+        WellUntracked: "_show_well_untracked",
+        WellReanchor: "_show_well_reanchor",
+        WellXfer: "_show_well_xfer",
+        XferEnd: "_show_xfer_end",
+        Status: "_show_status",
+    }
 
     def _apply_progress_event(self, kind: str, payload: object) -> None:
-        """Render a progress event from :class:`ProgressTracker` to the UI."""
-        if kind in self._COMPUTE_PHASE_EVENTS:
+        """Render a progress event from :class:`ProgressTracker`, given as its ``(kind, payload)`` pair."""
+        event = event_from(kind, payload)
+        if event is None:
+            return
+        if isinstance(event, self._COMPUTE_PHASE_EVENTS):
             self._dashboard.set_transfer(None)
             # The pipeline is demonstrably running, so whatever it was queued
             # behind is over. A backstop for a host whose launcher announces
@@ -680,136 +729,147 @@ class AnalyzeProgressMixin:
             # granted" line would sit there while wells were computing.
             self._stop_scheduler_timer()
             self._clear_scheduler_status()
-        if kind == "sched":
-            state, job_id, launcher = payload  # type: ignore[misc]
-            self._on_scheduler(str(state), str(job_id), str(launcher))
-            # The form builds the indicator; a host assembled without the form
-            # (the progress tests' stub) simply has none to update.
-            indicator = getattr(self, "_slurm_indicator", None)
-            if indicator is not None:
-                indicator.on_sched(str(state), str(job_id))
-        elif kind == "slurm_job":
-            what, specs = payload  # type: ignore[misc]
-            indicator = getattr(self, "_slurm_indicator", None)
-            if indicator is not None:
-                indicator.on_slurm_job(str(what), dict(specs))
-        elif kind == "well_total":
-            # Announced once at the start of the run, and again if more wells
-            # finish than were announced (the tracker treats its total as a
-            # floor). Carry the running count across rather than resetting to
-            # zero, so a re-announcement corrects the denominator without
-            # rewinding the bar.
-            total = int(payload)  # type: ignore[arg-type]
-            self._well_total = total
-            done = min(self._well_done, total)
-            self._dashboard.set_total(total)
-            self._dashboard.set_overall_range(total)
-            self._dashboard.set_overall(done)
+        handler = self._EVENT_HANDLERS.get(type(event))
+        if handler is not None:
+            getattr(self, handler)(event)
+
+    def _show_sched(self, event: Scheduler) -> None:
+        self._on_scheduler(event.state, event.job_id, event.launcher)
+        # The form builds the indicator; a host assembled without the form
+        # (the progress tests' stub) simply has none to update.
+        indicator = getattr(self, "_slurm_indicator", None)
+        if indicator is not None:
+            indicator.on_sched(event.state, event.job_id)
+
+    def _show_slurm_job(self, event: SlurmJob) -> None:
+        indicator = getattr(self, "_slurm_indicator", None)
+        if indicator is not None:
+            indicator.on_slurm_job(event.what, dict(event.specs))
+
+    def _show_well_total(self, event: WellTotal) -> None:
+        # Announced once at the start of the run, and again if more wells
+        # finish than were announced (the tracker treats its total as a
+        # floor). Carry the running count across rather than resetting to
+        # zero, so a re-announcement corrects the denominator without
+        # rewinding the bar.
+        total = int(event.total)
+        self._well_total = total
+        done = min(self._well_done, total)
+        self._dashboard.set_total(total)
+        self._dashboard.set_overall_range(total)
+        self._dashboard.set_overall(done)
+        self._set_compute_phase()
+
+    def _show_well_done(self, event: WellDone) -> None:
+        total = event.total
+        self._well_done = int(event.done)
+        self._dashboard.set_overall(self._well_done)
+        self._update_eta(self._well_done, total)
+        self._set_compute_phase()
+        # The auto-threshold pass runs *after* the last well — show
+        # an explicit finalizing state so the user doesn't see the
+        # progress bar pinned at 100% with nothing happening.
+        if total > 0 and self._well_done >= total:
+            self._dashboard.set_status("Finalizing…")
+
+    def _show_well_repeat(self, event: WellRepeat) -> None:
+        # The same well announced completion twice. It is counted once, so
+        # the headline stays honest; say what happened, because a repeat
+        # means the well was processed (or skipped) a second time and that
+        # is worth knowing — on a batched remote run it points at an input
+        # zip that outlived its batch.
+        self._well_repeats += 1
+        self._log_line(
+            f"[warn] {event.well} reported completion more than once — "
+            f"counted once. The well was processed or skipped again "
+            f"(repeat {self._well_repeats} this run).\n",
+            "WARNING",
+        )
+
+    def _show_stage(self, event: Stage) -> None:
+        name = event.name
+        if name in _TRACKING_CHECK_PHASES:
+            self._set_run_phase(_TRACKING_CHECK_PHASES[name])
+            return
+        self._dashboard.set_active_stage(name)
+        phase = _STAGE_PHASES.get(name)
+        if phase == _PHASE_PROCESS:
             self._set_compute_phase()
-        elif kind == "well_done":
-            done, total = payload  # type: ignore[misc]
-            self._well_done = int(done)
-            self._dashboard.set_overall(self._well_done)
-            self._update_eta(self._well_done, total)
-            self._set_compute_phase()
-            # The auto-threshold pass runs *after* the last well — show
-            # an explicit finalizing state so the user doesn't see the
-            # progress bar pinned at 100% with nothing happening.
-            if total > 0 and self._well_done >= total:
-                self._dashboard.set_status("Finalizing…")
-        elif kind == "well_repeat":
-            # The same well announced completion twice. It is counted once, so
-            # the headline stays honest; say what happened, because a repeat
-            # means the well was processed (or skipped) a second time and that
-            # is worth knowing — on a batched remote run it points at an input
-            # zip that outlived its batch.
-            self._well_repeats += 1
-            self._log_line(
-                f"[warn] {payload} reported completion more than once — "
-                f"counted once. The well was processed or skipped again "
-                f"(repeat {self._well_repeats} this run).\n",
-                "WARNING",
-            )
-        elif kind == "stage":
-            name = str(payload)
-            if name in _TRACKING_CHECK_PHASES:
-                self._set_run_phase(_TRACKING_CHECK_PHASES[name])
-                return
-            self._dashboard.set_active_stage(name)
-            phase = _STAGE_PHASES.get(name)
-            if phase == _PHASE_PROCESS:
-                self._set_compute_phase()
-            elif phase is not None:
-                self._set_run_phase(phase)
-        elif kind == "well_stage":
-            well, stage, *record = payload  # type: ignore[misc]
-            self._dashboard.set_well_stage(str(well), str(stage))
-            # A well reaching a stage is what moves that stage's count, and a
-            # counting phase spells its count into the headline — so the
-            # sentence is re-derived here rather than only when the *phase*
-            # changes. Without it the upload phase froze at "Uploading 0 / 6"
-            # for the whole upload: the phase was entered once, at the first
-            # `("stage", "upload")` event, and every well that landed after it
-            # moved the rail and nothing else.
-            self._render_headline()
-            if record:
-                # The completion event carries the journal's word for what
-                # happened, because the plate's word for it is deliberately
-                # lossy: three different markers all paint "process". A run
-                # that printed "up to date" (an incremental well with no new
-                # FOVs) or "SKIP … output already exists" (a re-run without
-                # --force) computed nothing, and recording those as
-                # ``analysed`` claims work that did not happen — an
-                # incremental run that touched 6 of 96 wells then read "It
-                # recorded 96 finished". The journal has had a ``skipped``
-                # state for exactly this since it was written; the local path
-                # never wrote it.
-                state = str(record[0])
-                self._journal_well(
-                    str(well), state, reason=self._JOURNAL_REASONS.get(state, ""))
-            else:
-                self._journal_well_stage(str(well), str(stage))
-        elif kind == "well_partial":
-            # The well's output is short of its input; the pipeline's marker
-            # says how. It arrives before the well's "— done.", which on its own
-            # paints the well like a whole one.
-            well, why = payload  # type: ignore[misc]
-            self._dashboard.set_well_partial(str(well), str(why))
-        elif kind == "well_not_started":
-            self._dashboard.set_well_not_started(str(payload))
-        elif kind == "well_fov":
-            well, done, total, *unit = payload  # type: ignore[misc]
-            self._dashboard.set_well_fov(str(well), int(done), int(total), unit=(unit or ["FOV"])[0])
-            # A field measured is a well computing, whatever the run announced
-            # on its way here — the backstop for a host whose scheduler
-            # hand-off went unannounced, matching the transfer/clock retraction
-            # above.
-            self._set_compute_phase()
-        elif kind == "well_sites":
-            well, timepoint, done, total = payload  # type: ignore[misc]
-            self._dashboard.set_well_sites(str(well), str(timepoint), int(done), int(total))
-        elif kind == "well_track":
-            well, field, fields = payload  # type: ignore[misc]
-            self._dashboard.set_well_tracking(str(well), int(field), int(fields))
-        elif kind == "well_not_tracked":
-            well, why = payload  # type: ignore[misc]
-            self._dashboard.set_well_not_tracked_because(str(well), str(why))
-        elif kind == "well_untracked":
-            well, fields = payload  # type: ignore[misc]
-            self._dashboard.set_well_not_tracked(str(well), int(fields))
-        elif kind == "well_reanchor":
-            well, what, timepoints = payload  # type: ignore[misc]
-            self._dashboard.set_well_reanchor(str(well), str(what), str(timepoints))
-        elif kind == "well_xfer":
-            well, direction, frac = payload  # type: ignore[misc]
-            self._dashboard.set_well_transfer(str(well), str(direction), float(frac))
-        elif kind == "xfer_end":
-            # The uploader said its upload is over. What follows — the
-            # hand-off, a scheduler queue, the compute — writes nothing to the
-            # status line until it starts, and the last rsync tick sat there
-            # for the whole wait (incident 1: 79 % for an hour).
-            self._dashboard.end_transfer(str(payload))
-        elif kind == "status":
-            # Descriptive finalize-phase status (auto-threshold / remote drain
-            # / cleanup) so the post-well work doesn't read as a hang.
-            self._dashboard.set_status(str(payload))
+        elif phase is not None:
+            self._set_run_phase(phase)
+
+    def _show_well_stage(self, event: WellStage) -> None:
+        well, stage = event.well, event.stage
+        self._dashboard.set_well_stage(well, stage)
+        # A well reaching a stage is what moves that stage's count, and a
+        # counting phase spells its count into the headline — so the
+        # sentence is re-derived here rather than only when the *phase*
+        # changes. Without it the upload phase froze at "Uploading 0 / 6"
+        # for the whole upload: the phase was entered once, at the first
+        # `("stage", "upload")` event, and every well that landed after it
+        # moved the rail and nothing else.
+        self._render_headline()
+        if event.record is not None:
+            # The completion event carries the journal's word for what
+            # happened, because the plate's word for it is deliberately
+            # lossy: three different markers all paint "process". A run
+            # that printed "up to date" (an incremental well with no new
+            # FOVs) or "SKIP … output already exists" (a re-run without
+            # --force) computed nothing, and recording those as
+            # ``analysed`` claims work that did not happen — an
+            # incremental run that touched 6 of 96 wells then read "It
+            # recorded 96 finished". The journal has had a ``skipped``
+            # state for exactly this since it was written; the local path
+            # never wrote it.
+            state = event.record
+            self._journal_well(
+                well, state, reason=self._JOURNAL_REASONS.get(state, ""))
+        else:
+            self._journal_well_stage(well, stage)
+
+    def _show_well_partial(self, event: WellPartial) -> None:
+        # The well's output is short of its input; the pipeline's marker
+        # says how. It arrives before the well's "— done.", which on its own
+        # paints the well like a whole one.
+        self._dashboard.set_well_partial(event.well, event.why)
+
+    def _show_well_not_started(self, event: WellNotStarted) -> None:
+        self._dashboard.set_well_not_started(event.well)
+
+    def _show_well_fov(self, event: WellFov) -> None:
+        self._dashboard.set_well_fov(event.well, event.done, event.total, unit=event.unit or "FOV")
+        # A field measured is a well computing, whatever the run announced
+        # on its way here — the backstop for a host whose scheduler
+        # hand-off went unannounced, matching the transfer/clock retraction
+        # above.
+        self._set_compute_phase()
+
+    def _show_well_sites(self, event: WellSites) -> None:
+        self._dashboard.set_well_sites(event.well, event.timepoint, event.done, event.total)
+
+    def _show_well_track(self, event: WellTrack) -> None:
+        self._dashboard.set_well_tracking(event.well, event.field, event.fields)
+
+    def _show_well_not_tracked(self, event: WellNotTracked) -> None:
+        self._dashboard.set_well_not_tracked_because(event.well, event.why)
+
+    def _show_well_untracked(self, event: WellUntracked) -> None:
+        self._dashboard.set_well_not_tracked(event.well, event.fields)
+
+    def _show_well_reanchor(self, event: WellReanchor) -> None:
+        self._dashboard.set_well_reanchor(event.well, event.what, event.timepoints)
+
+    def _show_well_xfer(self, event: WellXfer) -> None:
+        self._dashboard.set_well_transfer(event.well, event.direction, event.fraction)
+
+    def _show_xfer_end(self, event: XferEnd) -> None:
+        # The uploader said its upload is over. What follows — the
+        # hand-off, a scheduler queue, the compute — writes nothing to the
+        # status line until it starts, and the last rsync tick sat there
+        # for the whole wait (incident 1: 79 % for an hour).
+        self._dashboard.end_transfer(event.direction)
+
+    def _show_status(self, event: Status) -> None:
+        # Descriptive finalize-phase status (auto-threshold / remote drain
+        # / cleanup) so the post-well work doesn't read as a hang.
+        self._dashboard.set_status(event.text)

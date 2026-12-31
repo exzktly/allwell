@@ -4,7 +4,8 @@ Owns the worker thread, the subprocess handle, and the log/event queue that
 the GUI polls. Decouples ``analyze/tab.py`` from threading + subprocess +
 log-line parsing so the tab module is a pure view + form.
 
-Event protocol (queue payloads are ``(kind, payload)`` tuples):
+Event protocol (queue payloads are ``(kind, payload)`` tuples; what ``ProgressTracker.parse`` returns are
+the :mod:`services.progress_events` dataclasses, which read as the same pairs):
     line          str        Raw stdout line.
     workers       int        Worker count parsed from a TF banner line.
     zipper_start  int        Begin the Ready stage, expected well count.
@@ -57,6 +58,28 @@ from util.well_token import blank_wells_for_run, canonical_well_label
 from pipeline.well_skip import _canonical_force_wells, skip_wells_scope
 from services.input_resolution_service import iter_well_tokens
 from services.pipeline_service import build_pipeline_args, spawn_pipeline
+from services.progress_events import (
+    ProgressEvent,
+    Scheduler,
+    SlurmJob,
+    Stage,
+    Status,
+    WellDone,
+    WellFov,
+    WellNotStarted,
+    WellNotTracked,
+    WellPartial,
+    WellReanchor,
+    WellRepeat,
+    WellSites,
+    WellStage,
+    WellTotal,
+    WellTrack,
+    WellUntracked,
+    WellXfer,
+    Workers,
+    XferEnd,
+)
 from services.remote_config import RemoteHost, ssh_binary_lines
 from services.remote_batch_auto import RESOLVED_KEY, resolve_batch_size
 from services.remote_batch_step import AHEAD_UP_MARK, upload_ahead_mode
@@ -320,61 +343,61 @@ _RE_WELL_WORKER_FAIL = re.compile(r"Well (\S+) failed \(")
 _RE_WELL_NOT_STARTED = re.compile(r"Well (\S+)\s+\S+\s+not started \(")
 
 
-def _job_events(line: str) -> list[tuple[str, object]]:
+def _job_events(line: str) -> list[ProgressEvent]:
     """``("slurm_job", …)`` for the node-specs line, the job closing, or its
     state left unknown at the end of the run."""
-    events: list[tuple[str, object]] = []
+    events: list[ProgressEvent] = []
     specs = parse_node_specs(line)
     if specs is not None:
-        events.append(("slurm_job", ("specs", specs)))
+        events.append(SlurmJob("specs", specs))
     if _RE_JOB_CLOSED.search(line):
-        events.append(("slurm_job", ("closed", {})))
+        events.append(SlurmJob("closed", {}))
     elif _RE_JOB_UNKNOWN.search(line):
-        events.append(("slurm_job", ("unknown", {})))
+        events.append(SlurmJob("unknown", {}))
     return events
 
 
-def _sched_events(line: str) -> list[tuple[str, object]]:
+def _sched_events(line: str) -> list[ProgressEvent]:
     """``("sched", (state, job id, launcher))`` for the lines marking the ends of a wait for a node."""
-    events: list[tuple[str, object]] = []
+    events: list[ProgressEvent] = []
     msr = _RE_SCHED_REQUEST.search(line)
     if msr:
-        events.append(("sched", ("waiting-early" if msr.group("early") else "waiting", "",
-                                 msr.group("launcher").strip())))
+        events.append(Scheduler("waiting-early" if msr.group("early") else "waiting", "",
+                                msr.group("launcher").strip()))
     if _RE_SCHED_HANDED.search(line):
-        events.append(("sched", ("handed", "", "")))
+        events.append(Scheduler("handed", "", ""))
     if _RE_SCHED_EARLY_ENDED.search(line):
-        events.append(("sched", ("early-ended", "", "")))
+        events.append(Scheduler("early-ended", "", ""))
     msq = _RE_SCHED_QUEUED.search(line)
     if msq:
-        events.append(("sched", ("queued", msq.group(1), "")))
+        events.append(Scheduler("queued", msq.group(1), ""))
     msa = _RE_SCHED_ALLOCATED.search(line)
     if msa:
         # Slurm has picked a node, which on a cluster that powers nodes down is
         # when its boot begins. Not the job starting: the boot can still fail,
         # and the wrapper then asks again (``services.remote_srun_retry``).
-        events.append(("sched", ("allocated", msa.group(1), "")))
+        events.append(Scheduler("allocated", msa.group(1), ""))
     msg = _RE_SCHED_GRANTED.search(line)
     if msg:
-        events.append(("sched", ("granted", msg.group(1), "")))
+        events.append(Scheduler("granted", msg.group(1), ""))
     return events
 
 
-def _well_outcome_events(line: str) -> list[tuple[str, object]]:
+def _well_outcome_events(line: str) -> list[ProgressEvent]:
     """``("well_partial", (well, why))`` for a marker saying a well's output is
     short, ``("well_stage", (well, "error"))`` for a worker's own failure line,
     ``("well_not_started", well)`` for a well a suspend reached first."""
-    events: list[tuple[str, object]] = []
+    events: list[ProgressEvent] = []
     for pattern, why in _PARTIAL_MARKERS:
         found = pattern.search(line)
         if found:
-            events.append(("well_partial", (found.group(1), why.format(**found.groupdict()))))
+            events.append(WellPartial(found.group(1), why.format(**found.groupdict())))
     found = _RE_WELL_WORKER_FAIL.search(line)
     if found:
-        events.append(("well_stage", (found.group(1), "error")))
+        events.append(WellStage(found.group(1), "error"))
     found = _RE_WELL_NOT_STARTED.search(line)
     if found:
-        events.append(("well_not_started", found.group(1)))
+        events.append(WellNotStarted(found.group(1)))
     return events
 
 # A scheduler-backed host queues the pipeline rather than starting it, and a
@@ -455,7 +478,7 @@ _RE_WELL_REFETCHED = re.compile(r"\[remote\] (\S+): pulled again after the end-o
 _RE_WELL_REFETCH_SHORT = re.compile(r"\[remote\] (\S+): the re-anchored output did not all arrive")
 
 
-def _reanchor_events(line: str) -> list[tuple[str, object]]:
+def _reanchor_events(line: str) -> list[ProgressEvent]:
     """``("well_reanchor", (well, what, timepoints))`` for a re-anchoring line: *what* is ``start`` (with the
     timepoints it re-runs), ``held`` (a batch left the well to the run's final pass, with the timepoints that
     wait), ``unplaced`` (the pass could not anchor a timepoint, with ``"<timepoint>: <why>"``), ``done`` (a timepoint
@@ -465,17 +488,16 @@ def _reanchor_events(line: str) -> list[tuple[str, object]]:
     for pattern, what in ((_RE_WELL_REANCHORING, "start"), (_RE_WELL_HELD, "held")):
         found = pattern.search(line)
         if found:
-            return [("well_reanchor", (found.group(1), what, found.group(2)))]
+            return [WellReanchor(found.group(1), what, found.group(2))]
     unplaced = _RE_WELL_UNPLACED.search(line)
     if unplaced:
-        return [("well_reanchor", (unplaced.group(1), "unplaced",
-                                   f"{unplaced.group(2)}: {unplaced.group(3).strip()}"))]
+        return [WellReanchor(unplaced.group(1), "unplaced", f"{unplaced.group(2)}: {unplaced.group(3).strip()}")]
     for pattern, what in ((_RE_WELL_REANCHORED, "done"), (_RE_WELL_REANCHOR_FAILED, "failed"),
                           (_RE_WELL_REANCHOR_UNCHANGED, "unchanged"), (_RE_WELL_REFETCHED, "fetched"),
                           (_RE_WELL_REFETCH_SHORT, "short")):
         found = pattern.search(line)
         if found:
-            return [("well_reanchor", (found.group(1), what, ""))]
+            return [WellReanchor(found.group(1), what, "")]
     return []
 # Finalize-phase status lines. After the last well the run is still busy
 # (auto-threshold scans every well's zip; a remote run then drains downloads
@@ -484,9 +506,9 @@ _RE_TF_SCAN = re.compile(r"Auto-threshold: scanning (\d+) well")
 _RE_TF_PROG = re.compile(r"Auto-threshold: completed well (\d+)/(\d+)")
 
 
-def _fov_payload(well: str, done: int, total: int, unit: str) -> tuple:
-    """``(well, done, total)`` for a field-by-field well, ``(well, done, total, "step")`` for a nanowell well."""
-    return (well, done, total) if unit.startswith("FOV") else (well, done, total, "step")
+def _fov_event(well: str, done: int, total: int, unit: str) -> WellFov:
+    """A field-by-field well's progress, or, with ``unit`` "step", a nanowell well's."""
+    return WellFov(well, done, total, None if unit.startswith("FOV") else "step")
 
 
 def is_transient_progress(line: str) -> bool:
@@ -538,7 +560,7 @@ _STATE_PATTERNS: tuple[re.Pattern, ...] = (
 )
 
 
-def _tracking_events(line: str) -> list[tuple]:
+def _tracking_events(line: str) -> list[ProgressEvent]:
     """The events a tracking progress line yields.
 
     A field line puts the run in the ``track`` stage and says which field of the well is being linked. The well's last
@@ -549,16 +571,16 @@ def _tracking_events(line: str) -> list[tuple]:
     """
     mf = _RE_TRACK_FIELD.search(line)
     if mf:
-        return [("stage", "track"), ("well_track", (mf.group(1), int(mf.group(2)), int(mf.group(3))))]
+        return [Stage("track"), WellTrack(mf.group(1), int(mf.group(2)), int(mf.group(3)))]
     for pattern in (_RE_TRACK_FAILED, _RE_TRACK_SKIPPED):
         mn = pattern.search(line)
         if mn:
-            return [("well_not_tracked", (mn.group(1), mn.group("why")))]
+            return [WellNotTracked(mn.group(1), mn.group("why"))]
     mw = _RE_TRACK_WELL.search(line)
     if mw and int(mw.group(2)) >= 1:
-        return [("well_stage", (mw.group(1), "track"))]
+        return [WellStage(mw.group(1), "track")]
     if mw:
-        return [("well_untracked", (mw.group(1), int(mw.group(3))))]
+        return [WellUntracked(mw.group(1), int(mw.group(3)))]
     return []
 
 
@@ -693,7 +715,7 @@ class ProgressTracker:
     _RECORD_FOR_MARKER = {"process": "analysed", "uptodate": "skipped", "empty": "failed"}
 
     def _count_well_done(self, well: str,
-                         stage: str = "process") -> list[tuple[str, object]]:
+                         stage: str = "process") -> list[ProgressEvent]:
         """Record that *well* reached a terminal state, counting it once.
 
         *stage* is what the marker said happened, and it is not always
@@ -726,14 +748,14 @@ class ProgressTracker:
         token = well.upper()
         if token in self._done_wells:
             self.well_repeats += 1
-            return [("well_repeat", token)]
+            return [WellRepeat(token)]
         self._done_wells.add(token)
         self.well_done = len(self._done_wells)
-        events: list[tuple[str, object]] = []
+        events: list[ProgressEvent] = []
         if self.well_done > self.well_total:
             self.well_total = self.well_done
-            events.append(("well_total", self.well_total))
-        events.append(("well_done", (self.well_done, self.well_total)))
+            events.append(WellTotal(self.well_total))
+        events.append(WellDone(self.well_done, self.well_total))
         # The plate is told "process" whatever the marker was: all three mean
         # this well is finished, and the plate paints finished wells alike. The
         # journal is told the truth, and it rides in the *same* event, because
@@ -757,18 +779,17 @@ class ProgressTracker:
         # branch as the app's behaviour is worse than saying nothing
         # (CLAUDE.md §7.1 #3), and the one-event shape has to stand on being
         # simpler, which it is.
-        events.append(("well_stage",
-                       (well, "process", self._RECORD_FOR_MARKER[stage])))
+        events.append(WellStage(well, "process", self._RECORD_FOR_MARKER[stage]))
         return events
 
-    def parse(self, line: str) -> list[tuple[str, object]]:
+    def parse(self, line: str) -> list[ProgressEvent]:
         """Return queue events for a single stdout line.
 
         Caller is expected to forward the events to its GUI queue. Returning a
         list (rather than enqueuing directly) keeps this method test-friendly
         and free of any dependency on the queue object.
         """
-        events: list[tuple[str, object]] = []
+        events: list[ProgressEvent] = []
         if line.lstrip().startswith(WELL_XFER_PREFIX):
             # Per-well upload/download progress: a gauge position for one
             # well's dial, and nothing else. Claimed before the generic
@@ -777,31 +798,31 @@ class ProgressTracker:
             # dropped rather than falling through to the status line, where it
             # would show the user "xfer down C02 0.4180" as prose.
             xfer = parse_well_transfer(line)
-            return [("well_xfer", xfer)] if xfer is not None else []
+            return [WellXfer(*xfer)] if xfer is not None else []
         if is_transient_progress(line):
             # Live state: straight to the status line, nothing else to parse.
-            return [("status", line.strip()[len(TRANSIENT_PREFIX):].strip())]
+            return [Status(line.strip()[len(TRANSIENT_PREFIX):].strip())]
         m = _RE_TF_WORKERS.search(line)
         if m:
-            events.append(("workers", int(m.group(1))))
+            events.append(Workers(int(m.group(1))))
         # Remote transfer phases (the runner logs "[remote] ↑" while uploading
         # inputs, "[remote] ↓" while fetching outputs) drive the active stage.
         # Per-well: the input zip's upload and the output zip's local landing.
         if _RE_UPLOAD_OVER.search(line):
-            events.append(("xfer_end", "up"))
+            events.append(XferEnd("up"))
         if "[remote] ↑" in line:
-            events.append(("stage", "upload"))
+            events.append(Stage("upload"))
             mu = _RE_REMOTE_UP_WELL.search(line)
             if mu:
-                events.append(("well_stage", (mu.group(1), "upload")))
+                events.append(WellStage(mu.group(1), "upload"))
         elif AHEAD_UP_MARK in line:
             # The next batch, uploading while this one computes (remote_batch_step): the well's own dial moves; the
             # run's stage, headline and transfer label stay on the batch that is running.
             mu = _RE_REMOTE_UP_WELL.search(line)
             if mu:
-                events.append(("well_stage", (mu.group(1), "upload")))
+                events.append(WellStage(mu.group(1), "upload"))
         elif "[remote] ↓" in line:
-            events.append(("stage", "download"))
+            events.append(Stage("download"))
         # A well is "downloaded" only once BOTH its output zip and its CSV(s)
         # have transferred — not on the first part, and not on ``✓ materialised``
         # (which fires even when the CSV pull failed and is deferred to a retry).
@@ -813,27 +834,27 @@ class ProgressTracker:
         # backstop has usually registered neither.
         mz = _RE_FETCH_ZIP.search(line)
         if mz and self._mark_fetch_part(mz.group(1), "zip"):
-            events.append(("well_stage", (mz.group(1), "download")))
+            events.append(WellStage(mz.group(1), "download"))
         mc = _RE_FETCH_CSV.search(line)
         if mc and self._mark_fetch_part(mc.group(1), "csv"):
-            events.append(("well_stage", (mc.group(1), "download")))
+            events.append(WellStage(mc.group(1), "download"))
         # Per-well compute lifecycle (fires regardless of the well_total banner).
         ms = _RE_WELL_START.search(line)
         if ms:
-            events.append(("stage", "process"))
-            events.append(("well_stage", (ms.group(1), "active")))
+            events.append(Stage("process"))
+            events.append(WellStage(ms.group(1), "active"))
         mf = _RE_WELL_FAIL.search(line)
         if mf:
-            events.append(("well_stage", (mf.group(1), "error")))
+            events.append(WellStage(mf.group(1), "error"))
         events.extend(_tracking_events(line))
         mt = _RE_THRESH_WELL.search(line)
         if mt:
-            events.append(("well_stage", (mt.group(1), "threshold")))
+            events.append(WellStage(mt.group(1), "threshold"))
         # Remote: a well skipped because its local output is already current —
         # mark it fetched/complete (green) on the plate.
         mru = _RE_REMOTE_UPTODATE.search(line) or _RE_WELL_SKIP_LOCAL.search(line)
         if mru:
-            events.append(("well_stage", (mru.group(1), "download")))
+            events.append(WellStage(mru.group(1), "download"))
         events.extend(_well_outcome_events(line))
         # Scheduler hand-off. Reported as its own kind rather than folded into
         # ``status`` because the GUI has to start and stop a clock, not just
@@ -849,35 +870,35 @@ class ProgressTracker:
         # Finalize-phase status — replace the generic "Finalizing…" with what
         # the run is actually doing so it doesn't read as a hang.
         if _RE_TF_SCAN.search(line):
-            events.append(("status", "Auto-thresholding…"))
+            events.append(Status("Auto-thresholding…"))
         mtp = _RE_TF_PROG.search(line)
         if mtp:
-            events.append(("status", f"Auto-thresholding {mtp.group(1)}/{mtp.group(2)}…"))
+            events.append(Status(f"Auto-thresholding {mtp.group(1)}/{mtp.group(2)}…"))
         if "draining fetcher" in line or "] ↓ fetcher:" in line:
-            events.append(("status", "Finalizing downloads…"))
+            events.append(Status("Finalizing downloads…"))
         elif "[remote] verify:" in line or "[remote] removed " in line:
-            events.append(("status", "Cleaning up remote…"))
+            events.append(Status("Cleaning up remote…"))
         # Per-well FOV-group sub-progress (within the Process stage).
         mft = _RE_WELL_FOV_TOTAL.search(line)
         if mft:
-            events.append(("well_fov", _fov_payload(mft.group(1), 0, int(mft.group(2)), mft.group(3))))
+            events.append(_fov_event(mft.group(1), 0, int(mft.group(2)), mft.group(3)))
         mfd = _RE_WELL_FOV_DONE.search(line)
         if mfd:
-            events.append(("well_fov", _fov_payload(mfd.group(1), int(mfd.group(3)), int(mfd.group(4)), mfd.group(2))))
+            events.append(_fov_event(mfd.group(1), int(mfd.group(3)), int(mfd.group(4)), mfd.group(2)))
         mns = _RE_WELL_SITES.search(line)
         if mns:
-            events.append(("well_sites", (mns.group(1), mns.group(2), int(mns.group(3)), int(mns.group(4)))))
+            events.append(WellSites(mns.group(1), mns.group(2), int(mns.group(3)), int(mns.group(4))))
         events.extend(_reanchor_events(line))
         # Auto-threshold pass runs after the last well → the "Threshold" stage.
         if not self._finalize_emitted and line.lstrip().startswith("Auto-threshold:"):
             self._finalize_emitted = True
-            events.append(("stage", "finalize"))
+            events.append(Stage("finalize"))
         if not self.well_total:
             m = _RE_MODE_WELLS.search(line)
             if m:
                 self.well_total = int(m.group(1))
-                events.append(("well_total", self.well_total))
-                events.append(("stage", "process"))
+                events.append(WellTotal(self.well_total))
+                events.append(Stage("process"))
                 return events
         if self.well_total:
             # Count a well as "done" when the pipeline emits its
@@ -2125,7 +2146,7 @@ class PipelineRunner:
         Runs the chosen Python on the worker thread, and Stop ends it.
         """
         self._enqueue(("line", "Checking local tracking…\n"))
-        self._enqueue(("stage", "check_tracking"))
+        self._enqueue(Stage("check_tracking"))
         status = tracking_env.check_local_tracking(self._run.local_track_python, cancel=self._run.stop_requested)
         problem = status.problem_for(str(opts["track"]).strip(), str(opts.get("track_model") or "general_2d"),
                                      volume=opts.get("z_handling") == "volume")
@@ -2135,7 +2156,7 @@ class PipelineRunner:
         if problem is not None:
             self._enqueue_error(tracking_env.refusal(problem, self._run.local_track_python) + "\n")
             return False
-        self._enqueue(("stage", "check_done"))
+        self._enqueue(Stage("check_done"))
         return True
 
     def _cancelled_before_launch(self) -> None:

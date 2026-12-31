@@ -103,9 +103,10 @@ def test_the_gui_routes_per_well_transfer_progress_to_the_plate():
     import inspect
 
     from analyze.tab import AnalyzeTab
+    from services.progress_events import WellXfer
 
-    src = inspect.getsource(AnalyzeTab._apply_progress_event)
-    assert "well_xfer" in src
+    src = inspect.getsource(AnalyzeTab._show_well_xfer)
+    assert AnalyzeTab._EVENT_HANDLERS[WellXfer] == "_show_well_xfer"
     assert "set_well_transfer" in src
 
 

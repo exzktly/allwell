@@ -26,6 +26,7 @@ from datasets.subset.subset_compute import (
 from pipeline.converter_record import TileSource, build_record
 from util.acquisition_record import read_record, validate_against_archives, write_record
 from util.nanowell_anchors import Anchor, anchors_path, read_anchors, write_anchors
+from datasets.core.cancellation import is_cancelled
 
 WELLS = ("A01", "A02", "B01")
 TPS = ("0h", "24h", "48h")
@@ -269,8 +270,9 @@ def test_an_interrupted_in_place_edit_finishes_when_run_again_and_blocks_a_copy_
         calls.append(1)
         return len(calls) > 1
 
-    with pytest.raises(SubsetError, match="Cancelled"):
+    with pytest.raises(SubsetError, match="Cancelled") as stop:
         execute_plan(plan, is_cancelled=cancel_after_one, workers=1)
+    assert is_cancelled(stop.value)
     assert (src / IN_PLACE_MARKER).exists()
     cut = [w for w in WELLS if _members(src, w) == _expected(w, timepoints=("48h",))]
     assert len(cut) == 1                                 # one archive cut, the others as they were
@@ -523,8 +525,9 @@ def test_an_edit_that_is_given_up_can_be_finished_while_its_process_lives_on(tmp
     src, filt = _raw(tmp_path / "src"), SubsetFilter(timepoint_labels=frozenset({"0h"}))
     plan = build_subset_plan(src, src, filt, in_place=True)
     looked = iter([False, True, True, True])
-    with pytest.raises(SubsetError, match="Cancelled"):
+    with pytest.raises(SubsetError, match="Cancelled") as stop:
         execute_plan(plan, is_cancelled=lambda: next(looked))
+    assert is_cancelled(stop.value)
     marker = json.loads((src / IN_PLACE_MARKER).read_text())
     assert "process" not in marker and marker["filter"] == filt.as_json()
 

@@ -14,6 +14,7 @@ import pytest
 
 from datasets.import_loose import apply as il_apply
 from datasets.import_loose import import_loose_compute as ilc
+from datasets.core.cancellation import is_cancelled
 
 SCHEMA = "experiment:channel:well:fov:timepoint"
 SEP = "_"
@@ -183,11 +184,12 @@ def test_convert_to_new_destination_stops_on_cancellation(tmp_path):
     dest = tmp_path / "dest"
     _write_loose(src, ["A01", "B02", "C03", "D04"], timepoints=("0h",))
 
-    with pytest.raises(ValueError, match="Cancelled"):
+    with pytest.raises(ValueError, match="Cancelled") as stop:
         il_apply.convert_to_new_destination(
             src, dest, filename_schema=SCHEMA, filename_sep=SEP,
             is_cancelled=lambda: True,
         )
+    assert is_cancelled(stop.value)
     # Nothing not-yet-started when cancellation hit gets written.
     assert not (dest / "in").exists() or not any((dest / "in").iterdir())
 

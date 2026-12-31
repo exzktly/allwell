@@ -745,19 +745,24 @@ collection lands (`_landed`): it drops a focus whose well was deselected and bri
 the viewer to a focus or frame moved without it (`_catch_up_viewer`). A focus in a
 well the page has not read shows no viewer, so Detail is empty until the well is
 selected. There are two exceptions, each the delayed or indirect end of something
-the user did. What was asked for before its well was read opens the inspector when
-the well lands, if its page is then the one being served: a track asked for from
-another page (*Show track*, `TrackingState.reveal_owed`), and a nanowell
-(`site_asked`, below). And closing the track viewer's pop-out window with Tracking
-on show puts the viewer back on **Detail** and opens the inspector on it
-(`TrackViewer._popped_back`).
-The Nanowells page redraws its detail at every redraw, so what opens the inspector is
-`NanowellState.site_asked`, the nanowell a click, *Go to* or Scatter's link just asked
-for, used once and only while Nanowells is the page being served. One that lands with
-the user elsewhere opens nothing, then or later: Nanowells has it on the tab when it is
-shown. Neither does one that was deselected, or whose well was, before its tables
-landed. A selection the dataset was left with, or one whose well is selected again,
-only fills the tab.
+the user did. What another page asked for before its well was read opens the inspector
+when the well lands, if its page is then the one being served: a track (*Show track*,
+`TrackingState.reveal_owed`) and a nanowell (Scatter's link, below). And closing the
+track viewer's pop-out window with Tracking on show puts the viewer back on **Detail**
+and opens the inspector on it (`TrackViewer._popped_back`).
+The Nanowells page redraws its detail at every redraw, so a redraw only fills the tab,
+and two things open the inspector on it. **A click on a nanowell, or *Go to*,** opens it
+at once (`controller.open_detail`), whichever pane Split View was serving: the watcher
+that moves the focus to a pressed pane runs after the press, and not at all when the
+figure already had the keyboard, so the click serves its own pane. **Scatter's link**
+may have to wait for the well's table: `NanowellState.site_asked` holds the nanowell
+until its detail is drawn, and `controller.settle_ask`, run at every redraw, then opens
+the inspector if Nanowells is the page being served. In every other case it forgets the
+nanowell rather than keep it for later: the page left (come back to or not), the
+nanowell or its well deselected or excluded, another nanowell asked for, a dataset
+loaded, or a table that landed with no detail drawn (the nanowell not in it, the QC
+view, a failed read). The table of cases is in `settle_ask`'s docstring. A selection the
+dataset was left with, or one whose well is selected again, only fills the tab.
 
 A page's panels of live options are pages of the inspector
 (`review/core/inspector_panels.make_popover_button`, which returns the

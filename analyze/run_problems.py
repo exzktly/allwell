@@ -70,7 +70,10 @@ def _numeric_section(message: str) -> str:
 
 
 class AnalyzeRunProblemsMixin:
-    """Collects, shows and points at the form's run problems."""
+    """Collects, shows and points at the form's run problems.
+
+    Shared state: the host's ``_form_shared`` (:class:`analyze.domain.form_shared.FormShared`).
+    """
 
     def _run_problems(self, *, for_queue: bool = False,
                       live: bool = False) -> list[RunProblem]:
@@ -87,7 +90,7 @@ class AnalyzeRunProblemsMixin:
         # source file sits in writes ``in/`` beside that file, so before it has
         # run the folder holds the source — and asking it the packed-file
         # question refused to queue the Analyze of the conversion's own output.
-        pending = getattr(self, "_pending_input", None)
+        pending = self._form_shared.pending_input
         pending_here = pending is not None and pending[0] == raw
         input_known = (bool(raw) and not pending_here
                        and (not for_queue or Path(raw).exists()))

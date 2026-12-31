@@ -167,7 +167,7 @@ def test_the_finished_job_s_message_carries_what_was_detected(tab, tmp_path):
     tab._input_edit.setText(str(raw))
     tab._auto_detect_cb.setChecked(True)
     tab.start_from_queue(_queue_from_form(tab))
-    tab._run_ok, tab._run_error = True, None
+    tab._run_progress.ok, tab._run_progress.error = True, None
     tab._log_q.put(("finished", None))
     tab._poll_log()
     assert tab.finished[-1][0] is True
@@ -392,7 +392,7 @@ def test_the_pre_run_report_describes_the_detected_layout(tab, tmp_path,
     tab._auto_detect_cb.setChecked(True)
     # Ticking repaints the readout from the (empty) input field; point the
     # report back at the plate.
-    tab._preflight_input = str(raw)
+    tab._form_shared.preflight_input = str(raw)
     tab._preflight_dir = str(tmp_path / "plate" / "out")
     tab._start_coverage_scan()
     qtbot.waitUntil(lambda: bool(seen), timeout=5000)

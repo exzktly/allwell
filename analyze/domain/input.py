@@ -57,7 +57,10 @@ class _ZProbeSignals(QObject):
 
 
 class AnalyzeInputMixin:
-    """Input-folder resolution + the packed-file redirect for the Analyze pane."""
+    """Input-folder resolution + the packed-file redirect for the Analyze pane.
+
+    Shared state: the host's ``_form_shared`` (:class:`analyze.domain.form_shared.FormShared`).
+    """
 
     #: What the last probe found for ``_z_probe_folder``, or ``None`` until one answers (read by the Z stack card).
     _z_probe: ZProbe | None = None
@@ -330,10 +333,10 @@ class AnalyzeInputMixin:
         if self._suspend_output_refresh:
             return
         raw_str = self._form_state.input_dir.strip()
-        pending = getattr(self, "_pending_input", None)
+        pending = self._form_shared.pending_input
         if pending is not None and pending[0] != raw_str:
             # The user replaced the queued job's output with a real folder.
-            self._pending_input = pending = None
+            self._form_shared.pending_input = pending = None
             self._sync_run_for_pending()
         if pending is not None:
             # A queued job's output, not written yet: planning it would only

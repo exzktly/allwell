@@ -20,6 +20,7 @@ from analyze.tab import AnalyzeTab
 def _fake_tab(q: queue.Queue, *, parse):
     fake = types.SimpleNamespace()
     fake._log_q = q
+    fake._alive = True
     fake._progress_tracker = types.SimpleNamespace(parse=parse)
     fake._log_line = lambda *a, **k: None
     fake._poll_log = lambda: None          # referenced by the re-arm call

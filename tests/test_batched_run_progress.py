@@ -255,8 +255,8 @@ def tab():
 
 def test_completion_headline_names_the_shortfall(tab):
     """A run that ends with wells missing must not draw a full bar."""
-    tab._well_total = 40
-    tab._well_done = 28
+    tab._run_progress.well_total = 40
+    tab._run_progress.well_done = 28
     tab._dashboard.set_overall_range(40)
     tab._log_q.put(("done", "Pipeline completed successfully.\n"))
     tab._poll_log()
@@ -268,8 +268,8 @@ def test_completion_headline_names_the_shortfall(tab):
 
 
 def test_completion_headline_is_unqualified_when_every_well_reported(tab):
-    tab._well_total = 40
-    tab._well_done = 40
+    tab._run_progress.well_total = 40
+    tab._run_progress.well_done = 40
     tab._dashboard.set_overall_range(40)
     tab._log_q.put(("done", "Pipeline completed successfully.\n"))
     tab._poll_log()
@@ -280,7 +280,7 @@ def test_completion_headline_is_unqualified_when_every_well_reported(tab):
 
 def test_repeat_marker_is_logged_as_a_warning(tab):
     tab._apply_progress_event("well_repeat", "C07")
-    assert tab._well_repeats == 1
+    assert tab._run_progress.well_repeats == 1
     assert "C07" in tab._log.toPlainText()
     assert "more than once" in tab._log.toPlainText()
 

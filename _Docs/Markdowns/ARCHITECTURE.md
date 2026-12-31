@@ -4899,7 +4899,7 @@ The editor offers the plate's real wells through
 `count_expected_wells` counts: the `<WELL>.zip` archives in the folder
 `plan_input_layout` resolves the selection to, and nothing for a folder Analyze
 would refuse to run. It reads the **resolved** input directory
-(`_preflight_input`), because on the common `<dataset>/in` layout the path field
+(`_form_shared.preflight_input`), because on the common `<dataset>/in` layout the path field
 names the parent, whose own listing holds no wells at all.
 
 `_background_well_validation_error` moved into that module with the map it now
@@ -8285,10 +8285,25 @@ next commit would put it into this one's file (`tests/test_cell_gating_fields_fo
    is also held in `CellGatingState.notice_after_pass` and posted again when every pass ends
    (`_cell_gating_on_finished` / `_cell_gating_on_failed`) until a save lands or the dataset is reset.
    `save_to_pipeline_info` and `_cell_gating_persist_params` return whether the save was refused, and the handlers that
-   would go on to re-gate (the fluor gate, scatter-gate toggles, gate choices, the FOV picker) stop there. A sidecar
-   that is there and refuses the write (unreadable, unwritable) is not such a refusal: `save_to_pipeline_info` answers
-   `False`, the edit stays in force, and `registry.say_not_saved`, the warning a failed background write shows, is put
-   on the status line, in a toast and in `notice_after_pass`. A missing sidecar says nothing. Writing the stale slice back would have made the run's
+   would go on to re-gate (the fluor gate, scatter-gate toggles, gate choices, the FOV picker) stop there. A save that does not
+   land is not a change: nothing is taken off the screen, the save answers `False` so the edit applies, and
+   `CellGatingState.unsaved` holds the slice against `load_from_pipeline_info` (called on a channel switch) until a save
+   lands, which writes the whole slice and says `SAVED_AGAIN` (once, and once more when its pass ends). The file may be
+   unreadable (`_sidecar_cannot_be_read`: not parsable, gone after the dataset had one (`sidecar_present`), or holding
+   something else in the block's place), which says `CANNOT_BE_READ`, or readable and refusing the write, which says
+   `registry.say_not_saved`, the warning a failed background write shows; either goes to the status line, a toast and
+   `notice_after_pass`. `owed_notice` brings it up to date as a pass ends: a repaired file says `NOT_YET_SAVED`. If the
+   file meanwhile holds another block, the slice takes it and `MOVED_AFTER_UNSAVED` says that the earlier changes are
+   gone too; either moved notice goes on to name what could not be read of the new block. A dataset that never had a
+   sidecar says nothing: it has nowhere to keep gating. One `read_sidecar` serves the checks of one save or reload. A
+   reset the file refuses makes `clear_from_pipeline_info` answer `False`, and the reset scope reports itself as failed
+   after clearing what it can; `sidecar_seen` is kept.
+   **What cannot be used of the block is named and left unset**, never converted: `persistence/cell_gating.usable_block`
+   keeps a number only where the value is a JSON number, a gate only with its four bounds (`x_col`/`y_col` may be
+   absent), names and field labels, and a switch that is a boolean. A list with nothing usable is dropped whole, so a
+   field selection never becomes the empty one. Every restore goes through it, and a load adds what it left out to its
+   report (`unusable_entries`, through `load_controller._run_record_gaps`). A channel or well the dataset does not have
+   is not damage. Writing the stale slice back would have made the run's
    automatic thresholds the user's and hidden Home's Z-setting notice.
    A restored saved plot puts its own drawn gates in the slice, and the dataset's others wait in `CellGatingState.own_gates_aside`
    (`persistence/cell_gating.set_own_gates_aside`), so that the figure is drawn with the plot's alone. The next save takes them back into the
@@ -8378,7 +8393,7 @@ second half runs on the interface thread when the pass reports its end through
 its queued signals (`_cell_gating_on_finished`, `_cell_gating_on_failed`) or
 when the synchronous `cell_gating_recompute_now` returns. A cancelled pass
 reports nothing: the pass that replaced it refreshes, and when a dataset load
-cancelled it, the load sets the controls itself when it succeeds.
+cancelled it, the load sets the controls itself.
 `tests/test_a_gating_pass_touches_no_widget.py` runs each worker in the whole
 application and records the widget methods whose names say that they change something (`_CHANGING`) called off the interface thread.
 
@@ -9104,6 +9119,16 @@ makes the file, with what it holds, one item of the load's `Loaded with N item(s
 line and toast. Silence there looks exactly like a plate nobody has configured, and
 the natural next move — defining the ratios and groups again — either writes over the one copy
 of the work or goes into a file the app has already decided not to touch.
+
+**The main window keeps a load's report on its status line.** `AllWellApp._update_dataset_chip` names the dataset in
+the window title and writes `Loaded: <name>` on the status line, which is Review's own label. A load that
+leaves anything on that line other than its own `Loaded N well(s)` line — missing items, a refused save of the dataset
+left, a warning about its wells, `Could not finish loading …` — records its data folder in `DatasetState.reported_for`,
+and the window then leaves the line alone for that folder (`DatasetState.reports_on`, which takes a dataset root or its
+`out/`). `begin_load` clears it. The window's toast writes the status line as well, so a toast raised beside a line is
+raised first (`load_controller._say_left`). A load that raises also refreshes the controls
+(`refresh_inclusion_controls`) and, when its saved view was not restored yet (`DatasetState.view_restored`), puts the
+replicate unit back to wells (`default_replicate_unit`).
 
 
 Every "save state into the dataset folder" path lives under
@@ -11493,7 +11518,7 @@ a remedy the user cannot see is the same dead end as naming none.
 
 **The earliest error is the cause; everything after it is that cause's
 fallout.** That is one rule with two enforcement points, and they must not
-disagree, because the second is what the first reports. `_run_error` latches the
+disagree, because the second is what the first reports. `RunProgress.error` latches the
 first `("error", …)` event of a run and `_surface_run_failure` is called only
 for that one, so the dashboard headline and the message `runFinished` carries
 are the same string. Inside a single event, `pipeline_runner.exit_message`
@@ -11584,7 +11609,13 @@ form cannot send both, and the pipeline ignored `--incremental` under `--force`
 anyway. Input resolution never changes either flag: it reads the folder and
 returns the pair of directories, and the run mode is exactly what the form sent.
 
-Rendering the run's progress is a third mixin, `analyze.progress.AnalyzeProgressMixin`:
+Rendering the run's progress is a third mixin, `analyze.progress.AnalyzeProgressMixin`. What it knows of the run is one
+object, `analyze.domain.run_progress.RunProgress` (Qt-free, on the host as `_run_progress`): the counters, the ETA and
+scheduler-wait clocks, the silent-stream warning, the phase and the `ok` / `error` latch. Each host makes one in
+`__init__`, and `_reset_run_phase` replaces it for the next run, carrying only `zipper_done`, which `_on_run_done`
+falls back to; a new field needs no reset line. The redraw timers stay on the mixin. All of it is read and written on
+the UI thread. `analyze/run_window.py`, which draws a run another process owns, gives the mixin an `IdleRunner` (no
+output folder, so nothing reaches the run journal) as its `_runner`.
 `_apply_progress_event` turns each `ProgressTracker` event into dashboard state
 (headline, overall bar, per-well plate colour, per-well FOV and transfer dials),
 `_apply_grouping_event` does the same for the Ready stage's four events
@@ -12427,7 +12458,7 @@ that does not exist yet, and so skips every check that reads the input: the
 packed-file redirect and the parts of the background-well and control-well
 checks that parse the input's filenames (`check_input=False`), which the
 pipeline itself refuses at run start. An input that exists is still treated as
-not yet known while the field holds a queued job's output (`_pending_input`, set
+not yet known while the field holds a queued job's output (`_form_shared.pending_input`, set
 by `set_pending_inputs`): a converter may be pointed at the folder its source
 file sits in, so before it runs that folder exists and holds the `.czi` — and
 asking it the packed-file question refused to queue the Analyze of the
@@ -12466,7 +12497,7 @@ The rebuild runs under `blockSignals(True)`, so nothing was emitted and nothing
 was logged; the next Run rsync'd the whole plate to the cluster.
 
 `AnalyzeTab.runFinished(ok: bool, message: str)` is a **positive-latch**
-completion signal: `_poll_log`'s `"done"` branch sets a per-run `_run_ok`
+completion signal: `_poll_log`'s `"done"` branch sets a per-run `RunProgress.ok`
 latch, `"error"` records the first message seen, and the `"finished"` branch
 emits based on that latch — never on "no error was seen", since several of
 `PipelineRunner._run_pipeline_thread`'s early-return paths (stopped before
@@ -20966,7 +20997,7 @@ status line counts from each stage's start. Meanwhile the path and *Browse…* a
 Esc, the window's own close and the dialog's deletion set the run's cancel event and return without waiting: the worker
 ends the child, and whatever it still says is dropped. A failure is said with its hint and the Python is checked again, so
 a failed test on the tested versions leaves tracking available. `tracking_env_controls.test_reason` is why the button is
-off; a run going on this computer (the form's `_running` without `_run_remote`, looked at each second) is the first reason.
+off; a run going on this computer (the form's `_running` without `_run_progress.remote`, looked at each second) is the first reason.
 The title and the foot stay put and the cards scroll between them; the window grows to its cards as far as the screen
 allows. The two text boxes take the fixed-pitch face from the theme's `#MonoBox` rule. The commands box (`_CommandBox`,
 a `QTextEdit`) parts the three commands with a paragraph margin, so what is selected and copied stays the three lines,
@@ -23085,7 +23116,7 @@ reading an exit of 0 as a completion: a suspended run queues
 is never dropped on overflow) instead of `("done", …)`. `AnalyzeTab._poll_log` routes the
 event to `AnalyzeSuspendMixin._on_run_suspended`, which writes a `[Suspended]`
 line with the well tally and puts the dashboard in its amber state, and leaves
-`_run_ok` false. Everything downstream keys on that: `_on_pipeline_complete`
+`RunProgress.ok` false. Everything downstream keys on that: `_on_pipeline_complete`
 (the hand-off of the output folder to Review) is never called, `_on_run_settled`
 keeps the suspend record, and `jobFinished` carries `(False, "", "")`, which is
 how the job queue recognises a suspend. Reading the exit code alone had made a
@@ -30777,7 +30808,9 @@ person's choice is a store write, which re-derives the timepoints, the fold-chan
 `on_write`. The Quick replicates row on the Groups tab is specs too (`groups/controls.py`, `GroupsStore` over
 `ctx.runtime.groups`), and its Apply is read from that state.
 
-**Analyze.** The form's values are `analyze/form_state.AnalyzeFormState` (`analyze/form_controls.py`'s `FormStore` is
+**Analyze.** What one of the form's mixins writes for another that no control shows (the planned input folder, a queued
+job's pending input, the resume card's folder, the focus cut and its Z setting) is
+`analyze/domain/form_shared.FormShared`, one per host as `_form_shared`. The form's values are `analyze/form_state.AnalyzeFormState` (`analyze/form_controls.py`'s `FormStore` is
 the store; `tab._form_binder` the binder): the input folder, the filename schema and separator, the segmentation method
 and every method's parameters, the channel rows (`ChannelState`, each keyed by a stable `uid`), the image correction
 and QC fields, the Advanced and remote options, the nanowell section's dict, the auto-threshold and the shape

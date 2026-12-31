@@ -79,7 +79,7 @@ def test_apply_pipeline_info_populates_form(qtbot, tmp_path):
     assert tab._cellpose_model_cb.value() == "cyto2"
     assert tab._csv_prefix_edit.text() == "meas2"
     assert tab._scratch_edit.text() == str(tmp_path / "scratch")
-    assert tab._scratch_user_set is True
+    assert tab._form_shared.scratch_user_set is True
     assert tab._cpu_only_cb.isChecked()
     assert tab._workers_edit.text() == "3"
     assert tab._qc_remove_debris_cb.isChecked()

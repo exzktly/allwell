@@ -29,7 +29,10 @@ from ui import theme
 
 
 class AnalyzeAdvancedSectionMixin:
-    """The Advanced section's builders. Binds to the ``AnalyzeTab``."""
+    """The Advanced section's builders. Binds to the ``AnalyzeTab``.
+
+    Shared state: the host's ``_form_shared`` (:class:`analyze.domain.form_shared.FormShared`).
+    """
 
     def _build_advanced_section(self, parent: QWidget) -> None:
         sec = self._section(
@@ -103,11 +106,10 @@ class AnalyzeAdvancedSectionMixin:
         pl.addWidget(self._scratch_browse_btn)
         sec.layout().addWidget(pick)
         # Typing / browsing pins the value; blank means the pipeline default.
-        self._scratch_user_set = False
         self._scratch_edit.textEdited.connect(self._on_scratch_edited)
 
     def _on_scratch_edited(self, _text: str = "") -> None:
-        self._scratch_user_set = True
+        self._form_shared.scratch_user_set = True
 
     def _browse_scratch(self) -> None:
         d = QFileDialog.getExistingDirectory(
@@ -116,4 +118,4 @@ class AnalyzeAdvancedSectionMixin:
         )
         if d:
             self._scratch_edit.setText(d)
-            self._scratch_user_set = True
+            self._form_shared.scratch_user_set = True

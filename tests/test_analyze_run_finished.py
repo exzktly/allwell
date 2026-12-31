@@ -112,8 +112,8 @@ def test_latch_resets_between_runs(tab):
 
     # start_run() resets the latch before the next run; poking the same
     # reset here keeps this test independent of AnalyzeRunMixin internals.
-    tab._run_ok = False
-    tab._run_error = None
+    tab._run_progress.ok = False
+    tab._run_progress.error = None
     tab._log_q.put(("done", "Pipeline completed successfully.\n"))
     tab._log_q.put(("finished", None))
     tab._poll_log()

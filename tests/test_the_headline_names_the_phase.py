@@ -29,6 +29,7 @@ def _host(qapp, *, remote: bool = True, total: int = 40):
     """
     from PySide6.QtWidgets import QWidget
 
+    from analyze.domain.run_progress import RunProgress
     from analyze.progress import AnalyzeProgressMixin
     from analyze.run_dashboard import RunDashboard
 
@@ -37,11 +38,7 @@ def _host(qapp, *, remote: bool = True, total: int = 40):
             super().__init__()
             self._dashboard = RunDashboard()
             self._dashboard.reset(remote=remote, total=total)
-            self._well_total = 0
-            self._well_done = 0
-            self._well_repeats = 0
-            self._zipper_done = 0
-            self._pipeline_started_at = None
+            self._run_progress = RunProgress()
             self.logged: list[str] = []
 
         def _log_line(self, text, level="INFO"):
@@ -199,7 +196,7 @@ def test_a_field_measured_ends_a_wait_that_was_never_announced(qapp):
     host._apply_progress_event("sched", ("queued", "4812345", ""))
     assert "scheduler" in _headline(host).lower()
 
-    host._well_total = 4
+    host._run_progress.well_total = 4
     host._apply_progress_event("well_fov", ("A01", 1, 12))
     assert _headline(host) == "Processing 0 / 4 wells  (0%)"
 
@@ -217,7 +214,7 @@ def test_every_phase_says_something(qapp):
     assert len(phases) >= 8, phases
     host = _host(qapp)
     for phase in phases:
-        host._run_phase = phase
+        host._run_progress.phase = phase
         assert host._phase_headline(), f"{phase} renders no headline"
 
 

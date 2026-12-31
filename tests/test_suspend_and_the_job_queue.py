@@ -264,6 +264,8 @@ def test_the_suspend_record_is_marked_by_the_writer_not_the_reader(
         def to_json(self):
             return {"input_dir": "/in"}
 
+    from analyze.domain.run_progress import RunProgress
+
     class _State:
         input_dir = "/in"
 
@@ -274,8 +276,7 @@ def test_the_suspend_record_is_marked_by_the_writer_not_the_reader(
     class _Pane(AS.AnalyzeSuspendMixin):
         _form_state = _State()
         _runner = _Runner()
-        _well_done = 3
-        _well_total = 12
+        _run_progress = RunProgress(well_done=3, well_total=12)
 
         def _collect_run_spec(self):
             return _Spec()
@@ -290,6 +291,7 @@ def test_the_suspend_record_is_marked_by_the_writer_not_the_reader(
         "the suspend record does not say the job queue started this run, so "
         "the banner offers a plate the queue still holds and the same output "
         "directory is written by two runs at once")
+    assert (written[-1].wells_done, written[-1].wells_total) == (3, 12)
 
     _Runner.journal_queued = False
     written.clear()

@@ -54,14 +54,15 @@ def _tools_with_a_request(trees):
 
 
 def _is_typed_out(default: ast.expr, field: dataclasses.Field) -> bool:
-    """Whether *default* is a value written here rather than read from the protocol. ``None`` says nothing was chosen,
-    and an empty list for a field that starts as one (``default_factory``) has no class attribute to be read from."""
+    """Whether *default* is a value written here rather than read from the protocol. ``None`` is the request's own
+    default only where the field starts as ``None``; over any other default it is a second, different value. An
+    empty list for a field that starts as one (``default_factory``) has no class attribute to be read from."""
     try:
         value = ast.literal_eval(default)
     except ValueError:
         return False
     if value is None:
-        return False
+        return field.default is not None
     return field.default_factory is dataclasses.MISSING or value != field.default_factory()
 
 

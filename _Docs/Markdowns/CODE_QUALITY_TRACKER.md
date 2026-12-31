@@ -208,6 +208,9 @@ merged: it is absent from the integration branch.
 | A12 | The per-channel "Disable" boxes are hidden when background is `empty_well`, and a box ticked earlier still applies | A4 | open | Found by the second review of A4, by reading `analyze/qc_controls.py` and `analyze/domain/run_options.py`; the form was not driven. |
 | A13 | `tests/test_home_plate_colors.py` builds a widget with no `QApplication`, so it aborts its worker when it runs first |  | open | Reported by the B1c builder: run alone on `0ba8742` it gave 5 failed, 12 passed, from repeated worker crashes. |
 | A14 | `test_the_rail_reaches_n_of_n` fails with "OverflowRow already deleted" after two other files in the same process |  | open | Reported by the c-shell review: `tests/test_dashboard_legends.py tests/test_qc_triage.py tests/test_upload_rail_counts_wells.py` in one call failed 3 of 3 on `7261e406d` and 2 of 3 on its base; the last file alone passes. |
+| A15 | Concatenate drops or misreports the uncorrected-frames record (`field_quality`) of the second dataset | A4 | open | Found by the third review of A4, by running `merge_info` on two small sidecars at `5058f1a`: a block only in dataset 2 is absent from the result, and a clean dataset 1 with an uncorrected dataset 2 reads "Field quality: 1 field(s) measured across 1 well(s)." with no shortfall. |
+| A16 | Subset copies the source plate's `field_quality` totals without narrowing them to the wells it keeps | A4 | open | Found by the third fixer and the third review of A4, by reading; not run. |
+| A17 | With flat-field and background both `empty_well` and nothing disabled, the fluorescence frames given to the seeded watershed and to Cellpose are raw, and nothing records it | A4 | open | Found by the third review of A4 at `5058f1a`: the frame returned in `fluor_raws` equalled the raw input and nothing was recorded, while flat-field `empty_well` with background `none` returns it flat-fielded. The frame was confirmed; a full StarDist or Cellpose run was not made. |
 | B1a | `getattr` with a default on declared fields: `pipeline`, `process_microscopy.py`, `services`, `analyze` | A1, A5 | open |  |
 | B1b | `getattr` with a default on declared fields: `review` outside `features` | A2 | open |  |
 | B1c | `getattr` with a default on declared fields: `review/features` |  | open |  |
@@ -274,6 +277,8 @@ they depend on, or a row in the same files, is still being built.
 | 2 | `a11` | A11 | The lines that build an rsync argument list in `services/remote_upload.py`, `remote_code_sync.py`, `remote_plate_grids.py`, `remote_transport.py`, `remote_fetch.py`, `remote_fetch_tracks.py`, `remote_fetch_nanowells.py`; it starts when `a-remote` has merged, and `b1a` leaves those lines alone |
 | 2 | `a12` | A12 | `analyze/qc_controls.py`, `analyze/domain/run_options.py`; it starts when `a-pipeline` has merged |
 | 2 | `a-tests` | A13, A14 | `tests/test_home_plate_colors.py`, `tests/test_upload_rail_counts_wells.py`, and for A14 the widget that owns `OverflowRow` once the cause is found |
+| 2 | `a-datasets` | A15, A16 | `datasets/concatenate/concatenate_compute.py`, `datasets/subset/subset_compute.py` and the views that show their warnings, `pipeline/field_quality_record.py` for a function that merges or narrows a block; it starts when `a-pipeline` has merged |
+| 2 | `a17` | A17 | `process_microscopy.py` (`_correct_image_group` and its callers), `pipeline/correction_shortfall.py`, `pipeline/field_quality_record.py`; it starts when `a-pipeline` has merged and the user has ruled, and `b1a` leaves `_correct_image_group` alone |
 | 2 | `c8` | C8, from the partial work on `claude/quality-c-shell` | `allwell.py`, `review/runtime_app.py`, `analyze/tab.py`; it starts when the batches touching those two files have merged, as one worker, in the coordinating session's container (the user's instruction, 2026-12-30) |
 | 2 | `b1a` | B1a | `pipeline/`, `process_microscopy.py`, `services/`, `analyze/` (calls on objects other than `self`) |
 | 2 | `b1b` | B1b, then B3 for the same packages | `review/core`, `review/data`, `review/domain`, `review/persistence` |
@@ -331,7 +336,9 @@ This table is the coordinator's, and it is the only place on the integration bra
 before it merges: a builder sets its rows' State on its own branch, so the Rows table above reads `open` for a row
 until its batch is merged. Rewritten whenever a batch changes step; the commit that merges a batch removes its line.
 
-Written 2026-12-31 01:20 UTC.
+Written 2026-12-31 02:05 UTC. Merged so far: `c-shell` (C6, C7, C19, C20 and the built part of C8), accepted at
+`9d69c40b4` after one rejection of C19; on that commit the whole selection gave 19,420 passed and 44 skipped, and
+the UI tests 1,048 passed and 5 skipped.
 
 | Batch | Branch and head | Rows accepted by review | Rows not yet accepted | Whole selection on the head |
 |---|---|---|---|---|
@@ -339,7 +346,6 @@ Written 2026-12-31 01:20 UTC.
 | `a-remote` | `claude/quality-a-remote` `dfefe34`; third fix on `claude/quality-a-remote-r3` | A9 | A5: rejected twice (second time: the Fetch button unguarded, a recorded scratch folder treated as a typed one, the guard not covering the script builders); third fix by the Opus reviewer in progress | 12,655 passed, 44 skipped at `16e6aca`, one tracker-only commit before `dfefe34` |
 | `a-review` | `claude/quality-a-review` `276a8f0` | A10, A8 | A2: rejected once (a corrupt file not reported, the message overwritten by gating progress, the previous dataset's values left in force); first fix by the builder in progress | 16,254 passed, 44 skipped, one test-only amend before `fdd73c6`; to be run on the fix |
 | `b1c` | `claude/quality-b1c` `d7d82ef` | none yet | B1c, partial: 589 of 1,396 calls in `review/features` converted, 807 left; review of the script in progress | running on `d7d82ef` |
-| `c-shell` | `claude/quality-c-shell` `7261e406d` | C7, C6, C20, and the part of C8 that was built | C19: rejected once (five tool defaults still typed out; the guard could not see them and passed a drifted default); fix by a builder in progress. C8 continues later as batch `c8` | 19,413 passed, 1 failed, 43 skipped at `aee715bbd`; the failure fixed and 5,364 passed on resume at `7261e406d`; to be run on the fix |
 | `c-tools` | `claude/quality-c-tools` `20a7776` | none yet | C13, C10, C11 built; review in progress | whole fast lane 26,879 passed, 58 skipped, 1 failed at `83a45be`; the failure (a tracker format check) fixed and 8,536 passed on resume |
 
 ## Extra sessions
@@ -740,6 +746,73 @@ reordering files, by `gc.collect()`, or by catching the `RuntimeError`.
 builds the widget, deletes it, builds it again and uses the second one, seen failing before the fix.
 
 **Done when** the cause is named in the Evidence with the reference that was stale.
+
+### A15 — concatenate loses the uncorrected-frames record
+
+**Where.** `datasets/concatenate/concatenate_compute.py::merge_info` starts from dataset 1's `pipeline_info.json`
+and nothing under `datasets/concatenate/` mentions `field_quality`. Row A4 records, in
+`field_quality.uncorrected`, the channels and field frames whose requested correction was not applied.
+
+**Reproduce first**, by running `merge_info` on two small sidecars, in all three cases, and print the result's
+`field_quality` and every warning the tool returns: (1) the block only in dataset 2: it is absent from the result;
+(2) dataset 1 clean and dataset 2 with uncorrected frames: the result reads as clean; (3) only dataset 1: kept.
+Merge plates already warns that field quality is replaced or lost: read how, and whether its warning is true.
+
+**Change.** The result's block is the combination of both datasets' blocks: the totals of fields and wells added,
+and each kind's per-channel frame counts added (`pipeline/field_quality_record.py::block_of` is generic over kinds;
+put the combining function beside it, Qt-free). A dataset with no block at all (measured by an older version) is
+not "clean": the result then says that the record covers only the other dataset, in the block itself and in the
+tool's warnings. Timepoints renumbered by the concatenation must not double count a field. Check merge plates
+against the same function and convert it if it answers the same question differently (rule 1 of "What reviews have
+found": a sweep that stops at the named site).
+
+**Test.** The three cases plus: both with blocks of different kinds; dataset 2 with no block; an in-place
+concatenate; the tool driven through its real controller asserting the warning the user is shown. Fixtures with two
+channels and different counts in each dataset, so that "keep dataset 1's" and "add them" differ.
+
+**Done when** no concatenation of a dataset with uncorrected frames produces a result that reads as clean.
+
+### A16 — subset keeps the source plate's field-quality totals
+
+**Where.** `datasets/subset/subset_compute.py` copies the sidecar without the per-run blocks and does not narrow
+`field_quality`, so a subset of three wells reports the field and well totals, and the uncorrected frame counts, of
+the whole source plate.
+
+**Reproduce first**, by running the real subset on a small dataset whose `field_quality` has per-field records for
+six wells, keeping two, and printing the result's block. If the block is already narrowed, the row is `declined`
+with the output.
+
+**Change.** Narrow the block to the wells (and timepoints, if the subset cuts them) that are kept, re-totalling
+through `block_of` from the per-field records. Where the per-field records needed are not in the sidecar, do not
+keep the stale totals: say in the block that it describes the source plate, and name that in the tool's warnings.
+
+**Test.** Through the real subset: totals and per-channel counts equal those of the kept wells exactly; a subset
+that keeps none of the uncorrected wells has no shortfall; one that keeps only them has all of it; an in-place cut.
+
+**Done when** a subset's field-quality block describes the subset, or says plainly that it does not.
+
+### A17 — raw frames given to segmentation in combined `empty_well` mode
+
+**Where.** `process_microscopy.py::_correct_image_group` returns `fluor_raws`. With flat-field and background both
+`empty_well`, and nothing disabled, those frames come back raw; they go to the seeded watershed as `cytoplasm_raw`
+and to Cellpose as the `cellpose_nuclei_channel` image. With flat-field `empty_well` and another background the same
+frames are flat-fielded. The docstring calls them "(flat-fielded) raws", which is untrue in combined mode. Nothing
+is recorded, although `SEGMENTATION_INPUT` in `pipeline/correction_shortfall.py` exists for exactly this.
+
+**Reproduce first**: run the real function in both modes and compare the returned frames with the raw input and with
+the flat-fielded reference; then run a seeded-watershed segmentation on a plate with uneven illumination in both
+modes and report whether the masks differ, and by how much. The review confirmed the frame only.
+
+**Change.** This needs the user's ruling before it is built, because it changes masks and so numbers: (a) flat-field
+those frames in combined mode as the other mode does, so the two modes segment on the same image; or (b) leave the
+behaviour and record it under `segmentation_input` with its sentence, as row A4 does for a disabled step. Ask, with
+the measured mask difference for each. Whichever is chosen, the docstring is made true.
+
+**Test.** The returned frames compared pixel for pixel with the reference in every mode pair; a real segmentation in
+both modes; the record and the sentence, for two fields and two timepoints. A dataset measured before the change
+must be distinguishable from one measured after it if (a) is chosen (the sidecar says which).
+
+**Done when** the two modes either segment on the same image or the difference is in the run's record.
 
 ### B1a, B1b, B1c — `getattr` with a default on objects whose fields are declared
 

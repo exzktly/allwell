@@ -8,6 +8,7 @@ in #1375): both are one press apart and neither hides the
 other for good.
 """
 from __future__ import annotations
+from review.features.scatter.cell_viewer_view import open_scatter_cell_viewer
 
 
 
@@ -30,7 +31,7 @@ def test_cell_viewer_is_the_inspector_s_detail_tab(loaded_app):
     app = loaded_app
     _build_scatter_tab(app)
 
-    app._open_scatter_cell_viewer("A01", "", "1", 0)
+    open_scatter_cell_viewer(app._ctx, "A01", "", "1", 0)
     viewer = app._ctx.runtime.scatter.cell_viewer
     assert viewer is not None
     insp = svc.inspector(app._ctx)
@@ -45,7 +46,7 @@ def test_cell_viewer_and_style_are_two_tabs_of_one_inspector(loaded_app):
     _build_scatter_tab(app)
     insp = svc.inspector(app._ctx)
 
-    app._open_scatter_cell_viewer("A01", "", "1", 0)
+    open_scatter_cell_viewer(app._ctx, "A01", "", "1", 0)
     viewer = app._ctx.runtime.scatter.cell_viewer
     assert insp.currentTab() == "detail"
 
@@ -57,6 +58,6 @@ def test_cell_viewer_and_style_are_two_tabs_of_one_inspector(loaded_app):
     assert insp.tabWidget("detail") is viewer and insp.isTabEnabled("detail")
 
     # Picking another cell brings Detail back to the front, in the same viewer.
-    app._open_scatter_cell_viewer("A02", "", "2", 0)
+    open_scatter_cell_viewer(app._ctx, "A02", "", "2", 0)
     assert insp.currentTab() == "detail" and insp.tabWidget("detail") is viewer
     assert insp.tabWidget("appearance") is sidebar

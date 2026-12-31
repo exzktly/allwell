@@ -432,21 +432,6 @@ def _fold_change_binder(ctx, scope: str, binder):
     return binder
 
 
-def install_fold_change_controls(ctx, parent: QWidget, layout, *, scope: str, binder=None) -> None:
-    """Build the Fold change controls into a panel the caller owns.
-
-    **No page uses this.** Line Graphs, Response Curves and Bar Plots all declare their Fold change page with
-    :func:`make_fold_change_panel`, which builds it for the inspector each time the row opens; this stays for the
-    tests that need the controls without a band and an inspector (``tests/test_fold_change_editor_opens.py``'s stand-in
-    page, ``tests/test_response_tab.py``). *scope* is "bar", "line" or "response", naming the per-tab registry entries;
-    the controls write through to the shared ``ctx.state.plot`` so the tabs stay in lockstep.
-
-    *binder* is the host page's own, whose store resolves the ``fc.<scope>.<field>`` paths; a page without one gets a
-    binder of just these."""
-    binder = _fold_change_binder(ctx, scope, binder)
-    build_fold_change_page(ctx, parent, layout, scope=scope, binder=binder)
-
-
 def make_fold_change_panel(ctx, band, *, scope: str, binder=None, tooltip: str = "", extra=None):
     """The **Fold change** row of *band*, whose page holds specs and nothing else: built for the inspector each time
     the row is pressed and deleted when it leaves (``inspector_panels.make_spec_panel``). *extra*, when given, is the

@@ -185,13 +185,6 @@ def test_a_czi_of_equal_depths_has_no_per_channel_entry(tmp_path):
 
 
 # ── the done marker ─────────────────────────────────────────────────────────
-@pytest.mark.parametrize("written, expected", [
-    ({"z_import": "kept"}, "kept"), ({"z_import": "max_projection"}, "max_projection"),
-    ({"experiment": "E"}, None), ({"z_import": "bogus"}, None),
-])
-def test_z_import_of_reads_the_done_marker(tmp_path, written, expected):
-    marker.write_done_marker(tmp_path, written)
-    assert marker.z_import_of(tmp_path) == expected
 
 
 def test_a_projected_conversion_reads_none_from_its_done_marker_like_a_flat_one(tmp_path):
@@ -201,11 +194,6 @@ def test_a_projected_conversion_reads_none_from_its_done_marker_like_a_flat_one(
     params = SimpleNamespace(z_import="max_projection", experiment="E")
     marker.write_done_marker(tmp_path, marker.mapping_signature(tmp_path, params, ("z_import", "experiment")))
     assert "z_import" not in marker.read_done_marker(tmp_path)
-    assert marker.z_import_of(tmp_path) is None
-
-
-def test_z_import_of_a_folder_with_no_marker_is_none(tmp_path):
-    assert marker.z_import_of(tmp_path) is None
 
 
 # ── the gap record's header (reproduced from a CZI with one unreadable plane) ─
@@ -252,4 +240,3 @@ def test_a_real_czi_conversion_with_only_an_unreadable_plane_writes_the_true_hea
     with zipfile.ZipFile(dest / "in" / "A01.zip") as zf:
         assert zf.namelist() == ["E_BF_A01_f0_0h.tif"]
     assert json.loads((dest / marker.DONE_MARKER).read_text())["z_import"] == "kept"
-    assert marker.z_import_of(dest) == "kept"

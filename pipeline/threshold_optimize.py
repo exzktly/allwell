@@ -604,16 +604,6 @@ def plateau_pick(thresholds: np.ndarray, scores: np.ndarray
     return idx, float(thresholds[idx]), int(tied.size), span, contiguous
 
 
-def _normal_cdf(z: float) -> float:
-    """Standard normal CDF, for turning *z* back into the confidence it states."""
-    return 0.5 * (1.0 + math.erf(float(z) / math.sqrt(2.0)))
-
-
-def _normal_cdf(z: float) -> float:
-    """Standard normal CDF, for turning *z* back into the confidence it states."""
-    return 0.5 * (1.0 + math.erf(float(z) / math.sqrt(2.0)))
-
-
 def optimize_between_populations(
     values_a: np.ndarray,
     values_b: np.ndarray,

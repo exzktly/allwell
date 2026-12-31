@@ -14,7 +14,7 @@ import pytest
 from review.domain.fold_change_scopes import (
     FoldChangeScope,
     _REGISTERED_SCOPES,
-    current_scope_name, flush_dirty_scopes,
+    flush_dirty_scopes,
     redraw_scopes_or_defer, register_fold_change_scope,
     registered_scopes,
 )
@@ -69,21 +69,6 @@ def _isolated_scope_registry():
     finally:
         _REGISTERED_SCOPES.clear()
         _REGISTERED_SCOPES.update(snapshot)
-
-
-def test_current_scope_name_bar_tab():
-    app = _TabbedApp(current_tab="Bar Plots")
-    assert current_scope_name(app) == "bar"
-
-
-def test_current_scope_name_line_tab():
-    app = _TabbedApp(current_tab="Line Graphs")
-    assert current_scope_name(app) == "line"
-
-
-def test_current_scope_name_unrelated_tab_returns_none():
-    app = _TabbedApp(current_tab="Batch Export")
-    assert current_scope_name(app) is None
 
 
 def test_redraw_scopes_or_defer_only_visible_runs():

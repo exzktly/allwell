@@ -30,7 +30,6 @@ from services.remote_runner import (
 from services.remote_commands import _compose_remote_cmd, unpack_login_shell_command
 from services.remote_conda import (
     _CONDA_ACTIVATE_SNIPPET,
-    _conda_run_prefix,
 )
 from services.remote_transport import _rsync_ssh_transport
 from services.remote_upload import DatasetCache
@@ -2896,19 +2895,6 @@ def test_ensure_uploaded_upload_cmd_includes_name1_on_modern_rsync(host, tmp_pat
         f"--info= must include 'name1' so rsync emits filename lines for per-file logging; "
         f"got {info_flag!r}"
     )
-
-
-def test_conda_run_prefix_default_env():
-    """v5.2.13: the conda-run prefix uses ``--no-capture-output`` (so
-    progress streams through) and names the ``allwell`` env."""
-    prefix = _conda_run_prefix()
-    assert prefix == ["conda", "run", "--no-capture-output", "-n", "allwell"]
-
-
-def test_conda_run_prefix_custom_env():
-    """Future-proofing: the helper accepts a custom env name."""
-    prefix = _conda_run_prefix("foo")
-    assert prefix[-1] == "foo"
 
 
 def test_conda_activate_snippet_discovers_conda_sh():

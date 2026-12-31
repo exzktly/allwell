@@ -195,27 +195,6 @@ def save_matplotlib_fig(ctx, fig, default_name: str, *, plot_bg: str) -> None:
         QMessageBox.critical(app, "Save failed", str(exc))
 
 
-def _launch_editor_or_save(ctx, fig, default_name: str, *, plot_bg: str, canvas=None) -> None:
-    # Phase 15.2: the in-tab ExportStyleSidebar was retired in favour of the
-    # v2 Properties rail (which live-binds the same _export_style_prefs).
-    # Save-figure now goes straight to the file dialog; the rail handles
-    # styling. ``canvas`` is unused but kept in the signature so callers
-    # don't need to change.
-    del canvas
-    save_matplotlib_fig(ctx, fig, default_name, plot_bg=plot_bg)
-
-
-def save_line_figure(ctx, *, plot_bg: str) -> None:
-    app = ctx.window  # transitional bridge (A3)
-    _launch_editor_or_save(ctx, app._line_fig, "line_graphs.png", plot_bg=plot_bg, canvas=getattr(app, "_line_canvas", None))
-
-
-def save_bar_figure(ctx, *, plot_bg: str) -> None:
-    app = ctx.window  # transitional bridge (A3)
-    tp = app._bar_tp_cb.currentText().replace(".", "_")
-    _launch_editor_or_save(ctx, app._bar_fig, f"bar_t{tp}.png", plot_bg=plot_bg, canvas=getattr(app, "_bar_canvas", None))
-
-
 def redraw_app(ctx) -> None:
     # A8 (D-core): fully ctx-native — the old god-object unwrap bridge is gone.
     # The empty-state flip is a widget-tree walk (``ctx.window``), the render

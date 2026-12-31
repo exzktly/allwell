@@ -166,8 +166,8 @@ class ValidateController(QueueingToolController):
         self.page.dashboard.set_failed(message)
         # A failed re-check would otherwise leave the previous run's findings
         # on screen under the new red "Failed" headline — nothing between two
-        # back-to-back runs on the same page clears them. show_failure (not
-        # clear_findings) puts the reason where the findings were and hides the
+        # back-to-back runs on the same page clears them. show_failure puts the
+        # reason where the findings were and hides the
         # stale "Complete this run in Analyze" offer, which otherwise survived
         # from the earlier successful check and pointed at a dataset whose
         # sidecar had just failed to read.

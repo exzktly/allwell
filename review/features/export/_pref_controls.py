@@ -234,11 +234,6 @@ class PrefStore:
     def axis_row_offered(self) -> bool:
         return len(self.axis_targets()) > 1
 
-    def fall_back_to_all(self) -> None:
-        """A target that no longer exists (the figure lost a panel) is "All"."""
-        if self.target not in ("All", *self.axis_targets()):
-            self.retarget("All")
-
     def log_offered(self, which: str) -> bool:
         """Whether the *which* ("x" or "y") axis of some panel carries values rather than positions: the bar plot's x
         has one slot per bar, a matrix's rows and columns are indices, a violin's x is its group's position; each is

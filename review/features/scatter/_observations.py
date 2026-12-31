@@ -299,17 +299,6 @@ def drew_nanowells(ctx, page: str) -> bool:
     return True
 
 
-def add_cell_nanowell_section(ctx, sections: list, options: list) -> list:
-    """Append the "Nanowell (of this cell)" section to the cell pickers' *sections*; return the options with it.
-
-    On a nanowell plate each cell can be plotted against its own nanowell's metrics (cell GFP against the
-    nanowell's crowding, say) — offered only when the Nanowells feature supplies them."""
-    labels = list(cell_nanowell_entries(ctx))
-    if labels:
-        sections.append((CELL_NANOWELL_SECTION, labels))
-    return list(options) + labels
-
-
 def stamp_cells_footer(ctx, fig) -> None:
     from review.core.observation_band import stamp_cells_footer as _stamp
 

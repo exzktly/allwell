@@ -14,6 +14,7 @@ import pytest
 pytest.importorskip("PySide6")
 
 from util import provenance_log as P  # noqa: E402
+from review.core.selection_controller import sel_add
 
 
 def test_an_edit_flushed_by_the_app_is_in_the_history(loaded_app, mini_dataset):
@@ -21,7 +22,7 @@ def test_an_edit_flushed_by_the_app_is_in_the_history(loaded_app, mini_dataset):
     before = P.read_events(mini_dataset)
     already = len(before.events)
 
-    sid = app._sel_add(name="ProvenanceProbe", wells=[], source="user")
+    sid = sel_add(app._ctx, name="ProvenanceProbe", wells=[], source="user")
     assert sid is not None
     assert "sample_definitions" in app._persistence._pending
     app._persistence.flush_all()

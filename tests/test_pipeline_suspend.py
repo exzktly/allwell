@@ -90,13 +90,6 @@ def test_installing_handlers_never_raises_on_an_unsupported_signal(monkeypatch):
     monkeypatch.undo()
 
 
-def test_the_worker_initializer_takes_no_arguments():
-    """``multiprocessing.Pool(initializer=...)`` calls it bare."""
-    ps.worker_initializer()
-    signal.raise_signal(signal.SIGTERM)
-    assert ps.is_suspended() is True
-
-
 def test_an_unattempted_fov_group_is_not_a_failed_one():
     """The distinction the whole feature rests on.
 

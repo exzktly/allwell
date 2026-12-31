@@ -20,9 +20,8 @@ from tests._scope_shell import shell_ctx  # noqa: E402
 
 from PySide6.QtWidgets import QWidget
 
-from review.features.preview.delete_scope_view import (
-    build_delete_scope_control, describe_delete_scope,
-)
+from review.core.frame_scope import describe_scope
+from review.features.preview.delete_scope_view import DELETE_SCOPE, build_delete_scope_control
 
 
 _QTBOT: list = [None]
@@ -55,7 +54,7 @@ def test_starts_unarmed_and_says_so(built):
     assert (ri.delete_scope_wells, ri.delete_scope_fovs, ri.delete_scope_tps) == (
         None, None, None,
     )
-    assert describe_delete_scope(ctx) == "Delete scope: this frame"
+    assert describe_scope(ctx, DELETE_SCOPE) == "Delete scope: this frame"
     assert as_read(btn).startswith("Delete scope: this frame")
 
 
@@ -77,7 +76,7 @@ def test_readout_names_counts_and_all(built):
     ri.delete_scope_wells = {"A01", "B02"}
     ri.delete_scope_fovs = {"1", "2"}          # every FOV in the dataset
     ri.delete_scope_tps = {"0"}
-    assert describe_delete_scope(ctx) == (
+    assert describe_scope(ctx, DELETE_SCOPE) == (
         "Delete scope: 2 wells · all FOVs · 1 TP"
     )
 
@@ -87,7 +86,7 @@ def test_emptied_field_reads_as_none_not_all(built):
     stray click into a plate-wide delete."""
     ctx, _btn, _parent = built
     ctx.state.review_image.delete_scope_wells = set()
-    assert "no wells" in describe_delete_scope(ctx)
+    assert "no wells" in describe_scope(ctx, DELETE_SCOPE)
 
 
 def test_reset_disarms_and_relabels(built, qtbot):
@@ -161,7 +160,7 @@ def test_ticking_one_dropdown_arms_only_that_field(built):
     assert ri.delete_scope_wells == {"A01", "B02"}
     assert ri.delete_scope_fovs is None
     assert ri.delete_scope_tps is None
-    assert describe_delete_scope(ctx) == (
+    assert describe_scope(ctx, DELETE_SCOPE) == (
         "Delete scope: 2 wells · this FOV · this TP"
     )
 

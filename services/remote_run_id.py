@@ -188,13 +188,6 @@ EARLIER_ARGV_DEFINITIONS: tuple[_ArgvDefinition, ...] = (
 )
 
 
-def earlier_argv_digest(pipeline_argv: list[str], *, extras: Sequence[str] = ()) -> str:
-    """What the build before :data:`_DIGEST_SKIP_MULTI` recorded for *pipeline_argv*: the force list, the subset and
-    ``--no_auto_threshold`` all hashed. For finding an attempt it recorded, never for addressing a new run."""
-    d = EARLIER_ARGV_DEFINITIONS[0]
-    return _digest(pipeline_argv, extras, d.skip_with_value, d.skip_flags, d.skip_multi)
-
-
 def legacy_argv_digests(pipeline_argv: list[str], *,
                         extras: Sequence[str] = ()) -> tuple[str, ...]:
     """The digests an earlier build would have recorded for this configuration.

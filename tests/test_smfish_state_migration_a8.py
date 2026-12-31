@@ -14,10 +14,7 @@ pytest.importorskip("PySide6")
 
 from PySide6.QtWidgets import QWidget
 
-from review.features.smfish.tab_view import (
-    _smfish_toggle_overlays,
-    build_smfish_tab,
-)
+from review.features.smfish.tab_view import build_smfish_tab
 
 
 def test_slice_defaults(viewer_app):
@@ -38,10 +35,10 @@ def test_toggle_overlays_flips_the_slice(viewer_app, qtbot):
     build_smfish_tab(app._ctx, parent)
 
     assert app._app_state.smfish.show_overlays is True
-    _smfish_toggle_overlays(app._ctx)
+    app._smfish_overlay_btn.click()
     assert app._app_state.smfish.show_overlays is False
     # A switch (design language, #1375): its label stays "Show overlays" and its state says which.
     assert app._smfish_overlay_btn.isChecked() is False
-    _smfish_toggle_overlays(app._ctx)
+    app._smfish_overlay_btn.click()
     assert app._app_state.smfish.show_overlays is True
     assert app._smfish_overlay_btn.isChecked() is True

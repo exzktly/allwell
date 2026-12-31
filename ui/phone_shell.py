@@ -1270,16 +1270,6 @@ class PhoneShell(QObject):
         except Exception:
             swallowed()
 
-    def saved_preference(self) -> bool:
-        s = self._store()
-        if s is None:
-            return False
-        try:
-            return phone_layout.parse_bool(s.value(phone_layout.KEY_ON, False))
-        except Exception:
-            swallowed()
-            return False
-
     # ── sizes ─────────────────────────────────────────────────────────────
     def unit(self) -> float:
         """Logical px per phone point on this window's screen."""
@@ -1326,9 +1316,6 @@ class PhoneShell(QObject):
     def is_pinned_dock(self) -> bool:
         """Pinned, on a screen that offers Pin: the inspector is a column docked right of the page."""
         return self._pinned and self.pin_offered()
-
-    def is_pinned(self) -> bool:
-        return self._pinned
 
     def set_pinned(self, pinned: bool) -> None:
         """**Pin**: dock the inspector right of the page, or put it back over the page, keeping whatever it shows —

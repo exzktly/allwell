@@ -113,8 +113,3 @@ class ControlSeriesCache:
         """``(n_above, spread)`` at *t*, or ``None`` when not sampled there."""
         from review.domain.fold_change import _series_at
         return _series_at(self.n_series(ref), t)
-
-    def mean_at(self, ref, t: float):
-        """The mean alone at *t* — the ``control_mean_at_for_bar`` shape."""
-        got = self.stats_at(ref, t)
-        return None if got is None else got[0]

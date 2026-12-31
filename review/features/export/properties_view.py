@@ -1214,15 +1214,6 @@ class ExportStyleSidebar(QWidget):
         except Exception:
             swallowed()  # was: pass (silent except)
 
-    def _close_dock(self) -> None:
-        """Close the inspector, which is where this panel is shown."""
-        from review.core import inspector_service
-        ctx = getattr(self._app, "_ctx", None)
-        if ctx is not None:
-            inspector_service.close(ctx)
-        else:
-            self.hide()
-
     def _open_section(self, section) -> None:
         """A section's header is a row: pressing it shows the section's rows
         as a page of the inspector, so the Appearance tab's first page is a list

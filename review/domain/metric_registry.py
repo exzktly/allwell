@@ -72,16 +72,6 @@ def intensity_keys() -> tuple[str, ...]:
     return tuple(m.key for m in METRICS if m.kind == "intensity")
 
 
-def metric_key_gating_exempt(metric_key: str) -> bool:
-    """True when the *active metric key* (e.g. ``"smfish_count"``) bypasses the
-    fluorescence gate. Centralises the ``active_metric == "smfish_count"`` check
-    duplicated across the line / bar / heatmap / distribution controllers — they
-    OR this with the app's ``is_shape_active()`` (shape state isn't a metric key).
-    """
-    m = METRIC_BY_KEY.get(metric_key)
-    return bool(m and m.gating_exempt)
-
-
 def column_gating_exempt(col: str) -> bool:
     """True when a value column must bypass the per-channel fluorescence gate.
 

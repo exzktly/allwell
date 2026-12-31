@@ -34,11 +34,6 @@ def is_step(job_id: str) -> bool:
     return "." in job_id
 
 
-def job_of(job_id: str) -> str:
-    """The job part of *job_id*: ``4001`` for ``4001.3`` and for ``4001``."""
-    return job_id.split(".", 1)[0]
-
-
 def is_step_launcher(launcher: str) -> bool:
     """Whether *launcher* starts a step inside an allocation that already exists (``srun --jobid=<id> …``), which is
     how a run is started on a granted node (:func:`services.remote_hold.step_launcher`)."""

@@ -96,8 +96,6 @@ def _make_ctx():
     }
     ctx = SimpleNamespace(app=app, state=state, widgets=reg)
     app._ctx = ctx
-    # Legacy behaviour hook the pre-conversion body reaches through ctx.app.
-    app._active_channel_label = lambda: active_channel_label(ctx)
     return ctx, combos
 
 
@@ -125,5 +123,4 @@ def test_refresh_is_a_noop_when_no_combos_are_registered():
     reg = WidgetRegistry(app)
     ctx = SimpleNamespace(app=app, state=state, widgets=reg)
     app._ctx = ctx
-    app._active_channel_label = lambda: active_channel_label(ctx)
     refresh_metric_combo_for_channel(ctx)  # must not raise

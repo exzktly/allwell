@@ -124,9 +124,6 @@ class PerMemberControls:
             out[outcome] = out.get(outcome, 0) + 1
         return out
 
-    def resolved_count(self) -> int:
-        return sum(1 for k in self.order if self.get(k).resolved)
-
     def distinct_controls(self) -> tuple:
         """The distinct controls actually in use, in first-drawn order.
 

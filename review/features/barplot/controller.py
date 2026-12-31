@@ -332,18 +332,6 @@ def update_bar_tp_menu(ctx) -> None:
     update_bar_tp_selection_display(ctx)
 
 
-def toggle_swarm(ctx) -> None:
-    """Beeswarm on, or back to bars when it already is (``_per_cell_mode``: the modes are exclusive)."""
-    from review.features.barplot.renderer import redraw_bars
-    pcm.set_per_cell_mode(ctx, pcm.BARS if ctx.state.bar.swarm else pcm.BEESWARM, redraw_bars)
-
-
-def toggle_violin(ctx) -> None:
-    """Violin on, or back to bars when it already is."""
-    from review.features.barplot.renderer import redraw_bars
-    pcm.set_per_cell_mode(ctx, pcm.BARS if ctx.state.bar.violin else pcm.VIOLIN, redraw_bars)
-
-
 def rep_sets_active(ctx) -> list[ReplicateSet]:
     """One ReplicateSet per visible (non-hidden) selection with ≥1 loaded
     well — these are exactly the traces drawn on the plots.

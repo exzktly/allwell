@@ -34,6 +34,7 @@ from review.features.batch_export.bar_panel import (  # noqa: E402
     BarBatchExportPanel,
 )
 from review.features.batch_export.base_panel import (  # noqa: E402
+    _CHECKBOX_INDICATOR_W, _FIELD_LABEL_W, _LABEL_PADDING_W,
     BatchExportPanel,
 )
 from review.features.batch_export.response_panel import (  # noqa: E402
@@ -481,8 +482,8 @@ def test_the_axes_label_column_is_wide_enough_for_the_names_in_it(qapp):
             # And an upper bound, because ">= widest" alone is satisfied by
             # any number: a column nine thousand pixels wide clips nothing
             # and pushes every field off the screen instead.
-            assert width <= BatchExportPanel._axes_label_w_ceiling(host), \
-                cls.__name__
+            ceiling = max(_FIELD_LABEL_W, widest + _CHECKBOX_INDICATOR_W + 2 * _LABEL_PADDING_W)
+            assert width <= ceiling, cls.__name__
     finally:
         host.deleteLater()
 

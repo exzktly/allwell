@@ -17,10 +17,16 @@ import types
 import pytest
 
 from services.remote_finished_wells import argv_forcing
-from services.remote_run_id import earlier_argv_digest, legacy_argv_digests, pipeline_argv_digest
+from services.remote_run_id import EARLIER_ARGV_DEFINITIONS, _digest, legacy_argv_digests, pipeline_argv_digest
 
 BASE = ["python", "process_microscopy.py", "--input_dir", "/in", "--output_dir", "/out",
         "--nuclear_token", "DAPI", "--fluor_tokens", "GFP", "mCherry"]
+
+
+def _earlier_digest(argv):
+    """The address the build before this one recorded a run under."""
+    d = EARLIER_ARGV_DEFINITIONS[0]
+    return _digest(argv, (), d.skip_with_value, d.skip_flags, d.skip_multi)
 
 
 @pytest.mark.parametrize("scoped", [
@@ -30,6 +36,8 @@ BASE = ["python", "process_microscopy.py", "--input_dir", "/in", "--output_dir",
     [*BASE, "--no_auto_threshold"],
     [*argv_forcing(BASE, ["A05"]), "--only_wells", "A05", "--no_auto_threshold"],
 ], ids=["one forced", "three forced", "only wells", "no auto threshold", "all three"])
+
+
 def test_which_wells_run_does_not_move_the_run_s_address(scoped):
     assert pipeline_argv_digest(scoped) == pipeline_argv_digest(BASE), (
         f"{scoped[len(BASE) - 4:]} changed the digest, so a Resume that adds it cannot find the attempt it resumes")
@@ -48,8 +56,8 @@ def test_an_attempt_the_build_before_recorded_is_still_found():
     resume = argv_forcing([*BASE, "--no_auto_threshold"], ["A05"])
     legacy = legacy_argv_digests(resume)
     searched = {pipeline_argv_digest(resume), *legacy}
-    assert earlier_argv_digest(resume) in legacy, "the attempt recorded with this very force list is not searched"
-    assert earlier_argv_digest(BASE) in searched, "the attempt recorded before the Resume added its force list is not"
+    assert _earlier_digest(resume) in legacy, "the attempt recorded with this very force list is not searched"
+    assert _earlier_digest(BASE) in searched, "the attempt recorded before the Resume added its force list is not"
     assert pipeline_argv_digest(resume) not in legacy
 
 

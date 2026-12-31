@@ -31,6 +31,7 @@ import numpy as np
 # (tests/test_launch_loads_no_analysis_library.py).
 
 from datasets.demo_data.check_compute import ANSWER_KEY_NAME, write_answer_key
+from domain.unfinished_dataset import SAMPLE
 from pipeline.zstack import write_stack
 from util import acquisition_record
 from util.aw_safe import swallow
@@ -121,15 +122,19 @@ def render_synthetic_plate(dest: str | Path) -> Path:
     made_dirs = [d for d in (in_dir, dest) if not d.exists()]
     in_dir.mkdir(parents=True, exist_ok=True)
     written = [in_dir / f"{well}.zip" for well in WELLS]
+    marker = dest / SAMPLE
     try:
+        marker.write_text("")
         for wi, (well, path) in enumerate(zip(WELLS, written)):
             _write_well(path, wi, well)
         written.append(acquisition_record.record_path(dest))
         _write_record(dest)
-        return write_answer_key(dest, sample=SAMPLE_ID, renderer_version=RENDERER_VERSION,
-                                expected=expected_answers())
+        key = write_answer_key(dest, sample=SAMPLE_ID, renderer_version=RENDERER_VERSION,
+                               expected=expected_answers())
+        marker.unlink()
+        return key
     except BaseException:
-        _take_back(written, made_dirs)
+        _take_back([*written, marker], made_dirs)
         raise
 
 

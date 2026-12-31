@@ -51,7 +51,7 @@ from ui import theme as theme_v2
 from core.log_view import append_entry, entries_text, log_formatter
 from core.open_datasets import WindowRecord
 from core.panes import pane_index
-from core.worker_bridge import arm_exit_past_running_threads
+from core.worker_bridge import arm_exit_past_running_threads, end_past_running_jobs
 from core import gui_busy as _gui_busy
 from core import user_activity as _user_activity
 from version import __version__ as _APP_VERSION
@@ -2217,32 +2217,33 @@ class AllWellApp(QMainWindow):
         except Exception:
             swallowed()  # was: pass (silent except)
 
-    def _confirm_close_in_phone_layout(self) -> bool:
-        """Ask before a close in phone layout stops a run.
+    def _confirm_close(self) -> bool:
+        """Ask, once, before a close stops work that is running.
 
-        Closing stops an in-flight run (``_stop_analyze_runner``). At the desk
-        that is a deliberate act; on a phone the window's close button is a
-        corner of a maximized window under the thumb, and watching a run is
-        what the phone is there for. Desktop layout keeps its behaviour.
+        A Datasets job is asked about in either layout. An Analyze run is asked about in phone layout only: at the desk
+        closing is a deliberate act, while on a phone the window's close button is a corner of a maximized window under
+        the thumb, and watching a run is what the phone is there for. When both are running, one question names both.
 
         A question that could not be asked is not consent (ARCHITECTURE §15):
         if the dialog raises, the answer is "no" and the window stays open
-        with the run going. Letting the exception out would leave Qt's close
+        with the work going. Letting the exception out would leave Qt's close
         event accepted, closing the window having skipped every teardown step
         ``closeEvent`` runs after this question.
         """
         from core import phone_layout
-        if not phone_layout.is_on() or not _analyze_run_busy(self._analyze):
+        datasets = getattr(self, "_datasets", None)
+        jobs = datasets.running_jobs() if datasets is not None else []
+        analysis = _analyze_run_busy(self._analyze)
+        if not jobs and not (analysis and phone_layout.is_on()):
             return True
         from PySide6.QtWidgets import QMessageBox
+        title, text = _close_question(jobs, analysis)
         try:
             answer = QMessageBox.question(
-                self, "Stop the running analysis?",
-                "An analysis is running. Closing All-Well stops it.\n\n"
-                "Close anyway?",
+                self, title, text,
                 QMessageBox.Close | QMessageBox.Cancel, QMessageBox.Cancel)
         except Exception:
-            swallowed("phone layout: the close confirmation could not be "
+            swallowed("the close confirmation could not be "
                       "asked; keeping the window open",
                       level=logging.WARNING)
             return False
@@ -2307,6 +2308,8 @@ class AllWellApp(QMainWindow):
                 h_pane = getattr(self._review, "_h_pane", None)
                 if h_pane is not None:
                     s.setValue("review/h_pane_sizes", h_pane.sizes())
+            # Written now: a close over a job that does not stop ends the process without destroying this object.
+            s.sync()
         except Exception:
             swallowed()  # was: pass (silent except)
 
@@ -2333,7 +2336,7 @@ class AllWellApp(QMainWindow):
         return dismiss
 
     def closeEvent(self, event) -> None:
-        if not self._confirm_close_in_phone_layout():
+        if not self._confirm_close():
             event.ignore()
             return
         self._save_window_state()
@@ -2364,6 +2367,18 @@ class AllWellApp(QMainWindow):
             # Last: until all of the above has stopped, this window may still write in the dataset.
             self._review._app_state.dataset.window_record.close()
         super().closeEvent(event)
+
+def _close_question(jobs: list[str], analysis: bool) -> tuple[str, str]:
+    """The title and text that ask before closing over *jobs*, Datasets pages with a job running, and an Analyze run."""
+    if not jobs:
+        return ("Stop the running analysis?",
+                "An analysis is running. Closing All-Well stops it.\n\nClose anyway?")
+    names = [*jobs, "an analysis"] if analysis else list(jobs)
+    if len(names) == 1:
+        return ("Stop the running job?", f"{names[0]} is running. Closing All-Well stops it.\n\nClose anyway?")
+    return ("Stop the running jobs?",
+            f"{', '.join(names[:-1])} and {names[-1]} are running. Closing All-Well stops them.\n\nClose anyway?")
+
 
 def _analyze_run_busy(analyze) -> bool:
     """Is an Analyze run in flight that closing the window would stop?"""
@@ -2578,6 +2593,7 @@ def main() -> None:
     # its log because of that (startup.boot_diag._ended_uncleanly).
     _boot_diag.mark_clean_exit()
     exit_status[0] = exit_code
+    end_past_running_jobs(exit_status)
     sys.exit(exit_code)
 
 

@@ -117,7 +117,7 @@ class ImportLooseWorker(QThread):
                     move_source_tifs=self._move_source_tifs,
                     log=self.logLine.emit, progress=self.wellStage.emit,
                     sub_progress=self.wellFraction.emit,
-                    proc_hook=self._track_proc,
+                    proc_hook=self._track_proc, is_cancelled=self.isInterruptionRequested,
                 )
                 dest = ""
             else:

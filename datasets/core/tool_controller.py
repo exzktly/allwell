@@ -24,6 +24,7 @@ import logging
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtWidgets import QWidget
 
+from core.worker_bridge import keep_until_finished
 from datasets.core.cancellation import is_cancelled
 from datasets.core.tool_page import RevealOnRun
 from util.aw_safe import swallowed
@@ -93,6 +94,7 @@ class DatasetToolController(QObject):
         starts a run worker any other way.
         """
         self._worker = worker
+        keep_until_finished(worker, job=True)
         worker.start()
         plate, panel = self._run_plate()
         if plate is not None:
@@ -144,6 +146,10 @@ class DatasetToolController(QObject):
         """
         return self._worker is not None and self._worker.isRunning()
 
+    def has_running_job(self) -> bool:
+        """Whether closing the window would stop work of this tool, which the close asks about first."""
+        return self.is_busy()
+
     def shutdown(self) -> None:
         """Stop a running worker before teardown (called on app close).
 
@@ -152,16 +158,11 @@ class DatasetToolController(QObject):
         way out of the app helps nobody — but it still leaves a breadcrumb
         rather than passing silently (§15).
 
-        A worker still running when the two seconds are up is **not** waited on
-        further. Quitting is the user asking for their machine back, and the
-        jobs this owns — a plate copy, a merge across a network mount — will not
-        finish inside any deadline worth holding a quit for. But it is said out
-        loud, because of what happens next: ``AllWellApp.closeEvent`` goes
-        straight on to tear down the Review pane and then the window, so a
-        worker that outlives this call is emitting into a widget tree being
-        deleted. That is the shape that ends in a native crash with no Python
-        traceback, and this line is the only thing that will name it in the
-        boot log afterwards.
+        A worker still running when the two seconds are up is not waited on further here. A plate copy or a merge across
+        a network mount will not finish inside any deadline worth holding a quit for. The thread is held
+        (``core.worker_bridge.keep_until_finished``), so deleting the window does not destroy it, and ``main`` waits for
+        it a little longer and then ends the process (``end_past_running_jobs``). What it was writing says that it is
+        unfinished.
         """
         self._teardown()
         worker = self._worker
@@ -171,9 +172,8 @@ class DatasetToolController(QObject):
             self._request_worker_stop(worker)
             if not worker.wait(2000):
                 _logger.warning(
-                    "%s worker did not stop within 2s; quitting anyway — if the "
-                    "app crashes on exit, this is the thread that was still "
-                    "running.", self._shutdown_label,
+                    "%s worker did not stop within 2s; it is given a little longer, then the "
+                    "app ends without it", self._shutdown_label,
                 )
         except RuntimeError:
             swallowed(f"{self._shutdown_label} worker shutdown")

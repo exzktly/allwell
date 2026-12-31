@@ -461,6 +461,7 @@ def _zip_well_folders(
     progress: Callable[[str, str], None] | None = None,
     sub_progress: Callable[[str, int, int], None] | None = None,
     stats: dict | None = None,
+    is_cancelled: Callable[[], bool] | None = None,
 ) -> int:
     """Convert every ``<well>/`` subfolder of *folder* into ``<well>.zip``,
     removing the folder once packed. Returns the count zipped.
@@ -532,6 +533,9 @@ def _zip_well_folders(
             WellFraction(report_fraction, well, _SLICES_PER_WELL).finish()
             report(well, "done")
             continue
+        if (is_cancelled or _null_cancelled)():
+            raise ValueError(CancelledText("Cancelled — the wells not yet zipped were left as they are; run Zip Loose "
+                                           "Folder on this folder again to finish."))
         tifs = sorted(
             f for f in p.iterdir()
             if f.is_file() and f.suffix.lower() in (".tif", ".tiff")
@@ -642,6 +646,7 @@ def convert_in_place(
     progress: Callable[[str, str], None] | None = None,
     sub_progress: Callable[[str, int, int], None] | None = None,
     proc_hook=None,
+    is_cancelled: Callable[[], bool] | None = None,
 ) -> str:
     """Group loose TIFs directly under *search_dir* into ``<well>.zip``
     archives in ``<search_dir>/in/``, deleting (or moving) the sources.
@@ -706,30 +711,47 @@ def convert_in_place(
     def _on_grouped(well: str) -> None:
         report(well, "writing")
 
-    run_zipper(
-        Path(search_dir), Path(search_dir),
-        log_fn=emit, progress_fn=_on_grouped, filename_schema=filename_schema,
-        filename_sep=filename_sep, proc_hook=proc_hook,
-        move_source_tifs=move_source_tifs,
-    )
-    stats: dict = {}
-    zipped = _zip_well_folders(
-        Path(search_dir), filename_schema=filename_schema, filename_sep=filename_sep,
-        log_fn=emit, progress=report, sub_progress=sub_progress, stats=stats,
-    )
-    target = _move_archives_into_in(Path(search_dir), log_fn=emit)
-    summary = f"Grouped loose TIFs in {search_dir} into {zipped} per-well zip(s) in {target}."
-    parsed = parse_schema(filename_schema)
-    if "z" in parsed:
-        summary += _stacking_summary(parsed, stats.get("short", 0), stats.get("base", 1))
-    if pre_existing:
-        # Folded into the summary, not left as a log line: the raw log is hidden
-        # by default, so a run that also emptied folders the user never asked
-        # about would say so only where nobody looks. The summary is what the
-        # dashboard headline shows and what the Job Queue records for the run.
-        summary = (
-            f"{summary} {len(pre_existing)} of those well(s) came from folders "
-            f"already in the source ({', '.join(pre_existing)}), not from loose "
-            "TIFs."
+    # A run that stops part way leaves a folder of some archives and some files still loose, which the archives alone do
+    # not tell apart from a small plate. The dataset is the folder above one named ``in``.
+    searched = Path(search_dir)
+    root = searched.parent if searched.name.lower() == "in" else searched
+
+    def held() -> list[str]:
+        return sorted(e.name for e in searched.iterdir() if e.name != resume.IN_PROGRESS_MARKER)
+
+    before = held()
+    resume.begin_in_place(root)
+    try:
+        run_zipper(
+            Path(search_dir), Path(search_dir),
+            log_fn=emit, progress_fn=_on_grouped, filename_schema=filename_schema,
+            filename_sep=filename_sep, proc_hook=proc_hook,
+            move_source_tifs=move_source_tifs,
         )
-    return summary
+        stats: dict = {}
+        zipped = _zip_well_folders(
+            Path(search_dir), filename_schema=filename_schema, filename_sep=filename_sep,
+            log_fn=emit, progress=report, sub_progress=sub_progress, stats=stats,
+            is_cancelled=is_cancelled,
+        )
+        target = _move_archives_into_in(Path(search_dir), log_fn=emit)
+        summary = f"Grouped loose TIFs in {search_dir} into {zipped} per-well zip(s) in {target}."
+        parsed = parse_schema(filename_schema)
+        if "z" in parsed:
+            summary += _stacking_summary(parsed, stats.get("short", 0), stats.get("base", 1))
+        if pre_existing:
+            # Folded into the summary, not left as a log line: the raw log is hidden
+            # by default, so a run that also emptied folders the user never asked
+            # about would say so only where nobody looks. The summary is what the
+            # dashboard headline shows and what the Job Queue records for the run.
+            summary = (
+                f"{summary} {len(pre_existing)} of those well(s) came from folders "
+                f"already in the source ({', '.join(pre_existing)}), not from loose "
+                "TIFs."
+            )
+        resume.finish_in_place(root)
+        return summary
+    except BaseException:
+        if held() == before:      # stopped before it changed anything: the folder is as whole as it was
+            resume.finish_in_place(root)
+        raise

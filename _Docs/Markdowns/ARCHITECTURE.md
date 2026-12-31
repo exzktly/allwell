@@ -1683,9 +1683,13 @@ layout — reading the end of an error line on a phone is worth the cost that a
 trimmed log re-anchors a scrolled-up reader slightly off, because the trim fix-up
 counts a block as one line (§6.1). At the desk it keeps `NoWrap`.
 
-**Closing mid-run asks first** in phone layout (`_confirm_close_in_phone_layout`):
-there the window's close button is a corner of a maximized window under the
-thumb, and watching a run is what the phone is for. The desk keeps its behaviour.
+**Closing mid-run asks first** (`AllWellApp._confirm_close`). A running Datasets job is asked about in either layout,
+by its page's name (`DatasetsTab.running_jobs`, from each controller's `has_running_job`: the tool's worker, and
+Concatenate's undo of an unfinished addition). A running analysis is asked about in phone layout only, where the
+window's close button is a corner of a maximized window under the thumb and watching a run is what the phone is for;
+at the desk it stops without a question. There is one question per close, and it names everything that would stop
+(`allwell._close_question`). Declining, or a question that cannot be shown, leaves the window open and every job
+running. A job that ends while the question is up is left as it ended.
 
 **Plots** draw at `phone_layout.plot_dpi_factor(u)` times their DPI — enough that
 a matplotlib point is a phone point, `72·u / 100` at the canvases' 100 DPI
@@ -26373,10 +26377,10 @@ they queued it.
 
 **Stop is worker-tracked, not just interruption-flagged, for in-place mode.**
 `convert_to_new_destination`'s `ThreadPoolExecutor` loop polls
-`isInterruptionRequested` cooperatively between wells, but `convert_in_place`
-blocks inside `datasets.import_loose.zipper.run_zipper`'s subprocess
-stdout-read loop, which never polls anything — `QThread.requestInterruption()`
-alone was a no-op there. `ImportLooseWorker.request_stop()` also signals the
+`isInterruptionRequested` cooperatively between wells, and so does `convert_in_place`
+once it is zipping well folders, but first it blocks inside `datasets.import_loose.zipper.run_zipper`'s subprocess
+stdout-read loop, which polls nothing — `QThread.requestInterruption()`
+alone does nothing there. So `ImportLooseWorker.request_stop()` also signals the
 tracked `pipeline/well_plate_zipper.py` subprocess directly (`_track_proc`, wired through
 `convert_in_place`'s existing `proc_hook` parameter, via
 `services.subprocess_kill.signal_subprocess` — the same cross-platform
@@ -26410,12 +26414,16 @@ rather than left to mix two readings under one set of names; when only the image
 asks on the UI thread, where a `stat` per image is too much, so it compares all but the digest (`state_by_name`): it says
 *Resuming an interrupted run* in the readout, or gives the refusal under the destination, which is judged again whenever
 the source, the schema or the separator changes. A finished run leaves no marker, and its folder is refused like any other
-dataset. The in-place mode has no marker and needs none: the wells it has grouped are folders and archives in the source,
-and running it again finishes them. `tests/test_import_loose_resume.py`.
+dataset. The in-place mode writes the same file, holding no settings, on the dataset it is zipping
+(`resume.begin_in_place`, the folder above `in/` when that is what was chosen): running it again finishes the wells that
+are left and removes the file (`finish_in_place`, which leaves a new-destination run's marker alone). It stops between
+wells when cancelled, and a run that fails before it has changed the folder's listing removes the file again.
+`tests/test_import_loose_resume.py`, `tests/test_a_datasets_job_is_known_to_the_close.py`.
 
 **A dataset that is unfinished is said to be so everywhere.** `domain/unfinished_dataset.py` looks for any
 `.aw_*_in_progress` file beside `in/`, which is what every tool in Datasets that writes a new dataset leaves while it runs,
-and for `.aw_subset_in_place`, which a cut in place leaves. It names the page that left it and says how to finish. The archives
+for `.aw_subset_in_place`, which a cut in place leaves, and for `.aw_sample_in_progress`, which Sample Data writes while it
+prepares a sample. It names the page that left it and says how to finish. The archives
 that are there are whole, so nothing else on disk tells such a plate from a small one.
 
 - Tools that copy a dataset refuse it as a source: `raw_dataset.unusable_reason` and `dataset_paths.resolve_dataset` raise
@@ -26424,7 +26432,8 @@ that are there are whole, so nothing else on disk tells such a plate from a smal
   because its page finishes the cut. As a *destination* such a folder is taken as before: the same tool clears it and starts
   over, or goes on.
 - Validate reads it (`resolve_dataset(whole=False)`) and reports `unfinished_dataset`, an error, first.
-- Analyze adds the sentence to the input's readout (`services.input_resolution_service.unfinished_dataset_note`,
+- Analyze adds the sentence to the input's readout (`services.input_resolution_service.unfinished_dataset_note`, which
+  looks beside an `in/` folder and otherwise at the folder itself,
   `layout_readout`), `agent_run` to a plan's warnings, `agent_inspect` to the irregularities, and Review says it when the
   dataset has loaded (`load_controller._report_unfinished_dataset`). None of these refuses.
 
@@ -32364,7 +32373,7 @@ remote UTF-8 stream is decoded on a cp1252 Windows client).
   anywhere. `tests/test_log_handler_marshalling.py` forbids the timer shape
   statically; `tests/test_log_handler_thread_safety.py` shows a worker-thread
   line arriving at both widgets.
-- **Quitting with a thread still running** (`core/worker_bridge.py`). The end of the interpreter destroys what `keep_until_finished` holds — the gating and auto-threshold threads, and the progress runner's job threads (`progress_jobs._Runner.keep_thread`) — and Qt would abort on a running one. `allwell.main` and `runtime_app.main` therefore register `worker_bridge.exit_past_running_threads` with `atexit` (`arm_exit_past_running_threads`) before they build anything: it waits up to `EXIT_WAIT_S` (5 s, for all of them together) after the window has gone, and if a thread is still running then, flushes the log and ends the process with `os._exit` and the event loop's exit code, destroying nothing. That cuts a thread off wherever it is, so only a thread that leaves nothing half written may be held this way: the gating and auto-threshold threads write no file, and what a job thread's reading of a well writes (the Parquet cache and the well summary) goes through a staging file and `os.replace`, whose leftovers `parquet_cache.prune` removes (`tests/test_quitting_with_a_pass_still_running_ends_cleanly.py`). The `QThread` workers of the Datasets pane are not held.
+- **Quitting with a thread still running** (`core/worker_bridge.py`). The end of the interpreter destroys what `keep_until_finished` holds — the gating and auto-threshold threads, and the progress runner's job threads (`progress_jobs._Runner.keep_thread`) — and Qt would abort on a running one. `allwell.main` and `runtime_app.main` therefore register `worker_bridge.exit_past_running_threads` with `atexit` (`arm_exit_past_running_threads`) before they build anything: it waits up to `EXIT_WAIT_S` (5 s, for all of them together) after the window has gone, and if a thread is still running then, flushes the log and ends the process with `os._exit` and the event loop's exit code, destroying nothing. That cuts a thread off wherever it is, so only a thread that leaves nothing half written may be held this way: the gating and auto-threshold threads write no file, and what a job thread's reading of a well writes (the Parquet cache and the well summary) goes through a staging file and `os.replace`, whose leftovers `parquet_cache.prune` removes (`tests/test_quitting_with_a_pass_still_running_ends_cleanly.py`). The workers of the Datasets pane are held the same way (`ToolController._start_worker`, Concatenate's undo, the sample's preparation and Zip Loose Folder's image check, none of them parented to anything the close destroys). The interpreter joins a job's process pool before it runs `atexit`, so `allwell.main` also calls `worker_bridge.end_past_running_jobs` as soon as the event loop has returned: if a thread started as a job (`keep_until_finished(..., job=True)`) is still running after `EXIT_WAIT_S`, the process ends there. A job does write, so what it leaves when cut off has to say that it is unfinished: every tool that writes a dataset leaves a `.aw_*_in_progress` file or an append journal until it has finished (below), single files are written through a staging file and `os.replace`, and Validate & Repair reports again whatever a repair did not reach. `tests/test_closing_while_a_datasets_job_runs.py` closes the real window on each job.
 
 ### 10.2 Debug flags
 

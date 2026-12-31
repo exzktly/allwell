@@ -27,6 +27,7 @@ from pathlib import Path
 from core.process import OWNER_FILE, owner_alive, write_owner
 from datasets.demo_data.catalogue import entry
 from datasets.demo_data.check_compute import write_answer_key
+from domain.unfinished_dataset import SAMPLE
 from pipeline.zstack import stack_header
 from util import acquisition_record
 from util.aw_safe import swallow
@@ -198,9 +199,15 @@ def _new_dataset(dest: Path, asked: Callable[[], bool]) -> Iterator[Path]:
     write_owner(holder)
     source = holder / "source"
     source.mkdir()
+    dest.mkdir(exist_ok=True)
+    marker = dest / SAMPLE
+    marker.write_text("")
     try:
         yield source
+        marker.unlink()
     except BaseException as exc:
+        with swallow("removing the mark of an unfinished sample"):
+            marker.unlink(missing_ok=True)
         _take_back(dest, existed)
         if isinstance(exc, Exception) and asked():   # the converters raise their own words for a cancel
             raise PrepareCancelled("Cancelled.") from exc

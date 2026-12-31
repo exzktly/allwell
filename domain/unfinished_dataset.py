@@ -13,12 +13,14 @@ from pathlib import Path
 IN_PLACE = ".aw_subset_in_place"
 #: What every other tool's file is called (each tool's ``IN_PROGRESS_MARKER``).
 ANY = ".aw_*_in_progress"
+#: What Sample Data keeps in the folder it is preparing a sample in.
+SAMPLE = ".aw_sample_in_progress"
 #: The tools that make a dataset out of others, by the file each leaves, under the names of their pages (``datasets.tab``).
 COPIES = {".aw_concat_in_progress": "Concatenate Datasets", ".aw_subset_in_progress": "Subset / Split",
           ".aw_merge_in_progress": "Merge Plates"}
 _CONVERTERS = {".aw_czi_in_progress": "Convert CZI", ".aw_nd2_in_progress": "Convert ND2",
                ".aw_ome_in_progress": "Convert OME-TIFF", ".aw_import_loose_in_progress": "Zip Loose Folder"}
-_WRITERS = {**COPIES, **_CONVERTERS}
+_WRITERS = {**COPIES, **_CONVERTERS, SAMPLE: "Sample Data"}
 
 
 def marker_of(root: Path | str) -> Path | None:
@@ -37,6 +39,9 @@ def unfinished_note(root: Path | str, *, but_not: str = "") -> str:
     if marker.name == IN_PLACE:
         return ("Subset / Split was changing this dataset in place and has not finished, so some wells are cut and others are not. "
                 "Choose it as the source there and run the same edit again to finish it.")
+    if marker.name == SAMPLE:
+        return ("Sample Data in Datasets was preparing this sample and has not finished, so some wells may be missing. "
+                "Prepare the sample again there.")
     return (f"{_WRITERS.get(marker.name, 'A tool')} in Datasets was writing this dataset and has not finished, so some wells may "
             "be missing. Start it again there with the same settings to finish it.")
 

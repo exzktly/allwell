@@ -67,5 +67,17 @@ def begin(dest: Path | str, whole: dict) -> None:
     marker.write_run_marker(dest, IN_PROGRESS_MARKER, whole)
 
 
+def begin_in_place(root: Path | str) -> None:
+    """Mark the dataset *root* as being zipped where it stands. The marker of a conversion into it is left as it is."""
+    if not marker.read_run_marker(root, IN_PROGRESS_MARKER):
+        marker.write_run_marker(root, IN_PROGRESS_MARKER, {})
+
+
+def finish_in_place(root: Path | str) -> None:
+    """Take away what :func:`begin_in_place` wrote."""
+    if marker.read_run_marker(root, IN_PROGRESS_MARKER) == {}:
+        marker.clear_run_marker(root, IN_PROGRESS_MARKER, "import-loose")
+
+
 def finish(dest: Path | str) -> None:
     marker.clear_run_marker(dest, IN_PROGRESS_MARKER, "import-loose")

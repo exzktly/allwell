@@ -12451,6 +12451,10 @@ and the tile size — see the end of [Convert OME-TIFF](#convert-ome-tiff).
 
 ### A dataset that a tool did not finish
 
+If you close All-Well while a tool in Datasets is running, it first asks, naming the tool: *"Merge Plates is running.
+Closing All-Well stops it. Close anyway?"* **Cancel** leaves the window open and the tool running. **Close** asks the
+tool to stop, waits a few seconds, and quits.
+
 Cancelling a tool, or closing All-Well while one runs, can leave a dataset that
 holds some of its wells and not the others. All-Well says so wherever you use it:
 under the folder's field in Concatenate, Merge Plates and Subset, which do not take
@@ -13878,7 +13882,8 @@ to the right of the **Settings ▾** / **Progress ▾** button, in both views, s
 are always in reach. Starting a run —
 from **Run Pipeline**, the queue, or a resumed job — switches to **Progress**.
 Closing the window while a run is in progress asks first in phone layout, because
-closing stops the run.
+closing stops the run. A running tool in Datasets is asked about at the desk too, and
+one question covers both.
 
 **Text size.** **⋯** → **Text size**: **S**, **M** or **L**. Medium sets body text at
 15 points, a phone's usual reading size; the others are a step either side. Plots follow the

@@ -389,11 +389,13 @@ def unfinished_dataset_note(input_dir: Path | None) -> str:
     """What to say of a dataset that a Datasets tool began to write and did not finish, or ``""``.
 
     Every tool that writes a dataset keeps a ``.aw_<tool>_in_progress`` file in its folder from before the first well to
-    after the last. The archives that are there are whole, so nothing else on disk says that wells are missing.
+    after the last. The archives that are there are whole, so nothing else on disk says that wells are missing. The folder
+    is the dataset's ``in``, or one Zip Loose Folder was zipping where it stands and had not moved into an ``in`` yet.
     """
-    if input_dir is None or Path(input_dir).name.lower() != "in":
+    if input_dir is None:
         return ""
-    return unfinished_note(Path(input_dir).parent)
+    folder = Path(input_dir)
+    return unfinished_note(folder.parent if folder.name.lower() == "in" else folder)
 
 
 def layout_readout(plan: InputPlan, probe: ZProbe | None) -> str:

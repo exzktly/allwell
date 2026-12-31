@@ -25850,22 +25850,31 @@ list them, and `tests/test_sidecar_blocks_are_merge_rostered.py` counts a per-ru
 
 **The field-quality block of two datasets is both of theirs.** `pipeline.field_quality_record.combine_blocks` adds them:
 wells by label (a well both hold keeps both sets of fields, `measured_of` added, a field both hold counted once), and
-`uncorrected` re-totalled from the per-field entries, so it covers every kind. `merge_info` puts dataset 2's fields on
-their new timepoints first and Merge plates puts dataset 2's wells under their new labels (`relabel_block`). A source
-with no block, or with one whose totals its per-field entries do not account for, is named in the block's
-`record_notes`, sentences `summarize` appends and every rebuild of a block carries (`finalize_field_quality`,
-`merge_fetched_field_quality`): an unrecorded frame is unknown, not clean. Both tools put `shortfall_warning(block)`
-(the summary, when it reports uncorrected frames, a partly measured well or a note) in the log, the run's summary and
-the agent's notes (`field_quality_warning` on the plan). An in-place addition leaves dataset 1's block as it is, as
-dataset 2's images there are not measured yet.
+`uncorrected` re-totalled from the per-field entries, so it covers every kind. Each source's block is first cut to the
+wells and timepoints that dataset holds (`held_part`), so a stale record neither counts nor overwrites another.
+`merge_info` then puts dataset 2's fields on their new timepoints; Merge plates puts dataset 2's wells under their new
+labels and marks every field with its plate (`relabel_block`, `SOURCE_KEY`: `1`, `2`, and `1/1`, `1/2` after a further
+merge), which `score_fields` uses to compare `focus` and `dyn_range` within (source, timepoint). Untagged fields form one
+group per timepoint; Subset keeps the tags, and a field measured again keeps its tag.
+
+**What a block does not cover is a note on it** (`record_notes`: a sentence and the wells and timepoints it covers, a
+dataset named by its folder path). `combine_blocks` notes a source with no block, or with one whose totals its per-field
+entries do not account for (`has_per_field_entries`): an unrecorded frame is unknown, not clean. Relabelling moves what
+a note covers, a cut removes it, a measured field retires it (a run that is not incremental retires the whole well), and
+a note that covers nothing is dropped. `finalize_field_quality` and `merge_fetched_field_quality` carry notes on the
+same terms. `summarize` appends the sentences. All three dataset tools put `shortfall_warning(block)` (the summary, when
+it reports uncorrected frames, a partly measured well or a note) in the log, the run's summary and the agent's notes
+(`field_quality_warning` on the plan). An in-place addition leaves dataset 1's block as it is, as dataset 2's images
+there are not measured yet.
+
+In Review, `field_quality_status` (the Cell Gating line) appends `gaps_text` (uncorrected frames and notes) and the
+partly measured wells to whatever it says, in the problem register; `flagged_fields` returns the warning as its refusal
+when nothing is flagged; a block with no field gives no Home plate markers or triage rows.
 
 Subset cuts the block to what it keeps (`narrow_block`): the kept wells' records and, with a timepoint or field cut,
-their kept fields, re-totalled by `block_of`, so the plate-relative scores Review computes compare only the subset's own
-fields. A well measured in part keeps the number of fields it was missing, since which of them the cut removed cannot be
-told. A block whose totals its per-field entries do not account for (`has_per_field_entries`) cannot be cut: the subset's
-block holds no wells, only a `NOT NARROWED:` note naming any channel the source listed as not corrected, the plan's
-`field_quality_warning` carries it to the log, summary and agent notes, and Review's Cell Gating line shows it
-(`field_quality_status`, `flagged_fields`; the Home plate markers and triage rows stay empty).
+their kept fields, re-totalled by `block_of`. For a well measured in part it counts the kept images that have no record;
+where they cannot be listed, the well keeps its earlier missing number and an `UPPER BOUND:` note says so. A block that
+cannot be cut gives no wells, only a `NOT NARROWED:` note naming any channel it listed as not corrected.
 
 **Zero rows has three causes and `_verify` names the one it can see.** One
 message — "check that the filter actually matches data in the source dataset" —

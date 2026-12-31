@@ -44,6 +44,14 @@ def _ds2() -> dict:
         C03=_record("C03", ["0h", "24h"], [{"segmentation_input": ["DAPI"]}, {}]))
 
 
+HELD = {"A01": ["0h", "24h"]}
+
+
+def _combine(*parts):
+    """``(name, block)`` pairs, each source holding A01 at two timepoints no block here has measured."""
+    return fqr.combine_blocks([(name, block, {"Z09": ["0h"]}) for name, block in parts])
+
+
 def _pair(tmp_path: Path, b1: dict | None, b2: dict | None, *, wells1=("A01", "B02"), wells2=("A01", "C03")) -> None:
     for name, wells, block in (("d1", wells1, b1), ("d2", wells2, b2)):
         build_dataset(tmp_path / name, wells=list(wells), timepoints=["0h", "24h"],
@@ -78,8 +86,8 @@ def test_a_block_only_dataset_2_has_is_carried_and_dataset_1_is_named_as_unrecor
     block = info["field_quality"]
     assert block["uncorrected"] == {"flatfield": {"DAPI": 2}, "vignette": {"GFP": 1}, "segmentation_input": {"DAPI": 1}}
     assert block["measured"] == 4
-    note = NOT_RECORDED.format(who="dataset 1 (d1)")
-    assert block["record_notes"] == [note]
+    note = NOT_RECORDED.format(who=tmp_path / "d1")
+    assert fqr.block_notes(block) == [note]
     assert note in fqr.summarize(block)
     assert note in summary and f"Note: {plan.field_quality_warning}" in lines
 
@@ -97,8 +105,8 @@ def test_only_dataset_1_has_a_block_so_the_result_says_dataset_2_is_unrecorded(t
     _pair(tmp_path, _ds1(), None)
     _plan, summary, _lines, info = _concatenate(tmp_path)
     assert info["field_quality"]["uncorrected"] == {"flatfield": {"DAPI": 1}, "background": {"GFP": 2}}
-    assert info["field_quality"]["record_notes"] == [NOT_RECORDED.format(who="dataset 2 (d2)")]
-    assert NOT_RECORDED.format(who="dataset 2 (d2)") in summary
+    assert fqr.block_notes(info["field_quality"]) == [NOT_RECORDED.format(who=tmp_path / "d2")]
+    assert NOT_RECORDED.format(who=tmp_path / "d2") in summary
 
 
 def test_neither_dataset_with_a_block_makes_none_and_two_clean_ones_warn_of_nothing(tmp_path):
@@ -115,7 +123,7 @@ def test_neither_dataset_with_a_block_makes_none_and_two_clean_ones_warn_of_noth
 def test_a_partly_measured_well_keeps_its_missing_fields_and_is_warned_of():
     partial = _record("A01", ["0h"], [{}])
     partial["measured_of"] = 3
-    combined = fqr.combine_blocks([("one", _block(A01=partial)), ("two", _block(A01=_record("A01", ["48h"], [{}])))])
+    combined = _combine(("one", _block(A01=partial)), ("two", _block(A01=_record("A01", ["48h"], [{}]))))
     assert combined["wells"]["A01"]["measured"] == 2 and combined["wells"]["A01"]["measured_of"] == 4
     assert fqr.shortfall_warning(combined).startswith("FIELD QUALITY PARTIAL: 2 of 4 field(s) measured")
 
@@ -123,39 +131,41 @@ def test_a_partly_measured_well_keeps_its_missing_fields_and_is_warned_of():
 def test_a_field_held_by_both_is_counted_once():
     one = _block(A01=_record("A01", ["0h", "24h"], [{}, {}]))
     two = _block(A01=_record("A01", ["24h", "48h"], [{"flatfield": ["DAPI"]}, {}]))
-    combined = fqr.combine_blocks([("one", one), ("two", two)])
+    combined = _combine(("one", one), ("two", two))
     assert combined["measured"] == 3 and combined["measured_of"] == 3
     assert combined["uncorrected"] == {"flatfield": {"DAPI": 1}}
 
 
 def test_a_block_without_per_field_entries_is_not_read_as_clean():
     totals_only = {"wells": {}, "measured": 6, "measured_of": 6, "uncorrected": {"flatfield": {"DAPI": 4}}}
-    combined = fqr.combine_blocks([("one", _ds2()), ("two", totals_only)])
-    assert combined["record_notes"] == [
-        "NOT RECORDED: two's field-quality record has no per-field entries to combine, so these figures do not include "
-        "its fields. Its record listed a requested correction not applied to DAPI."]
+    combined = _combine(("one", _ds2()), ("two", totals_only))
+    assert fqr.block_notes(combined) == [
+        "NOT RECORDED: the field-quality record of two has no per-field entries, so these figures do not include its "
+        "fields. That record listed a requested correction not applied to DAPI."]
     assert combined["measured"] == 4
 
 
 def test_an_earlier_note_survives_a_further_combination():
-    first = fqr.combine_blocks([("one", _ds1()), ("two", None)])
-    again = fqr.combine_blocks([("first", first), ("three", None)])
-    assert again["record_notes"] == [NOT_RECORDED.format(who="two"), NOT_RECORDED.format(who="three")]
-    twice = fqr.combine_blocks([("a", first), ("b", first)])
-    assert twice["record_notes"] == [NOT_RECORDED.format(who="two")]
+    first = _combine(("one", _ds1()), ("two", None))
+    again = _combine(("first", first), ("three", None))
+    assert fqr.block_notes(again) == [NOT_RECORDED.format(who="two"), NOT_RECORDED.format(who="three")]
+    twice = _combine(("a", first), ("b", first))
+    assert fqr.block_notes(twice) == [NOT_RECORDED.format(who="two")]
 
 
 def test_records_that_do_not_hold_the_fields_they_count_are_not_combined():
     short = _record("A01", ["0h"], [{}])
     short["measured"] = short["measured_of"] = 3
-    combined = fqr.combine_blocks([("one", _ds2()), ("two", {"wells": {"A01": short}, "measured": 3})])
-    assert combined["measured"] == 4 and combined["record_notes"][0].startswith("NOT RECORDED: two's")
+    combined = _combine(("one", _ds2()), ("two", {"wells": {"A01": short}, "measured": 3}))
+    assert combined["measured"] == 4
+    assert fqr.block_notes(combined)[0].startswith(
+        "NOT RECORDED: the field-quality record of two has per-field entries that disagree with its totals")
 
 
 def test_clean_figures_with_a_note_are_still_warned_of():
     clean = _block(A01=_record("A01", ["0h"], [{}]))
     note = NOT_RECORDED.format(who="two")
-    assert note in fqr.shortfall_warning(fqr.combine_blocks([("one", clean), ("two", None)]))
+    assert note in fqr.shortfall_warning(_combine(("one", clean), ("two", None)))
     assert fqr.shortfall_warning(clean) is None
 
 
@@ -191,7 +201,7 @@ def test_the_page_s_run_shows_the_warning(qapp, tmp_path):
     page._run_btn.click()
     run_worker_to_completion(ctrl)
     assert ctrl._last_result[0] is True
-    note = NOT_RECORDED.format(who="dataset 1 (d1)")
+    note = NOT_RECORDED.format(who=tmp_path / "d1")
     assert any(line.startswith("Note: Field quality: 4 field(s)") and note in line for line in shown), shown
     assert note in ctrl._last_result[1]
     ctrl.shutdown()
@@ -223,7 +233,8 @@ def test_merged_plates_hold_both_records_under_the_wells_they_are_now(tmp_path):
     block = info["field_quality"]
     assert sorted(block["wells"]) == ["A01", "B02", "C03", "D04"]
     assert block["wells"]["D04"]["well"] == "D04"
-    assert block["wells"]["D04"]["fields"] == _ds2()["wells"]["A01"]["fields"]
+    assert block["wells"]["D04"]["fields"] == [{**f, "source": "2"} for f in _ds2()["wells"]["A01"]["fields"]]
+    assert {f["source"] for f in block["wells"]["A01"]["fields"]} == {"1"}
     assert block["uncorrected"] == {"flatfield": {"DAPI": 3}, "background": {"GFP": 2},
                                     "vignette": {"GFP": 1}, "segmentation_input": {"DAPI": 1}}
     assert block["measured"] == 8
@@ -234,8 +245,8 @@ def test_merged_plates_hold_both_records_under_the_wells_they_are_now(tmp_path):
 def test_merged_plates_name_the_plate_that_has_no_record(tmp_path):
     _pair(tmp_path, _ds1(), None)
     plan, summary, _lines, info = _merge(tmp_path)
-    assert info["field_quality"]["record_notes"] == [NOT_RECORDED.format(who="d2")]
-    assert NOT_RECORDED.format(who="d2") in summary
+    assert fqr.block_notes(info["field_quality"]) == [NOT_RECORDED.format(who=tmp_path / "d2")]
+    assert NOT_RECORDED.format(who=tmp_path / "d2") in summary
     assert plan.blocks_warning is None
     from datasets.merge_plates.agent_merge import MergePlates
     agent = MergePlates.__new__(MergePlates)
@@ -252,26 +263,73 @@ def test_merged_plates_with_no_record_at_all_make_none(tmp_path):
 # ── the note survives what rewrites the block afterwards ─────────────────────
 @pytest.mark.parametrize("fetched", [{"wells": {}}, None])
 def test_a_remote_fetch_keeps_the_note(tmp_path, fetched):
-    prior = fqr.combine_blocks([("one", _ds1()), ("two", None)])
+    prior = _combine(("one", _ds1()), ("two", None))
     info_path = tmp_path / "pipeline_info.json"
     info_path.write_text(json.dumps({"field_quality": fetched} if fetched else {}))
     assert fqr.merge_fetched_field_quality(info_path, prior, incremental=True)
     block = json.loads(info_path.read_text())["field_quality"]
-    assert block["record_notes"] == [NOT_RECORDED.format(who="two")]
+    assert fqr.block_notes(block) == [NOT_RECORDED.format(who="two")]
 
 
 def test_a_fetch_that_holds_the_same_wells_but_no_note_still_writes_it(tmp_path):
-    prior = fqr.combine_blocks([("one", _ds1()), ("two", None)])
+    prior = _combine(("one", _ds1()), ("two", None))
     info_path = tmp_path / "pipeline_info.json"
     info_path.write_text(json.dumps({"field_quality": fqr.block_of(prior["wells"])}))
-    assert fqr.merge_fetched_field_quality(info_path, prior)
+    assert fqr.merge_fetched_field_quality(info_path, prior, incremental=True)
     assert json.loads(info_path.read_text())["field_quality"]["record_notes"] == prior["record_notes"]
+    assert not fqr.merge_fetched_field_quality(info_path, prior, incremental=True)
+
+
+def test_a_full_remote_run_that_measured_every_well_clears_the_note(tmp_path):
+    held = {"A01": ["0h", "24h", "48h"], "B02": ["0h", "24h"]}
+    prior = fqr.combine_blocks([("one", _ds1(), {}), ("two", None, held)])
+    info_path = tmp_path / "pipeline_info.json"
+    fetched = _ds1()
+    info_path.write_text(json.dumps({"field_quality": fetched}))
     assert not fqr.merge_fetched_field_quality(info_path, prior)
+    assert "record_notes" not in json.loads(info_path.read_text())["field_quality"]
+
+
+def test_a_note_in_the_fetched_block_about_a_well_not_measured_stays(tmp_path):
+    fetched = _combine(("one", _ds1()), ("two", None))
+    info_path = tmp_path / "pipeline_info.json"
+    info_path.write_text(json.dumps({"field_quality": fetched}))
+    fqr.merge_fetched_field_quality(info_path, _ds2(), incremental=True)
+    block = json.loads(info_path.read_text())["field_quality"]
+    assert fqr.block_notes(block) == [NOT_RECORDED.format(who="two")] and "C03" in block["wells"]
+
+
+@pytest.mark.parametrize("incremental", [False, True])
+def test_a_local_run_retires_what_it_measured(tmp_path, incremental):
+    held = {"A01": ["0h", "24h"], "C03": ["48h"]}
+    prior = fqr.combine_blocks([("one", _block(B02=_record("B02", ["0h"], [{}])), {}), ("two", None, held)])
+    info_path = tmp_path / "pipeline_info.json"
+    info_path.write_text("{}")
+    fqr.write_well_field_quality(tmp_path, "A01", fields=[{"fov": "F001", "timepoint": "0h"}], measured_of=1)
+    from pipeline.io import _safe_atomic_text_write
+    import logging
+    fqr.finalize_field_quality(tmp_path, info_path, atomic_writer=_safe_atomic_text_write, log=logging.getLogger("t"),
+                               prior_block=prior, incremental=incremental, replaced_wells=("A01", "C03"))
+    covers = json.loads(info_path.read_text())["field_quality"]["record_notes"][0]["covers"]
+    # A full --only_wells run measured A01 whole; C03 left no record. An incremental one added A01's 0h only.
+    assert covers == ({"A01": ["24h"], "C03": ["48h"]} if incremental else {"C03": ["48h"]})
+    fqr.write_well_field_quality(tmp_path, "A01", fields=[{"fov": "F001", "timepoint": "24h"}], measured_of=2)
+    fqr.write_well_field_quality(tmp_path, "C03", fields=[{"fov": "F001", "timepoint": "48h"}], measured_of=1)
+    fqr.finalize_field_quality(tmp_path, info_path, atomic_writer=_safe_atomic_text_write, log=logging.getLogger("t"),
+                               prior_block=json.loads(info_path.read_text())["field_quality"])
+    assert "record_notes" not in json.loads(info_path.read_text())["field_quality"]
+
+
+def test_a_part_measured_well_does_not_retire_its_note():
+    record = _record("A01", ["0h"], [{}])
+    record["measured_of"] = 2
+    block = fqr.combine_blocks([("one", _block(A01=record), {}), ("two", None, {"A01": ["0h"]})])
+    assert fqr.block_notes(block) == [NOT_RECORDED.format(who="two")]
 
 
 def test_an_incremental_run_keeps_the_note_and_says_it_in_the_log(tmp_path, caplog):
     clean = _block(A01=_record("A01", ["0h", "24h"], [{}, {}]), B02=_record("B02", ["0h", "24h"], [{}, {}]))
-    prior = fqr.combine_blocks([("one", clean), ("two", None)])
+    prior = _combine(("one", clean), ("two", None))
     info_path = tmp_path / "pipeline_info.json"
     info_path.write_text("{}")
     fqr.write_well_field_quality(tmp_path, "C03", fields=[{"fov": "F001", "timepoint": "48h"}], measured_of=1)
@@ -282,3 +340,160 @@ def test_an_incremental_run_keeps_the_note_and_says_it_in_the_log(tmp_path, capl
     block = json.loads(info_path.read_text())["field_quality"]
     assert block["record_notes"] == prior["record_notes"] and block["measured"] == 5
     assert [r.levelname for r in caplog.records if "NOT RECORDED" in r.getMessage()] == ["WARNING"]
+
+
+# ── what a source does not hold is not counted ──────────────────────────────
+def _stale_c01() -> dict:
+    """A clean record of a plate cut to C01 by a Subset that kept the whole block: A01 is still listed."""
+    return _block(A01=_record("A01", ["0h", "24h"], [{}, {}]), C01=_record("C01", ["0h", "24h"], [{}, {}]))
+
+
+def test_a_stale_well_does_not_erase_the_other_plate_s_uncorrected_frames(tmp_path):
+    dirty = _block(A01=_record("A01", ["0h", "24h"], [{"flatfield": ["DAPI"]}, {"flatfield": ["DAPI"]}]))
+    _pair(tmp_path, dirty, _stale_c01(), wells1=("A01",), wells2=("C01",))
+    plan = mpc.build_plate_merge_plan(tmp_path / "d1", tmp_path / "d2", tmp_path / "merged")
+    block = plan.merged_info["field_quality"]
+    assert block["uncorrected"] == {"flatfield": {"DAPI": 2}} and block["measured"] == 4
+    assert plan.field_quality_warning
+
+
+def test_a_stale_well_is_not_counted_by_concatenate(tmp_path):
+    _pair(tmp_path, _block(A01=_record("A01", ["0h", "24h"], [{}, {}])), _stale_c01(), wells1=("A01",), wells2=("C01",))
+    *_, info = _concatenate(tmp_path)
+    assert info["field_quality"]["measured"] == 4 and sorted(info["field_quality"]["wells"]) == ["A01", "C01"]
+
+
+def test_a_stale_timepoint_is_not_counted():
+    block = fqr.held_part(_block(A01=_record("A01", ["0h", "24h"], [{}, {}])), {"A01": ["24h"]})
+    assert block["measured"] == 1 and block["wells"]["A01"]["fields"][0]["timepoint"] == "24h"
+
+
+def test_a_stale_well_under_a_new_label_does_not_overwrite_another(tmp_path):
+    other = _block(A01=_record("A01", ["0h", "24h"], [{"flatfield": ["DAPI"]}, {}]),
+                   B01=_record("B01", ["0h", "24h"], [{}, {}]))
+    _pair(tmp_path, _block(A02=_record("A02", ["0h", "24h"], [{}, {}])), other, wells1=("A02",), wells2=("A01",))
+    plan = mpc.build_plate_merge_plan(tmp_path / "d1", tmp_path / "d2", tmp_path / "merged", well_map={"A01": "B01"})
+    block = plan.merged_info["field_quality"]
+    assert sorted(block["wells"]) == ["A02", "B01"] and block["uncorrected"] == {"flatfield": {"DAPI": 1}}
+
+
+def test_a_record_spelled_a1_belongs_to_well_a01_and_takes_its_new_label(tmp_path):
+    record = _record("A1", ["0h", "24h"], [{}, {}])
+    _pair(tmp_path, _block(A02=_record("A02", ["0h", "24h"], [{}, {}])), _block(A1=record),
+          wells1=("A02",), wells2=("A01",))
+    plan = mpc.build_plate_merge_plan(tmp_path / "d1", tmp_path / "d2", tmp_path / "merged", well_map={"A01": "B01"})
+    assert sorted(plan.merged_info["field_quality"]["wells"]) == ["A02", "B01"]
+
+
+def test_plates_merged_again_stay_apart_even_with_the_same_folder_name(tmp_path):
+    for n, well in enumerate(("A01", "B02", "C03")):
+        _pair(tmp_path / str(n), _block(**{well: _record(well, ["0h", "24h"], [{}, {}])}), None, wells1=(well,),
+              wells2=("H12",))
+    first = mpc.build_plate_merge_plan(tmp_path / "0" / "d1", tmp_path / "1" / "d1", tmp_path / "m" / "d1")
+    merge_apply.execute_plan(first, lambda _l: None)
+    second = mpc.build_plate_merge_plan(tmp_path / "m" / "d1", tmp_path / "2" / "d1", tmp_path / "again")
+    wells = second.merged_info["field_quality"]["wells"]
+    assert [wells[w]["fields"][0]["source"] for w in ("A01", "B02", "C03")] == ["1/1", "1/2", "2"]
+
+
+def test_two_unrecorded_folders_of_one_name_are_both_named(tmp_path):
+    clean = _block(A01=_record("A01", ["0h", "24h"], [{}, {}]))
+    _pair(tmp_path / "x", clean, None, wells1=("A01",), wells2=("B02",))
+    _pair(tmp_path / "y", clean, None, wells1=("A01",), wells2=("C03",))
+    for n, (first, second) in enumerate(((tmp_path / "x" / "d1", tmp_path / "x" / "d2"),
+                                         (tmp_path / "m0", tmp_path / "y" / "d2"))):
+        plan = mpc.build_plate_merge_plan(first, second, tmp_path / f"m{n}")
+        merge_apply.execute_plan(plan, lambda _l: None)
+    assert fqr.block_notes(plan.merged_info["field_quality"]) == [
+        NOT_RECORDED.format(who=tmp_path / "x" / "d2"), NOT_RECORDED.format(who=tmp_path / "y" / "d2")]
+
+
+def test_a_measured_field_keeps_its_plate_when_measured_again_and_a_new_one_takes_it():
+    prior = {"well": "A01", "fields": [{"fov": "1", "timepoint": "0h", "source": "2"}], "measured_of": 1}
+    merged = fqr.merge_well_records(prior, {"well": "A01", "fields": [
+        {"fov": "1", "timepoint": "0h"}, {"fov": "1", "timepoint": "24h"}], "measured_of": 2})
+    assert [f["source"] for f in merged["fields"]] == ["2", "2"]
+    mixed = {"well": "A01", "fields": [{"fov": "1", "timepoint": "0h", "source": "1"},
+                                       {"fov": "2", "timepoint": "0h", "source": "2"}]}
+    merged = fqr.merge_well_records(mixed, {"fields": [{"fov": "3", "timepoint": "0h"}]})
+    assert "source" not in merged["fields"][2]
+    again = fqr.merge_well_records(mixed, {"fields": [{"fov": "1", "timepoint": "0h"}]})
+    assert [f["source"] for f in again["fields"]] == ["1", "2"]
+
+
+def test_a_note_follows_its_wells_to_their_new_labels():
+    block = fqr.combine_blocks([("one", _ds1(), {}), ("two", None, {"Z09": ["0h"]})])
+    moved = fqr.relabel_block(block, well=lambda w: "D04" if w == "Z09" else w, timepoint=lambda t: f"{t}+")
+    assert moved["record_notes"][0]["covers"] == {"D04": ["0h+"]}
+
+
+def test_an_unknown_total_counts_the_fields_held():
+    one = _record("A01", ["0h"], [{}])
+    one["measured_of"] = 3
+    two = _record("A01", ["24h", "48h"], [{}, {}])
+    two["measured_of"] = None
+    assert _combine(("one", _block(A01=one)), ("two", _block(A01=two)))["wells"]["A01"]["measured_of"] == 5
+
+
+@pytest.mark.parametrize("change", [{"measured": 5}, {"uncorrected": {"flatfield": {"DAPI": 9}}}])
+def test_totals_that_disagree_with_the_entries_are_not_rebuilt(change):
+    assert not fqr.has_per_field_entries({**_ds1(), **change})
+    assert fqr.has_per_field_entries(_ds1())
+
+
+def test_a_field_with_an_unreadable_timepoint_keeps_it():
+    info1 = {"available_timepoints": ["0h", "24h"], "field_quality": _block(A01=_record("A01", ["0h"], [{}]))}
+    info2 = {"available_timepoints": ["0h"], "field_quality": _block(A01=_record("A01", [""], [{}]))}
+    fmt, _ = cc.detect_timepoint_format(["0h", "24h"])
+    fields = cc.merge_info(info1, info2, offset_hours=48, tp_format=fmt,
+                           wells=({"A01"}, {"A01"}))["field_quality"]["wells"]["A01"]["fields"]
+    assert [f["timepoint"] for f in fields] == ["0h", ""]
+
+
+def test_a_raw_dataset_2_is_not_warned_of(tmp_path):
+    build_dataset(tmp_path / "d1", wells=["A01"], timepoints=["0h", "24h"], info_extra={"field_quality": _ds1()})
+    d2 = tmp_path / "d2" / "in"
+    d2.mkdir(parents=True)
+    import zipfile
+    with zipfile.ZipFile(d2 / "A01.zip", "w") as zf:
+        for tp in ("0h", "24h"):
+            for channel in ("GFP", "nir"):
+                zf.writestr(f"exp_{channel}_A01_F001_{tp}.tif", b"new")
+    plan = cc.build_merge_plan(tmp_path / "d1", tmp_path / "d2", tmp_path / "made", gap_hours=24.0)
+    assert plan.ds2_raw and plan.field_quality_warning is None
+
+
+# ── each plate is scored against itself ─────────────────────────────────────
+def _plate(rng, wells: int, mean: float, *, soft: bool = False) -> dict:
+    records = {}
+    for n in range(wells):
+        name = f"{'ABCDEFGH'[n // 12]}{n % 12 + 1:02d}"
+        fields = [{"fov": str(f), "timepoint": "0h", "focus": rng.gauss(mean, 0.01)} for f in range(4)]
+        if soft and n == 5:
+            fields[2]["focus"] = mean - 0.1
+        records[name] = {"well": name, "fields": fields, "measured": 4, "measured_of": 4}
+    return fqr.block_of(records)
+
+
+def _flagged_by_source(one: dict, two: dict) -> list[int]:
+    from review.domain.field_quality_scores import score_fields
+
+    block = fqr.combine_blocks([("one", fqr.relabel_block(one, source="1"), {}),
+                                ("two", fqr.relabel_block(two, well=lambda w: "H" + w, source="2"), {})])
+    rows = fqr.records_for_scoring(block)
+    flagged = [r["source"] for r, v in zip(rows, score_fields(rows, z_threshold=5.0), strict=True) if v.flagged]
+    return [flagged.count("1"), flagged.count("2")]
+
+
+def test_two_plates_of_different_sharpness_flag_nothing_of_each_other():
+    import random
+
+    rng = random.Random(1)
+    assert _flagged_by_source(_plate(rng, 48, 0.43), _plate(rng, 12, 0.36)) == [0, 0]
+
+
+def test_one_soft_field_is_flagged_on_each_plate():
+    import random
+
+    rng = random.Random(1)
+    assert _flagged_by_source(_plate(rng, 48, 0.43, soft=True), _plate(rng, 48, 0.36, soft=True)) == [1, 1]

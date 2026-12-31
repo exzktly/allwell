@@ -195,7 +195,8 @@ def score_fields(records, *, z_threshold: float = DEFAULT_Z_THRESHOLD,
     by_tp: dict[object, list[int]] = {}
     by_well: dict[object, list[int]] = {}
     for i, row in enumerate(rows):
-        by_tp.setdefault(row.get("timepoint"), []).append(i)
+        # A merged plate's fields are compared with their own plate's (``field_quality_record.SOURCE_KEY``).
+        by_tp.setdefault((row.get("source"), row.get("timepoint")), []).append(i)
         by_well.setdefault((row.get("well"), row.get("timepoint")), []).append(i)
 
     for metric in acq:

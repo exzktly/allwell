@@ -346,9 +346,9 @@ def _field_quality_rows(ctx) -> list[TriageRow]:
     from review.domain.field_quality_scores import score_fields, summarise
 
     block = field_quality_block(ctx)
-    if not block or not block.get("wells"):     # nothing measured here; the Cell Gating line says why
-        return []
     scored = records_for_scoring(block)
+    if not scored:      # nothing measured here; the Cell Gating line says why
+        return []
     summary = summarise(scored)
     if summary.declined:
         return [TriageRow(

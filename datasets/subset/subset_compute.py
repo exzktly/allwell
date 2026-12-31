@@ -16,10 +16,12 @@ from __future__ import annotations
 import json
 import os
 import socket
+import zipfile
 from collections.abc import Collection
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from util.image_exts import is_run_input_member
 from util.process_identity import process_started, still_running
 from util.timepoint import parse_hours
 from util.well_token import canonical_well_label
@@ -60,7 +62,7 @@ from datasets.subset.raw_compute import (
     require_axes,
     resolve_raw_source,
 )
-from pipeline.field_quality_record import FIELD_QUALITY_BLOCK, has_per_field_entries, narrow_block, summarize
+from pipeline.field_quality_record import FIELD_QUALITY_BLOCK, narrow_block, shortfall_warning
 from pipeline.sidecar import without_per_run_blocks
 from pipeline.zstack import plane_number, plane_words
 from pipeline.zstack_record import handling_phrase
@@ -222,8 +224,8 @@ class SubsetPlan:
     in_place: bool = False
     #: An earlier in-place edit of this source with this filter was interrupted; this run finishes it.
     in_place_resume: bool = False
-    #: Set when the source's field-quality record could not be cut to what is kept, shown as a note and in the
-    #: run's summary.
+    #: What the subset's field-quality record says beyond a clean plate's (frames not corrected, a well measured in
+    #: part, a note), shown as a note and in the run's summary.
     field_quality_warning: str | None = None
 
     @property
@@ -397,7 +399,7 @@ def build_subset_plan(
             if normalize_fov(str(f)) in filt.fov_tokens
         ]
 
-    quality_warning = _narrow_field_quality(merged_info, info, wells_kept, filt)
+    quality_warning = _narrow_field_quality(merged_info, info, src, dest, wells_kept, filt, schema, channels)
 
     return SubsetPlan(
         src=src, dest=dest, schema=schema, channels=channels, filt=filt,
@@ -406,25 +408,67 @@ def build_subset_plan(
     )
 
 
-def _narrow_field_quality(merged_info: dict, info: dict, wells_kept: tuple[str, ...],
-                          filt: SubsetFilter) -> str | None:
-    """Cut *merged_info*'s field-quality block to what the subset keeps; a warning when it cannot be cut."""
+def _narrow_field_quality(merged_info: dict, info: dict, src: DatasetPaths, dest: DatasetPaths,
+                          wells_kept: tuple[str, ...], filt: SubsetFilter, schema: PipelineSchema,
+                          channels: tuple[str, ...]) -> str | None:
+    """Cut *merged_info*'s field-quality block to what the subset keeps; the warning when the result says more than a
+    clean plate's."""
     source = info.get(FIELD_QUALITY_BLOCK)
     if source is None:
         return None
     kept = {canonical_well_label(w) or w for w in wells_kept}
+    times = [str(t).strip() for t in merged_info.get("available_timepoints", []) or [] if str(t).strip()]
+    cuts = filt.timepoint_hours is not None or filt.fovs is not None
+
+    def keep_time(token: str) -> bool:
+        return timepoint_kept(token, filt)
 
     def keep_field(entry: dict) -> bool:
-        return (timepoint_kept(str(entry.get("timepoint", "")), filt)
+        return (keep_time(str(entry.get("timepoint", "")))
                 and (filt.fov_tokens is None or normalize_fov(entry.get("fov", "")) in filt.fov_tokens))
 
-    block = narrow_block(source, keep_well=lambda w: (canonical_well_label(w) or w) in kept,
-                         keep_field=None if filt.timepoint_hours is None and filt.fovs is None else keep_field)
+    def lacking(label: str, record: dict) -> int | None:
+        """The fields the subset's images of *label* show and *record* has no entry for; ``None`` if unreadable."""
+        present = _image_fields(src, canonical_well_label(label) or label, schema, channels, filt)
+        if not present:
+            return None
+        entries = {(normalize_fov(f.get("fov", "")), parse_hours(str(f.get("timepoint", ""))))
+                   for f in record["fields"]}
+        return len(present - entries)
+
+    block = narrow_block(
+        source, keep_well=lambda w: (canonical_well_label(w) or w) in kept,
+        keep_field=keep_field if cuts else None, keep_timepoint=keep_time if filt.timepoint_hours is not None else None,
+        lacking=lacking, holds={w: times for w in wells_kept}, name=str(dest.root))
     if block is None:
         merged_info.pop(FIELD_QUALITY_BLOCK)
         return None
     merged_info[FIELD_QUALITY_BLOCK] = block
-    return None if has_per_field_entries(source) else summarize(block)
+    return shortfall_warning(block)
+
+
+def _image_fields(src: DatasetPaths, well: str, schema: PipelineSchema, channels: tuple[str, ...],
+                  filt: SubsetFilter) -> set:
+    """``(fov, hours)`` of every field the kept input images of *well* show; empty when they cannot be listed."""
+    container = in_containers(src).get(well)
+    if container is None:
+        return set()
+    try:
+        if container.is_file():
+            with zipfile.ZipFile(container) as archive:
+                names = archive.namelist()
+        else:
+            names = [p.name for p in container.iterdir()]
+    except (OSError, zipfile.BadZipFile):
+        return set()
+    fields = set()
+    for name in names:
+        if not is_run_input_member(name) or not member_matches(name, schema=schema, channels=channels, filt=filt):
+            continue
+        parsed, _channel = discover_parsed_member(name, schema, channels)
+        if len(parsed.stem.split(schema.sep)) == len(schema.fields):
+            fields.add((parsed.fov, parse_hours(parsed.fields.get("timepoint", ""))))
+    return fields
 
 
 def read_in_place_marker(root: Path | str) -> dict | None:

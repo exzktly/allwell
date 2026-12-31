@@ -114,14 +114,14 @@ def flagged_fields(ctx) -> tuple[set[tuple], str]:
     be wrong with nothing saying so.
     """
     from pipeline.field_quality import records_for_scoring
-    from pipeline.field_quality_record import block_notes, summarize
+    from pipeline.field_quality_record import shortfall_warning, summarize
     from review.domain.field_quality_scores import score_fields, summarise
 
     block = field_quality_block(ctx)
     if not block:
         return set(), ""
     rows = records_for_scoring(block)
-    if not rows and block_notes(block):     # the record says why it holds no field
+    if not rows and summarize(block):       # the record holds no field and says why
         return set(), summarize(block)
     summary = summarise(rows)
     if summary.declined:
@@ -132,7 +132,9 @@ def flagged_fields(ctx) -> tuple[set[tuple], str]:
             flagged.add((str(row.get("well") or ""),
                          str(row.get("fov") or ""),
                          str(row.get("timepoint") or "")))
-    return flagged, ""
+    # "Nothing flagged" over a record with gaps is not a clean result. With fields flagged, the exclusion still
+    # applies and the Cell Gating line states the gaps beside it.
+    return flagged, "" if flagged else (shortfall_warning(block) or "")
 
 
 def untrusted_wells(ctx) -> list[str]:
@@ -187,18 +189,21 @@ def field_quality_status(ctx) -> tuple[str, str]:
     """
     from review.domain.field_quality_scores import score_fields, summarise
     from pipeline.field_quality import records_for_scoring
-    from pipeline.field_quality_record import block_notes, summarize
+    from pipeline.field_quality_record import gaps_text, summarize
 
     block = field_quality_block(ctx)
     if not block:
         return ("This dataset was analysed before field quality was recorded, "
                 "so there is nothing to exclude.", REGISTER_MUTED)
     rows = records_for_scoring(block)
-    if not rows and block_notes(block):
+    if not rows and summarize(block):
         return (summarize(block), REGISTER_PROBLEM)
+    gaps = gaps_text(block)
     summary = summarise(rows)
     if summary.declined:
-        return (summary.declined, REGISTER_PROBLEM)
+        return (summary.declined + gaps, REGISTER_PROBLEM)
+    if block.get("partial_wells"):
+        gaps = f" Only partly measured: {', '.join(block['partial_wells'])}.{gaps}"
 
     verdicts = score_fields(rows)
     flagged = [v for v in verdicts if v.flagged]
@@ -235,7 +240,7 @@ def field_quality_status(ctx) -> tuple[str, str]:
         # their filenames rather than anything about their images.
         return (f"{base} {len(untrusted)} well(s) cannot be filtered because "
                 f"their FOV labels do not identify their fields ({shown}) — "
-                f"every row there is kept whatever this is set to.",
+                f"every row there is kept whatever this is set to.{gaps}",
                 REGISTER_PROBLEM)
     # A finding is NOT a problem. The registers exist so a reader can tell a
     # refusal from a result at a glance; returning the problem register here
@@ -243,7 +248,7 @@ def field_quality_status(ctx) -> tuple[str, str]:
     # cannot be scored", which is the conflation they are for. Amber is
     # reserved for the two states where the software could not do the thing
     # asked of it: a plate it may not score, and wells it may not filter.
-    return (base, REGISTER_PLAIN)
+    return (base + gaps, REGISTER_PROBLEM if gaps else REGISTER_PLAIN)
 
 
 def flagged_detail_by_well(ctx) -> dict[str, tuple[int, str]]:

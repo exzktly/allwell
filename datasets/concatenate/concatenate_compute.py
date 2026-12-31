@@ -38,7 +38,9 @@ from datetime import datetime
 from pathlib import Path
 
 from util.aw_safe import swallow
-from pipeline.field_quality_record import FIELD_QUALITY_BLOCK, combine_blocks, relabel_block, shortfall_warning
+from pipeline.field_quality_record import (
+    FIELD_QUALITY_BLOCK, combine_blocks, held_part, relabel_block, shortfall_warning,
+)
 from pipeline.sidecar import without_per_run_blocks
 from util.acquisition_record import AcquisitionRecordError, pixel_size_difference, read_record, scales_differ, z_record_differences
 from util.csv_gz import open_csv_text
@@ -788,7 +790,8 @@ def _ordered_union(first, second) -> list:
 
 
 def merge_info(info1: dict, info2: dict, *, offset_hours: float, tp_format: TimepointFormat,
-               names: tuple[str, str] = ("dataset 1", "dataset 2")) -> dict:
+               names: tuple[str, str] = ("dataset 1", "dataset 2"),
+               wells: tuple[set[str], set[str]] = (frozenset(), frozenset())) -> dict:
     """Build the merged sidecar.
 
     Structural fields and the user-side blocks (``cell_gating``,
@@ -800,7 +803,8 @@ def merge_info(info1: dict, info2: dict, *, offset_hours: float, tp_format: Time
     run of dataset 1's input, not the concatenation, which holds dataset 2's
     timepoints too. The field-quality block is both datasets' blocks combined
     (:func:`pipeline.field_quality_record.combine_blocks`), dataset 2's fields
-    on their new timepoints; *names* are what its notes call the two.
+    on their new timepoints; *names* are what its notes call the two and *wells*
+    the wells each holds, which its block is cut to first.
     """
     merged = without_per_run_blocks(info1)
 
@@ -827,8 +831,13 @@ def merge_info(info1: dict, info2: dict, *, offset_hours: float, tp_format: Time
             return token            # the image keeps its name too
         return render_timepoint(hours + offset_hours, tp_format)
 
-    quality = combine_blocks([(names[0], info1.get(FIELD_QUALITY_BLOCK)), (names[1], relabel_block(
-        info2.get(FIELD_QUALITY_BLOCK), timepoint=relabel))])
+    holds = [{w: [str(t).strip() for t in info.get("available_timepoints", []) or [] if str(t).strip()]
+              for w in held} for info, held in ((info1, wells[0]), (info2, wells[1]))]
+    mine, theirs = (held_part(info.get(FIELD_QUALITY_BLOCK), held) for info, held in zip((info1, info2), holds))
+    quality = combine_blocks([
+        (names[0], mine, holds[0]),
+        (names[1], relabel_block(theirs, timepoint=relabel),
+         {w: [relabel(t) for t in tps] for w, tps in holds[1].items()})])
     if quality is not None:
         merged[FIELD_QUALITY_BLOCK] = quality
     return merged
@@ -1065,11 +1074,13 @@ def plan_pair(ds1: DatasetPaths, ds2: DatasetPaths, info1: dict, info2: dict, ki
     tp_format, format_warning = detect_timepoint_format(
         [str(t) for t in info1.get("available_timepoints", []) or []]
     )
+    wells1 = dataset_wells(ds1)
+    wells2 = dataset_wells(ds2)
     # Dataset 2's inferred sidecar is a reading of filenames, not an analysis:
     # nothing of it (channel tokens, say) belongs in dataset 1's sidecar.
     merged_info = (without_per_run_blocks(info1) if ds2_raw
                    else merge_info(info1, info2, offset_hours=offset, tp_format=tp_format,
-                                   names=(f"dataset 1 ({ds1.root.name})", f"dataset 2 ({ds2.root.name})")))
+                                   names=(str(ds1.root), str(ds2.root)), wells=(wells1, wells2)))
     if "nanowell" in merged_info:
         merged_info["nanowell"] = carried_nanowell_block(merged_info["nanowell"])
     nanowell_link = None
@@ -1086,8 +1097,6 @@ def plan_pair(ds1: DatasetPaths, ds2: DatasetPaths, info1: dict, info2: dict, ki
         if (info2 or {}).get(name)
     )
 
-    wells1 = dataset_wells(ds1)
-    wells2 = dataset_wells(ds2)
     if not wells1 and not wells2:
         raise ConcatError("Neither dataset has any wells to concatenate.")
     wells_both = tuple(sorted(wells1 & wells2))

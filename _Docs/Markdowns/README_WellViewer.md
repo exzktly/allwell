@@ -12476,9 +12476,10 @@ What it does to the data:
   When both datasets are analysed, their field-quality records are added
   together, including the counts of frames whose requested flat-field or
   background correction was not applied. If only one has a record, the merged
-  record says which dataset it does not cover (`NOT RECORDED: …`): its frames are
-  unknown, not clean. When there is anything to report, the log and the summary
-  line end with that `Field quality: …` text.
+  record says which dataset folder it does not cover (`NOT RECORDED: …`): its frames
+  are unknown, not clean. The sentence goes once those frames are measured. When
+  there is anything to report, the log and the summary line end with that
+  `Field quality: …` text.
 - **Carried-over cell-inclusion overrides are re-stamped against the copy.**
   Each override records a fingerprint of the segmentation it was made on, so a
   later re-run of the pipeline drops overrides that would otherwise re-attach to
@@ -12869,8 +12870,11 @@ the new dataset has no completeness record until you run **Validate & Repair**
 on it, which writes one from what the subset actually holds. The field-quality
 record is cut to the wells, timepoints and fields you keep, so its totals, its
 uncorrected-frame counts and Review's plate-relative flags describe the subset.
-If the source's record cannot be cut (it states totals without per-field
-entries), the subset keeps no figures and says so (`NOT NARROWED: …`) in the log,
+A well the source measured only in part stays listed as partly measured; if the
+kept images cannot be listed, the record says its missing count may be too high
+(`UPPER BOUND: …`). If the source's record cannot be cut (its totals are not
+borne out by per-field entries), the subset keeps no figures (`NOT NARROWED: …`).
+Whatever of this applies, and any uncorrected frames kept, is said in the log,
 the summary line and Review's Cell Gating. A nanowell
 dataset's identity check is run again on the subset's own tables as part of the
 subset (the log lists each well's verdicts), so its QC page is checked from the
@@ -13038,7 +13042,9 @@ happen to share a name with one of dataset 1's. Neither plate's record of what
 its run failed or left missing is carried, since each describes one plate only:
 Home says the merged plate has no completeness record until you run
 **Validate & Repair** on it. Both plates' field-quality records are added
-together under the wells' new positions, counts of uncorrected frames included;
+together under the wells' new positions, counts of uncorrected frames included.
+Review goes on scoring each plate's fields for sharpness and dynamic range against
+that plate only, so two plates imaged differently do not flag each other;
 a plate with no record is named in the merged one (`NOT RECORDED: …`), and the
 log and summary line end with the `Field quality: …` text whenever it reports
 anything.

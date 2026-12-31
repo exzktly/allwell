@@ -7,6 +7,7 @@ the totals of the wells kept and those of a timepoint or field cut are all diffe
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -53,7 +54,7 @@ def test_the_block_holds_the_kept_wells_exactly(tmp_path):
     assert block["wells"]["A04"] == _record("A04")
     assert block["measured"] == 8 and block["measured_of"] == 8
     assert block["uncorrected"] == {"flatfield": {"DAPI": 2}}
-    assert plan.field_quality_warning is None
+    assert plan.field_quality_warning == fqr.summarize(block)
 
 
 def test_keeping_no_uncorrected_well_leaves_no_shortfall(tmp_path):
@@ -79,13 +80,120 @@ def test_a_timepoint_or_field_cut_narrows_the_fields(tmp_path, filt, measured, u
     assert block["uncorrected"] == {"flatfield": {"DAPI": uncorrected}}
 
 
-def test_a_part_measured_well_stays_part_measured_after_a_cut(tmp_path):
+def test_a_part_measured_well_lacks_only_what_the_subset_s_images_show(tmp_path):
     records = {w: _record(w) for w in WELLS}
-    records["A01"]["measured_of"] = 6
+    records["A01"]["measured_of"] = 6         # the images hold four fields, all measured: two are not in this cut
     *_, block = _subset(tmp_path, sc.SubsetFilter(wells=frozenset({"A01"}), timepoint_labels=frozenset({"24h"})),
                         fqr.block_of(records))
-    assert block["wells"]["A01"]["measured"] == 2 and block["wells"]["A01"]["measured_of"] == 4
-    assert block["partial_wells"] == ["A01"]
+    assert block["wells"]["A01"]["measured"] == 2 and block["wells"]["A01"]["measured_of"] == 2
+
+
+def test_a_well_cut_to_fields_never_measured_is_said_to_be_partial(tmp_path):
+    record = {"well": "A01", "fields": [{"fov": "F001", "timepoint": "0h"}, {"fov": "F002", "timepoint": "0h"}],
+              "measured": 2, "measured_of": 4}
+    plan, _summary, _lines, block = _subset(
+        tmp_path, sc.SubsetFilter(wells=frozenset({"A01"}), timepoint_labels=frozenset({"24h"})),
+        fqr.block_of({"A01": record}))
+    assert block["wells"]["A01"]["measured"] == 0 and block["wells"]["A01"]["measured_of"] == 2
+    said = fqr.summarize(block)
+    assert said.startswith("FIELD QUALITY PARTIAL: 0 of 2 field(s)") and plan.field_quality_warning == said
+    from review.data.field_quality_cache import flagged_fields
+    from review.features.home.controller import _plate_has_focus
+    from review.features.home.triage.collect import _field_quality_rows
+
+    ctx = _ctx(block)
+    assert field_quality_status(ctx) == (said, "problem") and flagged_fields(ctx) == (set(), said)
+    assert _field_quality_rows(ctx) == [] and _plate_has_focus(ctx) is False
+
+
+def test_a_well_with_no_images_to_count_from_is_said_to_be_an_upper_bound(tmp_path):
+    records = {w: _record(w) for w in WELLS}
+    records["A01"]["measured_of"] = 6
+    src = _source(tmp_path, fqr.block_of(records))
+    for held in (src / "in").glob("A01*"):
+        held.unlink() if held.is_file() else shutil.rmtree(held)
+    plan = sc.build_subset_plan(src, tmp_path / "cut",
+                                sc.SubsetFilter(wells=frozenset({"A01"}), timepoint_labels=frozenset({"24h"})))
+    block = plan.merged_info["field_quality"]
+    assert block["wells"]["A01"]["measured_of"] == 4 and "UPPER BOUND: well A01" in fqr.block_notes(block)[0]
+
+
+def test_where_the_images_cannot_be_listed_the_missing_count_is_called_an_upper_bound():
+    record = _record("A01")
+    record["measured_of"] = 6
+    block = fqr.narrow_block(fqr.block_of({"A01": record}), keep_well=lambda w: True,
+                             keep_field=lambda f: f["timepoint"] == "24h", name="cut")
+    assert block["wells"]["A01"]["measured_of"] == 4
+    assert fqr.block_notes(block) == ["UPPER BOUND: well A01 of cut may lack fewer fields than stated, because which "
+                                      "of its unmeasured fields were cut away is not known."]
+
+
+def _ctx(block):
+    from types import SimpleNamespace
+
+    from review.core.dataset_state import DatasetState
+
+    dataset = DatasetState()
+    dataset.pipeline_info = {"field_quality": block}
+    dataset.summaries = {}
+    return SimpleNamespace(state=SimpleNamespace(dataset=dataset))
+
+
+def _half_recorded(**kw) -> dict:
+    record = {"well": "A01", "fields": [{"fov": str(n), "timepoint": "0h", **kw} for n in range(4)],
+              "measured": 4, "measured_of": 4}
+    return fqr.combine_blocks([("one", fqr.block_of({"A01": record}), {}), ("two", None, {"B02": ["0h"]})])
+
+
+@pytest.mark.parametrize("block", [
+    _half_recorded(),
+    fqr.block_of({"A01": {"well": "A01", "measured": 4, "measured_of": 4, "fields": [
+        {"fov": str(n), "timepoint": "0h", "uncorrected": {"flatfield": ["DAPI"]}} for n in range(4)]}}),
+])
+def test_review_does_not_call_a_record_with_gaps_clean(block):
+    from review.data.field_quality_cache import flagged_fields
+
+    text, register = field_quality_status(_ctx(block))
+    assert text == "All 4 measured fields look like the rest of the plate." + fqr.gaps_text(block)
+    assert fqr.gaps_text(block) and register == "problem"
+    assert flagged_fields(_ctx(block)) == (set(), fqr.summarize(block))
+
+
+def test_a_refusal_to_score_and_a_missing_well_keep_the_gaps():
+    block = _half_recorded()
+    block["wells"]["C03"] = {"well": "C03", "fields": [], "measured": 0, "measured_of": 1}
+    block["partial_wells"] = ["C03"]
+    text, _ = field_quality_status(_ctx(block))
+    assert "Only partly measured: C03." in text and "NOT RECORDED: two" in text
+    block["wells"]["A01"]["measured_of"] = 5
+    block["partial_wells"] = ["A01", "C03"]
+    text, _ = field_quality_status(_ctx(block))
+    assert "partly measured: A01" in text and "NOT RECORDED: two" in text
+
+
+@pytest.mark.parametrize("filt, notes", [
+    (_wells("A01"), []),                                       # every unrecorded well cut away
+    (_wells("A02"), [1]),
+    (sc.SubsetFilter(timepoint_labels=frozenset({"24h"})), []),  # every unrecorded timepoint cut away
+    (sc.SubsetFilter(timepoint_labels=frozenset({"0h"})), [1]),
+])
+def test_a_note_follows_what_it_covers_through_a_cut(tmp_path, filt, notes):
+    block = fqr.combine_blocks([("one", fqr.block_of({"A01": _record("A01")}), {}), ("two", None, {"A02": ["0h"]})])
+    plan, _summary, _lines, cut = _subset(tmp_path, filt, block)
+    assert len(fqr.block_notes(cut)) == len(notes)
+    if notes:
+        assert fqr.block_notes(cut)[0] in plan.field_quality_warning
+
+
+def test_a_block_left_with_only_a_note_keeps_it():
+    block = fqr.combine_blocks([("one", fqr.block_of({"A01": _record("A01")}), {}), ("two", None, {"B02": []})])
+    cut = fqr.narrow_block(block, keep_well=lambda w: w == "B02")
+    assert cut["wells"] == {} and fqr.block_notes(cut) == fqr.block_notes(block)
+
+
+def test_a_record_spelled_a1_is_kept_with_well_a01(tmp_path):
+    *_, block = _subset(tmp_path, _wells("A01"), fqr.block_of({"A1": _record("A01")}))
+    assert sorted(block["wells"]) == ["A1"] and block["measured"] == 4
 
 
 def test_a_cut_that_holds_no_measured_field_of_a_well_drops_the_well():
@@ -99,46 +207,41 @@ def test_a_kept_well_the_source_never_measured_leaves_no_block(tmp_path):
 
 
 STALE = {"wells": {}, "measured": 24, "measured_of": 24, "uncorrected": {"flatfield": {"DAPI": 10, "GFP": 1}}}
-NOTE = ("NOT NARROWED: the field-quality record of the source plate has no per-field entries to cut to this subset, so "
-        "this dataset has no field-quality figures of its own. The source plate's record listed a requested correction "
-        "not applied to DAPI, GFP.")
+
+
+def _note(name) -> str:
+    return (f"NOT NARROWED: the field-quality record that {name} was cut from has no per-field entries, so it could not "
+            f"be cut, and no figures are held for {name}. That record listed a requested correction not applied to "
+            "DAPI, GFP.")
 
 
 def test_totals_that_cannot_be_cut_are_not_kept_and_the_tool_says_so(tmp_path):
     plan, summary, lines, block = _subset(tmp_path, _wells("A01"), STALE)
-    assert block["record_notes"] == [NOTE]
+    note = _note(tmp_path / "cut")
+    assert fqr.block_notes(block) == [note]
     assert block["measured"] == 0 and "uncorrected" not in block
-    assert fqr.summarize(block) == NOTE
-    assert plan.field_quality_warning == NOTE and f"Note: {NOTE}" in lines and summary.endswith(NOTE)
+    assert fqr.summarize(block) == note
+    assert plan.field_quality_warning == note and f"Note: {note}" in lines and summary.endswith(note)
 
 
-def test_review_shows_no_markers_or_findings_for_a_block_with_no_field(tmp_path):
-    from types import SimpleNamespace
+def _uncut() -> dict:
+    return fqr.narrow_block(STALE, keep_well=lambda w: True, holds={"A01": ["0h"]}, name="cut")
 
-    from review.core.dataset_state import DatasetState
+
+def test_review_shows_no_markers_or_findings_for_a_block_with_no_field():
     from review.features.home.controller import _plate_has_focus
     from review.features.home.triage.collect import _field_quality_rows
 
-    dataset = DatasetState()
-    dataset.pipeline_info = {"field_quality": fqr.narrow_block(STALE, keep_well=lambda w: True)}
-    dataset.summaries = {}
-    ctx = SimpleNamespace(state=SimpleNamespace(dataset=dataset))
+    ctx = _ctx(_uncut())
     assert _field_quality_rows(ctx) == [] and _plate_has_focus(ctx) is False
 
 
-def test_review_says_the_record_was_not_cut_rather_than_predating(tmp_path):
-    from types import SimpleNamespace
-
-    from review.core.dataset_state import DatasetState
-
-    block = fqr.narrow_block(STALE, keep_well=lambda w: True)
-    dataset = DatasetState()
-    dataset.pipeline_info = {"field_quality": block}
-    ctx = SimpleNamespace(state=SimpleNamespace(dataset=dataset))
-    assert field_quality_status(ctx) == (NOTE, "problem")
+def test_review_says_the_record_was_not_cut_rather_than_predating():
     from review.data.field_quality_cache import flagged_fields
 
-    assert flagged_fields(ctx) == (set(), NOTE)
+    ctx = _ctx(_uncut())
+    assert field_quality_status(ctx) == (_note("cut"), "problem")
+    assert flagged_fields(ctx) == (set(), _note("cut"))
 
 
 def test_the_page_s_run_shows_the_warning(qapp, tmp_path):
@@ -156,7 +259,7 @@ def test_the_page_s_run_shows_the_warning(qapp, tmp_path):
     page._run_btn.click()
     run_worker_to_completion(ctrl)
     assert ctrl._last_result[0] is True, shown
-    assert f"Note: {NOTE}" in shown and ctrl._last_result[1].endswith(NOTE)
+    assert f"Note: {_note(tmp_path / 'cut')}" in shown and ctrl._last_result[1].endswith(_note(tmp_path / "cut"))
     ctrl.shutdown()
 
 
@@ -168,7 +271,7 @@ def test_the_agent_s_notes_carry_the_warning(tmp_path):
     agent.request = type("R", (), dict.fromkeys(("wells", "timepoints", "fovs", "channels", "z_plane_indices"), 1))()
     agent.here = tmp_path / "src"
     agent.filter = agent.plan.filt
-    assert NOTE in agent.notes()
+    assert _note(tmp_path / "cut") in agent.notes()
 
 
 def test_an_in_place_cut_of_an_analysed_dataset_is_refused(tmp_path):

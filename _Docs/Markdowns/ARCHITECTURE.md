@@ -812,7 +812,7 @@ of a band picker whose list is an inspector page) its title
 is in the form's label column and the button is drawn as the list row's value and
 ›, the row's label pressing it too. A **Data page** (`make_data_page`) is for a page whose band
 holds only what is plotted and whose settings that change the numbers are too
-many for rows of their own (Nanowells): its button is the band's *Settings ›* row
+many for rows of their own (Nanowells): its button is a row of the band (Nanowells' *Subset & baseline ›*)
 wherever the band is the Data tab's form — in the phone sheet and in the open desk
 inspector (`desk_data_band` shows it there, `inspector_panels.data_page_buttons`)
 — and hidden while the band is a row at the desk. Only when the band cannot be the
@@ -2718,7 +2718,7 @@ review/
 │   │                                    use: push / open_tab / show_detail / close (§2 *The inspector*)
 │   ├── inspector_panels.py           ← make_popover_button: a band button whose panel is a page of
 │   │                                    the inspector — a tab's root, a Data row, a Display row; and
-│   │                                    make_data_page, a page its band's Settings › row opens; and
+│   │                                    make_data_page, a page a row of its band opens; and
 │   │                                    make_spec_panel, a panel built for the inspector each time it
 │   │                                    opens and deleted when it leaves (§2)
 │   ├── statistics_panel.py           ← make_statistics_panel: the Data tab's Statistics row (error band's
@@ -18867,7 +18867,7 @@ composite's `tile_card` passes the same rule), the occupancy
     average, Responding above), *Statistics* (the unit, the test, what it compares against) and *Wells* (Exclude,
     *Excluded (n)*). It is made with `inspector_panels.make_data_page`: wherever the band is the inspector's Data tab
     — the phone's Controls sheet, and the desk inspector while it is open (`desk_data_band`) — its button is the band's
-    first row, *Settings ›*, and opens the page on top of the form; while the band is a row at the desk the button is
+    first row, *Subset & baseline ›*, and opens the page on top of the form; while the band is a row at the desk the button is
     hidden (`form_registry.register` gives it its phone-only rule, which `desk_data_band.release` restores). The page's
     content is parented to the band, not to that button, so its controls are not the band's.
   - the **Display page** (`_nw_display_panel`, the page's display options, the top of the Appearance tab), how the open view draws what was
@@ -18896,7 +18896,7 @@ composite's `tile_card` passes the same rule), the occupancy
   its groups is shown. Because a control on either page is not on screen until the inspector shows it,
   `sections_panel.is_offered` is what a test asks to know whether a view offers it. The band measures one row at 1,200
   to 1,720 px on every view (`tests/test_nanowell_array_band_layout.py`, UI lane); where each control is, and that it
-  works from there, is `tests/test_nanowell_display_page.py`; the phone's *Settings ›* row is
+  works from there, is `tests/test_nanowell_display_page.py`; the phone's *Subset & baseline ›* row is
   `tests/test_nanowell_subset_fits_a_phone.py`. `tests/test_nanowell_display_page.py`. The zoom (−, readout, +, *Fit*, *1:1*),
   *Overlays* and *Notes* are viewing actions rather than settings, so they sit under the figure in the card's own toolbar,
   after its navigation buttons (`mount_array_canvas_tools`, through `MplToolbar.add_group`, each group behind its

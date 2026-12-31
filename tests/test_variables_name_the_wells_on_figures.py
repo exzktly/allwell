@@ -35,6 +35,12 @@ from review.domain.selections_model import (
     well_display_label,
     well_display_label_and_source,
 )
+from review.core.channel_state import ChannelState  # noqa: E402
+from review.core.dataset_state import DatasetState  # noqa: E402
+from review.core.plot_state import PlotState  # noqa: E402
+from review.core.selection_state import SelectionState  # noqa: E402
+from tests._real_state import real  # noqa: E402
+from review.core.qc_state import QcState  # noqa: E402
 
 WELLS = ("A01", "A02", "A03", "B01", "B02", "B03")
 
@@ -64,9 +70,10 @@ def _plate(*, unit: str = "µM", labels=None, wells=WELLS, dose_only=False):
         assignments["v_line"] = {w: ("c_hela" if w[0] == "A" else "c_u2os")
                                  for w in WELLS}
     return SimpleNamespace(state=SimpleNamespace(
-        dataset=SimpleNamespace(well_labels=dict(labels or {}),
+        qc=QcState(),
+        dataset=real(DatasetState, well_labels=dict(labels or {}),
                                 well_paths=dict.fromkeys(wells, "x")),
-        selection=SimpleNamespace(variables=sv.VariableSet(
+        selection=real(SelectionState, variables=sv.VariableSet(
             variables=variables, assignments=assignments)),
     ))
 
@@ -197,7 +204,7 @@ def _home_ctx(ctx, **plate):
     ctx.state.selection.selections = []
     ctx.state.selection.plot_groups = []
     ctx.state.selection.notes_text = ""
-    ctx.state.channel = SimpleNamespace(ratio_metrics=[])
+    ctx.state.channel = real(ChannelState, ratio_metrics=[])
     ctx.state.dataset.data_dir = None
     ctx.state.dataset.pipeline_info = {
         "run_check": {"wells": {w: {"health": "complete"}
@@ -277,7 +284,7 @@ def test_the_spatial_summary_axis_uses_the_same_names():
                          "summary_metric_key": "nnd_median",
                          "summary_display": sp_state.SUMMARY_DISPLAY_HEATMAP})
         ctx.state.feature_slice = lambda name: st if name == "spatial" else None
-        ctx.state.plot = SimpleNamespace()
+        ctx.state.plot = real(PlotState)
         ctx.widgets = SimpleNamespace(
             get_or_none=lambda key: fig if key == "_sp_fig" else None)
         render_spatial(ctx)

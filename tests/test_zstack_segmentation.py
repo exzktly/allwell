@@ -20,6 +20,11 @@ from review.domain.z_view import (
     BINARY_LOOK_ONLY, EDIT_LOOK_ONLY, STAGE_LOOK_ONLY_TIP, THRESHOLD_LOOK_ONLY, ZView, chip_text, is_look_only,
     label_token,
 )
+from review.core.cell_gating_state import CellGatingState  # noqa: E402
+from review.core.channel_state import ChannelState  # noqa: E402
+from review.core.dataset_state import DatasetState  # noqa: E402
+from review.features.image_browser.image_table.state import ImageTableState  # noqa: E402
+from tests._real_state import real  # noqa: E402
 
 _app = QApplication.instance() or QApplication([])
 
@@ -140,7 +145,7 @@ def _chip_ctx(block, view=ZView.MEASURED):
     image_view = ImageViewState()
     image_view.set_z_view(view)
     return SimpleNamespace(state=SimpleNamespace(image_view=image_view,
-                                                 dataset=SimpleNamespace(pipeline_info={"z": block} if block else {})))
+                                                 dataset=real(DatasetState, pipeline_info={"z": block} if block else {})))
 
 
 #: A viewer's resolved frame with nothing recorded for the field: a 2-D member's depth, no record, no cut numbering.
@@ -167,8 +172,8 @@ def test_update_chip_sets_the_words_and_hides_the_chip_for_a_2d_dataset():
 
 def _label_ctx(block=None):
     return SimpleNamespace(
-        state=SimpleNamespace(dataset=SimpleNamespace(pipeline_info={"z": block} if block else {}, well_labels={}, well_paths={}),
-                              image_table=SimpleNamespace(), image_view=ImageViewState()),
+        state=SimpleNamespace(dataset=real(DatasetState, pipeline_info={"z": block} if block else {}, well_labels={}, well_paths={}),
+                              image_table=real(ImageTableState), image_view=ImageViewState()),
     )
 
 
@@ -223,16 +228,17 @@ def _render_ctx(*, binary=False, widgets=None):
     state = SimpleNamespace(
         preview=SimpleNamespace(selected_well="A01", fluor={}, tophat_fluor={}, overlay={}, mask={}),
         review_image=SimpleNamespace(
+            show_exclusion_layers=False,
             binary_mask=binary, tint_color=(255, 255, 255), show_outline=True, boundary_color=(250, 10, 10),
             selected_color=(255, 230, 64), zoom=1.0, pan_x=0.0, pan_y=0.0, base_pil=None, last_fluor_arr=None,
             include_edit_mode=False, crop_edit_mode=False, preserve_view_on_refresh=False,
             image_source="corrected", stage_before_look=None, mfi_by_nid={}, side_views=False, side_included=None,
             side_base_text=""),
         image_view=ImageViewState(),
-        channel=SimpleNamespace(active_image_channel="gfp", active_val_col="gfp_mean_intensity", active_channel="gfp",
+        channel=real(ChannelState, active_image_channel="gfp", active_val_col="gfp_mean_intensity", active_channel="gfp",
                                 fluor_channels=["gfp"], active_metric="mean_intensity", ratio_index={}, threshold=-1.0),
-        dataset=SimpleNamespace(cache={}, well_paths={}, pipeline_info={}, crop_region=None),
-        cell_gating=SimpleNamespace(fluor_gates={}, thresh_frac_on={}),
+        dataset=real(DatasetState, cache={}, well_paths={}, pipeline_info={}, crop_region=None),
+        cell_gating=real(CellGatingState, fluor_gates={}, thresh_frac_on={}),
     )
     runtime = SimpleNamespace(review_image=SimpleNamespace(
         label=None, canvas=None, base_rgb=None, scale=None, color_swatches={}))

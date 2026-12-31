@@ -20,6 +20,7 @@ from review.data import image_discovery as D
 from review.data import mask_source, volume_mask
 from review.features.image_browser.image_table import image_compose as IC
 from review.features.image_browser.image_table.state import ImageTableState
+from review.core.image_view_state import ImageViewState  # noqa: E402
 
 H, W = 24, 30
 EDIT = (slice(2, 5), slice(2, 5))                    # where the stand-in corrections draw cell 9 (its outer outline is in rows 1 and 5, columns 1-5)
@@ -62,7 +63,7 @@ def _world(tmp_path, *, plane=None, kept=(0, 1, 2, 3, 4), volume=True, cut=False
     ds.data_dir = tmp_path
     table = ImageTableState()
     table.fixed_vals = {"plane": plane} if plane else {}
-    return SimpleNamespace(state=SimpleNamespace(dataset=ds, image_table=table)), cache
+    return SimpleNamespace(state=SimpleNamespace(dataset=ds, image_table=table, image_view=ImageViewState())), cache
 
 
 @pytest.fixture(autouse=True)

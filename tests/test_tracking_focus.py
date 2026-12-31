@@ -393,11 +393,13 @@ def test_a_saved_plot_block_round_trips_every_stored_field_through_json(qtbot, t
 def test_a_snapshot_reads_only_the_state_so_a_page_that_was_never_built_can_be_saved():
     from types import SimpleNamespace
 
+    from review.core.app_runtime import AppRuntime
     from review.features.tracking.state import TrackingState
     from review.features.tracking.view_state_io import snapshot_tracking
 
     st = _non_default()
-    ctx = SimpleNamespace(state=SimpleNamespace(feature_slice=lambda name: st if name == "tracking" else None))
+    ctx = SimpleNamespace(state=SimpleNamespace(feature_slice=lambda name: st if name == "tracking" else None),
+                          runtime=AppRuntime(store={}))
     assert snapshot_tracking(ctx) == st.to_config()
     assert TrackingState.from_config(snapshot_tracking(ctx)).focus == ("A01", 6)
 

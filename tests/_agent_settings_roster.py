@@ -116,8 +116,8 @@ NO_REQUEST: dict[str, tuple[str, str]] = {
         "how tracks are corrected by hand.",
         "track_editor_auto_advance"),
     "review.features.tracking.viewer_view": (
-        "how the tracking film is shown; track_images takes them as its own fields.",
-        "tracking.viewer.channel tracking.viewer.source"),
+        "how the tracking film is shown; track_images takes its channel and source as fields, and follows Match figure without a channel.",
+        "tracking.viewer.channel tracking.viewer.match tracking.viewer.source"),
     "review.features.view_3d.controls": (
         "the 3-D view, which no request draws.",
         "channel show stretch"),

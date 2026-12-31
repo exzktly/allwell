@@ -197,6 +197,7 @@ def build_tracking_tab(ctx, parent: QWidget) -> None:
             view_bar.setCurrentIndex(view_index(st.view))
         finally:
             view_bar.blockSignals(blocked)
+        trc.viewer_follows_figure(ctx)
 
     reg.register("_tr_refresh_controls", refresh_controls)
     # The track viewer is built by the controller when a track is first focused; the editor imports the controller,

@@ -976,6 +976,13 @@ def export_track_table(ctx) -> None:
 # --- The track viewer and the refresh after an edit ------------------------------------------------------------
 
 
+def viewer_follows_figure(ctx) -> None:
+    """Tell the track viewer, once built, that the page's Channel may have changed (its *Match figure* switch)."""
+    viewer = _viewer(ctx)
+    if viewer is not None:
+        viewer.follow_figure()
+
+
 def show_viewer(ctx, *, picked: bool = False) -> None:
     """Show the track viewer on the focused track at ``state.frame``, in the inspector's Detail tab.
 

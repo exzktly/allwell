@@ -9157,7 +9157,12 @@ track's own images, cut to one square window centred on the cell, with the nucle
 every timepoint (so the cell does not seem to grow or shrink), and the display range is one pair of numbers for the whole
 track (so a cell that gets brighter looks brighter). **Image channel** and **Image source** (*Raw*, or *Corrected*, the pipeline's
 top-hat output) choose the picture; the figure's own channel is the **Data** tab's **Channel**, and changing one leaves the
-other as it is. The brightness controls are directly under the picture and its outline legend (on a
+other as it is, unless the **Match figure** switch beside **Image channel** is on. It is off to begin with. On, the picture
+takes the **Data** tab's channel and follows it, and the **Image channel** list is greyed, its tooltip saying to turn **Match
+figure** off to choose (on a phone, tap the greyed list to read it). A channel with no image, such as a shape feature,
+leaves the picture on the channel it was last on in this session, and the tooltip says so; a Saved Plot made on a shape
+feature does not bring a picture channel back. A measured channel whose images are missing says so where the picture would be. A Saved Plot keeps the
+switch. The brightness controls are directly under the picture and its outline legend (on a
 phone, under the scrubber and its side views; on a phone held sideways, to the right of the picture, so both are in
 sight at once, as for a clicked cell's picture; the narrower picture's corner then names the timepoint without the hours). The brightness slider spans the track's own pixels: drag either end and every frame
 is redrawn as you go; **min** and **max** type an exact range, and **Auto** returns to the track's own. The line over the

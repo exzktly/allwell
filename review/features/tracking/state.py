@@ -134,6 +134,8 @@ class TrackingState:
     focus: tuple[str, int] | None = None
     #: The timepoint token under the track viewer's scrubber.
     frame: str | None = None
+    #: The track viewer's *Match figure* switch: its image channel is the page's Channel and follows it.
+    viewer_match_channel: bool = False
 
     # Not settings: see the module docstring.
     data: dict | None = None
@@ -208,6 +210,7 @@ class TrackingState:
             table_search=_text(d.get("table_search"), fresh.table_search),
             focus=_pair(d.get("focus"), fresh.focus),
             frame=d["frame"] if isinstance(d.get("frame"), str) else fresh.frame,
+            viewer_match_channel=_bool(d.get("viewer_match_channel"), fresh.viewer_match_channel),
         )
 
     def adopt(self, other: TrackingState) -> None:

@@ -149,6 +149,19 @@ def _propagate_spread(
     return abs(new_mean) * math.sqrt(rel_sq)
 
 
+def difference(value: float, shift: float) -> float:
+    """``value - shift``, and ``0.0`` where that is only rounding error.
+
+    Two means of the same cells added up in another order differ in their last
+    bits. Left as it is, such a residue passes every "not zero" test and then
+    divides the next step, drawing a value of 1e14 or more. A difference of at
+    most 1e-12 of the larger operand is therefore zero; anything larger is a
+    measurement, however small, and is kept.
+    """
+    value, shift = float(value), float(shift)
+    return 0.0 if math.isclose(value, shift, rel_tol=1e-12, abs_tol=0.0) else value - shift
+
+
 def _subtract_pt(
     pt: tuple, shift: float, *,
     shift_spread: float = 0.0,
@@ -178,7 +191,7 @@ def _subtract_pt(
         shift_var = float(shift_spread) ** 2 if math.isfinite(shift_spread) else 0.0
         new_spread = math.sqrt(s_val * s_val + shift_var)
     new = list(pt)
-    new[1] = float(m) - float(shift)
+    new[1] = difference(m, shift)
     new[2] = float(new_spread)
     return tuple(new)
 
@@ -293,7 +306,7 @@ def _subtract_field(
         if spread_idx is not None:
             new[spread_idx] = 0.0
         return tuple(new)
-    new[val_idx] = float(v) - float(shift)
+    new[val_idx] = difference(v, shift)
     if spread_idx is not None:
         s_raw = _as_finite(pt[spread_idx] if spread_idx < len(pt) else None)
         if s_raw is None:
@@ -504,6 +517,8 @@ def _field_baseline(
     ``member_first_tp_n_resolved``. The spread is read only from a slot the
     point actually carries (``_spread_slot``) and an undefined one counts as
     0.0, "denominator treated as exact", exactly as the mean step treats it.
+    Under *Control first* the caller then adds the control's share with
+    :func:`_baseline_error`.
 
     ``(None, 0.0, None)`` when the member has no measured point;
     ``(nan, 0.0, t)`` when the baseline point's value cannot serve under *op*
@@ -519,6 +534,24 @@ def _field_baseline(
     slot = _spread_slot(pt, spread_idx)
     spread = _as_finite(pt[slot]) if slot is not None else None
     return float(v), (spread if spread is not None else 0.0), float(pt[0])
+
+
+def _baseline_error(
+    raw_pts, base_t: float, val_idx: int, spread_idx: int | None,
+    control_stats: dict[float, tuple[float, float]] | None, op_ctrl: str, measured: float,
+) -> float:
+    """The error of a member's *Control first* baseline, the point of *raw_pts* at *base_t* taken against its control.
+
+    *measured* is that point's spread after the control step. With one replicate the raw point has no spread, the step
+    leaves it undefined and *measured* is 0.0, which dropped the control's error at the baseline as well. The bars keep
+    it (``_apply_axis`` counts the missing own spread as 0 and adds the control's), and this returns the same.
+    """
+    raw = next((pt for pt in raw_pts if pt[0] == base_t), None)
+    slot = None if raw is None else _spread_slot(raw, spread_idx)
+    at = _series_at(control_stats, base_t)
+    if slot is None or at is None or _as_finite(raw[slot]) is not None:
+        return measured
+    return _apply_axis(float(raw[val_idx]), None, at[0], at[1], op_ctrl)[1]
 
 
 def _normalize_field(
@@ -537,6 +570,7 @@ def _normalize_field(
     mean step already recorded the miss in ``miss_sink``.
     """
     # Step A: control normalization.
+    raw_pts = pts
     if control_stats:
         means_only = {t: vs[0] for t, vs in control_stats.items()}
         stage: list = []
@@ -570,6 +604,8 @@ def _normalize_field(
         base, base_spread, base_t = _field_baseline(pts, val_idx, baseline_tp, op=op_t0,
                                                     spread_idx=spread_idx)
         _note_baseline(baseline_sink, val_idx, base_t)
+        if base is not None:
+            base_spread = _baseline_error(raw_pts, base_t, val_idx, spread_idx, control_stats, op_ctrl, base_spread)
         if base is not None and not math.isfinite(base):
             pts = [_undefined_field(pt, val_idx, spread_idx) for pt in pts]
         elif base is not None:
@@ -811,6 +847,8 @@ def normalize_pts(
                 baseline = float(m)
                 sp = base_pt[2] if len(base_pt) > 2 else 0.0
                 baseline_spread = float(sp) if is_number(sp) else 0.0
+                baseline_spread = _baseline_error(pts, base_pt[0], 1, 2, effective_stats, effective_op_ctrl,
+                                                  baseline_spread)
             else:
                 unusable = True
                 _warn_unusable_baseline(base_pt, m, "mean")
@@ -1297,18 +1335,34 @@ def offered_baseline_tp(ctx) -> float | None:
     return stored if any(f"{t:.4g}" == label for t in ctx.state.dataset.measured_timepoints_cache) else None
 
 
-def baseline_fallbacks(ctx, used) -> tuple[int, int]:
-    """``(k, n)``: of the *n* members drawn against a baseline, the *k* whose baseline was not the chosen timepoint.
+class BaselineFallbacks(NamedTuple):
+    """What :func:`baseline_fallbacks` counted: of the *drawn* members, the *fell* whose baseline was not the one the
+    words name, and *others*, ``(timepoint, members)`` for each timepoint taken instead (``None``: the first)."""
+    fell: int = 0
+    drawn: int = 0
+    others: tuple = ()
+
+
+def baseline_fallbacks(ctx, used, *, first: float | None = None) -> BaselineFallbacks:
+    """Which of the members drawn against a baseline took another timepoint than the words name: the chosen one, or
+    with none chosen *first*.
 
     *used* is ``(member, timepoint)`` for each drawn value, the timepoint its baseline was taken at (``None``: no
-    baseline). It comes from what the drawing resolved; nothing is computed again. ``(0, n)`` with no timepoint
-    chosen."""
+    baseline). It comes from what the drawing resolved; nothing is computed again. *first* is the first timepoint of
+    the run; Response Curves, which resolves baselines among the timepoints it draws, passes the first of those."""
+    if first is None:
+        first = min(ctx.state.dataset.measured_timepoints_cache, default=None)
     chosen = offered_baseline_tp(ctx)
-    fell: dict = {}
-    for member, base_t in used:
-        if base_t is not None:
-            fell[member] = chosen is not None and not tp_close(base_t, chosen)     # one baseline per member on a panel
-    return sum(fell.values()), len(fell)
+    named = first if chosen is None else chosen
+    taken = {member: base_t for member, base_t in used if base_t is not None}     # one baseline per member on a panel
+    others: dict = {}
+    for base_t in taken.values():
+        if named is None or tp_close(base_t, named):
+            continue
+        key = None if first is not None and tp_close(base_t, first) else float(base_t)
+        others[key] = others.get(key, 0) + 1
+    ordered = sorted(others.items(), key=lambda kv: (kv[0] is not None, kv[0] or 0.0))
+    return BaselineFallbacks(sum(others.values()), len(taken), tuple(ordered))
 
 
 def bar_baselines_used(items, panel: int):
@@ -1327,30 +1381,39 @@ def line_baselines_used(series_list, panel: int, *, per_fov: bool):
             yield series.key, series.baseline_ts[panel]
 
 
-def baseline_words(ctx, fallback: tuple[int, int] | None = None, *, scope: str = "", count: bool = True) -> str:
+def baseline_words(ctx, fallback: BaselineFallbacks | None = None, *, scope: str = "", count: bool = True) -> str:
     """What a figure says the baseline is: the chosen timepoint, or ``first timepoint``; with *fallback*
-    (:func:`baseline_fallbacks`), how many of the drawn members were taken against their first timepoint instead.
-    When all of them were, the chosen timepoint is not named at all. *count* is ``False`` for an axis label, which has
-    no room for the count. Response Curves resolves baselines among the timepoints it draws, so its *scope* says
-    ``first ticked timepoint``, and a chosen timepoint that is not ticked counts every member.
+    (:func:`baseline_fallbacks`), the timepoints the drawn members were in fact taken against, and how many of them.
+    A timepoint that no drawn member used is not named. *count* is ``False`` for an axis label, which has no room for
+    the counts. Response Curves resolves baselines among the timepoints it draws, so its *scope* says
+    ``first ticked timepoint``.
 
-    The hour goes through the app-wide time correction (Properties → Time), because the words are appended to a figure
+    An hour goes through the app-wide time correction (Properties → Time), because the words are appended to a figure
     title that names its own timepoints corrected. No marker: the figures that carry them state the correction once
     elsewhere."""
     from review.domain.time_rescale import format_scaled, rescale_for
 
     first = "first ticked timepoint" if scope == "response" else "first timepoint"
-    tp = offered_baseline_tp(ctx)
-    fell, drawn = fallback or (0, 0)
-    if tp is None or (fell and fell == drawn):
-        return first
-    words = timepoint_label(format_scaled(tp, rescale_for(ctx.state.plot)))
-    if fell and count:
-        words += f"; {first} for {fell} of {drawn}"
-    return words
+
+    def said(tp: float | None) -> str:
+        return first if tp is None else timepoint_label(format_scaled(tp, rescale_for(ctx.state.plot)))
+
+    fell, drawn, others = fallback or BaselineFallbacks()
+    named = said(offered_baseline_tp(ctx))
+    if not fell:
+        return named
+    kept = drawn - fell
+    instead = [(said(tp), k) for tp, k in others]
+    if not kept and len(instead) == 1:
+        return instead[0][0]
+    head = [named] if kept else []
+    if not count:
+        return named if kept else " / ".join(words for words, _k in instead)
+    return "; ".join(head + [f"{words} for {k} of {drawn}" for words, k in instead])
 
 
-def fold_change_suffix_for(ctx, scope: str = "", *, fallback: tuple[int, int] | None = None, count: bool = True) -> str:
+def fold_change_suffix_for(ctx, scope: str = "", *, fallback: BaselineFallbacks | None = None,
+                           count: bool = True) -> str:
     """``fold_change_suffix`` built from the live fold-change state.
 
     *scope* (``"bar"`` / ``"line"``) is what lets the control half count the
@@ -1752,6 +1815,12 @@ def build_cell_scaling(
       * t0_mean — each well's own baseline from :func:`member_baseline_value`
         (honouring ``baseline_tp``), resolved once per well.
 
+    With both axes on, the two denominators are the bars' stacked ones, so
+    that a cell ``x`` reads ``(x ∘ C(t)) ∘ (X(b) ∘ C(b))`` under *Control
+    first* and ``(x ∘ X(b)) ∘ (C(t) ∘ C(b))`` under *Baseline first*: the
+    control's value at the member's baseline timepoint ``b`` goes into
+    ``t0_mean`` in the first case and into ``control_mean`` in the second.
+
     *control_by_member* maps a member key to its own control reference. Without
     it every member shares ``fc_state.control``, which is what a single global
     control means. **With** per-sample controls it is not optional: the bars
@@ -1763,18 +1832,6 @@ def build_cell_scaling(
     fc_vs_ctrl = _fc_req.vs_control_on
     fc_ctrl_lbl = _fc_req.control
     fc_vs_t0 = _fc_req.vs_t0_on
-
-    # t0 baseline is per-well and tp-independent — resolve once up front.
-    t0_by_well: dict[str, float | None] = {}
-    t0_tp_by_well: dict[str, float] = {}
-    if fc_vs_t0:
-        for w in wells:
-            t0_by_well[w] = member_baseline_value(
-                ctx, w, baseline_tp=baseline_tp,
-                threshold=threshold, val_col=val_col, use_sem=use_sem,
-                per_fov_spread=per_fov_spread, fluor_gates=fluor_gates,
-                op=op_t0, resolved=t0_tp_by_well,
-            )
 
     control_cache: dict = {}
 
@@ -1796,6 +1853,29 @@ def build_cell_scaling(
             )
         return control_cache[key]
 
+    # t0 baseline is per-well and tp-independent — resolve once up front.
+    # With both axes on, as the bars resolve it: the raw value is never refused
+    # here (what divides is its stacked form), and under *Control first* only a
+    # timepoint the control can normalise is a candidate.
+    both = fc_vs_ctrl and fc_vs_t0
+    t0_by_well: dict[str, float | None] = {}
+    t0_tp_by_well: dict[str, float] = {}
+    if fc_vs_t0:
+        for w in wells:
+            control_series = None
+            ref = _control_ref(w)
+            if both and order != "t0_first" and ref is not None:
+                control_series = {t: (m,) for t, m in member_mean_series(
+                    ctx, ref, threshold=threshold, val_col=val_col, use_sem=use_sem,
+                    per_fov_spread=per_fov_spread, fluor_gates=fluor_gates).items()}
+            t0_by_well[w] = member_baseline_value(
+                ctx, w, baseline_tp=baseline_tp,
+                threshold=threshold, val_col=val_col, use_sem=use_sem,
+                per_fov_spread=per_fov_spread, fluor_gates=fluor_gates,
+                op="subtract" if both else op_t0, resolved=t0_tp_by_well,
+                control_series=control_series, op_ctrl=op_ctrl,
+            )
+
     def scale_for(well: str, tp: float) -> CellScaleSpec:
         missing = False
         cm: float | None = None
@@ -1804,16 +1884,17 @@ def build_cell_scaling(
             # the same answer its bar gets. Falling through to "no control
             # requested" would draw the raw distribution on a fold-change axis.
             cm = _control_at(well, float(tp))
-            if cm is None:
-                missing = True
-            elif op_ctrl == "ratio" and (not math.isfinite(cm) or cm == 0):
-                missing = True
-        t0: float | None = None
-        if fc_vs_t0:
-            t0 = t0_by_well.get(well)
-            if t0 is None:
-                missing = True
-            elif op_t0 == "ratio" and (not math.isfinite(t0) or t0 == 0):
+        t0: float | None = t0_by_well.get(well) if fc_vs_t0 else None
+        if both and cm is not None and t0 is not None:
+            at_baseline = _control_at(well, t0_tp_by_well[well])
+            if order == "t0_first":
+                cm = (float("nan") if at_baseline is None
+                      else _apply_axis(cm, 0.0, at_baseline, 0.0, op_t0)[0])
+            elif at_baseline is not None:
+                t0 = _apply_axis(t0, 0.0, at_baseline, 0.0, op_ctrl)[0]
+        for on, divisor, op in ((fc_vs_ctrl, cm, op_ctrl), (fc_vs_t0, t0, op_t0)):
+            if on and (divisor is None or not math.isfinite(divisor)
+                       or (op == "ratio" and divisor == 0)):
                 missing = True
         return CellScaleSpec(
             control_mean=cm if fc_vs_ctrl else None,
@@ -1836,6 +1917,8 @@ def member_baseline_value(
     fluor_gates,
     op: str = "ratio",
     resolved: dict[str, float] | None = None,
+    control_series: dict | None = None,
+    op_ctrl: str = "ratio",
 ) -> float | None:
     """Member baseline honouring *baseline_tp* (audit S1).
 
@@ -1864,7 +1947,8 @@ def member_baseline_value(
     # under *op* (zero, for a ratio) makes the member undefined — ``NaN``, which
     # ``scale_for`` reads as missing — rather than taken against an earlier
     # timepoint under a "vs t0" axis whose bar reads undefined.
-    pt = _baseline_point([(float(t), m) for t, m in series.items()], baseline_tp, lambda q: q[1])
+    points = where_control_divides([(float(t), m) for t, m in series.items()], control_series, op_ctrl)
+    pt = _baseline_point(points, baseline_tp, lambda q: q[1])
     if pt is None:
         return None
     if resolved is not None:
@@ -2152,7 +2236,7 @@ def _apply_axis(value: float, spread: float, d_mean: float | None,
     ds = float(d_spread) if (d_spread is not None and math.isfinite(d_spread)) else 0.0
     s = float(spread) if (spread is not None and math.isfinite(spread)) else 0.0
     if op == "subtract":
-        new_val = value - float(d_mean)
+        new_val = difference(value, d_mean)
         new_spread = math.sqrt(s * s + ds * ds)
         return float(new_val), float(new_spread)
     # default: ratio

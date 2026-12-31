@@ -630,6 +630,7 @@ class BarBatchExportPanel(BatchExportPanel):
                 display_mode=display_mode,
                 violin_bw=violin_bw,
                 hist_bins=hist_bins,
+                fc_words=_fc_words,
             )
             self._finish_cell_figure(fig, ax_frac, ax_n, grp)
             return fig
@@ -754,6 +755,31 @@ class BarBatchExportPanel(BatchExportPanel):
         from review.core.observation_band import finish_cell_figure
         finish_cell_figure(self._ctx, fig, ax_frac, ax_n, self._export_val_col_for("_bar_channel_cb"), grp.wells)
 
+    def _cell_fold_change(self, grp: BarGroup, columns: list[str], target_ts: list[float], threshold: float,
+                          fc_state, column_scaling, *, member_wells: dict, member_rsets: dict) -> tuple:
+        """``(cell_scale, hidden)`` for a group's per-cell panels: the Bar Plots tab's resolver
+        (*column_scaling*, passed in by the caller's one deferred import) and the columns *Controls: hide* drops.
+
+        The scaling is resolved inside the group's scope, where the group's sets are the replicate sets and the
+        control's set comes along hidden.
+        """
+        from review.domain.fold_change import coerce_fc_state
+        from review.domain.fold_change_pairing import build_per_member_controls
+
+        fc = coerce_fc_state(fc_state)
+        if not fc.active:
+            return None, ()
+        hidden: tuple = ()
+        if fc.vs_control_on and fc.per_member:
+            hidden = build_per_member_controls(
+                self._ctx, columns, fc.control_map_dict, member_wells=member_wells,
+                member_rsets=member_rsets, render=fc.control_render).hidden_members()
+        with self._app_group_scope(grp):
+            resolve = column_scaling(self._ctx, columns, fc_state=fc, threshold=threshold,
+                                     member_wells=member_wells, member_rsets=member_rsets)
+            specs = {(w, t): resolve(w, t) for w in columns for t in target_ts}
+        return (lambda column, t: specs[column, float(t)]), hidden
+
     def _render_per_cell_panels(
         self, *, fig, ax_mean, ax_frac, ax_n,
         grp: BarGroup, target_ts: list[float], tp_strs: list[str],
@@ -764,6 +790,7 @@ class BarBatchExportPanel(BatchExportPanel):
         display_mode: str,
         violin_bw: float,
         hist_bins: int = BINS_DEFAULT,
+        fc_words=None,
     ) -> None:
         """Draw the violin / beeswarm distribution panels for a batch group.
 
@@ -773,9 +800,15 @@ class BarBatchExportPanel(BatchExportPanel):
         ``(well, color, label, tp)`` arrays from the group's rsets /
         solo wells, honouring the same pool-replicates and group-mode
         layout used by ``collect_bar_items_for_group``.
+
+        With a fold change on, each cell is scaled by the Bar Plots tab's own
+        resolver (``column_scaling``) under this panel's *fc_state*, and a
+        member *Controls: hide* takes off the bars is left out here too.
+        *fc_words* writes the clause the titles and labels carry.
         """
-        from review.features.barplot.collect import cluster_x_for_group_keys
+        from review.features.barplot.collect import batch_members, batch_wells_by_key, cluster_x_for_group_keys
         from review.features.barplot.renderer import (
+            column_scaling,
             draw_beeswarm,
             draw_histogram,
             draw_per_well_n_bars,
@@ -830,6 +863,18 @@ class BarBatchExportPanel(BatchExportPanel):
                 base_colors.append(color)
                 base_full.append(_well_display_label(self._ctx, w))
 
+        # What each column holds, as the bar collector tells the per-sample pairing.
+        members = batch_members(self._ctx, grp, pool_replicates=pool_replicates)
+        cell_scale, hidden = self._cell_fold_change(
+            grp, base_wells, target_ts, threshold, fc_state, column_scaling,
+            member_wells=batch_wells_by_key(members),
+            member_rsets={w: rset for (_k, _d, wells, rset, _c) in members if rset for w in wells})
+        if hidden:
+            keep = [i for i, w in enumerate(base_wells) if w not in hidden]
+            base_wells = [base_wells[i] for i in keep]
+            base_colors = [base_colors[i] for i in keep]
+            base_full = [base_full[i] for i in keep]
+
         if not base_wells:
             return
 
@@ -878,6 +923,7 @@ class BarBatchExportPanel(BatchExportPanel):
                 xs=xs, group_keys=group_keys,
                 bw=violin_bw,
                 pool_groups=pool_groups,
+                cell_scale=cell_scale, fc_words=fc_words,
             )
         elif display_mode == "histogram":
             draw_histogram(
@@ -888,6 +934,7 @@ class BarBatchExportPanel(BatchExportPanel):
                 bins=hist_bins,
                 log=self._mean_axis_is_log(fig, ax_mean),
                 pool_groups=pool_groups,
+                cell_scale=cell_scale, fc_words=fc_words,
             )
         else:
             draw_beeswarm(
@@ -896,6 +943,7 @@ class BarBatchExportPanel(BatchExportPanel):
                 plot_tps, tp_str_combined, threshold,
                 xs=xs, group_keys=group_keys,
                 pool_groups=pool_groups,
+                cell_scale=cell_scale, fc_words=fc_words,
             )
         if ax_n is not None:
             draw_per_well_n_bars(

@@ -138,8 +138,8 @@ class ResponseData:
     normalised: str = ""
     #: The same words for the y axis, without the count of fallbacks; ``None`` means :attr:`normalised`.
     normalised_label: str | None = None
-    #: ``(k, n)``: of the *n* drawn members taken against a baseline, the *k* not taken against the chosen timepoint.
-    baseline_fallback: tuple[int, int] = (0, 0)
+    #: Which drawn members were taken against another timepoint than the words name (``fold_change.BaselineFallbacks``).
+    baseline_fallback: tuple = ()
     #: ``(member, timepoint)`` for a point whose control resolved fine but
     #: whose value there is **zero**, so a ratio is undefined. Kept apart from
     #: ``control_gaps`` because the fixes are opposites: that one means "point
@@ -583,7 +583,7 @@ def collect_response(ctx, variable_id: str, timepoints,
                     err=float(err) if _is_number(err) else float("nan"),
                     n=n, label=label))
 
-    _count_baseline_fallbacks(ctx, data, getattr(normalise, "baselines", {}), drawn_names)
+    _count_baseline_fallbacks(ctx, data, getattr(normalise, "baselines", {}), drawn_names, targets)
     # Every (timepoint, series) the plate offers, in a stable order: timepoints
     # ascending, and within one timepoint the series in the variable's own
     # declared order. Not sorted alphabetically — the order a user put their
@@ -611,14 +611,14 @@ def collect_response(ctx, variable_id: str, timepoints,
     return data
 
 
-def _count_baseline_fallbacks(ctx, data: ResponseData, baselines: dict, drawn: list) -> None:
-    """Put into the figure's words how many drawn members were not taken against the chosen baseline timepoint."""
+def _count_baseline_fallbacks(ctx, data: ResponseData, baselines: dict, drawn: list, ticked: list) -> None:
+    """Put into the figure's words the timepoints the drawn members' baselines were taken at, where not the one named."""
     from review.domain import fold_change as fc_module
 
     panel = {Y_FRACTION: fc_module.PANEL_FRAC, Y_EVENTS: fc_module.PANEL_EVENTS}.get(data.y_metric,
                                                                                      fc_module.PANEL_MEAN)
     used = ((name, baselines.get(name, {}).get(panel)) for name in drawn)
-    data.baseline_fallback = fc_module.baseline_fallbacks(ctx, used)
+    data.baseline_fallback = fc_module.baseline_fallbacks(ctx, used, first=min(ticked, default=None))
     if data.baseline_fallback[0]:
         data.normalised, data.normalised_label = (
             fc_module.fold_change_suffix_for(ctx, "response", fallback=data.baseline_fallback, count=count)

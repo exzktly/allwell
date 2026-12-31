@@ -257,13 +257,11 @@ def _replicate_unit_for(item, *, per_fov: bool) -> str:
     whether the FOV toggle was on, which would leave the mean and its spread
     ambiguous.
     """
-    if not getattr(item, "has_mean", True):
-        # A member with no point at this timepoint still arrives as a
-        # ``BarItem``, carrying the collector's placeholder ``n_above=0.0``
-        # (``barplot/collect.py``'s no-data branch). ``is_number`` says yes to
-        # that zero, so keying on the value alone claimed a unit — and with it
-        # a ``0.000000`` replicate spread — on a row whose every other cell is
-        # blank. Nothing was measured, so nothing is named.
+    if not is_number(getattr(item, "n_above", None)):
+        # A member with no rows at this timepoint still arrives as a
+        # ``BarItem``, with no count. A unit beside blank cells would claim a
+        # measurement nobody made. A count of 0, a well imaged with no ON cell,
+        # is one and names its unit whether or not there is a mean.
         return ""
     if per_fov:
         return "fov" if is_number(item.n_above) else ""
@@ -385,6 +383,10 @@ def bar_metric_row(
     it also decides whether ``events_total`` prints as an integer count or as
     the per-FOV mean it becomes under the toggle.
 
+    *has* says whether there is a mean, and gates only the mean and its
+    spread: the fraction and the events are written wherever they are numbers,
+    so a well with no ON cell reads 0 and 0, and one with no rows reads blank.
+
     *cut_set* is ``False`` when nobody set the ON cutoff (``on_cut_not_set``): see :func:`_without_a_cutoff`.
     """
     # An undefined spread is written as an EMPTY cell, never as 0.000000 — the
@@ -400,11 +402,11 @@ def bar_metric_row(
         "timepoint_h": tp_str,
         f"mean_{ch}_{metric}": _num(mean) if has else "",
         f"{band}_{ch}_{metric}": _num(spread) if has else "",
-        "fraction_above_threshold": _num(frac) if has else "",
+        "fraction_above_threshold": _num(frac),
         f"fraction_{band}": (
-            _num(frac_spread) if has and not math.isnan(frac) else ""),
+            _num(frac_spread) if math.isfinite(float(frac)) else ""),
         "events_total": (
-            "" if not has or not math.isfinite(float(n_above))
+            "" if not math.isfinite(float(n_above))
             # A replicate set reports its cross-well total, which is what this
             # column has always meant. A single well has no total — the
             # collectors pass ``None`` — so it falls through to ``n_above``,
@@ -420,7 +422,7 @@ def bar_metric_row(
             else f"{n_above:.6f}" if replicate_unit == "fov"
             else f"{int(n_above)}"
         ),
-        "events_per_replicate_mean": _num(n_above) if has else "",
+        "events_per_replicate_mean": _num(n_above),
         # A two-well set holding 5 and 5 events has a spread of exactly 0.0,
         # which is a measurement. Blanking it here conflated "the replicates
         # agreed" with "there was one replicate and nothing could be computed"
@@ -429,7 +431,7 @@ def bar_metric_row(
         # there, and only there, means there was nothing to spread over.
         f"events_per_replicate_{band}": (
             _num(n_above_spread)
-            if has and replicate_unit and math.isfinite(float(n_above_spread))
+            if replicate_unit and math.isfinite(float(n_above_spread))
             else ""),
         "replicate_unit": replicate_unit,
         "threshold": f"{threshold:.4f}" if math.isfinite(threshold) else "",

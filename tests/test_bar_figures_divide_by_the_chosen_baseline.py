@@ -191,10 +191,7 @@ def test_the_bar_tab_the_exported_bars_and_their_csv_are_line_graphs_numbers(qtb
         for key, want in line.items():
             where = (key, by_field, setting)
             for bar in (tab[key], batch[key]):
-                # A control with no mean at the bar's own timepoint blanks all three of its panels, where Line
-                # Graphs keeps the fraction and the events: a difference in what is drawn, not in the baseline.
-                blank = vs_control and math.isnan(bar[0]) and math.isnan(bar[2]) and math.isnan(bar[4])
-                _same(bar[:2] if blank else bar, want[:2] if blank else want, where)
+                _same(bar, want, where)
             if written is not None:
                 _same(written[key], want[:2], where)
 

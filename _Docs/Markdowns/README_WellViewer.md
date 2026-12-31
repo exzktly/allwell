@@ -5952,9 +5952,16 @@ timepoint where the control has no value (or, for a ratio, a value of zero) cann
 is taken at the chosen timepoint if the control has a value there, else at the earliest timepoint where both have one.
 When the control is **subtracted** there, a member that reads zero at that timepoint (no ON cells, no events) still has
 its baseline, because what divides is zero minus the control; it is undefined only where that difference is zero, that
-is where the member equals the control.
+is where the member equals the control. A difference of at most one part in 10¹² of the two numbers is rounding error
+and counts as zero, so two equal sets of cells added up in another order are not divided by what is left over. A
+difference larger than that is kept and divides, however small: a baseline close to its control draws large values.
 With *Baseline first* the control is read at the baseline timepoint, and where it has no value there the bar or point
-is undefined. Then:
+is undefined.
+
+Each panel needs only its own number from the control. A control with cells but none ON at a timepoint has no value
+there and a fraction and an event count of 0: with the control **subtracted** the Value panel is blank and Fraction and
+N(above) are drawn, on Bar Plots, Batch Export and Line Graphs alike. Under a ratio all three are blank, since nothing
+is divided by 0. Then:
 
 - when no well of the run has measurements at the timepoint (a saved view from another dataset, or a time the run
   lists and never imaged), the row and the *Baseline* list read `earliest` and the titles `vs first timepoint`. The
@@ -5964,6 +5971,12 @@ is undefined. Then:
   The axis labels name the timepoint without the count;
 - when every plotted member lacks it, titles and axis labels read `vs first timepoint` and name no timepoint;
 - when every plotted member has it, they name the timepoint alone.
+
+A member's first measured timepoint is not always the first one: a well with no ON cell at 0 h has no value there, so
+it is taken against the next timepoint it has one at, with or without a timepoint chosen. The titles name that
+timepoint: `vs first timepoint; 24 h for 1 of 3`, `vs 72 h; 24 h for 2 of 6`, or `vs 24 h` when every plotted member
+was taken against it. An axis label keeps the name without the counts, and reads `vs 24 h / 48 h` when the members
+split between two later timepoints and none used the one asked for.
 
 Bar Plots, Line Graphs, Response Curves, a Batch Export line or response figure and Saved Plots restored from them say
 this the same way, and so does a Batch Export bar figure, whose CSV carries the same numbers. Response Curves takes a
@@ -5990,9 +6003,14 @@ control's / baseline's value for that same quantity (in FOV-spread mode
 the N panel uses per-FOV mean counts).
 
 The Bar Plots tab applies normalization in all three view modes — bar,
-violin, and beeswarm. In violin and beeswarm, each well's per-cell
-values are divided by the resolved denominator before plotting, so the
-distribution lives on the fold-change axis.
+violin, beeswarm and histogram. In the last three, each cell's value is
+divided by (or has subtracted from it) the same denominators as its column's
+bar, with both axes on too, so the distribution lives on the fold-change axis:
+the mean of a well's drawn cells is its bar. It is not where a column or a
+denominator pools several things. A set of replicate wells draws all their
+cells in one column, while its bar is the mean of the wells' means; with
+**Aggregate FOVs** on a bar is a mean of field means; and a column drawing a
+sample of its cells draws the sample.
 
 State is shared between the Bar Plots and Line Graphs tabs — toggling
 on one is reflected on the other when you switch back. The
@@ -6132,7 +6150,9 @@ Error bars are propagated the same way on Bar Plots and Line Graphs, in all
 three panels: the spread of the control and of the baseline timepoint is
 combined with the sample's own. A sample with no spread of its own — a
 replicate set holding one well — stays without one after normalising, on a bar
-and on a curve alike, rather than borrowing its control's.
+and on a curve alike, rather than borrowing its control's. That is about the point being drawn. A member with one
+replicate at its **baseline** timepoint only, with *Control first*, still carries the control's spread at that
+timepoint into its later points, on a bar and on a curve alike.
 
 Assignments are kept, never silently reset. A control whose group is deleted
 shows as `Veh_old (missing)` and comes back when the group does; an
@@ -6209,6 +6229,10 @@ equally many cells. The cell is empty only where there is no count to report.
 same pair on the line and bar CSVs. It is empty, never `0.000000`, when nothing
 could be computed: one well with Aggregate-FOVs off has a single sample of the
 fraction and nothing to vary across.
+
+On the bar CSV, a well that was imaged and has no ON cell at a timepoint has an empty mean, and `0` in
+`fraction_above_threshold`, `events_total` and `events_per_replicate_mean`, as its bars show. A well with nothing at
+that timepoint has all of them empty, and no bar.
 
 **With no ON cutoff set** for the channel, no cell is ON or OFF. The fraction, its
 spread, the events columns and `threshold` are then empty.
@@ -11056,12 +11080,19 @@ to intensity 0–48.
 
 #### Writing the raw rows behind each figure
 
+With **vs control** or **vs baseline** on, the bar mode's violins, beeswarms and histograms are drawn on the
+fold-change axis as the Bar Plots tab draws them: each cell is scaled as its column's bar is, the panel title
+and axis label carry the same words, and a sample **Controls: hide from plot** takes off the tab is left off the
+figure. The group's summary CSV holds the bar numbers, fold-changed, not the cells; the Events panel counts
+cells and the Fraction panel is the raw share above threshold.
+
 **Also write: Raw per-cell CSV** puts the same file the plot tabs' *Save cell
 data…* produces beside each group's figure — one row per cell the figure was
 computed from, carrying the `#` scope block that names what produced it and the
 marker columns saying which cells the figure actually counted. It is the file
 to reach for when you want to re-derive a fraction, or check what a bar is a
-mean of.
+mean of. Its values are the raw measurements, also when the figure beside it is
+fold-changed.
 
 Off by default, and worth leaving off unless you want it: it is one row per
 cell per well rather than one per group, so it can be orders of magnitude

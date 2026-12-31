@@ -31430,12 +31430,13 @@ NaN spread whenever the denominator's own spread was undefined — so gating the
 spread on it wrote the literal `nan` into a row whose raw `err_<band>` cell was
 correctly blank.
 
-A row that measured nothing states nothing, either. A member with no point at
-the timepoint still reaches the writer as a `BarItem`, carrying the collector's
-placeholder `n_above=0.0` with `has_mean=False`; `_replicate_unit_for` keys on
-`has_mean` before the value, because `is_number` says yes to that placeholder
-and a unit claimed there brought a `0.000000` replicate spread with it onto an
-otherwise-empty row.
+A row that measured nothing states nothing, either, and a computed zero is
+written. A member with no rows at the timepoint still reaches the writer as a
+`BarItem` with NaN mean, fraction and `n_above`, so the Bar tab draws the
+placeholder and the row is blank, unit included (`_replicate_unit_for` keys on
+`n_above`). A well imaged with no ON cell has no mean and a fraction and count
+of 0: `bar_metric_row`'s `has` gates the mean and its spread only, and each of
+the other cells is written where its own number is finite.
 
 `events_total` is an integer count and stays one. `LinePoint.as_aggpoint`
 floats index 4 so a replicate set's drawn mean survives, and writing that value
@@ -31514,6 +31515,10 @@ undefined numerator spread stays undefined through either operation** —
 `_scale_pt`, `_subtract_pt`, `_scale_field`, `_subtract_field` and
 `scale_bar_value` all return NaN for it — so a replicate set of one well,
 which has no spread, is never handed its control's spread as its own.
+The **baseline's** own undefined spread is another matter: under *Control
+first* a one-replicate baseline point still carries its control's error at that
+timepoint, on the bars through ``_apply_axis`` and on the lines through
+``_baseline_error``, so both draw one band at every later point.
 `tests/test_bar_and_line_agree_on_a_normalised_spread.py` checks the
 arithmetic against hand-computed quadrature and then drives
 `collect_bar_items` and `collect_line_series` over one plate, holding the
@@ -31629,7 +31634,11 @@ Bar tab — barplot_controller.collect_bar_items(ctx, target_t,
       *Baseline first* a control with no value at the baseline leaves the
       bar undefined. The baseline resolvers never refuse a raw zero
       (``collect._RAW_BASELINE_OP``): under a subtracted control the divisor is
-      ``baseline - control``, and ``_apply_axis`` refuses a divisor of zero.
+      ``baseline - control``, and ``_apply_axis`` refuses a divisor of zero. Every
+      subtraction there and on Line Graphs (``_apply_axis``, ``_subtract_pt``,
+      ``_subtract_field``) is ``fold_change.difference``, which returns zero for
+      a difference of at most 1e-12 of the larger operand, so a rounding residue
+      is refused like any other zero.
    3. t0 baseline = member_first_tp_value(ctx, member_label, …) for
       rep-sets (same stat) or first_tp_value(pts) for per-well bars.
    4. If vs-control was requested but a panel's denominator came back
@@ -31664,11 +31673,23 @@ Bar tab — barplot_controller.collect_bar_items(ctx, target_t,
    mutation pass found unpinned: an unpooled well taking its set's
    colour, and a well's Events panel stacking both fold-change axes.
 
-Bar tab violin / beeswarm — barplot.renderer.draw_per_cell_bar_mode →
-fold_change.build_cell_scaling(…) → {well: factor}, where each cell
-value is divided by factor before plotting. factor = control_mean ×
-t0_mean (per-well). NaN factor → that well's column rendered as a
-placeholder. Title gains the suffix when scaling is active.
+Bar violin / beeswarm / histogram, on the tab and in Batch Export — barplot.renderer.column_scaling
+(from draw_per_cell_bar_mode and BarBatchExportPanel._cell_fold_change) →
+fold_change.build_cell_scaling(…) → scale_for(well, tp) → CellScaleSpec;
+``apply_cell_scale`` divides or subtracts each cell by the spec's two
+denominators in ``order``. With both axes on they are the bars' stacked ones:
+under *Control first* ``t0_mean`` is the member's baseline less or over the
+control's value at that timepoint (and only a timepoint the control can
+normalise is a candidate), and under *Baseline first* ``control_mean`` is
+``C(t)`` over or less ``C(baseline)``. So the mean of a well's drawn cells is
+its bar. A divisor that is undefined, or zero under a ratio, sets ``missing``
+and that column is a placeholder. Title gains the suffix when scaling is active.
+
+Batch Export calls it under the panel's own ``FoldChangeState`` and inside the
+group's selection scope, names each column's wells from ``batch_members`` as the
+bar collector does, leaves out the columns ``build_per_member_controls`` hides,
+and passes the renderers ``fc_words`` so the titles carry the panel's own
+controls. With fold change off it passes ``cell_scale=None``.
 
 Both renderers append a "(fold change vs <ctrl>, vs <baseline>)" suffix to all
 three panels' titles / ylabels via fold_change.fold_change_suffix_for. The
@@ -31888,11 +31909,14 @@ single-control mode), names both when there are two, and collapses to
 not happen.
 
 The baseline in the suffix is `fold_change.baseline_words`: the chosen timepoint when some well has rows at it
-(`offered_baseline_tp`), else *first timepoint*, and after the timepoint `; first timepoint for k of n` when k of the
-n members drawn on that panel were taken against their first measured one; when k is n the timepoint is not named.
-Titles carry the count and axis labels do not (`count=False`; `ResponseData.normalised_label`), because a longer label
-is cut at the figure's edge. Response Curves says *first ticked timepoint*, since it resolves baselines among the
-timepoints it draws. In a run whose labels hold no number, `measured_timepoints_cache` holds the positions
+(`offered_baseline_tp`), else *first timepoint*. `baseline_fallbacks` compares that with the timepoint each drawn
+member's baseline was resolved at (with none chosen, the run's first measured timepoint) and returns a
+`BaselineFallbacks`. A member taken against another one is counted under it: `; first timepoint for k of n`, or
+`; 24 h for k of n` for a later timepoint, which is what a member with no value at the first gets. A timepoint no drawn
+member used is not named, and when all used one other timepoint it is named alone. Titles carry the counts and axis
+labels do not (`count=False`; `ResponseData.normalised_label`), because a longer label is cut at the figure's edge.
+Response Curves says *first ticked timepoint* and passes the first ticked one as `first`, since it resolves baselines
+among the timepoints it draws. In a run whose labels hold no number, `measured_timepoints_cache` holds the positions
 `data_loading.resolved_timepoints` draws them at. The count reads the timepoint each
 baseline was resolved at while the panel's values were computed (`BarItem.baseline_ts`, `LineSeries.baseline_ts`,
 `CellScaleSpec.baseline_t`, the sink of the Response normaliser; `normalize_pts(baseline_sink=…)` fills them), so

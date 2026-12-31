@@ -105,6 +105,30 @@ they start after that branch has reached `main` and been merged here, or, if it 
 C22 follows C16 and Z1 follows H2, so they wait with them. H3 rewrites `ARCHITECTURE.md`, which already conflicts, so it
 waits too. The user was asked whether to drop C16 to save its 5 to 10 hours and decided to keep it (2026-12-31).
 
+**The trigger.** That branch has reached `main` when, after `git fetch origin main claude/intelligent-albattani-prnka8`,
+`git merge-base --is-ancestor origin/claude/intelligent-albattani-prnka8 origin/main` succeeds. If the branch has been
+deleted, or was merged as one squashed commit, look for its pull request as merged on GitHub and for
+`review/features/tracking/_viewer_sections.py` on `origin/main`. The coordinator checks this at every hourly check-in and
+before it starts a batch. Merging that pull request is the user's decision; no session of this work merges it.
+
+**What to do then, in this order.**
+
+1. Let the batches in flight finish and merge into the integration branch; start none of the waiting rows yet.
+2. In a worktree of its own, on `claude/quality-merge-main` from the integration branch, merge `origin/main`. Resolve by
+   editing the conflict markers, never with `--ours` or `--theirs` on a whole file. The two large ones are
+   `scatter/cell_viewer_view.py` and `tests/test_guards_bite.py`. Where C4 moved code out of `barplot/renderer.py`, carry
+   that branch's change to the file the code is in now.
+3. Put back `CollapsibleSection.contentLayout`, and search that branch's changes for every other name this work removed or
+   renamed (rows D1, D2, D3, C4, C9, C17), in strings as well as in code.
+4. Run `ruff check .`, the guard family, and every lane in full on the merged tree (`ALLWELL_FULL_LANE=1`), then the
+   full-app tests of the track viewer, the cell viewer and fold change. An Opus reviewer reads the resolved files.
+5. Merge into the integration branch, measure the scorecard again (that branch's code moves the counts), and record the
+   new starting figures of C16, H1, H2 and H3 in their rows.
+6. Start C16 (it also needs C17), then C22, H1, H2; H3 may go beside them. Z1 is last.
+
+**If that branch is not in `main` when every other row is done**, stop and ask the user whether to wait or to go on and
+take the larger conflicts.
+
 ## Rules for every worker
 
 Read this section before starting any row. Follow every numbered rule in it. It replaces any need to read `CLAUDE.md` in full; where a row needs more,

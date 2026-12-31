@@ -3,8 +3,9 @@
 The viewer is the inspector's Detail tab on every screen, which on a phone is the Detail tab of the Controls sheet. Its
 *interaction* differs there, which is why this lives beside the view and not in it: a contact sheet of wrapped
 thumbnails would push the scrubber off the sheet, so the filmstrip becomes one row that scrolls sideways, and the parts
-are ordered for a thumb (``DESIGN.md`` section 7): the frame and its scrubber come right after the heading, and the
-facts, the Channel and Source choices and the actions follow the filmstrip and the relatives.
+are ordered for a thumb (``DESIGN.md`` section 7): the frame and its scrubber come right after the heading, the
+brightness follows the filmstrip, and the facts, the Channel and Source choices and the actions follow the relatives.
+At a desk the brightness is directly under the legend, beside the picture it changes.
 """
 
 from __future__ import annotations
@@ -13,8 +14,8 @@ from core import phone_layout
 from ui import theme
 
 #: The viewer's parts, top to bottom, at a desk and on a phone. Every part is in both; only the order differs.
-DESK_ORDER = ("heading", "facts", "combos", "frame", "legend", "scrub", "side", "strip", "edit", "relatives", "actions", "brightness")
-PHONE_ORDER = ("heading", "frame", "legend", "scrub", "side", "strip", "edit", "relatives", "facts", "combos", "actions", "brightness")
+DESK_ORDER = ("heading", "facts", "combos", "frame", "legend", "brightness", "scrub", "side", "strip", "edit", "relatives", "actions")
+PHONE_ORDER = ("heading", "frame", "legend", "scrub", "side", "strip", "brightness", "edit", "relatives", "facts", "combos", "actions")
 
 #: A filmstrip thumbnail's side in pixels at a desk and on a phone (the shell's touch scaling is applied on top).
 DESK_THUMB_PX = 38

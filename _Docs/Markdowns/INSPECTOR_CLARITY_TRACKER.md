@@ -17,6 +17,7 @@ commit as its work. The pull request that closes the last row deletes this file.
 - Smallest: rows T1 to T4, the four that are wrong rather than unclear (Detail lost, Detail unexplained, no word on what each tab affects, Detail cut off): about 3 hours.
 - Middle: rows T1 to T14, every finding fixed within today's design: about 6 hours.
 - Full: every row, adding the redesign's parts that do not contradict the first fourteen: about 10 hours.
+- Added later: T22, by the user on 2026-12-31: about 1 hour, beside other rows, so it does not lengthen the critical path.
 - Choice: Full. The user asked on 2026-12-30 for all the findings and recommendations. Where two recommendations exclude each other (keep the tab names, or rename them) the expert's own preference was taken, and the other is declined with its reason (T19).
 
 Estimate: 10 hours of wall time with three workers, from about 40 minutes for each row's build, its own test selection and one review, and one bounce for every second row. It has not been measured on these rows.
@@ -52,8 +53,8 @@ States: `open`, `building`, `review`, `done` (with evidence), `held` (waits for 
 | T7 | The Data tab opens with ACTIONS above every setting | `control_band_form.py` | — | done | Commit `3928f94`, merged in `488ab9d`: `tests/test_control_band_form.py::test_the_form_is_the_data_tab_panel_rows_are_rows_and_a_tab_s_root_is_not_in_it` and `::test_a_page_of_actions_alone_starts_at_the_top_and_one_of_none_has_no_heading`; the first fails with the old order, the second with an empty section left showing |
 | T8 | "Edit in All-Well…" does not say what it does, in All-Well | `editor_view.py` | — | done | Commits `2fb836b` and `43fa854`: `tests/test_tracking_editor.py::test_the_viewers_edit_row_holds_the_entry_and_it_opens_the_editor_at_the_frame_on_show`; and, at a frame where the track has a gap, which used to open the field's first frame, `tests/test_tracking_viewer.py::test_at_a_gap_the_entry_opens_the_editor_at_the_frame_on_show` |
 | T9 | The track viewer's brightness is far from the picture it changes | `_viewer_phone.py` | — | building | |
-| T10 | "Color & split" and "Fold change" show no value when off | `group_by_controller.py`, `fold_change_controls_view.py` | — | building | |
-| T11 | "Timepoints" is a boxed button among list rows | `control_band_form.py` | T7 | building | |
+| T10 | "Color & split" and "Fold change" show no value when off | `group_by_controller.py`, `fold_change_controls_view.py` | — | review | |
+| T11 | "Timepoints" is a boxed button among list rows | `control_band_form.py` | T7 | review | |
 | T12 | Labels that say nothing: "Viz", Nanowells' "Settings", a bare "A01" | spatial `controls.py`, nanowell `tab_view.py`, review_image `renderer.py` | T2 | open | |
 | T13 | Tracking's settings are not grouped by what they affect | `control_band_form.py`, `ui/controls/build.py`, tracking `controls.py` | T11 | open | |
 | T14 | On Cells, two panels describe one cell and call the next frame a daughter | `inspector_compute.py`, `editor_inspector_view.py` | — | building | |
@@ -63,7 +64,8 @@ States: `open`, `building`, `review`, `done` (with evidence), `held` (waits for 
 | T18 | No way to make the picture follow the figure's channel | `viewer_view.py`, tracking `state.py` | T17 | open | |
 | T19 | Rename the tabs to Figure / Style / Track, Cell or Nanowell | — | — | declined | It excludes T3, which keeps the names and says what each affects. The expert preferred that: names that differ by page undo the documented rule that the tabs are the same on every page (README, *The inspector*) |
 | T20 | Statistics has no inspector, so its controls stand in the top row | `review/features/stats/` | — | declined | The user ruled on 2026-12-30 that Statistics keeps its controls in the top row; the reason is in its brief |
-| T21 | Reconcile: every finding against the tree, the page tour, the documents | documents | T3, T7, T10, T12, T13, T14, T18 | open | |
+| T22 | Fold change can name a baseline timepoint its numbers did not use | `domain/fold_change.py`, `fold_change_specs.py`, `fold_change_controls_view.py` | T10 | open | |
+| T21 | Reconcile: every finding against the tree, the page tour, the documents | documents | T3, T7, T10, T12, T13, T14, T18, T22 | open | |
 
 ## Running the rows in parallel
 
@@ -79,7 +81,7 @@ that waits on one unfinished row may start from that row's branch head, and merg
 |---|---|---|
 | 1 | T1, T7, T10, then T8, T9, T14 as places free up | at once |
 | 2 | T2, T4, T11 | T1 for T2 and T4; T7 for T11 |
-| 3 | T3, T5, T12, T13 | T2 for T3 and T12; T2 and T4 for T5; T11 for T13 |
+| 3 | T3, T5, T12, T13, T22 | T2 for T3 and T12; T2 and T4 for T5; T11 for T13; T10 for T22 |
 | 4 | T6 | T5 |
 | 5 | T15, T16 | T2 and T6 for T15; T5, T6, T8 and T9 for T16 |
 | 6 | T17, then T18 | T15 and T16 |
@@ -499,6 +501,35 @@ its last channel and the tooltip says `The figure's channel has no image.` Store
 noted that this breaks "same place everywhere". It stays, because the page has a form and a report, no figure to style and nothing to click: in
 the inspector its controls would be five lists beside two greyed tabs, and would take width from the group editor. ARCHITECTURE already
 says so ("Statistics' band has no tab group").
+
+### T22 — Fold change names the baseline its numbers use
+
+**Added by the user, 2026-12-31**, from what T10's review and fix rounds found. The defect is older than this tracker.
+
+**Problem.** With **Fold change** on and a **Baseline** timepoint chosen, each plotted member is divided by its own value at that timepoint. A member with nothing measured
+there is divided by its *earliest* measured point instead (`_baseline_point` in `review/domain/fold_change.py`; that choice is deliberate and its docstring says why).
+What the user reads does not follow it:
+
+- **A stored timepoint the run does not have** (a saved view opened on another run). T10 made the Data tab's row and the Baseline list say `earliest`. The figure's title still
+  says, for example, `vs 6 h`, because `fold_change_suffix_for` prints `parse_baseline_tp(ctx)` unchecked.
+- **A timepoint that `pipeline_info.json` lists but at which nothing was measured**, for example 72 h. It is in `all_timepoints_cache` (`review/core/dataset_state.py`), so the list offers it, and
+  the row, the list and the title all say `72 h` while every bar uses the earliest point.
+- **A timepoint that only some of the plotted members have.** The title names it for all of them.
+
+**Build.** Do not change which point a member is divided by, and do not change any number.
+
+1. The Baseline list offers only timepoints at which the loaded run has measurements. Do not remove the others from `all_timepoints_cache`, which other pages read. The answer has to be
+   cached with the loaded data, never computed by scanning the table each time the list opens.
+2. A stored timepoint that is not offered reads `earliest` in the row and in the list (T10's `baseline_value` does this once the list is right), and `first timepoint` in the
+   title, which is what the title already says when no timepoint is chosen. The stored value is kept, so that going back to a run which has it brings it back.
+3. When some plotted members fall back and others do not, the title keeps the timepoint and adds the count: `vs 72 h; first timepoint for 2 of 6`. The count comes from the points the drawing used,
+   on Bar Plots, Line Graphs and Response Curves. If a page cannot supply it without computing the series again, stop and report that instead of recomputing.
+4. Batch Export, the headless report and Saved Plots draw through the same suffix. Check that each says the same as the page.
+
+The title prints hours through the time correction (`format_scaled(…, rescale_for(plot))`), while the list prints them uncorrected. Leave that as it is.
+
+**Done when.** One test for each case above compares the words with the value the bars were divided by, on input where the earliest value and the chosen timepoint's value differ. One more has every member
+measured at the chosen timepoint, and its title is unchanged from today's. README's Fold change text and ARCHITECTURE's say what happens in the three cases.
 
 ### T21 — Reconcile and close
 

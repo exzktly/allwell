@@ -843,7 +843,7 @@ desk band a Data panel's button stays a band button; in the Data form of the pho
 sheet and of the open desk inspector (`widgets/control_band_form.BandForm`, which marks a page-opening row by its
 `bandPanel` property, set on every panel row, every `PAGE_ROW` spec and the face
 of a band picker whose list is an inspector page) its title
-is in the form's label column and the button is drawn as the list row's value and
+stands at the left of the row and the button is drawn as the list row's value and
 ›, the row's label pressing it too. A **Data page** (`make_data_page`) is for a page whose band
 holds only what is plotted and whose settings that change the numbers are too
 many for rows of their own (Nanowells): its button is a row of the band (Nanowells' *Subset & baseline ›*)
@@ -1123,7 +1123,17 @@ the inspector (its `bandPanel` property is `"row"`; a timepoint picker, a scope
 control, carries it on its face button and is drawn the same way), each a row like any other
 with its title in the label column and the button drawn as the design's list row
 beside it — no button face, its value at the right in the secondary ink, then ›
-(`widgets/list_row`), the whole row, label included, pressing it. A band
+(`widgets/list_row`), the whole row, label included, pressing it. The value is
+drawn at the right edge, so such a row's name takes only its own width, up to the
+label column (`control_band_form._NameWidth`), and a value the row still cannot
+hold is cut with an ellipsis, leads the tooltip and marks the button
+`elidesText` until it fits or the form is undone (`_CutValue`). An item that
+is a plain widget holding nothing but a panel row's button is that button's row
+(`control_band_form._HeldRow`): the button is dressed as it arrives and undressed
+as it leaves, because a page may move it while the form stands. The Plotting
+pages' *Observations* does: at the desk it stands at the right end of the tab
+row, and in phone layout and Split View in a slot of the band
+(`app_shell_view.place_page_tab_trailing`). A band
 **group** — fields a page keeps together, each a `LabelledField` labelled above
 it (`render_band`) — is stacked one field to a line, each label set beside its
 field in the label column (`BandForm._seat_group`, `LabelledField.setLabelBeside`)

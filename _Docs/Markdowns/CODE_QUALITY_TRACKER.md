@@ -384,7 +384,7 @@ passed, 48 skipped and 1 failed: an exemption in `tests/test_track_feature_remov
 | Batch | Branch and head | Rows accepted by review | Rows not yet accepted | Whole selection on the head |
 |---|---|---|---|---|
 | `a-review` | `claude/quality-a-review-r4` `9d57c1843`; next round on `-r5` | A2 (fourth round), A8, A10 | A19: a save refused after the file is repaired is said in the log only. A23 is built in the same round | to be run on the accepted head |
-| `a17` | `claude/quality-a17` `3a1b486ba` | none | A17: the image fix is confirmed, the sidecar key was written before the run could support it; fix in progress | 21,679 passed, 45 skipped at `3a1b486ba` |
+| `a17` | `claude/quality-a17` `3a1b486ba` | none | A17: the image fix is confirmed, rejected twice over a folder-wide key that could be untrue; the next round replaces it with a field in each well's own record; fix queued | 21,679 passed, 45 skipped at `3a1b486ba` |
 | `a12` | `claude/quality-a12` `df18ef3da` | none | A12: two sentences are untrue, what a run does is right; fix queued | to be run on the accepted head |
 
 ## Extra sessions
@@ -875,16 +875,19 @@ it is there. Three things must hold, and each gets a test:
 3. A field that is missing or the wrong shape leaves the frame uncorrected, and that is recorded under
    `segmentation_input` with row A4's sentence, not silently.
 
-A dataset measured after the change must be distinguishable from one measured before it: `pipeline_info.json` says
-that segmentation input was flat-fielded in combined mode (a key beside the existing correction settings, read by
-nothing else), and the README says that re-running an older combined-mode plate with the seeded watershed or Cellpose
+A well measured after the change must be distinguishable from one measured before it: its `.aw_settings/<well>.json`
+(`pipeline/settings_record.py`) says which rule its segmentation frames were made by, and an absent field means an
+earlier version. It is written only when the well is written whole. There is no folder-wide key in
+`pipeline_info.json`: two reviews found one untrue after stopped runs and remote fetches, and nothing would read it.
+The README says that re-running an older combined-mode plate with the seeded watershed or Cellpose
 can give different outlines and therefore different per-cell values. The docstring is made true.
 
 **Test.** Through the real `_correct_image_group`: the returned frames compared pixel for pixel with the flat-fielded
 reference in combined mode and in flat-field-only mode (equal to each other); the corrected, saved image compared
 with the same run before the change (identical); a missing field; the phase channel; two fields and two timepoints
 with a different field per timepoint. A real seeded-watershed run on a plate with uneven illumination in both modes:
-the masks are identical between the modes. The new sidecar key, written and absent on an older sidecar.
+the masks are identical between the modes. The well's record: written for a well measured whole, absent for an older well and for an older well
+that an incremental run adds rows to, and an older well is still reused.
 
 **Done when** combined mode and flat-field-only mode segment on the same image, the saved image is unchanged, and
 the measured mask difference from the reproduction is in the Evidence.

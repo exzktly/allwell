@@ -79,7 +79,7 @@ def show_in_segmentation(ctx, well: str, fov: str, timepoint: str,
             # image has no such nucleus. Said, because a field with no yellow
             # outline and no zoom looks exactly like a jump that did nothing.
             ctx.notify.set_status(
-                f"Opened {well} · {fov} · {timepoint}, but cell #{selected.nucleus_id} is not "
+                f"Opened {well} · {fov} · {timepoint}, but cell {selected.nucleus_id} is not "
                 f"in the segmentation shown, so it is not outlined.")
         from PySide6.QtCore import QTimer
 

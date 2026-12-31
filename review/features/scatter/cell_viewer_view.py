@@ -76,7 +76,8 @@ class CellAddress:
 
     @property
     def caption(self) -> str:
-        parts = [self.well, self.fov, self.tp, f"#{self.nucleus_id}"]
+        """The viewer's heading: the cell first, then where it is."""
+        parts = [f"Cell {self.nucleus_id}", self.well, self.fov, self.tp]
         return " · ".join(p for p in parts if p)
 
 
@@ -393,7 +394,7 @@ class ScatterCellViewer(QWidget):
         self._show_in_seg_btn.setEnabled(address is not None)
         self._refresh_show_track()
         self._refresh_inspect()
-        self._title_label.setText(f"Cell · {address.caption}" if address else f"Cell · {well}")
+        self._title_label.setText(address.caption if address else f"Cell · {well}")
         if address is None:
             self._show_problem(problem)
             return

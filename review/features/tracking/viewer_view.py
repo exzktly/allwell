@@ -976,7 +976,7 @@ class TrackViewer(QWidget):
     def _header(self, data, cells, track_id: int, first: int) -> None:
         row = data.table[data.table["track_id"] == track_id]
         shown = next(f for f in self._frames if f is not None)
-        self._title.setText(f"Track · {self._well} · field {shown.fov} · #{track_id}")
+        self._title.setText(f"Track #{track_id} · {self._well} · field {shown.fov}")
         if not len(row):
             self._facts.setText("")
             return

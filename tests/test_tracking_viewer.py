@@ -272,12 +272,36 @@ def test_play_and_pause_glyphs_exist():
     assert icons.has_glyph("play") and icons.has_glyph("pause")
 
 
+def test_the_heading_numbers_the_track_and_the_marker_numbers_the_cell(qtbot, tmp_path):
+    """Track 3 holds nucleus 7 of field 001, so the three numbers cannot stand in for one another."""
+    from types import SimpleNamespace
+
+    from PySide6.QtCore import QPoint, QRect
+
+    from review.core.focus_view import build_focus_chip
+
+    ctx, _st, _ds = _open(qtbot, tmp_path)
+    chip = build_focus_chip(SimpleNamespace(_ctx=ctx, _widget_registry=ctx.widgets), ctx.window)
+    viewer = _focus(qtbot, ctx, "A01", 3, frames=6)
+    assert viewer._title.text() == "Track #3 · A01 · field 001"
+    assert chip.text() == "A01 · 1 · 00h00m · cell 7"
+    viewer.setParent(None)
+    qtbot.addWidget(viewer)
+    viewer.resize(280, 900)                                  # the narrowest inspector: the heading wraps, whole, beside Clear focus
+    viewer.show()
+    qtbot.waitUntil(lambda: viewer._title.width() < 280, timeout=2000)
+    heading = viewer._title
+    assert viewer.width() == 280 and heading.height() >= heading.heightForWidth(heading.width())
+    for part in (heading, viewer._clear_btn):
+        assert viewer.rect().contains(QRect(part.mapTo(viewer, QPoint(0, 0)), part.size())), part
+
+
 def test_the_facts_line_the_heading_and_the_position_read_what_the_table_says(qtbot, tmp_path):
     ctx, _st, _ds = _open(qtbot, tmp_path, pixel_size_um=0.65)
     viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
     viewer.resize(500, 900)
     viewer.set_position(1)
-    assert viewer._title.text() == "Track · A01 · field 001 · #6"
+    assert viewer._title.text() == "Track #6 · A01 · field 001"
     assert viewer._facts.text() == "Born 2 h from #2 · divided 3.5 h · 4 frames (2 h) · generation 1"
     assert viewer._position.text() == "2.5 h · 2 of 4"
     viewer.resize(300, 900)
@@ -710,7 +734,7 @@ def test_refreshing_a_well_keeps_the_focus_on_the_track_that_holds_the_anchor_ce
     assert [(a, k) for a, k in calls] == [(("A01", 7), {"timepoint": "02h30m", "reload": True})]
     assert st.frame == "02h30m" and viewer.focused_track() == ("A01", 7)
     qtbot.waitUntil(lambda: viewer.loaded_count() == 4, timeout=10000)
-    assert viewer.current_cell() == anchor and viewer._title.text().endswith("#7")
+    assert viewer.current_cell() == anchor and viewer._title.text().startswith("Track #7 · ")
 
 
 def test_refreshing_a_well_clears_the_focus_when_the_anchor_cell_is_gone(qtbot, tmp_path, monkeypatch):

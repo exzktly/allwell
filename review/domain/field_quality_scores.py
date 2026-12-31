@@ -41,6 +41,9 @@ from dataclasses import dataclass, field as _field
 #: is worse than no verdict.
 MIN_FIELDS_FOR_SCORING = 8
 
+#: Why no robust z was computed over a group large enough for one.
+SAME_VALUE = "every field reported the same value"
+
 #: 1 / Phi^-1(0.75). Scales MAD onto the standard deviation for a normal
 #: sample, so a "robust z" is comparable in size to an ordinary one.
 _MAD_TO_SIGMA = 0.67448975
@@ -90,6 +93,15 @@ class FieldVerdict:
         return self.driver is not None
 
     @property
+    def compared(self) -> bool:
+        """Whether a plate-relative metric was held against enough other fields of the plate to say whether this one
+        is unlike them."""
+        from pipeline.field_quality import ACQUISITION_METRICS
+
+        return any(v.metric in ACQUISITION_METRICS and (v.z is not None or v.declined == SAME_VALUE)
+                   for v in self.verdicts)
+
+    @property
     def scored_metrics(self) -> tuple[str, ...]:
         return tuple(v.metric for v in self.verdicts if v.z is not None)
 
@@ -134,7 +146,7 @@ def robust_z(values: list[float]) -> tuple[list[float | None], str]:
     med = _median(vals)
     mad = _median([abs(v - med) for v in vals])
     if mad <= 0.0:
-        return [None] * len(values), "every field reported the same value"
+        return [None] * len(values), SAME_VALUE
     scale = mad / _MAD_TO_SIGMA
     return [None if v is None else (float(v) - med) / scale
             for v in values], ""
@@ -195,7 +207,8 @@ def score_fields(records, *, z_threshold: float = DEFAULT_Z_THRESHOLD,
     by_tp: dict[object, list[int]] = {}
     by_well: dict[object, list[int]] = {}
     for i, row in enumerate(rows):
-        by_tp.setdefault(row.get("timepoint"), []).append(i)
+        # A merged dataset's fields are compared with their own plate's (``pipeline.plate_sources``).
+        by_tp.setdefault((row.get("source"), row.get("timepoint")), []).append(i)
         by_well.setdefault((row.get("well"), row.get("timepoint")), []).append(i)
 
     for metric in acq:

@@ -181,7 +181,7 @@ def test_a_segment_and_a_chip_are_ringed_too(qtbot, palette):
     assert hint_a == hint_b
 
 
-def test_a_push_button_takes_the_ring_by_a_click_and_a_tool_button_only_by_tab():
+def test_a_push_button_takes_the_ring_by_a_click_and_a_tool_button_only_by_tab(qapp):
     """What the row's "where Qt allows" comes to: Qt has no keyboard-only focus state, so the ring follows the
     focus policy. A push button takes focus by a click (``StrongFocus``), a tool button only by Tab (``TabFocus``)."""
     assert QPushButton().focusPolicy() == Qt.StrongFocus

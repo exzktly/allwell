@@ -535,7 +535,7 @@ def test_a_metric_with_no_spread_reports_nothing_rather_than_zero():
     assert zs[-1] is not None and abs(zs[-1]) > 3
 
 
-def test_the_marker_gets_a_legend_row_when_the_plate_carries_one():
+def test_the_marker_gets_a_legend_row_when_the_plate_carries_one(qapp):
     """Excludes the glyph nobody can look up.
 
     The plate's own invariant is that no well is left without a row to explain
@@ -728,7 +728,7 @@ def test_the_marker_ink_is_chosen_by_the_fill_it_sits_on():
     assert marker_ink(mid_grey) == light
 
 
-def test_the_legend_key_carries_the_weight_of_a_swatch():
+def test_the_legend_key_carries_the_weight_of_a_swatch(qapp):
     """Excludes the key that is visually absent beside twelve-pixel blocks.
 
     Measured: the colour swatches are 12x12 solid; a bare glyph was 2x9 of

@@ -108,7 +108,7 @@ from services.remote_wire import (
 )
 from services.remote_transport import (
     guard_script,
-    _fmt_secs, _rsync_ssh_transport,
+    _fmt_secs, _remote_quote, _rsync_ssh_transport,
     _rsync_with_retry,
     delete_remote_paths,
     pull_small_file,
@@ -626,19 +626,18 @@ class Fetcher:
         already makes for the CSV listing and the per-well cleanup — cheap
         beside the multi-megabyte transfer it is measuring.
 
-        The script is piped to ``bash -s`` rather than passed as an argument so
-        a ``~`` in the staging path still expands on the remote (the same
-        lesson ``_rsync_glob`` and ``_delete_well_files_on_remote`` carry), and
-        it tries GNU ``stat``, BSD ``stat`` and ``ls`` in turn so it works on a
-        Linux cluster or a macOS host without having to know which it is.
+        The script is piped to ``bash -s``, and tries GNU ``stat``, BSD ``stat``
+        and ``ls`` in turn so it works on a Linux cluster or a macOS host without
+        having to know which it is.
 
         Returns ``None`` on any failure — a missing size means the caller
         reports bytes-so-far and no fraction, never an invented one.
         """
+        path_q = _remote_quote(remote_path)
         script = (
-            f"stat -c %s -- {remote_path} 2>/dev/null || "
-            f"stat -f %z -- {remote_path} 2>/dev/null || "
-            f"ls -ln -- {remote_path} 2>/dev/null | awk '{{print $5}}'\n"
+            f"stat -c %s -- {path_q} 2>/dev/null || "
+            f"stat -f %z -- {path_q} 2>/dev/null || "
+            f"ls -ln -- {path_q} 2>/dev/null | awk '{{print $5}}'\n"
         )
         try:
             result = run_bounded(
@@ -1268,7 +1267,7 @@ class Fetcher:
             pull_again_after_a_stop(pull_small_file), self.host,
             f"{self.run.remote_output_dir}/{SETTINGS_DIRNAME}/{well}.json",
             self.run.local_output_dir / SETTINGS_DIRNAME / f"{well}.json",
-            stop_event=self._stop, what=f"the settings marker for {well}",
+            stop_event=self._stop, what=f"the settings marker for {well}", merging=self.run.merges_into_local(well),
         )
         # And the record of which of its FOV-groups finished — the fields that held no cells among them.
         pull_done_record(pull_again_after_a_stop(pull_small_file), self.host, self.run.remote_output_dir, self.run.local_output_dir, well,
@@ -1537,7 +1536,7 @@ class FetchedOutputVerifier:
                 "the existing pipeline_info field_quality.\n")
         # The host's own registration folder and flags, recorded as this computer's (services.remote_registration).
         localize_recorded_registration(info_path, run.registration_dir, run.registration_named)
-        restore_prior_blocks(info_path, prior_blocks, run, log)
+        restore_prior_blocks(info_path, prior_blocks, run.local_output_dir, log, measured_wells=run.expected_wells)
 
         # Per-failure tracebacks. The pipeline writes them remotely and nothing
         # pulled them back, so on a remote run they stayed on the remote host —
@@ -1832,7 +1831,7 @@ class FetchedOutputVerifier:
         pull_settings_marker(
             pull_again_after_a_stop(pull_small_file), self.host, f"{run.remote_output_dir}/{SETTINGS_DIRNAME}/{well}.json",
             run.local_output_dir / SETTINGS_DIRNAME / f"{well}.json",
-            stop_event=self._cancelled, what=f"the settings marker for {well}")
+            stop_event=self._cancelled, what=f"the settings marker for {well}", merging=merging)
         pull_done_record(pull_again_after_a_stop(pull_small_file), self.host, run.remote_output_dir, run.local_output_dir, well,
                          incremental=merging, stop_event=self._cancelled,
                          what=f"the record of finished FOV-groups for {well}")

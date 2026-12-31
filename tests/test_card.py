@@ -53,7 +53,7 @@ def test_a_plain_row_inside_does_not_paint_the_canvas(qapp, sheet):
     assert probe.upper() == sheet.card.upper(), "a bare row painted a band across the card"
 
 
-def test_the_heading_carries_title_and_commands():
+def test_the_heading_carries_title_and_commands(qapp):
     from ui import buttons
     show = buttons.quiet("Show log")
     card = Card("Run", commands=(show,))

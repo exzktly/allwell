@@ -36,7 +36,10 @@ from pathlib import Path
 from util.acquisition_record import (
     AcquisitionRecordError, merge_plate_records, read_record, records_pixel_size_difference, z_record_differences,
 )
-from pipeline.correction_shortfall import join_flatfielded_claim
+from pipeline.field_quality_record import (
+    FIELD_QUALITY_BLOCK, combine_blocks, dataset_name, held_part, relabel_block, shortfall_warning,
+)
+from pipeline.plate_sources import relabel_sources, set_plate_sources, sources_held
 from pipeline.sidecar import without_per_run_blocks
 from util.timepoint import parse_hours, sort_key as tp_sort_key
 from util.well_token import canonical_well_label
@@ -249,10 +252,6 @@ _UNMERGEABLE_BLOCKS: tuple[tuple[str, str], ...] = (
     ("ratios", "ratio metrics"),
     ("qc_options", "QC parameters"),
     ("smfish_thresholds", "smFISH thresholds"),
-    # Per-field image-quality metrics. Worse than merely unmergeable: merging
-    # also remaps well labels, so plate 1's block would be keyed on the labels
-    # it had before the remap and would mis-attribute the half it kept.
-    ("field_quality", "field quality"),
 )
 
 
@@ -321,6 +320,8 @@ class PlateMergePlan:
     #: merge goes ahead and the merged record states neither depth. ``None`` when the records agree or one is silent.
     z_warning: str | None = None
     scale_warning: str = ""                 # the two plates were imaged at different pixel sizes
+    #: What the merged field-quality record says beyond a clean plate's (frames not corrected, a plate with no record).
+    field_quality_warning: str | None = None
 
 
 def _merge_z_block(merged_info: dict, info1: dict, info2: dict, well_map: dict) -> None:
@@ -333,6 +334,29 @@ def _merge_z_block(merged_info: dict, info1: dict, info2: dict, well_map: dict) 
     block = merge_z_blocks(info1.get("z"), info2.get("z"), well_map=well_map)
     if block is not None:
         merged_info["z"] = block
+
+
+def _merge_quality_block(merged_info: dict, first: tuple, second: tuple, well_map: dict) -> str | None:
+    """Put both plates' field-quality records on *merged_info*, the second's under its wells' new labels, and the list
+    of which plate each well came from (:mod:`pipeline.plate_sources`); the warning when the result says more than a
+    clean plate's. Each of *first* and *second* is ``(root, sidecar, wells)``, and a record is cut to the wells its
+    plate holds before anything else."""
+    def new_label(well: str) -> str:
+        return well_map.get(well) or well_map.get(canonical_well_label(well), well)
+
+    parts, sources = [], []
+    for (root, info, wells), other, label in ((first, second[0], lambda w: w), (second, first[0], new_label)):
+        times = [str(t).strip() for t in info.get("available_timepoints", []) or [] if str(t).strip()]
+        name = dataset_name(root, other, first[1], second[1])
+        block = held_part(info.get(FIELD_QUALITY_BLOCK), {w: times for w in wells}, name)
+        parts.append((name, relabel_block(block, well=label), {label(w): times for w in wells},
+                      info.get("available_fovs") or ()))
+        sources += relabel_sources(sources_held(info, wells, times), well=label)
+    set_plate_sources(merged_info, sources)
+    block = combine_blocks(parts)
+    if block is not None:
+        merged_info[FIELD_QUALITY_BLOCK] = block
+    return shortfall_warning(block)
 
 
 def source_z_line(root: Path | str) -> str:
@@ -548,7 +572,6 @@ def build_plate_merge_plan(
     # Plate 1's run report and completeness record describe one run of plate 1's input, keyed on its labels before
     # the remap, and say nothing of plate 2's wells (``pipeline.sidecar.PER_RUN_BLOCKS``): neither is carried.
     merged_info = without_per_run_blocks(info1)
-    join_flatfielded_claim(merged_info, info2)
     merged_info["available_timepoints"] = merged_timepoints
     merged_info["available_fovs"] = merged_fovs
     for key in ("fluor_tokens", "smfish_tokens", "shape_features"):
@@ -571,6 +594,8 @@ def build_plate_merge_plan(
     if nanowells:
         blocks_warning = f"{blocks_warning} {nanowells}" if blocks_warning else nanowells
     _merge_z_block(merged_info, info1, info2, resolved_map)
+    quality_warning = _merge_quality_block(merged_info, (ds1.root, info1, wells1),
+                                           (ds2.root, info2, wells2), resolved_map)
     # The acquisition records are merged at execute; anything that refuses them refuses the plan, so the preview
     # never shows as fine a merge that then fails (two plates' clocks for one timepoint, say; roll-up review X18).
     scale_warning, z_differences = _check_records_merge(ds1, ds2, resolved_map)
@@ -588,6 +613,7 @@ def build_plate_merge_plan(
         blocks_warning=blocks_warning,
         z_warning=" ".join(z_differences) or None,
         scale_warning=scale_warning,
+        field_quality_warning=quality_warning,
     )
 
 

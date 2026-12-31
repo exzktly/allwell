@@ -295,12 +295,12 @@ def test_windows_paths_are_double_quoted(tmp_path, monkeypatch):
 
 
 def test_build_copy_command_quotes_pathological_alias(tmp_path, monkeypatch):
-    """An alias with spaces or shell metacharacters must be escaped."""
+    """An alias with shell metacharacters, and a key in a folder with a space, are one shell argument each."""
     monkeypatch.setattr("services.ssh_key_setup.shutil.which", lambda _: "/usr/bin/ssh-copy-id")
-    key = tmp_path / "key"
-    cmd = build_copy_command("weird user@host with spaces", key)
-    # The alias is quoted as one shell argument.
-    assert "'weird user@host with spaces'" in cmd
+    key = tmp_path / "my keys" / "key"
+    assert build_copy_command("weird;$(user)@host", key) == f"ssh-copy-id -i '{key}.pub' 'weird;$(user)@host'"
+    monkeypatch.setattr("services.ssh_key_setup.shutil.which", lambda _: None)       # and no .pub file to read
+    assert build_copy_command("host", key).startswith(f"cat '{key}.pub' | ssh host ")
 
 
 # ── probe_ssh_connection (v5.2.2) ────────────────────────────────────────────
@@ -480,3 +480,18 @@ def test_probe_ssh_connection_handles_timeout(monkeypatch):
     ok, detail = probe_ssh_connection("bigbox", "~/key", timeout=10)
     assert ok is False
     assert detail
+
+
+@pytest.mark.parametrize("alias", ["-oProxyCommand=touch pwned", "lab@-oX"])
+def test_no_copy_command_is_offered_for_an_alias_ssh_would_read_as_an_option(tmp_path, alias):
+    with pytest.raises(ValueError, match="must not start with '-'"):
+        build_copy_command(alias, tmp_path / "key")
+
+
+def test_probe_ssh_connection_refuses_an_alias_ssh_would_read_as_an_option(monkeypatch):
+    def started(cmd, **_kwargs):
+        raise AssertionError(f"a subprocess was started: {cmd}")
+
+    monkeypatch.setattr("services.ssh_key_setup.run_bounded", started)
+    assert probe_ssh_connection("-oProxyCommand=touch pwned") == (
+        False, "'ssh_alias' must not start with '-' (ssh would read it as an option).")

@@ -556,12 +556,20 @@ def _job_gres(scontrol: dict[str, str]) -> str:
     return ""
 
 
+#: A job's id as ``sbatch`` gives it. It goes into shell text and commands, so nothing else is taken for one.
+_JOB_ID = re.compile("[0-9]+")
+
+
 def parse_state(text: str) -> HoldState:
-    """:class:`HoldState` from :func:`state_script`'s output."""
+    """:class:`HoldState` from :func:`state_script`'s output. ``HoldError`` when the job id in the host's record is
+    not a number."""
     s = _sections(text)
     job = s.get("job", "")
     if not job:
         return HoldState()
+    if not _JOB_ID.fullmatch(job):
+        raise HoldError(f"the job id recorded for this host's granted node is not a number: {job!r}. Delete that "
+                        "record on the host (the file 'job' in the staging folder's 'holds' folder) if no node is held.")
     sc_text = s.get("scontrol", "")
     sc = dict(re.findall(r"(\w+)=(\S*)", sc_text))
     granted = _pairs(s.get("granted", ""))
@@ -647,7 +655,8 @@ def remote_log_script(paths: HoldPaths, *, tail: int = 300) -> str:
     ``sbatch --output`` collected — the ``allocation granted`` line, its endings), why it ended, what it wrote when it was
     granted, its status, and the scheduler's full record of the job. Always exits 0: a missing file is an answer."""
     q = {n: _remote_quote(getattr(paths, n)) for n in ("log", "ended", "granted", "status", "job")}
-    return (f'echo "=== hold job output ({paths.log}) ==="; tail -n {int(tail)} {q["log"]} 2>/dev/null || echo "(none yet)"\n'
+    header = _remote_quote(f"=== hold job output ({paths.log}) ===")
+    return (f'echo {header}; tail -n {int(tail)} {q["log"]} 2>/dev/null || echo "(none yet)"\n'
             f'echo "=== why it ended ==="; cat {q["ended"]} 2>/dev/null || echo "(it has not ended)"\n'
             f'echo "=== granted ==="; cat {q["granted"]} 2>/dev/null || echo "(not granted yet)"\n'
             f'echo "=== status ==="; cat {q["status"]} 2>/dev/null || echo "(none)"\n'
@@ -853,7 +862,10 @@ class GrantedNode:
                 self.transcript.add(f"{sent}  →  refused")
                 raise HoldError("the scheduler refused the request: "
                                 f"{(submitted.stderr or submitted.stdout or '').strip() or 'no reason given'}")
-            self.job_id = submitted.stdout.strip()
+            answer = submitted.stdout.strip()
+            if not _JOB_ID.fullmatch(answer):          # every later look would refuse it, and the wait would not end
+                raise HoldError(f"the scheduler's answer to the request is not a job id: {answer!r}")
+            self.job_id = answer
             self.transcript.add(f"{sent}  →  job {self.job_id}")
             self._log(f"[remote] granted node: asked the scheduler for a node (job {self.job_id}, "
                       f"time limit {_duration(limit_s)}).\n")

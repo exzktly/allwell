@@ -287,3 +287,11 @@ def test_the_folders_turn_two_line_as_the_dialog_narrows_and_back_as_it_widens(q
     dlg.resize(dlg._wanted_width + 400, 560)
     qtbot.waitUntil(lambda: tree.viewport().width() >= dlg._wanted_width, timeout=2_000)
     assert not dlg._compact and not tree.isHeaderHidden() and not tree.isColumnHidden(1)
+
+
+def test_a_clean_up_rule_that_cannot_be_saved_to_a_broken_file_says_so(qtbot, staged, tmp_path):
+    host, _staging = staged
+    dlg = _open(qtbot, host)
+    (tmp_path / "remotes.toml").write_text("[remote.x\n", encoding="utf-8")
+    dlg._on_save_rule()
+    assert dlg._status.text().startswith("Could not write remotes.toml: Cannot parse ")

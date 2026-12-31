@@ -198,25 +198,27 @@ def adopt_finished(cache, wells: Iterable[str], found: Leftovers, *, own_output_
         adoptable.append(well)
         if src == own_output_dir:
             continue
-        pairs = [(src, g.format(w=well), own_output_dir) for g in _OUTPUT_GLOBS]
+        well_q, failed_q = _remote_quote(well), _remote_quote(f"allwell-adopt-failed: {well}")
+        pairs = [(src, g.format(w=well_q), own_output_dir) for g in _OUTPUT_GLOBS]
         # The seal travels with the output, so a later resume of *this* directory can adopt the well in turn.
-        pairs.append((f"{src}/{COMPLETE_DIRNAME}", f"{well}.json", f"{own_output_dir}/{COMPLETE_DIRNAME}"))
+        pairs.append((f"{src}/{COMPLETE_DIRNAME}", f"{well_q}.json", f"{own_output_dir}/{COMPLETE_DIRNAME}"))
         if nanowell:
-            pairs += [(f"{src}/nanowells", g.format(w=well), f"{own_output_dir}/nanowells") for g in _NANOWELL_FILES]
+            pairs += [(f"{src}/nanowells", g.format(w=well_q), f"{own_output_dir}/nanowells") for g in _NANOWELL_FILES]
             # The plate's empty reference lives beside the wells' tables, not in any one well's files. When the well
             # adopted is the one it was measured from, it comes too: left behind, every well this attempt computes
             # in its fresh directory read "the empty reference well has not been measured in this output folder" and
             # came back with no confluence, and the adopted well was downloaded without it.
             ref, mine = f"{src}/nanowells/{_REFERENCE_DIR}", f"{own_output_dir}/nanowells/{_REFERENCE_DIR}"
+            pattern = f'"well": *"{well}"'
             lines.append(
                 f"if [ -f {_remote_quote(ref + '/reference.json')} ] && [ ! -e {_remote_quote(mine)} ] && "
-                f"grep -Eq '\"well\": *\"{well}\"' {_remote_quote(ref + '/reference.json')}; then "
-                f"cp -Rp {_remote_quote(ref)} {_remote_quote(mine)} || echo 'allwell-adopt-failed: {well}'; fi")
+                f"grep -Eq {_remote_quote(pattern)} {_remote_quote(ref + '/reference.json')}; then "
+                f"cp -Rp {_remote_quote(ref)} {_remote_quote(mine)} || echo {failed_q}; fi")
         for folder, glob, dest in pairs:
             lines.append(
                 f"for f in {_remote_quote(folder)}/{glob}; do [ -f \"$f\" ] || continue; "
                 f"ln -f \"$f\" {_remote_quote(dest)}/ 2>/dev/null || cp -p \"$f\" {_remote_quote(dest)}/ "
-                f"|| echo 'allwell-adopt-failed: {well}'; done")
+                f"|| echo {failed_q}; done")
     if not adoptable:
         return []
     result = cache._ssh_script("\n".join(lines) + "\n", check=False)
@@ -604,6 +606,8 @@ def report_resumable_checkpoints(runner, run, wells: list[str], *, scratch: str,
     """
     import hashlib
 
+    from services.remote_commands import scratch_word
+
     if not wells:
         return
     probe = runner._cache._ssh_script(
@@ -611,14 +615,20 @@ def report_resumable_checkpoints(runner, run, wells: list[str], *, scratch: str,
     resolved = ((probe.stdout or "").strip().splitlines() or [""])[-1] if probe is not None else ""
     if not resolved:
         return
-    base = scratch or runner.host.remote_scratch_dir or resolved
-    unseen = ("" if scratch or runner.host.remote_scratch_dir or not getattr(runner.host, "compute_launcher", "")
+    configured = (runner.host.remote_scratch_dir or "").strip()
+    base = scratch or configured or resolved
+    unseen = ("" if scratch or configured or not getattr(runner.host, "compute_launcher", "")
               else " (a Slurm job that used its node's own disk kept its checkpoints there, which cannot be seen "
                    "from here)")
     stamp = hashlib.blake2b(resolved.encode(), digest_size=6).hexdigest()
-    where = base if base.startswith("$") else _remote_quote(base)     # `$TMPDIR` must expand; a path must not split
+    # The recorded folder and the resolved one are paths the host has already expanded, so they are quoted as they
+    # stand. Only the host's setting is text a user typed, read as the pipeline reads it (``$USER`` expands).
+    try:
+        where = scratch_word(configured) if configured and not scratch else _remote_quote(base)
+    except ValueError:
+        return                    # the launch refuses the same setting, naming it
     listing = runner._cache._ssh_script(
-        f"cd {where} 2>/dev/null || exit 0\n"
+        f"cd -- {where} 2>/dev/null || exit 0\n"
         f"for d in _tmp_images_{stamp}_*; do\n"
         f"  [ -d \"$d\" ] || continue\n"
         f"  echo \"$d $(ls -A \"$d\" | grep -c '^\\.fov_.*\\.done$')\"\n"

@@ -477,7 +477,8 @@ def _plate_has_focus(ctx) -> bool:
     from pipeline.field_quality import FIELD_QUALITY_BLOCK
     from pipeline.field_quality_record import FOCUS_COLUMN
 
-    if (ctx.state.dataset.pipeline_info or {}).get(FIELD_QUALITY_BLOCK):
+    block = (ctx.state.dataset.pipeline_info or {}).get(FIELD_QUALITY_BLOCK) or {}
+    if any((record or {}).get("fields") for record in (block.get("wells") or {}).values()):
         return True
     summaries = ctx.state.dataset.summaries or {}
     return any(FOCUS_COLUMN in summary.columns for summary in summaries.values())

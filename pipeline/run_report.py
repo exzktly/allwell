@@ -265,21 +265,6 @@ _WELL_OUTPUT_PATTERNS = (
 )
 
 
-def wells_with_output(output_dir: Path | str) -> set[str]:
-    """The well tokens, as the file names spell them, that *output_dir* holds non-empty output for. Raises ``OSError``."""
-    root = Path(output_dir)
-    written: set[str] = set()
-    for sub, pattern in _WELL_OUTPUT_PATTERNS:
-        folder = root / sub
-        if not folder.is_dir():
-            continue
-        for entry in folder.iterdir():
-            found = pattern.match(entry.name)
-            if found and entry.is_file() and entry.stat().st_size > 0:
-                written.add(found.group("well"))
-    return written
-
-
 def wells_left_part_way(output_dir: Path | str, wells) -> list[str]:
     """The wells among *wells* whose output in *output_dir* exists without a completion seal, sorted.
 
@@ -297,7 +282,15 @@ def wells_left_part_way(output_dir: Path | str, wells) -> list[str]:
     if sealed is None:
         return sorted(wanted)
     try:
-        written = {canonical_well_label(w) for w in wells_with_output(root)}
+        written = set()
+        for sub, pattern in _WELL_OUTPUT_PATTERNS:
+            folder = root / sub
+            if not folder.is_dir():
+                continue
+            for entry in folder.iterdir():
+                found = pattern.match(entry.name)
+                if found and entry.is_file() and entry.stat().st_size > 0:
+                    written.add(canonical_well_label(found.group("well")))
     except OSError:
         return sorted(wanted)
     finished = finished_wells(written, sealed)

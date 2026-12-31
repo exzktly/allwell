@@ -344,3 +344,70 @@ def test_ssh_run_returns_text_stdout_when_subprocess_yields_bytes(monkeypatch):
     assert isinstance(result.stdout, str)
     assert "has_conda=true" in result.stdout
     assert result.returncode == 0
+
+
+def test_ssh_run_refuses_an_alias_ssh_would_read_as_an_option(monkeypatch):
+    started = []
+    monkeypatch.setattr(bl.subprocess, "run", lambda cmd, **_kwargs: started.append(cmd))
+    with pytest.raises(ValueError, match="must not start with '-'"):
+        bl._ssh_run("-oProxyCommand=touch pwned", ["echo", "ok"])
+    assert started == []
+
+
+BAD_BLOCK = '[remote.bad]\nssh_alias = "-oX"\nremote_staging_dir = "/lab/x"\ncompute_launcher = "srun -p gpu"\n'
+GOOD_BLOCK = '[remote.good]\nssh_alias = "box"\n'
+
+
+@pytest.fixture
+def remotes(tmp_path, monkeypatch):
+    cfg = tmp_path / "remotes.toml"
+    monkeypatch.setenv("ALLWELL_REMOTES", str(cfg))
+    monkeypatch.setattr(bl.subprocess, "run", lambda cmd, **_k: pytest.fail(f"started {cmd}"))
+    return cfg
+
+
+@pytest.mark.parametrize("text", [BAD_BLOCK + "\n" + GOOD_BLOCK, GOOD_BLOCK + "\n" + BAD_BLOCK])
+def test_the_bootstrap_says_an_entry_is_left_out_and_starts_nothing(remotes, capsys, text):
+    remotes.write_text(text, encoding="utf-8")
+    assert bl.main(["bad"]) == 1
+    assert (f"ERROR: 'remote.bad' is in {remotes} but is left out: 'ssh_alias' must not start with '-' (ssh would "
+            "read it as an option). Correct or delete that entry there.") in capsys.readouterr().err
+    assert remotes.read_text(encoding="utf-8") == text
+
+
+def test_the_bootstrap_reports_an_option_for_an_alias_without_a_traceback(remotes, capsys):
+    assert bl.main(["lab@-oX"]) == 1
+    assert "ERROR: The host in 'ssh_alias' must not start with '-'" in capsys.readouterr().err
+
+
+def test_the_bootstrap_goes_on_to_probe_a_saved_or_an_unsaved_host(remotes, monkeypatch):
+    remotes.write_text(BAD_BLOCK + GOOD_BLOCK, encoding="utf-8")
+    probed = []
+
+    def probe(target, **_k):
+        probed.append(target)
+        raise bl.subprocess.CalledProcessError(255, ["ssh"])
+
+    monkeypatch.setattr(bl, "probe_host", probe)
+    assert [bl.main([name]) for name in ("good", "lab@my-host")] == [2, 2]
+    assert probed == ["box", "lab@my-host"]
+
+
+def test_the_bootstrap_never_writes_over_an_entry_that_is_left_out(remotes):
+    remotes.write_text(BAD_BLOCK, encoding="utf-8")
+    probe = bl.HostProbe(True, True, True, "", True, True, "")
+    with pytest.raises(ValueError, match="'remote.bad' is in .* but is left out"):
+        bl.write_or_update_remotes_toml("bad", probe, 5.0)
+    assert remotes.read_text(encoding="utf-8") == BAD_BLOCK
+
+
+def test_the_bootstrap_still_reaches_its_probe_with_a_file_it_cannot_parse(remotes, monkeypatch):
+    remotes.write_text("[remote.x\n", encoding="utf-8")
+    probed = []
+
+    def probe(target, **_k):
+        probed.append(target)
+        raise bl.subprocess.CalledProcessError(255, ["ssh"])
+
+    monkeypatch.setattr(bl, "probe_host", probe)
+    assert bl.main(["box"]) == 2 and probed == ["box"]

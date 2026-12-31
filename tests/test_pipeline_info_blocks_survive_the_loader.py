@@ -49,6 +49,7 @@ WRITTEN: dict[str, object] = {
     "field_quality": {"wells": {"C01": {"1|t1": {"best_focus_plane_index": 4}}}},
     "provisional": {"source": "mid_run_fetch"},
     "cell_gating": {"thresholds": {}}, "sample_definitions": {"groups": []}, "ratios": {}, "notes": {},
+    "plate_sources": [{"C01": ["t1"]}, {"D01": ["t1"]}],
 }
 
 # Keys Review reads that the loader deliberately does not keep, each with the reason. Empty rows are not allowed.

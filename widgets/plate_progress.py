@@ -24,6 +24,7 @@ extraction.
 
 from __future__ import annotations
 
+import weakref
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -309,7 +310,11 @@ class PlateProgress(QWidget):
             # is as wide as the page allows, so a plate pinned to one edge of it
             # reads as misaligned against the picker above.
             apply_plate_geometry(self._plate, role="status")
-            self._plate.setWellTooltipProvider(self._well_tooltip)
+            # Held weakly: the plate is this widget's child, and a bound method stored on it would close a reference
+            # cycle. The dashboard would then outlive its last reference until Python's cyclic collector ran, which can
+            # be inside a call into one of its own children, deleting that child while it is still executing.
+            tooltip = weakref.WeakMethod(self._well_tooltip)
+            self._plate.setWellTooltipProvider(lambda wid: tooltip()(wid))
             self._plate.wellActivated.connect(self._show_well_detail)
             center.addWidget(self._plate, 0, PLATE_ALIGNMENT)
 

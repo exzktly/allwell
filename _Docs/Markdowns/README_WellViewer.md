@@ -1869,13 +1869,13 @@ seeded watershed, or with a Cellpose nuclei channel, can give different cell
 outlines, different per-cell values and different cytoplasm images. Wells that
 are already finished are kept as they are unless you choose **Redo it**.
 
-`pipeline_info.json` says `qc_options.segmentation_frames_flatfielded` only when
-it is true of every well with output in the folder: a new output folder, a folder
-that already said so, or a run that reached its end having measured every such
-well again. A run that is stopped, or in which a well fails, over older results
-leaves it out, and so does a run that was stopped and then finished without
-**Redo it**. **Merge plates** and **Concatenate** keep it only when both datasets
-have it.
+Each well's `.aw_settings/<well>.json` has `segmentation_frames_rule`:
+`flatfielded_in_combined_mode` when this version measured the whole well. Without
+it, some of the well's rows may come from an earlier version; a well that
+**Fill in what's missing** added to, or created, gets it only if it had it before.
+It names the version's rule: a frame that got no flat-field is listed under
+`field_quality` → `uncorrected` (see *Background well*). **Subset**, **Merge
+plates** and **Concatenate** do not copy these files into the dataset they make.
 
 #### Background well
 
@@ -2545,7 +2545,13 @@ allwell`) and Bootstrap again, since the installer leaves a package that is at
 the right version alone even when it is broken. A malformed `remotes.toml` never blocks the app —
 the run log carries a warning and the dropdown stays on `Local`. Inside the
 dialog, a file that cannot be read or parsed is reported in a message naming the
-error rather than leaving Edit…, Test and the list silently doing nothing.
+error rather than leaving Edit…, Test and the list silently doing nothing. An entry
+whose `ssh_alias`, or the host after its `user@`, starts with `-` is left out of
+the servers, because ssh would read it as an option; so is one with a space or an
+invisible character in it, or with nothing before or after the `@`. *Manage Remotes* names each
+such entry under the list and says why. A saved job or a bootstrap that names it
+stops with the same explanation, and nothing All-Well saves replaces it: correct
+or delete it in `remotes.toml` itself.
 
 **Test** in that dialog, and **Test SSH** in the add/edit form, both run in the
 background: an unreachable host takes up to fifteen seconds to time out and the
@@ -12500,6 +12506,13 @@ What it does to the data:
   failed or left missing is not carried, since it says nothing of dataset 2's
   timepoints: Home says the new dataset has no completeness record until you
   run **Validate & Repair** on it (or analyse it).
+  When both datasets are analysed, their field-quality records are added
+  together, including the counts of frames whose requested flat-field or
+  background correction was not applied. If only one has a record, the merged
+  record names the dataset folder it does not cover (`NOT RECORDED: …`): its frames
+  are unknown, not clean. The sentence goes once those frames are measured. When
+  there is anything to report, the log and the summary line end with that
+  `Field quality: …` text.
 - **Carried-over cell-inclusion overrides are re-stamped against the copy.**
   Each override records a fingerprint of the segmentation it was made on, so a
   later re-run of the pipeline drops overrides that would otherwise re-attach to
@@ -12887,7 +12900,15 @@ A subset does not carry the source run's record of what failed or what was
 missing: that record describes the source's whole input, so a subset that
 leaves out a damaged timepoint would go on reporting it. Home therefore says
 the new dataset has no completeness record until you run **Validate & Repair**
-on it, which writes one from what the subset actually holds. A nanowell
+on it, which writes one from what the subset actually holds. The field-quality
+record is cut to the wells, timepoints and fields you keep, so its totals, its
+uncorrected-frame counts and Review's plate-relative flags describe the subset.
+A well the source measured only in part stays listed as partly measured; if the
+kept images cannot be listed, the record says its missing count may be too high
+(`UPPER BOUND: …`). If the source's record cannot be cut (its totals are not
+borne out by per-field entries), the subset keeps no figures (`NOT NARROWED: …`).
+Whatever of this applies, and any uncorrected frames kept, is said in the log,
+the summary line and Review's Cell Gating. A nanowell
 dataset's identity check is run again on the subset's own tables as part of the
 subset (the log lists each well's verdicts), so its QC page is checked from the
 start.
@@ -13053,7 +13074,20 @@ Concatenate); sample definitions from both datasets are merged, with dataset
 happen to share a name with one of dataset 1's. Neither plate's record of what
 its run failed or left missing is carried, since each describes one plate only:
 Home says the merged plate has no completeness record until you run
-**Validate & Repair** on it.
+**Validate & Repair** on it. Both plates' field-quality records are added
+together under the wells' new positions, counts of uncorrected frames included.
+Review goes on scoring each plate's fields for sharpness and dynamic range against
+that plate only, so two plates imaged differently do not flag each other. That
+stays true when you analyse the merged plate again into the same output folder,
+in whole or in part, and in a subset of it. Analysed into a different output
+folder, it is scored as one plate. It also stays true when you concatenate: the
+timepoints you add to a merged plate go to the plate each well is on, and wells
+the merged plate does not have count as one plate more. Fields of a well you add to the
+merged plate later belong to neither plate: they are compared only with each
+other, and the line in Cell Gating counts any field that had fewer than eight to
+be compared with. A plate with no record is named in the merged one (`NOT RECORDED: …`), and the
+log and summary line end with the `Field quality: …` text whenever it reports
+anything.
 
 It refuses when the two datasets weren't analysed the same way (same checks
 Concatenate applies), when a remap target isn't a valid 96-well position, when a

@@ -69,6 +69,16 @@ These are decisions of the user. A worker follows them and does not reopen them.
    flat-field and background are both `empty_well`, the frames handed on to the seeded watershed and to Cellpose are
    flat-fielded, as they are when flat-field is `empty_well` with any other background method. The saved and measured
    image keeps its combined correction, computed from the unmodified raw frame.
+4. **A12, a Disable box hidden under blank wells (ruled by the user):** the boxes stay visible. Under *From blank
+   well(s)* each channel's **Disable** box is shown, with a note beside it that disabling the step there also leaves
+   out the flat-field when both corrections come from blank wells. The tick applies exactly as it does today, so no
+   saved job's numbers change. The pre-flight strip says before the run which channels will be left uncorrected.
+   The alternative, a hidden box that does not apply, was declined because it changes what saved jobs compute.
+5. **A15, scoring a merged plate (ruled by the user):** Merge plates keeps both plates' field-quality records, and
+   each plate's fields are scored only against their own plate, so every record carries the plate it came from and
+   the plate-relative metrics are compared within one source plate and timepoint. Pooling two plates imaged with
+   different focus flagged 43 of 48 good fields on a small second plate and hid a truly soft field on each of two
+   equal plates, in the review's simulation at `cb89e5697`.
 
 ## Rules for every worker
 
@@ -202,24 +212,25 @@ merged: it is absent from the integration branch.
 | A2 | Six curation loads share one `try`, so one failure skips the rest unseen |  | open |  |
 | A3 | `qc_region_area` is written as `0.0` when it could not be computed |  | review | Built as ruled: `compute_region_areas` and the record writer give `NaN`, and `compute_qc_pass` already passes a `NaN` row, so no gate code changed. `tests/test_uncomputed_region_area_is_not_zero.py` failed before the fix with `AssertionError: an area that was not computed reads as {1: 0.0, 2: 0.0}`; its gate test passed before and after (it pins the unchanged behaviour). |
 | A4 | A frame whose flat-field is missing is saved as if corrected |  | review | Built as ruled: `pipeline/correction_shortfall.py` warns once per kind and channel per process and adds `uncorrected` to each field's quality record; `pipeline_info.json` totals it under `field_quality.uncorrected`. `test_a_correction_the_run_could_not_apply_is_named_in_pipeline_info` failed before the fix with `AssertionError: GFP was written uncorrected twice and the record says None`. A combined `empty_well` run also records the flat-field a channel with its background step disabled does not get (`test_a_disabled_top_hat_in_combined_mode_leaves_the_flatfield_unapplied_and_says_so`, failed first with `assert None == {'flatfield': {'GFP': 3}}`); which correction applies there is unchanged. The segmentation channel is corrected twice, for segmentation and for the saved and measured image, so a disabled first copy has its own kind, `segmentation_input`, and only the second decides the channel's `flatfield` record (`test_a_run_reports_the_saved_image_and_the_segmentation_input_separately` runs the command line on two workers; it failed first with `AssertionError: assert {'flatfield': {'DAPI': 6}} == {'segmentation_input': {'DAPI': 6}}`). It also holds that every saved image is identical and that every label image, and the per-cell area, intensities, region area and focus, are not, so the sentence says the numbers can differ rather than calling the measurements corrected. `test_region_area_and_focus_are_read_from_the_segmentation_copy` holds which columns come from the uncorrected copy, and `test_a_resumed_field_still_counts_in_the_total` that a field read back from its checkpoint is counted. The FOV checkpoint schema is 3, so fields saved by an older build are reprocessed once on resume; nanowell timepoint checkpoints share the schema and are measured again once too. Not covered: `fft_bandpass` with no usable cutoff and `fov_median` / `robust_mesh` with no finite pixels warn per frame, name no channel and are not in the record, because they use no field. |
-| A5 | Remote shell scripts interpolate paths without quoting |  | open |  |
+| A5 | Remote shell scripts interpolate paths without quoting |  | review | Confirmed at every named site (`_log_would_delete`, upload verification, `_remote_file_size`, cache GC `listing_script`) and at more: the `glob_script` callers (CSV, finished-wells, tracking and nanowell listings), the hold log header, a `$VAR` scratch folder and the env name echoed by the conda guard. `tests/test_remote_scripts_quote_paths.py`, 15 of its 16 cases failing before the fix; remote lane 2245 passed, 57 skipped. An `ssh_alias` starting with `-` is refused. Review round at 8844fdd fixed: `release_batch`'s two listings quote the output folder, and `tests/test_remote_listings_are_quoted.py` holds every listing path in `services/` (red on those two sites first); `alias_refusal` is used by the loader (which leaves out only the bad entry), `write_remote`, the form, Test SSH and the bootstrap; three listing scripts run in a local bash. Review round at dfefe34 fixed: `RemoteHost.ssh_argv` and the rsync transport refuse the alias (and a host after `user@` that starts with `-`), so Fetch and Setup SSH Key start nothing and say why; the checkpoint probe quotes a recorded scratch folder literally and reads only the host's setting by the export's rule; the guard follows the text of every script `services/` sends, through its builders, and turns red on an unquoted folder in `remote_final_pass.py` and `remote_finished_wells.py`; a left-out entry is named in Manage Remotes, in a saved job's error and by the bootstrap, and no save replaces it. Every new condition broken by hand, each with a test that died; at 48b2ae5 the remote lane 2278 passed, 57 skipped, the guard family 67 passed. After that, `allwell-remote` prints the reason and exits 2, and a run driven with such a host, up to its first ssh and up to its launch, single-shot and batched, with and without a scheduler, starts nothing and ends with the reason. Review round at 2b5aeb2 fixed: the guard starts at the two calls every remote command goes through, follows every caller's arguments, and fails on a shape it cannot follow; it then takes away each quoting call in `services/` in turn: of 207, 181 are noticed and 26 are harmless to lose, in 24 rows with a reason each, and 13 rows name what is unquoted on purpose. It found the well names in the resume, listing and nanowell-release scripts and the running wells in the final pass, now quoted. A quote in the scheduler command (`--comment='5" gel $(…)'`) no longer breaks the launch script (it did before this row, at dfefe34 too); a granted node's job id must be a number, where it is read and where `sbatch` answers. `alias_refusal` also refuses a space, a control or invisible character and an empty host or user. A save or a delete keeps the comment above the next entry, and finds a header written with quotes or followed by a comment (both faults were there at dfefe34). Not in this row: the remote folder in an rsync argument is unquoted, which matters on rsync before 3.2.4. |
 | A6 | The field name for crash diagnostics is a module global shared by threads |  | review | `pipeline/stardist.py`: the label is held in a `threading.local` and read through `fov_label()`. `tests/test_seg_fov_label_is_per_thread.py` failed before the fix with `AssertionError: {'A01_f1': 'B02_f7'} != {'A01_f1': 'A01_f1'}`. |
 | A7 | `_process_groups_in_worker` declares two return values and returns four |  | review | Annotation and docstring now name the four values returned; the one caller (`process_well_zip_task`) unpacks four. No new test (the row needs none). |
 | A8 | `LoadProgress` is entered by hand with no `try`/`finally` |  | open |  |
-| A9 | The OME importer's default experiment name differs from the other importers' |  | open |  |
+| A9 | The OME importer's default experiment name differs from the other importers' |  | review | Measured: the one application caller (`datasets/ome_import/apply.py`) always passes a name, `params.experiment or strip_ome_suffix(src.name)`, so no plate was mislabelled; only a direct call got `"ome"`. The parameter of `explode_ome_tiff` is now required. `tests/test_ome_explode.py` pins that (`DID NOT RAISE TypeError` before) and that two sources converted with a blank name keep their own. |
 | A10 | Docstrings pushed below a statement are no longer docstrings |  | open |  |
 | A11 | A remote folder is passed to rsync unquoted, and rsync older than 3.2.4 lets the remote shell split it | A5 | open | Found by the second review of A5, by reading; not run (no rsync in the review container). |
 | A12 | The per-channel "Disable" boxes are hidden when background is `empty_well`, and a box ticked earlier still applies | A4 | open | Found by the second review of A4, by reading `analyze/qc_controls.py` and `analyze/domain/run_options.py`; the form was not driven. |
-| A13 | `tests/test_home_plate_colors.py` builds a widget with no `QApplication`, so it aborts its worker when it runs first |  | open | Reported by the B1c builder: run alone on `0ba8742` it gave 5 failed, 12 passed, from repeated worker crashes. |
-| A14 | `test_the_rail_reaches_n_of_n` fails with "OverflowRow already deleted" after two other files in the same process |  | open | Reported by the c-shell review: `tests/test_dashboard_legends.py tests/test_qc_triage.py tests/test_upload_rail_counts_wells.py` in one call failed 3 of 3 on `7261e406d` and 2 of 3 on its base; the last file alone passes. |
-| A15 | Concatenate drops or misreports the uncorrected-frames record (`field_quality`) of the second dataset | A4 | open | Found by the third review of A4, by running `merge_info` on two small sidecars at `5058f1a`: a block only in dataset 2 is absent from the result, and a clean dataset 1 with an uncorrected dataset 2 reads "Field quality: 1 field(s) measured across 1 well(s)." with no shortfall. |
-| A16 | Subset copies the source plate's `field_quality` totals without narrowing them to the wells it keeps | A4 | open | Found by the third fixer and the third review of A4, by reading; not run. |
-| A17 | With flat-field and background both `empty_well` and nothing disabled, the fluorescence frames given to the seeded watershed and to Cellpose are raw, and nothing records it | A4 | review | Reproduced first on an unevenly lit synthetic 128×128 plate with nine cells (StarDist stood in for; the watershed real): in combined mode the returned frames equalled the raw input, and the seeded-watershed outlines differed from a flat-field-only run by 756 of 16,384 label pixels (same 9 cells; 4,725 against 5,481 cell pixels; three cells 364, 361 and 346 px against 609), so area, every intensity column, region area, focus and the shape columns differed. After the fix: 0 pixels. Cellpose is not installed, so it was not run; its nuclei-channel image is checked by stubbing the model call. `_correct_image_group` returns the flat-fielded frames in combined mode and corrects the saved images from the unmodified raw. A missing field for a frame segmentation reads, the segmentation channel's included in either mode, is `segmentation_unflatfielded`; A4's disabled-step case keeps `segmentation_input`, so no stored record changes meaning. `qc_options.segmentation_frames_flatfielded` is written only while true of every well with output in the folder: carried from a sidecar that had it or set for an empty folder before the run, otherwise added at its end if the run rewrote every such well whole (`test_the_command_line_states_the_claim_only_once_every_well_was_measured_again`, `test_a_run_killed_part_way_leaves_no_untrue_claim`). A forced run that was stopped and then finished without force leaves it out although it may by then be true. The remote fetch, Merge plates and Concatenate follow the same rule. Checkpoint schema 4. `tests/test_combined_mode_flatfields_segmentation_input.py` pins it; its first form passed against the old behaviour and documented the difference. |
+| A13 | `tests/test_home_plate_colors.py` builds a widget with no `QApplication`, so it aborts its worker when it runs first |  | review | Reproduced at `91bbbe872`: `scripts/test.sh tests/test_home_plate_colors.py` three times gave 5 failed, 12 passed each time (the five are one crash repeated); after the fix 13 passed, three times. A syntax-tree scan followed by running each of its 103 candidates alone found 10 other such tests, in 8 other files, which crashed in the same way; all 11 now take `qapp` and pass alone. No guard: deciding from the syntax tree gave 103 candidates of which 92 build no widget. The scan follows calls through imported names only, so a widget built by a method on an object is not covered. |
+| A14 | `test_the_rail_reaches_n_of_n` fails with "OverflowRow already deleted" after two other files in the same process |  | review | Reproduced at `91bbbe872`: the three-file command failed 4 of 5; either of the first two files with the third passed 3 of 3, so no earlier test leaves a widget behind. The stale reference was application code: `widgets/plate_progress.py` stored the bound method `self._well_tooltip` on its own child plate (dashboard -> plate -> grid -> `_tooltip_provider` -> dashboard), so a dropped dashboard lived until the cyclic collector ran, which could be inside `OverflowRow.event` of the dashboard's own plate row. The plate now holds it weakly. No path in the application today drops a parentless dashboard (each is built with a parent), so a user could not reach the error. After: the command passed 10 of 10. `tests/test_a_dashboard_dies_with_its_last_reference.py`: 6 of its 7 failed before the fix. The converter, CZI and ND2 dashboards are never freed at all (signal lambdas), which is a leak and not this error. |
+| A15 | Concatenate drops or misreports the uncorrected-frames record (`field_quality`) of the second dataset | A4 | review | Reproduced at `2982cda70`: a block only in dataset 2 was absent; a clean dataset 1 with an uncorrected dataset 2 read with no shortfall; Merge plates kept dataset 1's block (silent when only dataset 1 had one). `field_quality_record.combine_blocks` now adds both blocks for Concatenate and Merge plates and names a dataset with no usable record in `record_notes`; both tools warn. Pinned by `tests/test_concatenate_field_quality.py`. Fix round after review of `cb89e5697`: each block is cut to the wells and timepoints its dataset holds before combining (a stale well erased the other plate's uncorrected frames); notes state what they cover and are retired once measured or cut; Review scores a merged plate's plate-relative metrics within each source plate; the status line no longer reads clean over gaps. Third round, after review of `fb323611e`: which plate each well came from is the sidecar's own `plate_sources` block (`pipeline/plate_sources.py`), which every kind of run leaves in place, because tags on the field records were lost when a run replaced them (48/12 wells at focus 0.43/0.36 flag none after a full, `--only_wells`, incremental and forced run, local and remote; without the list over 20 fields); Cell Gating counts the fields too few to compare; notes name a folder and not its path, and cover fields of view. Pinned by `tests/test_plate_sources.py`. Fourth round, after review of `45be7ce93`: Concatenate listed the added dataset as one plate, so a later timepoint of a merged plate pooled its plates (12 of 96 good fields flagged, in place and in a new dataset); `join_over_time` now puts an added well on the plate the list has it on, and Concatenate in place gives the plates and flags (0) that adding the images to `in/` by hand does; a malformed list is warned of. Data checked: the inputs are synthetic sidecars built by the tests, whose field-quality blocks were read back before and after (no public dataset bears on it), 2026-12-31. |
+| A16 | Subset copies the source plate's `field_quality` totals without narrowing them to the wells it keeps | A4 | review | Reproduced at `2982cda70` through `execute_plan`: keeping 2 of 6 wells wrote 12 of 12 fields across 6 wells, 6 uncorrected DAPI frames, and Review scored all 6 wells. `field_quality_record.narrow_block` now cuts the block to the kept wells, timepoints and fields; one with no per-field entries keeps no totals and says `NOT NARROWED`. Pinned by `tests/test_subset_field_quality.py`. Fix round after review of `cb89e5697`: a part-measured well left with no field is no longer reported as analysed before field quality was recorded, its missing count is what the kept images lack (else called an upper bound), and the subset warns of notes, kept uncorrected frames and partly measured wells. Data checked: the inputs are synthetic sidecars built by the tests, whose field-quality blocks were read back before and after (no public dataset bears on it), 2026-12-31. |
+| A17 | With flat-field and background both `empty_well` and nothing disabled, the fluorescence frames given to the seeded watershed and to Cellpose are raw, and nothing records it | A4 | review | Reproduced first on an unevenly lit synthetic 128×128 plate with nine cells (StarDist stood in for; the watershed real): in combined mode the returned frames equalled the raw input, and the seeded-watershed outlines differed from a flat-field-only run by 756 of 16,384 label pixels (same 9 cells; 4,725 against 5,481 cell pixels; three cells 364, 361 and 346 px against 609), so area, every intensity column, region area, focus and the shape columns differed. After the fix: 0 pixels. Cellpose is not installed, so it was not run; its nuclei-channel image is checked by stubbing the model call. `_correct_image_group` returns the flat-fielded frames in combined mode and corrects the saved images from the unmodified raw. A missing field for a frame segmentation reads, the segmentation channel's included in either mode, is `segmentation_unflatfielded`; A4's disabled-step case keeps `segmentation_input`, so no stored record changes meaning. Each well's `.aw_settings/<well>.json` names the rule (`segmentation_frames_rule`) when this version wrote the well whole; an incremental run, a refused or failed well and a fetch merged into local rows leave it as it was, and no reuse reads it (`test_the_command_line_names_the_rule_only_for_the_wells_it_measured_whole`, `test_a_fetch_keeps_the_host_s_rule_only_when_it_is_true_of_the_rows_here`). A folder-wide key was built first and removed: two reviews found it true over wells it was not true of (a stopped forced run; a failed download; a disabled segmentation step). Checkpoint schema 4. `tests/test_combined_mode_flatfields_segmentation_input.py` pins it; its first form passed against the old behaviour and documented the difference. |
 | A18 | After a curation file fails to load, a later save can overwrite the unreadable file with the new, nearly empty state | A2 | open | Named by the A2 fixer at `8dc79b98e` for `cell_overrides.json` and `cell_sets.json`, by reading; not reproduced. The fresh review of A2 was asked to drive the real save path. |
 | A19 | A `persistence.json` that is not UTF-8 may abort the whole dataset load | A2 | open | Named by the A2 fixer, by reading: `_doc.read` does not catch `UnicodeDecodeError`, and the `sample_variables` load is unguarded. Not reproduced. |
 | A20 | A single bad record or value inside a readable curation file is dropped without being named | A2 | open | Named by the A2 fixer: a dropped row, or `"min_area": "large"` becoming unset; only whole files and sections are reported. |
 | A21 | "Save to Saved Plots" shows a failed save as a success toast | C11 | open | Reproduced by the second review of the c-tools batch at `b7d79e7c6`, offscreen: with no dataset the toast reads "Save failed: load a dataset first" in the success colour, and with an unwritable `saved_plots` folder "Save failed: could not write image" likewise. Whether the full app lets a user open those pages before loading was not checked. |
 | A22 | Four messages are untrue for a server left out of `remotes.toml` | A5 | open | Named by the A5 fixer at `2b5aeb2`, by reading and by its driven runs; none is a crash. |
+| A23 | The application aborts when a cancelled gating pass outlives the pass that replaces it | A2 | open | Reproduced by the fourth review of A2 at `9d57c1843` through the real load, with one well slowed (`QThread: Destroyed while thread is still running`, then `Fatal Python error: Aborted`); starting two passes in a row aborts the same way on the merge base with `main`. |
 | B1a | `getattr` with a default on declared fields: `pipeline`, `process_microscopy.py`, `services`, `analyze` | A1, A5 | open |  |
 | B1b | `getattr` with a default on declared fields: `review` outside `features` | A2 | open |  |
 | B1c | `getattr` with a default on declared fields: `review/features` |  | review | PARTIAL. `getattr_with_default`: 3041 to 2452 app-wide, 1396 to 807 in `review/features` (589 converted). The 807 left, by reason: 612 untyped receiver, 55 computed name, 49 `ctx` may be `None`, 47 field not declared on the class, 31 `data` may be `None`, 9 feature slice (absent when its feature is disabled), 3 facade may be `None`, 1 not on `AppState`; they carry no per-site comment. A reviewer's sample of 30 untyped sites suggests about 490 of the 612 could be typed in a later round. Test stand-ins carry the fields the real classes declare, and `tests/_real_state.py` refuses a name a class does not declare. |
@@ -250,6 +261,7 @@ merged: it is absent from the integration branch.
 | C22 | `BatchExportPanel` is one class of 2,892 lines | C16 | open |  |
 | C23 | The tracking editor decides a refused save by `startswith("Not saved")` | C11 | open | Listed by the C11 fixer at `b7d79e7c6`: `review/features/tracking/editor_header_compute.py::is_refusal`, used by `editor_tools_view.py::_report`. |
 | C24 | Gaps the reviews left in new guards and tests | C11, C19, A5 | open | Each gap is a mutation or an evasion a reviewer saw survive: listed in the brief. |
+| C25 | Widgets that keep themselves alive: reference cycles and never-freed widgets | A14 | open | Found by the A14 review at `4148a1a1b`; sites and measurements in the brief. |
 | D1 | Definitions that nothing references |  | open |  |
 | D2 | Definitions that only tests reference | D1 | open |  |
 | H1 | History narration in application comments and docstrings | C16, C22, C18, C12, C13, B4, D2 | open |  |
@@ -283,17 +295,18 @@ they depend on, or a row in the same files, is still being built.
 | Round | Batch (branch `claude/quality-<batch>`) | Rows, in order | Files it owns |
 |---|---|---|---|
 | 1 | `a-pipeline` | A7, A6, A1, A3, A4 | `process_microscopy.py`, `pipeline/zstack_volume.py`, `pipeline/stardist.py`, `pipeline/region_areas.py`, `pipeline/flatfield.py`, `pipeline/background.py`, the region-area gate's readers in `review/` |
-| 1 | `a-review` | A10, A8, A2 | `review/core/load_controller.py`; for A10, the docstring line only of each function it finds |
+| 1 | `a-review` | A10, A8, A2, A19, A23 | `review/core/load_controller.py`; for A10, the docstring line only of each function it finds |
 | 1 | `a-remote` | A5, A9 | `services/remote_*.py`, `pipeline/ome_explode.py` |
 | 2 | `a11` | A11 | The lines that build an rsync argument list in `services/remote_upload.py`, `remote_code_sync.py`, `remote_plate_grids.py`, `remote_transport.py`, `remote_fetch.py`, `remote_fetch_tracks.py`, `remote_fetch_nanowells.py`; it starts when `a-remote` has merged, and `b1a` leaves those lines alone |
 | 2 | `a12` | A12 | `analyze/qc_controls.py`, `analyze/domain/run_options.py`; it starts when `a-pipeline` has merged |
 | 2 | `a-tests` | A13, A14 | `tests/test_home_plate_colors.py`, `tests/test_upload_rail_counts_wells.py`, and for A14 the widget that owns `OverflowRow` once the cause is found |
 | 2 | `a-datasets` | A15, A16 | `datasets/concatenate/concatenate_compute.py`, `datasets/subset/subset_compute.py` and the views that show their warnings, `pipeline/field_quality_record.py` for a function that merges or narrows a block; it starts when `a-pipeline` has merged |
 | 2 | `a17` | A17 | `process_microscopy.py` (`_correct_image_group` and its callers), `pipeline/correction_shortfall.py`, `pipeline/field_quality_record.py`; it starts when `a-pipeline` has merged, and `b1a` leaves `_correct_image_group` alone |
-| 2 | `a-curation` | A18, A19, A20 | `review/persistence/` (the six loaders, their savers and `_doc.py`), `review/core/load_controller.py`; it starts when `a-review` has merged, and `b1b` leaves those files alone until it has merged |
+| 2 | `a-curation` | A18, A20 | `review/persistence/` (the six loaders, their savers and `_doc.py`), `review/core/load_controller.py`; it starts when `a-review` has merged, and `b1b` leaves those files alone until it has merged |
 | 2 | `a21` | A21, C23 | `widgets/plot_card.py` (`_dispatch_saved_png`), `review/features/saved_plots/controller.py`, `review/features/tracking/editor_header_compute.py`, `editor_tools_view.py`; it starts when `c-tools` has merged |
 | 2 | `a22` | A22 | `agent/protocol.py`, `analyze/agent_run.py`, the *Run on* lines of `analyze/tab.py`, `scripts/allwell_remote.py`, `scripts/ssh_command_line_probe.py`, the scheduler's "job closed" line; it starts when `a-remote` has merged |
 | 2 | `c24` | C24 | Test files only: `tests/test_stop_signals_are_declared_object.py`, `tests/test_a_failed_copy_is_typed.py`, `tests/test_agent_tool_defaults.py`, `tests/test_progress_events.py`, `tests/test_run_wells.py`; it starts when `c-tools` has merged |
+| 2 | `c25` | C25 | `datasets/job_queue/row.py`, `widgets/saved_selections_list.py`, `analyze/run_footer.py`, `datasets/subset/controller.py`, `datasets/core/converter_dashboard.py`, then the `widgets/` classes the measurement names; `tests/test_a_dashboard_dies_with_its_last_reference.py`; it starts when `a-tests` has merged |
 | 2 | `c8` | C8, from the partial work on `claude/quality-c-shell` | `allwell.py`, `review/runtime_app.py`, `analyze/tab.py`; it starts when the batches touching those two files have merged, as one worker, in the coordinating session's container (the user's instruction, 2026-12-30) |
 | 2 | `b1a` | B1a | `pipeline/`, `process_microscopy.py`, `services/`, `analyze/` (calls on objects other than `self`) |
 | 2 | `b1b` | B1b, then B3 for the same packages | `review/core`, `review/data`, `review/domain`, `review/persistence` |
@@ -351,7 +364,7 @@ This table is the coordinator's, and it is the only place on the integration bra
 before it merges: a builder sets its rows' State on its own branch, so the Rows table above reads `open` for a row
 until its batch is merged. Rewritten whenever a batch changes step; the commit that merges a batch removes its line.
 
-Written 2026-12-31 02:05 UTC. Merged so far: `c-shell` (C6, C7, C19, C20 and the built part of C8), accepted at
+Written 2026-12-31 08:20 UTC. Merged so far: `c-shell` (C6, C7, C19, C20 and the built part of C8), accepted at
 `9d69c40b4` after one rejection of C19; on that commit the whole selection gave 19,420 passed and 44 skipped, and
 the UI tests 1,048 passed and 5 skipped.
 `b1c` (B1c, partial: 589 of 1,396 sites converted, about 490 more typeable in a later round), accepted at `d7d82ef`
@@ -360,11 +373,19 @@ with follow-ups at `49e1a06`, where the whole selection, resumed, gave 15,992 pa
 branch, the whole selection gave 20,109 passed and 43 skipped. `a-pipeline` (A1, A3, A4, A6, A7), accepted at
 `81d3cbaf5` after three rejections of A4; the whole selection passed at `4af3435` (19,488 passed) and, resumed at
 `81d3cbaf5`, gave 20,572 passed and 42 skipped.
+`a-tests` (A13, A14), accepted at `4148a1a1b` on its first review, where the whole selection gave 19,693 passed and
+43 skipped.
+`a-remote` (A5, A9), A5 accepted at `000c9c1d7` after three rejections, where the whole selection gave 12,705 passed
+and 43 skipped; the review's six small findings are in A11's brief.
+`a-datasets` (A15, A16), A15 accepted at `1ebcf6074` after three rejections, where the whole selection gave 21,886
+passed, 48 skipped and 1 failed: an exemption in `tests/test_track_feature_removable.py` that the row's use of
+`widgets/breaking_label.py` made stale, removed in the merge.
 
 | Batch | Branch and head | Rows accepted by review | Rows not yet accepted | Whole selection on the head |
 |---|---|---|---|---|
-| `a-remote` | `claude/quality-a-remote` `dfefe34`; third fix on `claude/quality-a-remote-r3` | A9 | A5: rejected twice (second time: the Fetch button unguarded, a recorded scratch folder treated as a typed one, the guard not covering the script builders); third fix by the Opus reviewer in progress | 12,655 passed, 44 skipped at `16e6aca`, one tracker-only commit before `dfefe34` |
-| `a-review` | `claude/quality-a-review` `276a8f0` | A10, A8 | A2: rejected once (a corrupt file not reported, the message overwritten by gating progress, the previous dataset's values left in force); first fix by the builder in progress | 16,254 passed, 44 skipped, one test-only amend before `fdd73c6`; to be run on the fix |
+| `a-review` | `claude/quality-a-review-r4` `9d57c1843`; next round on `-r5` | A2 (fourth round), A8, A10 | A19: a save refused after the file is repaired is said in the log only. A23 is built in the same round | to be run on the accepted head |
+| `a17` | `claude/quality-a17` `3a1b486ba` | none | A17: the image fix is confirmed, rejected twice over a folder-wide key that could be untrue; the next round replaces it with a field in each well's own record; fix queued | 21,679 passed, 45 skipped at `3a1b486ba` |
+| `a12` | `claude/quality-a12` `df18ef3da` | none | A12: two sentences are untrue, what a run does is right; fix queued | to be run on the accepted head |
 
 ## Extra sessions
 
@@ -706,6 +727,22 @@ real `ssh`.
 is measured and written in the Evidence, and the README's remote section says what characters a staging folder may
 hold if any are still refused.
 
+**Follow-ups from the review that accepted A5 (at `000c9c1d7`), to be done in this row, which edits the same files.**
+1. `tests/test_remote_listings_are_quoted.py:686-724`: a raw path in a mapping-style template passes with no finding:
+   `"ls %(d)s" % {"d": path}`, `"{d}".format(**v)`, `"{h.field}".format(h=host)`, `dict(d=path)` then `{v['d']}`. Fail on
+   each as a shape the check cannot follow, with a bite case per shape. No builder in `services/` uses them today.
+2. `services/remote_csv.py::run_csv_name` checks only the last part of the prefix, so `a b;$(touch x)/d` comes back
+   unquoted and can reach `_rsync_glob` (`remote_fetch_nanowells.py:327`). Refuse a prefix holding `/`, or quote it.
+3. A finding names where the value came from, not the file that lost its quoting, for 40 of the 181 noticed calls:
+   print the place where the value enters the script as well.
+4. `services/remote_hold.py`: a non-numeric `sbatch` answer is left in the `job` file, so every later request for a
+   granted node is refused until someone deletes it by hand. Remove the file on that refusal, and have the message give
+   the file's full path (`paths.job`).
+5. The roster reason for `step_launcher` names `wrap_srun_launch`; it is requoted by `shlex.join` in `_launch`. The
+   `posixpath` branch at line 640 of the guard is dead behind the generic `join` branch at line 606.
+6. `write_remote` on an entry written as an inline table under `[remote]` appends a second table and the file no longer
+   parses. This was so before A5.
+
 ### A12 — hidden "Disable" boxes that still apply
 
 **Where.** `analyze/qc_controls.py` (`radius_wanted`, about lines 71-74 and 141-146) hides the per-channel "Disable"
@@ -838,16 +875,19 @@ it is there. Three things must hold, and each gets a test:
 3. A field that is missing or the wrong shape leaves the frame uncorrected, and that is recorded under
    `segmentation_input` with row A4's sentence, not silently.
 
-A dataset measured after the change must be distinguishable from one measured before it: `pipeline_info.json` says
-that segmentation input was flat-fielded in combined mode (a key beside the existing correction settings, read by
-nothing else), and the README says that re-running an older combined-mode plate with the seeded watershed or Cellpose
+A well measured after the change must be distinguishable from one measured before it: its `.aw_settings/<well>.json`
+(`pipeline/settings_record.py`) says which rule its segmentation frames were made by, and an absent field means an
+earlier version. It is written only when the well is written whole. There is no folder-wide key in
+`pipeline_info.json`: two reviews found one untrue after stopped runs and remote fetches, and nothing would read it.
+The README says that re-running an older combined-mode plate with the seeded watershed or Cellpose
 can give different outlines and therefore different per-cell values. The docstring is made true.
 
 **Test.** Through the real `_correct_image_group`: the returned frames compared pixel for pixel with the flat-fielded
 reference in combined mode and in flat-field-only mode (equal to each other); the corrected, saved image compared
 with the same run before the change (identical); a missing field; the phase channel; two fields and two timepoints
 with a different field per timepoint. A real seeded-watershed run on a plate with uneven illumination in both modes:
-the masks are identical between the modes. The new sidecar key, written and absent on an older sidecar.
+the masks are identical between the modes. The well's record: written for a well measured whole, absent for an older well and for an older well
+that an incremental run adds rows to, and an older well is still reused.
 
 **Done when** combined mode and flat-field-only mode segment on the same image, the saved image is unchanged, and
 the measured mask difference from the reproduction is in the Evidence.
@@ -874,6 +914,10 @@ after an edit, after a close and after a dataset switch; a second failed load do
 copy; an absent file is written normally; the exact status line.
 
 **Done when** no sequence of opening a dataset and editing it destroys a curation file the app could not read.
+
+**One more case, from the fourth review of A2.** With `pipeline_info.json` unreadable, an edit of the gates, ON cutoffs
+or fields of view is refused with a log line only: `persistence/cell_gating.py:40` ignores the result and answers "not
+refused", while sample definitions and variables show a warning. Give all of them the same warning.
 
 ### A19 — a `persistence.json` that is not UTF-8
 
@@ -910,6 +954,10 @@ and left unset; it is never coerced.
 with nothing dropped says nothing.
 
 **Done when** a load that used less than the file holds says how much less.
+
+**Two more cases, from the fourth review of A2.** A saved view whose `schema_version` cannot be migrated (999) is
+dropped with a log line only (`view_state.py`, `load_from_data_dir`); and a block of the wrong type inside a readable
+`pipeline_info.json` (`"cell_gating": 5`) is dropped without a notice.
 
 ### A21 — a failed save shown as a success
 
@@ -954,6 +1002,25 @@ only when a job was submitted.
 (`offline_transport`).
 
 **Done when** no message says a left-out server does not exist, and no remote run falls back to Local silently.
+
+### A23 — a cancelled gating pass that outlives its replacement aborts the application
+
+**Where.** `review/features/home/cell_gating/controller.py:1181-1197`. Starting a gating pass cancels the previous
+worker, waits 50 ms for it, and then overwrites its only lasting reference. A worker still inside one well at that
+moment loses its last reference, and Qt aborts the process when its `run` returns.
+
+**Reproduce first**, in a child process so that the abort does not take the test run with it: open a gated dataset with
+one well slowed to 3 s, then open another gated dataset; and start two passes in a row on one dataset. Hold no
+reference to the old worker in the test: the tests of row A2 do, and so cannot see this.
+
+**Change.** A cancelled worker stays referenced until its thread has finished, and is then dropped, so no reference
+is kept for longer than that. Search the other `QThread` owners in `review/`, `analyze/` and `datasets/` for the same
+shape (cancel, short wait, overwrite) and list what was found with file and line; fix those that can be reached the
+same way. The interface never waits longer than it does today.
+
+**Test.** The two sequences above, in a child process: exit code 0, and the second pass's result is the one shown.
+
+**Done when** no sequence of gating passes or dataset switches can destroy a running thread.
 
 ### B1a, B1b, B1c — `getattr` with a default on objects whose fields are declared
 
@@ -1447,6 +1514,66 @@ Each item is a mutation or an evasion a reviewer saw survive. Close each with a 
 
 **Done when** each of the seven has a test (or, for 7, a true sentence) and the Evidence names the mutation each
 test was seen to fail under.
+
+### C25 — widgets that keep themselves alive
+
+Row A14 fixed one reference cycle: a run dashboard stored its own bound method on its child plate, so a dropped
+dashboard lived until Python's cyclic collector ran, and the collector could run inside an event of the dashboard's
+own row, which then failed with `Internal C++ object (OverflowRow) already deleted`. The review of A14 built the 113
+`QWidget` subclasses in `widgets/`, `ui/`, `datasets/` and `analyze/` that take no argument or one string, with the
+collector switched off, and found more of two kinds. Neither is a known crash for a user today.
+
+**Kind 1, a cycle the collector frees late (the A14 shape).** A widget assigns its own bound method, or a lambda
+that closes over `self`, to an attribute of one of its children.
+
+| Site | What it does | Established how |
+|---|---|---|
+| `datasets/job_queue/row.py:193-195` | `self._handle.mousePressEvent = self._handle_press`, and the move and release handlers | run: `JobRow` survives a drop until the collector frees it. Rows are removed with `setParent(None)` and `deleteLater()` (`datasets/job_queue/view.py:301-302`), so the window is until the deferred delete runs |
+| `widgets/saved_selections_list.py:210-212, 266-267` | the same assignments on `_SelectionRow` | by reading only |
+| `analyze/run_footer.py:157` | `self._run_problems_lbl.mousePressEvent = lambda _ev: self._go_to_run_problem()` | by reading only; the footer lives as long as the Analyze pane |
+| `datasets/subset/controller.py:63` | `self.page._plate.setWellTooltipProvider(self._well_tooltip)`, the exact pattern A14 fixed, held by a controller | run: never freed, even by `gc.collect()` |
+
+**Kind 2, never freed at all.** A signal connected to a lambda that closes over `self` keeps the widget alive for
+good. Proven for `ConverterDashboard` (`datasets/core/converter_dashboard.py:158`: removing the lambda, or connecting
+a bound method, lets it die by reference count) and for a minimal widget. About 40 more classes behave the same,
+among them `Stepper`, `SpinBox`, `SearchInput`, `MultiSelect`, `PlotCard` and most Datasets pages; for those the
+cause is inferred from their `connect(lambda: self…)` sites and not proven. Measured cost per instance:
+`ConverterDashboard` about 0.06 MB after `deleteLater()` and 0.36 MB with 58 widgets after a plain drop;
+`CziImportPage` about 0.10 MB and 1.18 MB with 181 widgets. The application builds each import page once and swaps a
+job window's dashboard with `deleteLater()`, so no effect a user would see was found. Reopening a page was not driven.
+
+Not covered by the measurement: 47 classes that need constructor arguments (of those, `RunWindow`, `DatasetsWindow`
+and `DockedPanel` were built separately and are freed by reference count), and everything under `review/`, which has
+about twenty `label.xEvent = …` assignments, mostly closures over `ctx`.
+
+**Reproduce first.** Write the measurement as a scratch script before changing anything: with `gc.disable()`, build
+each class, drop the last reference, and record whether a `weakref.ref` to it is dead at once, dead only after
+`gc.collect()`, or still alive. Run it over the four sites of kind 1 and the classes of kind 2, and extend it to the
+47 skipped classes and to `review/` where a class can be built without the full application. Put the three counts in
+the row's Evidence. A site that the measurement does not reproduce is recorded as such and left alone.
+
+**Change.**
+1. Kind 1: break each cycle the way A14 did, a `weakref.WeakMethod` or an event filter on the child in place of an
+   assigned handler, and make the call safe when the owner is gone (no reliance on a caller's blanket `except`; row
+   A14's own `lambda wid: tooltip()(wid)` at `widgets/plate_progress.py:318` is changed to answer the bare well id
+   itself when the dashboard is gone).
+2. Kind 2: connect a bound method where the lambda only forwards, or a `functools.partial` over a `WeakMethod` where
+   it carries an argument. Do the shared widgets first (`widgets/`), since every page builds them. Do not change
+   what a control does; a control whose handler is rewired gets a test that presses it and asserts what reached the
+   caller.
+3. Decide from the measurement whether a guard is possible: a test over the measured classes that fails when one is
+   not dead at once after its last reference is dropped, with a roster, each entry with its reason, for classes that
+   cannot meet it yet. If the count left is large, the roster is a ratchet that only moves down.
+
+**Test.** Extend `tests/test_a_dashboard_dies_with_its_last_reference.py` or add a file beside it: for each fixed
+class, the collector off, the object is dead when its last reference is dropped, and its control still works while
+it is alive. Close the two gaps the review found in the existing file: drop a dashboard after
+`set_well_stage(...)` has been called (adding `self._plate._detail_cb = self._well_tooltip` there left all seven
+tests green), and send a hover to a plate whose dashboard is gone and assert the tooltip is the bare well id.
+
+**Done when.** The four kind-1 sites are dead at the drop; the measurement's kind-2 count is stated before and
+after, with every class left carrying a reason; the guard or the reason there is none is in the Evidence; no
+control's behaviour changed.
 
 ### D1 — definitions nothing references
 

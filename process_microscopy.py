@@ -178,7 +178,7 @@ from pipeline.fov_checkpoint import (
     prepare_staging_dir, release_staging, sweep_run_scratch, extract_dir_for,
 )
 from pipeline.settings_record import (
-    record_well_settings, refuse_mixed_incremental, well_settings_allow_reuse)
+    record_well_settings, refuse_mixed_incremental, well_settings_allow_reuse, wrote_whole_well)
 from util.settings_digest import settings_key_for
 from pipeline.well_skip import (
     _canonical_force_wells, scope_to_only_wells,
@@ -2032,7 +2032,6 @@ def process_well_zip_task(
 
                 n_compressed = compress_images_to_zip(tmp_images, out_zip)
                 log.info("Well %s: %d image(s) -> %s", well_label, n_compressed, out_zip.name)
-                correction_shortfall.mark_flatfielded_well(output_dir, well_label, csv_path, records, failed)
 
             # Tracked before the seal (a suspend can cut it off); a well with no cell has nothing to link.
             if records:
@@ -2052,7 +2051,8 @@ def process_well_zip_task(
             # Here, and not in the parent's result loop: see
             # `record_well_settings` on why the caller has to be past every
             # short circuit and after both artefacts are written.
-            record_well_settings(output_dir, well_label, settings_key)
+            record_well_settings(output_dir, well_label, settings_key,
+                                 whole=wrote_whole_well(csv_path, records, incremental=incremental))
             seal_well_complete(output_dir, well_label, rewritten=not incremental)
             log.info("Well %s — done.", well_label)
             return records, failed
@@ -2649,8 +2649,7 @@ def main() -> None:
             cytoplasm_token=args.cytoplasm_token or "",
             min_nucleus_area_px=args.min_nucleus_area_px,
             shape_features=list(args.shape_features or []),
-            qc_options=correction_shortfall.claim_at_start(
-                qc_options_from_args(args), output_dir / PIPELINE_INFO_FILENAME, output_dir),
+            qc_options=qc_options_from_args(args),
             phase_token=args.phase_token or "",
             phase_output=args.phase_output,
             tophat_dtype=args.tophat_dtype,
@@ -2936,8 +2935,6 @@ def main() -> None:
         skip=bool(getattr(args, "no_run_check", False)),
         suspended=_suspend.is_suspended(),
     )
-    correction_shortfall.finish_flatfielded_claim(
-        output_dir / PIPELINE_INFO_FILENAME, output_dir, qc_options_from_args(args))
 
     # audit E5: a run with per-well failures must not exit 0 — otherwise the
     # remote layer reads success and deletes the inputs for wells that never

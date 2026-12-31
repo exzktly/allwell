@@ -41,7 +41,10 @@ from services.remote_config import (
     GRANTED_IDLE_RELEASE_MIN_RANGE,
     GRANTED_TIME_LIMIT_H_RANGE,
     RemoteHost,
+    alias_refusal,
+    default_config_path,
     delete_remote,
+    left_out_remotes,
     load_remotes,
     write_remote,
 )
@@ -555,7 +558,8 @@ class RemoteFormDialog(QDialog):
     def _refresh_ok_state(self) -> None:
         name = self._state.name.strip()
         ssh_alias = self._state.ssh_alias.strip()
-        ok = bool(name) and bool(ssh_alias) and _ALIAS_RE.match(name) is not None
+        refused = alias_refusal(ssh_alias)
+        ok = bool(name) and bool(ssh_alias) and _ALIAS_RE.match(name) is not None and not refused
         if ok and not self._editing and name in self._existing_names:
             ok = False
         if ok:
@@ -566,6 +570,8 @@ class RemoteFormDialog(QDialog):
             reason = "The alias may hold only letters, digits, dashes and underscores."
         elif not ssh_alias:
             reason = "Give the SSH alias to connect with."
+        elif refused:
+            reason = refused
         else:
             reason = f"A server called “{name}” already exists; pick another alias."
         self._state.ok_reason = "" if ok else reason
@@ -597,7 +603,7 @@ class RemoteFormDialog(QDialog):
             return
         try:
             write_remote(host)
-        except OSError as exc:
+        except (OSError, ValueError) as exc:        # ValueError: the name is an entry left out of the list
             QMessageBox.critical(
                 self, "Save failed",
                 f"Could not write to remotes.toml:\n{exc}",
@@ -615,6 +621,8 @@ class RemoteFormDialog(QDialog):
         meaning to paste their own therefore ran a multi-hour segmentation on an
         HPC login node, the exact thing this control exists to prevent.
         """
+        if refused := alias_refusal(self._state.ssh_alias):
+            return refused
         if (self._state.compute_loc == "scheduled"
                 and not self._state.compute_launcher.strip()):
             return (
@@ -885,6 +893,9 @@ class RemoteFormDialog(QDialog):
         if not alias:
             _say(self._test_result_lbl, "Set an SSH alias first to fetch profiles.", text_roles.ATTENTION)
             return
+        if refused := alias_refusal(alias):
+            _say(self._test_result_lbl, refused, text_roles.FAILURE)
+            return
         host = self.result_host()
         self._set_busy(fetching=True)
         _say(self._test_result_lbl, f"Reading JupyterHub profiles from {alias}…")
@@ -944,6 +955,9 @@ class RemoteFormDialog(QDialog):
                 "Enter an SSH alias first (e.g. 'user@host' or a name "
                 "from your ~/.ssh/config), then click Setup SSH Key again.",
             )
+            return
+        if refused := alias_refusal(alias):
+            _say(self._test_result_lbl, refused, text_roles.FAILURE)
             return
         dlg = SSHKeyWizardDialog(self, ssh_alias=alias)
 
@@ -1587,6 +1601,9 @@ class ManageRemotesDialog(QDialog):
             "No remotes configured yet. Click “Add” to create one.", servers,
         )
         servers.body().addWidget(self._empty_hint)
+        # An entry of remotes.toml that is left out of the list, and why: shown only when there is one.
+        self._left_out_lbl = text_roles.help_text("", servers)
+        servers.body().addWidget(self._left_out_lbl)
 
         # The selected server's commands, shown once a server is selected; Delete, the destructive one, last.
         from widgets.overflow_row import OverflowRow
@@ -1650,7 +1667,9 @@ class ManageRemotesDialog(QDialog):
     def _reload(self) -> None:
         prev = self._selected_name()
         self._list.clear()
-        remotes = self._load_remotes_or_report() or {}
+        loaded = self._load_remotes_or_report()
+        remotes = loaded or {}
+        left_out = {} if loaded is None else left_out_remotes()      # an unreadable file was reported just now
         for name, host in remotes.items():
             from widgets.two_line_delegate import DETAIL_ROLE
             item = QListWidgetItem(name, self._list)
@@ -1658,7 +1677,11 @@ class ManageRemotesDialog(QDialog):
             item.setData(DETAIL_ROLE, f"ssh: {host.ssh_alias}")
             item.setToolTip(f"{name} — ssh: {host.ssh_alias}")
         self._hosts = remotes
-        self._empty_hint.setVisible(self._list.count() == 0)
+        self._empty_hint.setVisible(self._list.count() == 0 and not left_out)
+        _say(self._left_out_lbl, "\n".join(
+            [f"“{name}” is left out: {why}" for name, why in left_out.items()]
+            + [f"Correct or delete it in {default_config_path()}, then reopen this window."]), text_roles.ATTENTION)
+        self._left_out_lbl.setVisible(bool(left_out))
         if prev:
             for i in range(self._list.count()):
                 if self._list.item(i).data(Qt.UserRole) == prev:

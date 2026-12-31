@@ -680,7 +680,7 @@ def test_a_named_ome_tiff_with_no_readable_metadata_is_refused(tmp_path):
     report = layout.validation_report("cut.ome.tif")
     assert "no readable OME metadata" in report
     with pytest.raises(ValueError, match="no readable OME metadata"):
-        explode_ome_tiff(cut, tmp_path / "in", grid_rows=1, grid_cols=1)
+        explode_ome_tiff(cut, tmp_path / "in", grid_rows=1, grid_cols=1, experiment="e")
 
 
 def test_a_plain_tiff_stack_is_still_accepted(tmp_path):
@@ -1003,3 +1003,24 @@ def test_mixed_units_are_reported_as_no_unit_at_all():
     points, in_um = _stage_positions(xml)
     assert not in_um
     assert points == [(0.0, 0.0), (9000.0, 0.0)]        # left exactly as written
+
+
+def test_the_exploder_takes_no_constant_experiment_name(tmp_path):
+    """A default such as ``"ome"`` would give every plate the same experiment token, so two concatenated later could
+    not be told apart. The caller names it; the page derives it from the source file."""
+    src = _write_ome(tmp_path / "p.ome.tif", positions=1)
+    with pytest.raises(TypeError, match="experiment"):
+        explode_ome_tiff(src, tmp_path / "in", grid_rows=1, grid_cols=1)
+
+
+def test_two_sources_converted_with_no_experiment_name_keep_their_own(tmp_path):
+    from datasets.ome_import.apply import convert
+    from datasets.ome_import.ome_import_compute import ConversionParams
+
+    members = {}
+    for stem in ("monday", "friday"):
+        src = _write_ome(tmp_path / f"{stem}.ome.tif", positions=1)
+        convert(src, tmp_path / stem, ConversionParams(grid_rows=1, grid_cols=1, experiment="", workers=1))
+        with zipfile.ZipFile(tmp_path / stem / "in" / "A01.zip") as archive:
+            members[stem] = {name.split("_")[0] for name in archive.namelist() if name.endswith(".tif")}
+    assert members == {"monday": {"monday"}, "friday": {"friday"}}

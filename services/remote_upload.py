@@ -43,6 +43,7 @@ from services.remote_transport import (
     _fmt_secs,
     _iter_rsync_lines,
     _looks_like_rsync_filename,
+    _remote_quote,
     RM_REFUSED_EXIT,
     _remote_join,
     _rsync_progress_flags,
@@ -88,10 +89,7 @@ class DatasetCache:
         return acquisition_cache_key(zipped)
 
     def remote_dataset_dir(self, key: str) -> str:
-        """Return the remote-side absolute path for a cache entry.
-
-        Returns a shell-quoted path safe to embed in remote commands.
-        """
+        """The remote path of a cache entry, not shell-quoted: a script that embeds it quotes it."""
         return f"{self.host.remote_staging_dir}/datasets/{key}"
 
     @carry_upload_record
@@ -189,7 +187,7 @@ class DatasetCache:
         # had actually transferred fine.
         expected = len(zipped.well_zips)
         listing = self._ssh_script(
-            f"ls -1 {remote_path}/*.zip 2>/dev/null | wc -l",
+            f"ls -1 {_remote_quote(remote_path)}/*.zip 2>/dev/null | wc -l",
             check=False,
         )
         if listing.returncode != 0:

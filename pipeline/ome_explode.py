@@ -1506,7 +1506,7 @@ def explode_ome_tiff(
     origin_well: str = "A01",
     direction: str = "row",
     serpentine: bool = True,
-    experiment: str = "ome",
+    experiment: str,
     fovs_per_well: "int | None" = None,
     timepoint_stride: int = 1,
     timepoint_subset: "tuple[str, ...]" = (),

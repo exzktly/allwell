@@ -20,7 +20,6 @@ test keeps importing it from where it always did.
 
 from __future__ import annotations
 
-from pipeline import correction_shortfall
 from pipeline.field_quality_record import FOCUS_COLUMN as _FOCUS_COLUMN
 
 import argparse
@@ -1053,9 +1052,7 @@ def qc_options_from_args(args) -> dict:
     pipeline applies stated explicitly, so an absent flag and its default record
     the same value.
     """
-    combined = correction_shortfall.combined_empty_well(args.flatfield, args.background)
     return {
-        **({correction_shortfall.FLATFIELDED_INPUT_KEY: True} if combined else {}),
         "flatfield": args.flatfield,
         "background": args.background,
         "background_well": args.background_well or "",

@@ -1150,7 +1150,6 @@ def run_zip_task(well_label, zip_path, output_dir, shared_kwargs_template, nucle
     and with it the resume checkpoints) and the removal of both directories are its own, exactly as for a
     per-field well; a caller without them (the end-of-run pass) gets directories of its own, removed after.
     """
-    from pipeline.correction_shortfall import mark_flatfielded_well
     from pipeline.fov_checkpoint import _staging_dir_for, extract_dir_for
     from pipeline.io import remove_directory, write_well_csv
     from pipeline.run_report import seal_well_complete
@@ -1177,10 +1176,8 @@ def run_zip_task(well_label, zip_path, output_dir, shared_kwargs_template, nucle
         grid = json.loads(grid_path.read_text(encoding="utf-8"))
         total = len(grid["timepoints"])
         record_nanowell_completeness(output_dir, well_label, grid, failed)
-        record_well_settings(output_dir, well_label, settings_key)
+        record_well_settings(output_dir, well_label, settings_key, whole=not incremental)     # its tables hold no-cell wells too
         seal_well_complete(output_dir, well_label, rewritten=not incremental)  # after the montage archive and tables
-        if not incremental:
-            mark_flatfielded_well(output_dir, well_label, output_dir / f"{csv_prefix}_{well_label}.csv", records, failed)
         # "— done." exactly as a field-mode well says it: the remote Fetcher and Analyze's progress count a well
         # finished by that marker (``services/remote_wire._RE_WELL_DONE``), and a variant fetched nothing in-stream.
         # A re-anchoring re-run says something else: the well finished once already, and a second "done" read as a

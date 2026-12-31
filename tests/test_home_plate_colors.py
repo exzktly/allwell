@@ -135,7 +135,7 @@ def test_every_state_the_plate_can_paint_has_a_label():
     assert painted == set(STATE_LABELS)
 
 
-def test_the_legend_swatch_shows_what_the_plate_paints():
+def test_the_legend_swatch_shows_what_the_plate_paints(qapp):
     """A filled chip beside a state the plate leaves empty is a legend the
     reader cannot match to the plate."""
     from PySide6.QtGui import QColor

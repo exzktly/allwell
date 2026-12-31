@@ -163,6 +163,8 @@ class Subset(Copy):
         if bare:
             said.append(f"{listed(bare)}: none of the well's images is among what is kept.")
         said += self._unread_names()
+        if self.plan.field_quality_warning:
+            said.append(self.plan.field_quality_warning)
         tracked = [w for w in wells_with_track_files(self.here / "out") if w in self.plan.wells_kept]
         if tracked and self.plan.filt.axes:
             said.append(f"The cell tracks of {listed(tracked)} are not carried, because the cut changes what they were made from.")

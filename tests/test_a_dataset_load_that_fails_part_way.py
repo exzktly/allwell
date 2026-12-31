@@ -24,7 +24,7 @@ from review.data.data_loading import extract_well_token  # noqa: E402
 from review.data.field_exclusions import EXCLUDED_FIELD_COLUMN  # noqa: E402
 from review.features.crop.region import CENTROID_COL_COL, CENTROID_ROW_COL  # noqa: E402
 from review.features.home.cell_gating import controller  # noqa: E402
-from review.persistence import _doc  # noqa: E402
+from review.persistence import _doc, view_state  # noqa: E402
 from review.persistence.registry import build_persistence_registry  # noqa: E402
 from tests._minimal_shell import minimal_shell  # noqa: E402
 from tests.fixtures.mini_dataset import CELLS_PER_TP, build_mini_dataset  # noqa: E402
@@ -100,6 +100,7 @@ def _fail_the_load_of(monkeypatch, persistence, name):
 def test_a_load_that_raises_part_way_closes_its_progress_display(shell, tmp_path, monkeypatch):
     ctx, window, said = shell
     _fail_the_load_of(monkeypatch, window._persistence, "sample_variables")
+    ctx.state.cell_gating.load_notice = "owed by the dataset that was open"
 
     with pytest.raises(OSError):
         load_controller.load_directory(ctx, build_mini_dataset(tmp_path / "mini"))
@@ -108,6 +109,7 @@ def test_a_load_that_raises_part_way_closes_its_progress_display(shell, tmp_path
     assert not bar.visible, "the load raised and left its progress bar on screen"
     assert ctx.state.dataset.read_listener is None, "the load raised and its status line is still listening"
     assert said[-1].startswith("Could not finish loading "), said[-3:]
+    assert ctx.state.cell_gating.load_notice is None
 
 
 #: Each curation layer's persistence domain and the name the status line gives it.
@@ -252,11 +254,12 @@ UNREADABLE = {
     "saved cells truncated": ("cell_sets.json", '{"sets": [', "saved cells"),
     "saved cells a list": ("cell_sets.json", "[1]", "saved cells"),
     "saved cells not UTF-8": ("cell_sets.json", _NOT_UTF8, "saved cells"),
-    "saved cells without a list of sets": ("cell_sets.json", '{"sets": 5}', "saved cells"),
+    "saved cells without a list of sets": ("cell_sets.json", '{"version": 1}', "saved cells"),
     "field exclusions not a list": (_DOC, '{"field_exclusions": {"a": 1}}', "field exclusions"),
     "triage decisions not an object": (_DOC, '{"triage_decisions": [1]}', "triage decisions"),
     "thresholds a list": (_DOC, '{"qc_params": [1]}', "QC thresholds"),
     "thresholds a word": (_DOC, '{"qc_params": "large"}', "QC thresholds"),
+    "thresholds an empty list": (_DOC, '{"qc_params": []}', "QC thresholds"),
     "legacy thresholds truncated": ("qc_params.json", '{"qc_params": ', "QC thresholds"),
     "crop region malformed": (_DOC, '{"crop_region": {"region": [1, 2]}}', "crop region"),
     "crop region not numbers": (_DOC, '{"crop_region": {"region": ["a", 0, 1, 1]}}', "crop region"),
@@ -435,6 +438,8 @@ def test_the_report_survives_the_gating_pass_the_load_starts(shell, tmp_path, mo
     ctx.notify.status_owner = "Line Graphs"
 
     load_controller.load_directory(ctx, root)
+    assert ctx.notify.status_owner is None, "a tab change would clear the load's report"
+    ctx.notify.status_owner = "Line Graphs"
     controller._cell_gating_on_progress(ctx, 1, 4)
     assert said[-1] == "Applying cell gating — well 1 of 4"
     if failed:
@@ -487,3 +492,70 @@ def test_no_report_is_left_owing_when_no_later_line_can_replace_it(shell, tmp_pa
 
     assert said[-1] == "Restored with 1 setting(s) missing: saved cells", said[-1]
     assert ctx.state.cell_gating.load_notice is None
+
+
+def test_two_layers_that_raise_are_both_named(shell, tmp_path, monkeypatch):
+    ctx, window, said = shell
+    real = window._persistence.load
+
+    def load(domain):
+        if domain in ("cell_overrides", "triage_decisions"):
+            raise OSError(f"{domain} cannot be read")
+        return real(domain)
+
+    monkeypatch.setattr(window._persistence, "load", load)
+
+    load_controller.load_directory(ctx, build_mini_dataset(tmp_path / "mini"))
+
+    assert said[-1] == "Restored with 2 setting(s) missing: cell overrides, triage decisions", said[-1]
+
+
+def test_saved_cells_that_are_never_read_leave_nothing_of_the_last_dataset_in_the_state(shell, tmp_path, monkeypatch):
+    ctx, window, _said = shell
+    load_controller.load_directory(ctx, _curated(tmp_path / "x"))
+    state = ctx.state.cell_sets
+    state.stale, state.highlight, state.missing_highlight, state.browsing = {"drop": {"A01": 1}}, "drop", "gone", "drop"
+    _fail_the_load_of(monkeypatch, window._persistence, "cell_sets")
+
+    load_controller.load_directory(ctx, build_mini_dataset(tmp_path / "y"))
+
+    assert (state.sets, state.stale, state.exclude) == ([], {}, None)
+    assert (state.highlight, state.missing_highlight, state.browsing) == (None, None, None)
+
+
+def test_a_saved_view_that_cannot_be_restored_at_all_is_named(shell, tmp_path, monkeypatch):
+    ctx, _window, said = shell
+    root = build_mini_dataset(tmp_path / "mini")
+    _write(root, {_DOC: {"view_state": {"schema_version": 1}}})
+
+    def cannot(*_a, **_kw):
+        raise ValueError("no restore")
+
+    monkeypatch.setattr(view_state, "restore", cannot)
+
+    load_controller.load_directory(ctx, root)
+
+    assert said[-1] == "Restored with 1 setting(s) missing: saved view", said[-1]
+
+
+def test_a_view_restored_by_hand_still_says_what_did_not_come_back(shell, tmp_path, monkeypatch):
+    ctx, _window, said = shell
+    load_controller.load_directory(ctx, build_mini_dataset(tmp_path / "mini"))
+
+    def cannot(*_a, **_kw):
+        raise ValueError("the selection cannot be set")
+
+    monkeypatch.setattr(selection_controller, "set_selected_wells", cannot)
+
+    view_state.restore(ctx, {"selected_wells": ["A01"]})
+
+    assert said[-1] == "Restored with 1 setting(s) missing: selected wells", said[-1]
+
+
+def test_a_failed_pass_that_owes_no_load_report_shows_the_refused_save(shell):
+    ctx, _window, said = shell
+    ctx.state.cell_gating.notice_after_pass = "refused"
+
+    controller._cell_gating_on_failed(ctx, "no memory")
+
+    assert said[-1] == "refused", said

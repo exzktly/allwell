@@ -405,7 +405,6 @@ def _reset_curation_state(ctx) -> None:
     ``DatasetState.begin_load`` and :func:`_reset_gating_state`.
     """
     ctx.state.qc.params = None
-    ctx.state.qc.focus_cut_reset_from = None
     saved = ctx.state.cell_sets
     saved.sets, saved.stale, saved.exclude = [], {}, None
     saved.highlight = saved.missing_highlight = saved.browsing = None

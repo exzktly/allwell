@@ -43,6 +43,8 @@ def test_cell_viewer_and_style_are_two_tabs_of_one_inspector(loaded_app):
     from review.core import inspector_service as svc
     app = loaded_app
     _build_scatter_tab(app)
+    # The plot the points are clicked on: the viewer stays on Detail only while the plot draws cells.
+    app._set_selected_wells({"A01", "A02"}, commit=True)
     insp = svc.inspector(app._ctx)
 
     app._open_scatter_cell_viewer("A01", "", "1", 0)

@@ -404,6 +404,9 @@ TESTS_THAT_NAME_THE_FEATURE = {
                                        "``review.persistence.mask_edits``) when the feature is not in the build",
     "tests/test_agent_settings_cover_the_app.py": "takes the Tracking page's settings from its own module only when "
                                                   "``find_spec`` finds that module, and skips the test of them otherwise",
+    "tests/test_inspector_detail_hint.py": "drops the Tracking page from its parametrised pages when "
+                                           "``_track_build.in_this_build()`` is false, and its two tracked-page tests "
+                                           "``importorskip`` ``review.features.tracking`` first",
     "tests/test_agent_run_settings.py": "names the form's tracking controls only to take them out of ``sys.modules``, which "
                                         "holds just the same when they are not there",
     "tests/test_agent_run_every_setting.py": "``pytest.importorskip(\"analyze.tracking_controls\")`` at the top skips the whole "

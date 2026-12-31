@@ -5297,7 +5297,7 @@ right, flush to the edge: one connected button, **Data | Appearance | Detail**,
 and beside it **Share ▾**, the same on every page. The three parts are the Inspector's tabs:
 press one to open the Inspector on it, another to switch, and the lit one to close
 the Inspector. A tab the page has nothing for is greyed out rather than missing, so
-the group always has the same shape; **Share ▾** is a menu and never lights. While
+the group always has the same shape (a greyed **Detail** reads *Nothing on this page opens in Detail.*); **Share ▾** is a menu and never lights. While
 the Inspector is open beside the page, the group moves to the top of the
 Inspector, as wide as it, and the rest of the row moves into the Inspector's
 Data tab; closing the Inspector puts the row back above the content, the group at
@@ -5327,13 +5327,31 @@ edge to make it wider or narrower; the width is remembered. Its tabs are the sam
 - **Detail** — the one thing you last picked: the cell behind a point on the
   Scatter plot, for instance. Picking another updates it in place. Each page keeps
   its own: go to another page and back, or close the inspector and open it, and
-  **Detail** holds it again. It holds only what the page marks: it is empty while
+  **Detail** holds it again. It holds only what the page marks: it shows no pick while
   the focused cell is another one than the Scatter Plot's, when the track followed
   is in a well that is not selected, and after the focus is cleared, the nanowell
-  deselected or the Scatter Plot's mode changed. Opening another dataset empties it
-  on every page. There is one cell inspector: it stays with the page you last used
-  it on and shows the focused cell. A cell clicked on another page changes what
-  **Detail** holds but never opens the inspector or takes you off the tab you are on.
+  deselected or the Scatter Plot's mode changed. Opening another dataset forgets the
+  pick on every page. With nothing picked, three pages say how to pick:
+
+  - Tracking: *No track selected. Click a line, branch, point, cell or table row to see its images.*
+  - Scatter Plot: *Click a point to see its cell.*
+  - Nanowells: *No nanowell selected. Click one on Distribution, Array or Extremes to see its cells.*
+
+  On every other page **Detail** is greyed out while empty. So it is on these three
+  where a click would not fill it: with no dataset open; on Tracking while the page has
+  nothing to draw, on **Divisions** when it shows no division, or while the track viewer
+  is popped out into its own window; on Nanowells while there is no usable nanowell
+  table; and on the Scatter Plot in **One per well** mode, with **Observations:
+  Nanowells** (there a point opens the Nanowells page) or with no point drawn. A cell
+  that the plot no longer rings (its focus cleared or its well
+  deselected, say) leaves **Detail** for the line
+  of text. The text never opens the inspector. If you are on **Detail** when your pick
+  is cleared, or go to a page with nothing picked, the inspector moves to the page's
+  first tab that has something (**Data** where there is one), and closes where there is
+  none. There is
+  one cell inspector: it stays with the page you last used it on and shows the focused
+  cell. A cell clicked on another page changes what **Detail** holds but never opens
+  the inspector or takes you off the tab you are on.
 - **Data** — what is plotted, and the choices that change its numbers: which
   wells and cells are counted (subsets, gates, exclusions), how replicates are
   pooled and summarised (**Statistics**: the error band's SEM / SD and whether

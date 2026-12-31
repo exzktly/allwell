@@ -210,7 +210,7 @@ def test_a_picked_cell_is_the_inspector_s_detail_tab_and_picking_another_updates
     visit("Line Graphs")                                    # the viewer closed while its page is off screen
     first._close_dock()
     visit("Scatter Plot")
-    assert insp.tabWidget("detail") is None
+    assert svc.picked_detail(ctx) is None
 
 
 def test_scatter_gets_its_cell_back_only_while_it_is_the_one_the_plot_rings(qtbot, plate_ctx, monkeypatch):
@@ -218,6 +218,7 @@ def test_scatter_gets_its_cell_back_only_while_it_is_the_one_the_plot_rings(qtbo
 
     from review.core import inspector_service as svc
     from review.core.cell_focus import set_focused_cell
+    from review.core.cell_picking import PlottedCells
     from review.core.focus_state import FocusedCell
 
     leaf = {"name": "Scatter Plot"}
@@ -227,15 +228,21 @@ def test_scatter_gets_its_cell_back_only_while_it_is_the_one_the_plot_rings(qtbo
         leaf["name"] = name
         svc.sync(plate_ctx)
 
+    # The plot the point was clicked on: points drawn at a timepoint (the viewer is current only while it rings one).
+    plate_ctx.runtime.scatter.tp_selections = {"0.0": True}
+    plate_ctx.runtime.scatter.interaction_cache = {"points": [object()]}
     viewer = _open(qtbot, plate_ctx, "A01", 2)
     insp, a = svc.inspector(plate_ctx), viewer.address
+    drawn = PlottedCells(xs=np.zeros(1), ys=np.zeros(1), wells=np.array([a.well]), fovs=np.array([a.fov]),
+                         tps=np.array([a.tp]), nids=np.array([a.nucleus_id]))
+    plate_ctx.runtime.scatter.interaction_cache["cells"] = [(None, drawn)]
     held = FocusedCell(well=a.well, fov=a.fov, tp=a.tp, nucleus_id=a.nucleus_id)
     for moved in (None, replace(held, nucleus_id=a.nucleus_id + 1), replace(held, well="A02"), replace(held, tp="99h"),
                   replace(held, fov="F099")):
         visit("Line Graphs")
         set_focused_cell(plate_ctx, moved)
         visit("Scatter Plot")
-        assert insp.tabWidget("detail") is None and svc.remembered_pick(plate_ctx, "Scatter Plot") is None, moved
+        assert svc.picked_detail(plate_ctx) is None and svc.remembered_pick(plate_ctx, "Scatter Plot") is None, moved
         set_focused_cell(plate_ctx, held)                       # back on the cell: the plot rings it again
         told = []
         svc.add_listener(told.append)

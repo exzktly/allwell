@@ -372,17 +372,11 @@ def test_choosing_a_variable_says_what_it_left_out(qtbot):
 
 
 def test_the_real_plot_state_always_carries_the_setting():
-    """The seam tolerates a context with no ``plot`` slice, because the headless
-    export and CSV paths build one with only what they read. That tolerance
-    must not be able to hide a *real* context that stopped honouring the
-    setting, so the field's presence on the shipped state is pinned here.
-    """
+    """``plot_members`` reads the field directly, so every context's plot slice must have it."""
     from review.core.plot_state import PlotState
 
     assert hasattr(PlotState(), "group_by_variable"), (
-        "PlotState lost group_by_variable, so plot_replicate_sets now reads "
-        "the fallback on every real context and no plot ever groups by a "
-        "variable — silently, because the seam tolerates the absence"
+        "PlotState lost group_by_variable, which plot_replicate_sets reads for every plot"
     )
 
 

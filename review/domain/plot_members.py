@@ -137,14 +137,7 @@ def plot_replicate_sets_loaded(ctx):
 
 
 def _group_by_variable(ctx) -> str:
-    """The chosen grouping variable, tolerating a context with no plot slice.
-
-    ``ctx.state.plot`` is absent on the headless export and CSV paths, which
-    build a context holding only the slices they read. A missing slice means
-    "no grouping chosen"; ``tests/test_group_by_variable.py`` pins that the real
-    ``PlotState`` always carries the field, so the tolerance cannot hide a
-    production context that silently stopped honouring it.
-    """
+    """The id of the chosen grouping variable, ``""`` for none."""
     return str(ctx.state.plot.group_by_variable or "")
 
 

@@ -255,12 +255,7 @@ def test_a_plate_with_no_variables_keeps_the_well_tokens():
     assert [s.name_is_verbatim for s in sets] == [False, False]
 
 
-def test_a_context_with_no_variables_field_at_all_is_survivable():
-    """A headless context carries only the slices its path reads.
-
-    Built by hand rather than through :func:`_ctx`, which now uses the real
-    ``SelectionState`` and therefore always has the field.
-    """
+def test_a_dataset_without_variables_keeps_the_well_names():
     ctx = viewer_ctx(state=app_state(
         selection=real(SelectionState, selections=[])))
     sets = make_replicate_pairs(["A01", "A02"], 2)

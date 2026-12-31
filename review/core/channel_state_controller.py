@@ -1163,10 +1163,7 @@ def stored_fluor_gates(ctx) -> dict[str, float]:
 def seg_channel_token_of(ctx) -> str:
     """The dataset's nuclear/segmentation channel token, or ``""``.
 
-    Read defensively: the threshold leaves are reached from unit tests that
-    stand ``ctx.state`` up as a minimal namespace carrying only the slices that
-    leaf needs, and an absent token simply means "no channel is the nuclear
-    one". The token itself is seeded from ``pipeline_info.json``'s
+    An empty token means "no channel is the nuclear one". The token is seeded from ``pipeline_info.json``'s
     ``nuclear_token`` by :func:`recalculate_threshold`.
     """
     channel_state = ctx.state.channel
@@ -1312,7 +1309,6 @@ def on_cut_not_set(ctx, val_col: str, *, channel: str | None = None) -> bool:
         from review.data.metric_labels import split_metric_col
         parts = split_metric_col(val_col) if isinstance(val_col, str) else None
         channel = val_col if _names_a_ratio(val_col) else parts[0] if parts else ctx.state.channel.active_channel
-    # Read defensively, as ``get_thresh_count_on`` is: unit tests stand the state up as a bare namespace.
     stored = ctx.state.cell_gating.thresh_frac_on
     if stored is None or _gating_row_key(ctx, channel) in stored:
         return False

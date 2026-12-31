@@ -25,6 +25,7 @@ from tests._analyze_tab import tab  # noqa: F401
 from tests._real_state import app_state, real, viewer_ctx
 from review.core.dataset_state import DatasetState
 from review.core.qc_state import QcState
+from review.features.image_browser.playground.state import PlaygroundState
 
 
 def _frame(values):
@@ -126,7 +127,7 @@ def test_the_playground_says_the_cut_applies_to_the_runs_setting():
 
     def ctx(info):
         c = _Ctx(info, CUT)
-        c.state.playground = app_state(channel="", )
+        c.state.playground = real(PlaygroundState, channel="")
         c.state.dataset.pipeline_info = info
         return c
 

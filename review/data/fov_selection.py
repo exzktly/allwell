@@ -140,10 +140,7 @@ def apply_fov_selection_to_cache(ctx, label: str | None = None) -> list[str]:
     from review.data.field_quality_cache import untrusted_wells
 
     selection = selected_fovs(ctx)
-    # Read as a plain attribute so ``tests/test_row_cache_readers.py`` sees it;
-    # a hand-built context may carry no dataset slice at all.
-    ds = ctx.state.dataset
-    cache = (ds.cache if hasattr(ds, "cache") else None) or {}
+    cache = ctx.state.dataset.cache or {}       # a plain attribute, so ``tests/test_row_cache_readers.py`` sees it
     labels = [label] if label is not None else list(cache.keys())
     if selection is None:
         if not cache:

@@ -29,6 +29,7 @@ from collections.abc import Callable
 from pathlib import Path
 from util.bounded_run import run_bounded
 from services.remote_transport import _remote_quote, guard_script
+from services.remote_run_state import _canonical_well_from_path
 
 #: How long one listing may take. A listing is one ``readdir`` on the remote; a minute is a dead link, not a slow one.
 LISTING_TIMEOUT_S = 60
@@ -107,8 +108,6 @@ def list_completed_wells(ssh_script, remote_dir: str, *,
     *ssh_script* is ``DatasetCache._ssh_script``. A directory that does not exist lists as empty (the remote ran
     and found nothing); only a failure of the listing itself is ``None``.
     """
-    from services.remote_run_state import _canonical_well_from_path
-
     try:
         listing = ssh_script(glob_script(f"{_remote_quote(remote_dir)}/*_out.zip"), check=False)
     except (OSError, subprocess.SubprocessError) as exc:

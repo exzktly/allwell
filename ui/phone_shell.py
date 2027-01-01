@@ -43,11 +43,13 @@ import weakref
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from PySide6.QtCore import QEvent, QObject, QRect, Qt, QTimer
-from PySide6.QtGui import QAction, QFont, QGuiApplication
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, Qt, QThread, QTimer
+from PySide6.QtGui import QAction, QFont, QGuiApplication, QResizeEvent
 from PySide6.QtWidgets import (
-    QAbstractButton, QAbstractSpinBox, QApplication, QComboBox, QLabel,
-    QLineEdit, QMainWindow, QMenu, QToolButton, QVBoxLayout, QWidget,
+    QAbstractButton, QAbstractItemView, QAbstractScrollArea, QAbstractSlider, QAbstractSpinBox,
+    QApplication, QBoxLayout, QComboBox, QGraphicsView, QHBoxLayout, QLabel, QLineEdit, QMainWindow,
+    QMenu, QPlainTextEdit, QScrollArea, QScroller, QTextEdit, QToolButton, QToolTip, QVBoxLayout,
+    QWidget, QWidgetAction,
 )
 import shiboken6
 
@@ -55,11 +57,20 @@ from core import phone_layout
 from core.safe import swallowed
 from ui import phone_inspector, phone_window, theme
 from ui.metrics import MEASURES_ITSELF
-from widgets import form_registry, touch_glyph
+from widgets import form_registry, icons as _icons, touch_glyph
 from widgets.canvas import PINNED_MIN_HEIGHT
 from widgets.list_row import literal_ampersands
 from widgets.menu_marks import mark_current
-from ui import buttons
+from ui import buttons, dataset_tools, dialog_chrome, phone_fit
+from ui.shell_controls import ShellControls
+from widgets.icon_button import IconButton
+from widgets.notice_badge import NoticeBadge
+from widgets.mode_bar import tab_bar_height
+from widgets.context_banner import ContextBanner
+from widgets.drawer import Drawer
+from widgets.docked_panel import DockedPanel
+from ui.controls.sheet import rebuild_for_sheet
+from widgets.owned_action import owned_action
 
 
 def all_live_widgets() -> list:
@@ -531,7 +542,6 @@ def scale_canvas(canvas, factor: float) -> None:
     fig._aw_dpi_factor = factor
     ratio = getattr(canvas, "device_pixel_ratio", 1.0) or 1.0
     fig.set_dpi(target * ratio)
-    from PySide6.QtGui import QResizeEvent
     size = canvas.size()
     # The canvas re-derives the figure's inches from its pixel size on a
     # resize; sending one with the current size is how to ask it to.
@@ -629,8 +639,6 @@ class _DragOwnerGuard(QObject):
         self._release.start(0)
 
     def _release_grab(self) -> None:
-        from PySide6.QtCore import QThread
-        from PySide6.QtWidgets import QScroller
         vp = self._viewport
         if not shiboken6.isValid(vp) or vp.property(_P_DRAG_SCROLL):
             return                      # gone, or scrolling by a drag again: keep the grab
@@ -656,7 +664,6 @@ class _DragOwnerGuard(QObject):
         if isinstance(obj, QWidget) and not obj.property(_P_DRAG_SCROLL):
             ev.ignore()                 # turned off; the grab is only waiting to be released
             return True
-        from PySide6.QtWidgets import QAbstractSlider
         w = obj.childAt(ev.startPos().toPoint()) if isinstance(obj, QWidget) else None
         plots_swipe = isinstance(obj, QWidget) and bool(obj.property(_P_SWIPE_PLOTS))
         while w is not None and w is not obj:
@@ -702,7 +709,6 @@ def _inner_area_owns_drag(w: QWidget) -> bool:
     become a dead spot to swipe the page from. Only vertical range counts: a
     page drag is vertical, so an unwrapped log with long lines and few rows
     must not take it."""
-    from PySide6.QtWidgets import QAbstractScrollArea
     # Read from :func:`set_drag_scroll`'s own mark: Qt's ``hasScroller`` and
     # ``grabbedGesture`` both still answer yes after ``ungrabGesture``.
     if not isinstance(w, QAbstractScrollArea) or not w.viewport().property(_P_DRAG_SCROLL):
@@ -762,9 +768,6 @@ def drag_scroll_eligible(area: QWidget) -> bool:
     *inside* an area that scrolls keeps the drag through the viewport's guard
     (``_DragOwnerGuard``), not through this rule.
     """
-    from PySide6.QtWidgets import (
-        QAbstractItemView, QAbstractScrollArea, QGraphicsView, QPlainTextEdit, QTextEdit,
-    )
     if not isinstance(area, QAbstractScrollArea) or isinstance(area, QGraphicsView):
         return False
     if isinstance(area, (QTextEdit, QPlainTextEdit)) and not area.isReadOnly():
@@ -778,7 +781,6 @@ def drag_scroll_eligible(area: QWidget) -> bool:
 def grab_every_scroll_area(on: bool) -> int:
     """Make every eligible scroll area in the process scroll by a drag (*on*),
     or stop every one that does. Returns how many viewports it changed."""
-    from PySide6.QtWidgets import QAbstractScrollArea
     n = 0
     for w in all_live_widgets():
         try:
@@ -832,7 +834,6 @@ def set_drag_scroll(viewport: QWidget, on: bool) -> None:
     Qt counts, so a grab turned off during one can still be released under a
     replayed click.
     """
-    from PySide6.QtWidgets import QScroller
     viewport.setProperty(_P_DRAG_SCROLL, bool(on))
     guard = _live_guard(viewport)
     if on:
@@ -903,7 +904,6 @@ class _FitOnShow(QObject):
             swallowed()  # the page went before the fit ran
 
     def _fit(self) -> None:
-        from ui import phone_fit
         content = self._area.widget()
         if self._target is None:
             self._fitted = None
@@ -919,7 +919,6 @@ class _FitOnShow(QObject):
         phone_fit.fit_content(target, self._area.viewport().width() - 2 * max(0, x))
 
     def _unfit(self) -> None:
-        from ui import phone_fit
         fitted, self._fitted = self._fitted, None
         if fitted is not None:
             if shiboken6.isValid(fitted):
@@ -999,7 +998,6 @@ class _PhoneEventFilter(QObject):
         t = event.type()
         if t == QEvent.MouseButtonRelease and isinstance(obj, QLabel) \
                 and form_registry.kind_of(obj) == "hint" and obj.toolTip():
-            from PySide6.QtWidgets import QToolTip
             QToolTip.showText(obj.mapToGlobal(obj.rect().bottomLeft()), obj.toolTip(), obj)
             return True
         if t != QEvent.Show or not isinstance(obj, QWidget):
@@ -1182,7 +1180,6 @@ class PhoneShell(QObject):
         # phone form every other window of the app takes (ui/phone_window.py).
         window.setProperty(phone_window.MAIN_WINDOW_PROP, True)
         self._h = handles
-        from ui.shell_controls import ShellControls
 
         self._chrome = handles.shell if handles.shell is not None else ShellControls()
         self._settings = settings
@@ -1417,8 +1414,6 @@ class PhoneShell(QObject):
 
     # ── controls ──────────────────────────────────────────────────────────
     def _build_controls(self) -> None:
-        from widgets.icon_button import IconButton
-
         # Desktop: one of the small icon buttons at the band's right end, just
         # before help, in every mode (allwell mounts it). The right end is in
         # reach on a narrow screen because the window always fits its screen
@@ -1460,7 +1455,6 @@ class PhoneShell(QObject):
         self.controls_button.setObjectName("PhoneControlsButton")
         touch_glyph.mark(self.controls_button)
         # The drawn gear beside the word (ARCHITECTURE.md §8, *Seven rules*, rule 7: icons from the drawn set), not the "⚙" character.
-        from widgets import icons as _icons
         self.controls_button.setText(CONTROLS_TEXT)
         self.controls_button.setIcon(_icons.make_icon("sliders", 16, dpr=self.controls_button.devicePixelRatioF() or 1.0))
         self.controls_button.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
@@ -1507,7 +1501,6 @@ class PhoneShell(QObject):
         # *foot* of the window — the part of a phone a thumb reaches without
         # shifting its grip, and the edge the two sheets rise from — upright
         # and sideways alike (``_place_page_controls``).
-        from PySide6.QtWidgets import QHBoxLayout
         self._strip = QWidget()
         self._strip.setObjectName("PhoneStrip")
         self._strip.setAttribute(Qt.WA_StyledBackground, True)
@@ -1526,7 +1519,6 @@ class PhoneShell(QObject):
         self._menu = QMenu(self.options_button)
         self._menu.aboutToShow.connect(self._fill_menu)
         self.options_button.setMenu(self._menu)
-        from widgets.notice_badge import NoticeBadge
         self._options_badge = NoticeBadge(self.options_button)
 
         band = self._h.band
@@ -1664,7 +1656,6 @@ class PhoneShell(QObject):
         menu = share.menu()
         at = self.share_button.mapToGlobal(self.share_button.rect().topRight())
         size = menu.sizeHint()
-        from PySide6.QtCore import QPoint
         menu.popup(QPoint(at.x() - size.width(), at.y() - size.height()))
 
     def _sync_log_badge(self) -> None:
@@ -1971,7 +1962,6 @@ class PhoneShell(QObject):
         allocator hands the new widget the old one's address as often as not."""
         if not phone_layout.is_on():
             return
-        from PySide6.QtWidgets import QAbstractScrollArea
         candidates: list[QWidget] = []
         for top in QApplication.topLevelWidgets():
             # A dialog the operating system draws is left wholly alone — no
@@ -2037,7 +2027,6 @@ class PhoneShell(QObject):
         """Watch every form page under ``fit_roots`` and fit the ones showing
         (``_FitOnShow``). Run on every ``refresh`` and on leaving phone layout,
         where each watcher gives its page back its desk form."""
-        from PySide6.QtWidgets import QScrollArea
         for root in self._h.fit_roots():
             if root is None:
                 continue
@@ -2133,7 +2122,6 @@ class PhoneShell(QObject):
                 band.layout().setContentsMargins(self.pt(theme.Spacing.xs), 0, self.pt(theme.Spacing.xs), 0)
                 band.layout().setSpacing(self.pt(phone_layout.TOUCH_GAP_PT))
             else:
-                from widgets.mode_bar import tab_bar_height
                 needed = tab_bar_height()
                 lay = band.layout()
                 for i in range(lay.count()):
@@ -2214,7 +2202,6 @@ class PhoneShell(QObject):
         drag. Run for every canvas on the switch, on Show and by the sweep, so
         a plot built later gets it too.
         """
-        from PySide6.QtWidgets import QScrollArea
         area = c.parentWidget()
         while area is not None and not isinstance(area, QScrollArea):
             area = area.parentWidget()
@@ -2226,7 +2213,6 @@ class PhoneShell(QObject):
     def _apply_analyze_columns(self, two: bool) -> None:
         """Sideways, Analyze is two columns: the run summary and plate on the
         left, the log on the right; upright, one above the other."""
-        from PySide6.QtWidgets import QBoxLayout
         body = self._h.analyze_body
         if not isinstance(body, QBoxLayout):
             return
@@ -2330,8 +2316,6 @@ class PhoneShell(QObject):
         since the size it was given back may be one it grew to under phone layout's larger type. On the next turn of
         the event loop, each with its window as the call's context: the widgets the desk layout took back are shown by
         a queued call (Qt's, on reparenting), and until then the layout measures only its margins."""
-        from ui import dialog_chrome
-
         def refit(w: QWidget) -> None:
             try:
                 if dialog_chrome.refit_to_content(w) and w.isVisible():
@@ -2407,7 +2391,6 @@ class PhoneShell(QObject):
         host = self._banner_host()
         if host is None:
             return
-        from widgets.context_banner import ContextBanner
         text = ("This screen looks like a phone. Switch to phone layout?"
                 if to_phone else
                 "This screen looks like a desktop. Switch back to the desktop layout?")
@@ -2540,8 +2523,6 @@ class PhoneShell(QObject):
         ``SHEET_HEIGHT_SHARE`` of the window; a right-hand panel sideways; and
         *docked*, a column at *side* of the page (``widgets.docked_panel.DockedPanel``): left on an unfolded
         foldable, right on a phone held sideways with the inspector pinned."""
-        from PySide6.QtWidgets import QScrollArea
-        from widgets.drawer import Drawer
         band = self._h.band
 
         def _below_band() -> int:
@@ -2567,7 +2548,6 @@ class PhoneShell(QObject):
         # No scrim: the plot above the sheet redraws as its controls change,
         # and a dimmed plot is one the user cannot judge the change by.
         if docked:
-            from widgets.docked_panel import DockedPanel
             sheet = DockedPanel(self._h.centre_split, self._docked_width, side=side)
         elif land:
             sheet = Drawer(self._win, edge="right", width_hint=lambda: self.pt(LANDSCAPE_SHEET_PT),
@@ -2589,7 +2569,6 @@ class PhoneShell(QObject):
         scroll.setWidget(holder)
         # One way to close a panel, in one place: a button reading Close at
         # its top right, as the inspector's header has.
-        from PySide6.QtWidgets import QHBoxLayout
         body = QWidget()
         body_lay = QVBoxLayout(body)
         body_lay.setContentsMargins(0, 0, 0, 0)
@@ -2710,8 +2689,6 @@ class PhoneShell(QObject):
         # (``_give_band_back`` undoes the form before the page goes). A page's own block of controls (declared as
         # ``controls``) has no form: it is lent as the Data tab and takes its own stacked form.
         if form_registry.has_sheet_form(band):
-            from ui.controls.sheet import rebuild_for_sheet
-
             page = QWidget()
             band.setForm(True, label_width=self.pt(phone_layout.SHEET_LABEL_PT),
                          row_height=self.pt(phone_layout.TOUCH_ROW_PT),
@@ -3047,7 +3024,6 @@ class PhoneShell(QObject):
         """A heading in the page menu, drawn like the rail's group captions
         rather than as an item: a disabled action reads as one that cannot be
         picked, and Qt's own section text is not drawn under the app's style."""
-        from PySide6.QtWidgets import QWidgetAction
         act = QWidgetAction(self._page_menu)
         label = QLabel(text.upper())
         label.setObjectName("PhoneMenuCaption")
@@ -3100,7 +3076,6 @@ class PhoneShell(QObject):
         """The ⋯ menu's first three entries: *Text size: Small / Medium / Large*, plain commands with the size in
         use marked (``widgets.menu_marks``) — not a row of buttons inside the menu. The size is applied once the menu
         has closed, from the event loop's top level, for the reason :meth:`_leave_from_menu` gives."""
-        from widgets.owned_action import owned_action
         actions = []
         for size in phone_layout.TEXT_SIZES:
             act = mark_current(owned_action(menu, ""), f"Text size: {phone_layout.TEXT_SIZE_LABEL[size]}",
@@ -3128,7 +3103,6 @@ class PhoneShell(QObject):
         """⋯ › *Dataset tools*: the commands about the open dataset as a
         full-screen list. The two resets ask first and do nothing until
         confirmed (``ui/dataset_tools.py``)."""
-        from ui import dataset_tools
         tools = self._h.dataset_tools() if self._h.dataset_tools is not None else []
         if not tools:
             return
@@ -3136,7 +3110,6 @@ class PhoneShell(QObject):
         dataset_tools.open_list(self._win, list(tools))
 
     def _fill_menu(self) -> None:
-        from widgets.owned_action import owned_action
         m = self._menu
         m.clear()
         self._add_text_sizes(m)

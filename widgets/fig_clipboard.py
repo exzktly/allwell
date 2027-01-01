@@ -16,6 +16,8 @@ import logging
 import sys
 from contextlib import contextmanager
 from typing import TYPE_CHECKING
+import io
+import re
 
 from util.aw_safe import swallow, swallowed
 from widgets.outcome import Outcome
@@ -54,8 +56,6 @@ def hidden_sibling_axes(fig, keep_ax):
 
 def _render_figure(fig, fmt, savefig_kwargs, rc_overrides) -> bytes:
     """Render *fig* to *fmt* and return the encoded bytes (``b""`` on error)."""
-    import io
-
     kw = dict(savefig_kwargs)
     kw.pop("format", None)
     try:
@@ -236,8 +236,6 @@ def _mark_rasterized(svg: bytes, layers: int) -> bytes:
 
 def rasterized_layer_count(svg: bytes) -> int:
     """How many dense layers were rasterized when *svg* was captured, or 0."""
-    import re
-
     match = re.search(RASTERIZED_MARKER.encode() + rb"(\d+)", svg or b"")
     return int(match.group(1)) if match else 0
 
@@ -275,8 +273,6 @@ def axes_fraction_from_svg(svg: bytes) -> tuple[float, float, float, float] | No
     be aligned with the others", which the caller states rather than papering
     over with a guess.
     """
-    import re
-
     match = re.search(AXES_RECT_MARKER.encode() + rb"([-\d.,eE+]+)", svg or b"")
     if not match:
         return None

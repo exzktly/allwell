@@ -53,6 +53,7 @@ def is_free_destination(
     Cross-field rules — "the destination must differ from both sources" — stay
     on the page, since they need fields this function cannot see.
     """
+    # heavy: would load numpy, tifffile
     from datasets.core.dataset_paths import DatasetPaths, named_in_problem
 
     named_in = named_in_problem(root)

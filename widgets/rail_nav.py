@@ -40,7 +40,7 @@ if _ROOT not in _sys.path:
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QFrame, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget,
+    QFrame, QGridLayout, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget,
 )
 
 from ui import theme
@@ -390,7 +390,6 @@ class RailNav(QFrame):
         grid row of its own spanning every column, and its group's tiles
         follow from the first column; within a group, shown rows come first,
         so a hidden one leaves no hole in the grid."""
-        from PySide6.QtWidgets import QGridLayout
         lay = self._fresh_layout(QGridLayout)
         r = 0
         for cap, rows in self._groups():

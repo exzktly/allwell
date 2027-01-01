@@ -48,6 +48,7 @@ import json
 import os
 
 from util.background_defaults import DEFAULT_BACKGROUND_RADIUS_PX
+from util.well_token import canonical_well_label
 
 #: Every pipeline option whose value changes the numbers a run produces, and
 #: why it does. The keys are ``process_microscopy.build_parser()`` destinations,
@@ -412,8 +413,6 @@ def settings_key_aliases(key: str) -> tuple[str, ...]:
 def _canonical_well(value):
     """A well named in an option, as the pipeline acts on it: ``h12`` and ``H12`` are one well
     (``util.well_token.canonical_well_label``); a value that names no well is kept as given (the pipeline refuses it)."""
-    from util.well_token import canonical_well_label
-
     return canonical_well_label(str(value)) or value
 
 
@@ -494,6 +493,7 @@ _SEEDS_KEY = "classical_seeds"
 def _seed_entries() -> frozenset[str]:
     """Every entry of the block that some seed rule derives (``SeedMethod.record_entries``) or that states why the rule was chosen:
     none is keyed on its own (the keyed ones are put back by :func:`_classical_seeds`), and the seeding block is hashed without them."""
+    # heavy: would load matplotlib, matplotlib.backends, numpy
     from pipeline.classical_segment import SEED_METHODS
 
     return frozenset(e for m in SEED_METHODS.values() for e in m.record_entries) | {"seeds_reason"}
@@ -521,6 +521,7 @@ def _classical_threshold(opts) -> str | None:
     or one that states Otsu's, was made with the foreground the Otsu build's digest never carried, so it must add nothing here."""
     if not _is_classical(opts):
         return None
+    # heavy: would load matplotlib, matplotlib.backends, numpy
     from pipeline.classical_segment import LEGACY_FOREGROUND
 
     block = opts.get(_SEEDING_KEY)
@@ -534,6 +535,7 @@ def _classical_seeds(opts) -> dict | None:
     ``None``: a record without a ``seeds`` entry was made with the ``spacing`` rule, which the earlier build's digest never carried."""
     if not _is_classical(opts):
         return None
+    # heavy: would load matplotlib, matplotlib.backends, numpy
     from pipeline.classical_segment import LEGACY_SEEDS, SEED_METHODS
 
     block = opts.get(_SEEDING_KEY)

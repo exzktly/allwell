@@ -39,6 +39,7 @@ from PySide6.QtCore import (
 )
 from collections.abc import Callable
 
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QGraphicsDropShadowEffect, QHBoxLayout, QLabel, QPushButton, QWidget,
 )
@@ -156,7 +157,6 @@ class Toast(QWidget):
         if self._host is not None and self._host.isVisible():
             width = self._host.width()
         else:
-            from PySide6.QtGui import QGuiApplication
             width = QGuiApplication.primaryScreen().availableGeometry().width()
         return max(1, width - 2 * theme.Spacing.lg)
 
@@ -196,7 +196,6 @@ class Toast(QWidget):
                     self._host.mapToGlobal(QPointF(0, 0).toPoint()).x() + margin)
             y = bottom_right.y() - self.height() - margin
         else:
-            from PySide6.QtGui import QGuiApplication
             scr = QGuiApplication.primaryScreen().availableGeometry()
             x = scr.right() - self.width() - margin
             y = scr.bottom() - self.height() - margin

@@ -29,7 +29,8 @@ import functools
 import weakref
 
 import shiboken6
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QScrollArea, QWidget
+from PySide6.QtCore import Qt
 
 from widgets import form_registry
 
@@ -81,9 +82,6 @@ def scroll_host(canvas, parent: QWidget | None = None):
     unreadably small, while a figure held at its floor makes the page ask for more height than the screen has. In a scroll
     area the page's least height no longer includes the figure's, the figure keeps its floor, and the rest is a scroll away.
     It fills the room it is given, so at the desk, where the floor is lower than the room, nothing scrolls."""
-    from PySide6.QtCore import Qt
-    from PySide6.QtWidgets import QScrollArea
-
     host = QScrollArea(parent)
     host.setWidgetResizable(True)
     host.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)

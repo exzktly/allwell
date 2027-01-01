@@ -24,6 +24,7 @@ import json
 from collections.abc import Sequence
 from pathlib import Path
 
+from services.remote_finished_wells import _flags
 from util.json_write import try_write_json_atomic
 
 #: Parser destination -> why a finished well is still this run's when it changes, and so why nothing but this
@@ -39,8 +40,8 @@ SIDECAR = "pipeline_info.json"
 def plate_settings_from_argv(pipeline_argv: Sequence[str]) -> dict | None:
     """``PLATE_SETTINGS``' values as the pipeline would parse them from *pipeline_argv* (the local argv, launcher
     and all), or ``None`` when it does not parse."""
+    # heavy: would load numpy
     from pipeline.cli_args import build_parser
-    from services.remote_finished_wells import _flags
 
     try:
         args = build_parser().parse_known_args(_flags(pipeline_argv))[0]

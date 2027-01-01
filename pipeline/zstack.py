@@ -36,7 +36,7 @@ from __future__ import annotations
 import contextlib
 import io
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -186,8 +186,6 @@ class ZSpec:
 
     def with_kept(self, kept: Sequence[int] | None) -> ZSpec:
         """This spec for members whose pages hold the acquisition planes *kept* (``None``: every plane)."""
-        from dataclasses import replace
-
         return replace(self, kept=None if kept is None else tuple(int(i) for i in kept))
 
     def held(self, depth: int) -> tuple[int, ...]:
@@ -459,6 +457,7 @@ def read_page0_2d(source, name: object = "") -> np.ndarray:
     """
     plane = read_plane(source, 0)
     if plane.ndim == 3:
+        # cycle: zstack -> io -> zstack
         from pipeline.io import first_2d_plane   # io imports this module: the rule lives there, the import is late
 
         return first_2d_plane(plane, name, axes="YXS")

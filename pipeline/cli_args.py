@@ -23,6 +23,8 @@ from __future__ import annotations
 from pipeline.field_quality_record import FOCUS_COLUMN as _FOCUS_COLUMN
 
 import argparse
+import json
+import logging
 import math
 from pathlib import Path
 
@@ -33,6 +35,12 @@ from pipeline.output_policy import (
     PHASE_OUTPUT_CHOICES, TOPHAT_DTYPE_CHOICES,
 )
 from util.schema import DEFAULT_SCHEMA, DEFAULT_SEP, SCHEMA_FIELDS
+from pipeline.zstack_record import parse_range
+from pipeline import nanowell_run, zstack_volume
+from util.well_token import canonical_well_label
+from pipeline.nanowell_pattern_record import parse_grid, parse_scan
+from util.channel_roles import LABELFREE_METHODS
+from util.settings_digest import settings_key_for
 
 #: Declaration-level defaults, here rather than in ``process_microscopy``
 #: because that module imports this one and the other direction would cycle.
@@ -121,6 +129,7 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     # Imported here, not at module scope: the form imports this module, and the segmenter pulls in scipy and scikit-image.
+    # heavy: would load matplotlib, matplotlib.backends, scipy
     from pipeline.classical_segment import DEFAULT_FOREGROUND, DEFAULT_NUCLEUS_UM, FOREGROUND_METHODS, SEED_METHODS
 
     p.add_argument(
@@ -825,8 +834,6 @@ def z_options_from_args(args, error) -> None:
     if args.z_plane_index is not None and args.z_plane_index < 0:
         error("--z_plane_index counts from 0; it cannot be negative.")
     if args.z_range_index is not None:
-        from pipeline.zstack_record import parse_range
-
         try:
             first, last = parse_range(args.z_range_index)
         except ValueError as exc:
@@ -853,8 +860,7 @@ def _refuse_volume_flags(args, error) -> None:
 
 def _check_volume(args, error) -> None:
     """The refusals of ``--z_handling volume``: a method the engine lacks, a scale that is not a length."""
-    from pipeline.zstack_volume import BUILT_3D
-    if args.z_volume_method == "3d" and args.segmentation_method not in BUILT_3D:
+    if args.z_volume_method == "3d" and args.segmentation_method not in zstack_volume.BUILT_3D:
         error(f"--z_volume_method 3d is not available for --segmentation_method {args.segmentation_method} yet: "
               "its planes are segmented one by one and linked (--z_volume_method linked).")
     if args.smfish_filter_z is not None and not args.smfish_tokens:
@@ -908,12 +914,10 @@ def _count_thresholds(args, error) -> dict:
     A value equal to the default is dropped from the arguments as well as from the options, so a run that types
     Cellpose's own 0.4 or 0 records the settings, reuse key and kept masks of a run that typed nothing: the counts
     are the same, and nothing should be re-segmented for it."""
-    from pipeline.nanowell_run import COUNT_CELLPROB_THRESHOLD, COUNT_FLOW_THRESHOLD
-
     out = {}
     for attr, key, default, low, high in (
-            ("nanowell_flow_threshold", "flow_threshold", COUNT_FLOW_THRESHOLD, 0.0, None),
-            ("nanowell_cellprob_threshold", "cellprob_threshold", COUNT_CELLPROB_THRESHOLD, -6.0, 6.0)):
+            ("nanowell_flow_threshold", "flow_threshold", nanowell_run.COUNT_FLOW_THRESHOLD, 0.0, None),
+            ("nanowell_cellprob_threshold", "cellprob_threshold", nanowell_run.COUNT_CELLPROB_THRESHOLD, -6.0, 6.0)):
         value = getattr(args, attr, None)
         if value is None:
             continue
@@ -951,9 +955,8 @@ def nanowell_options_from_args(args, error) -> dict | None:
     if not (-45.0 <= args.nanowell_square_edge_deg <= 45.0):
         error("--nanowell_square_edge_deg must be within -45 and 45 degrees (a square repeats every 90).")
     args.nuclear_token = str(args.phase_token).strip()
-    from pipeline.nanowell_run import NANOWELL_SEGMENTATION_METHOD
 
-    args.segmentation_method = NANOWELL_SEGMENTATION_METHOD
+    args.segmentation_method = nanowell_run.NANOWELL_SEGMENTATION_METHOD
     options = {"plate_format": args.nanowell_format, "cell_diameter_um": float(args.nanowell_cell_diameter_um),
                "margin_um": None if args.nanowell_margin_um is None else float(args.nanowell_margin_um),
                "square_edge_deg": float(args.nanowell_square_edge_deg),
@@ -976,8 +979,6 @@ def nanowell_options_from_args(args, error) -> dict | None:
         options["resize"] = args.nanowell_resize
     options.update(_count_thresholds(args, error))
     if args.nanowell_empty_well:
-        from util.well_token import canonical_well_label
-
         well = canonical_well_label(args.nanowell_empty_well)
         if well is None:
             error(f"--nanowell_empty_well {args.nanowell_empty_well!r} is not a plate well (e.g. H12).")
@@ -1022,8 +1023,6 @@ def _custom_format(args, error) -> dict:
 
 def _grid_pattern(args, error) -> dict | None:
     """The record-less placement (tracker P15): grid, scan, overlap and pixel size, all or none of the grid's."""
-    from pipeline.nanowell_pattern_record import parse_grid, parse_scan
-
     companions = (args.nanowell_scan, args.nanowell_overlap_percent, args.nanowell_pixel_size_um)
     if args.nanowell_grid is None:
         if any(v is not None for v in companions):
@@ -1082,8 +1081,6 @@ def qc_options_from_args(args) -> dict:
 
 def _focus_cut_setting(text) -> dict | None:
     """The ``--focus_min_z_setting`` JSON as a dict, ``None`` when absent or not an object."""
-    import json
-
     if not text:
         return None
     try:
@@ -1098,8 +1095,6 @@ def apply_labelfree_preset(args) -> bool:
     the grouping and segmentation machinery reads, and the model is set. ``True`` when *args* asked for one.
 
     The caller validates first (``process_microscopy.main`` refuses a label-free run without a phase token)."""
-    from util.channel_roles import LABELFREE_METHODS
-
     if args.segmentation_method not in LABELFREE_METHODS:
         return False
     args.nuclear_token = str(args.phase_token or "").strip()
@@ -1134,17 +1129,14 @@ def run_options_from_argv(argv) -> argparse.Namespace | None:
     (``pipeline.zstack_volume.derive_run_settings``, read from ``--input_dir``, the caller's own folder). Every caller that asks
     "was this made under these settings?" without running the pipeline reads its key from these options, so that it is the key
     the pipeline records and not one over the flags as typed."""
-    import logging
-
     args = flag_options_from_argv(argv)
     if args is None:
         return None
-    from pipeline.zstack_volume import derive_run_settings
 
     quiet = logging.Logger("run_options_from_argv")
     quiet.addHandler(logging.NullHandler())
     try:
-        derive_run_settings(args, args.input_dir, quiet)
+        zstack_volume.derive_run_settings(args, args.input_dir, quiet)
     except OSError:
         # The input folder (or its first archive, which a volume run's plan reads) is not here to read: cannot tell.
         return None
@@ -1162,7 +1154,5 @@ def settings_key_from_argv(argv) -> str | None:
     the remote runner, deciding which wells it need not upload. ``None`` must be read as "cannot tell", never passed
     on as an empty key, which ``settings_match`` accepts as matching everything.
     """
-    from util.settings_digest import settings_key_for
-
     args = run_options_from_argv(argv)
     return settings_key_for(vars(args)) or None if args is not None else None

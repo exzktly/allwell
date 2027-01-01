@@ -31,9 +31,13 @@ from typing import NamedTuple
 
 import numpy as np
 from scipy import ndimage as ndi
+from skimage.feature import peak_local_max
 from skimage.filters import threshold_li, threshold_otsu
+from skimage.measure import label as _label
 from skimage.morphology import h_maxima, local_maxima
 from skimage.segmentation import watershed
+
+from pipeline.zstack_volume import VolumeScale
 
 log = logging.getLogger(__name__)
 
@@ -298,8 +302,6 @@ def _foreground(img: np.ndarray, method: str = DEFAULT_FOREGROUND, scale=None) -
 def _watershed_from_seeds(distance: np.ndarray, markers: np.ndarray, mask: np.ndarray) -> np.ndarray:
     """The labels of *mask* grown from *markers* over the negated *distance* (``int32``); with no marker at all (a single
     blob with no distance peak) the mask's connected components. The one tail both segmenters end in."""
-    from skimage.measure import label as _label
-
     if markers.max() == 0:
         return _label(mask).astype(np.int32)
     return np.asarray(watershed(-distance, markers=markers, mask=mask), dtype=np.int32)
@@ -326,7 +328,6 @@ def segment_classical(image: np.ndarray, pixel_size_um: float | None = None, for
         img = ndi.gaussian_filter(img, seeding.smoothing_sigma_px, mode="nearest")
     scale = None
     if seeding.pixel_size_um is not None:
-        from pipeline.zstack_volume import VolumeScale
         scale = VolumeScale(None, seeding.pixel_size_um, seeding.pixel_size_um)
     mask = _foreground(img, foreground, scale)
     if not np.any(mask):
@@ -486,7 +487,6 @@ def _spacing_seeds(distance: np.ndarray, mask: np.ndarray, scale, seeding: Class
     they come out as one object."""
     if distance.ndim == 3:
         return _seeds(distance, mask, scale)
-    from skimage.feature import peak_local_max
 
     markers = np.zeros(distance.shape, dtype=np.int32)
     for i, (y, x) in enumerate(peak_local_max(distance, min_distance=seeding.seed_spacing_px, labels=mask), start=1):

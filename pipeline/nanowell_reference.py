@@ -48,6 +48,9 @@ import json
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
+import hashlib
+
+from util.well_token import canonical_well_label
 
 #: Above this share of its counted nanowells holding a counted object, the named empty well's timepoint carries a
 #: note and the run log a warning (:data:`LOOKS_LOADED_PREFIX`). It is never refused for it: the user named it
@@ -122,8 +125,6 @@ class Reference:
 def template_key(template) -> str:
     """A digest of what a template *is* — its pixels, its threshold and how it was taken — so the same template read
     back from a file written at another time, or by another run, gives the same key."""
-    import hashlib
-
     import numpy as np
 
     h = hashlib.blake2b(digest_size=8)
@@ -144,15 +145,11 @@ def none_named() -> Reference:
 
 def reference_well(settings) -> str | None:
     """The canonical label of the run's empty reference well, or ``None``."""
-    from util.well_token import canonical_well_label
-
     name = settings.empty_well
     return (canonical_well_label(name) or str(name).strip().upper()) if name else None
 
 
 def same_well(a, b) -> bool:
-    from util.well_token import canonical_well_label
-
     return bool(a and b) and (canonical_well_label(a) or str(a).upper()) == (canonical_well_label(b) or str(b).upper())
 
 
@@ -216,6 +213,7 @@ def reason(well: str, timepoint, found: dict | None) -> str:
 
 
 def directory(output_dir) -> Path:
+    # heavy: would load numpy, tifffile
     from pipeline.nanowell_task import NANOWELL_DIR
 
     return Path(output_dir) / NANOWELL_DIR / DIR_NAME
@@ -229,6 +227,7 @@ def save(output_dir, well: str, settings, entries: dict) -> None:
     """Write the reference: *entries* maps each timepoint to ``(template or None, verdict)`` or ``(template or None,
     verdict, {channel: floor level})``; a template, and the floor levels, are saved only for an ``empty`` timepoint. Replaces whatever was there, the index last, so a reader never pairs a new
     index with old templates it does not name."""
+    # heavy: would load numpy
     from pipeline import nanowell_measure as nm
 
     root = directory(output_dir)
@@ -266,6 +265,7 @@ def load(output_dir, settings) -> Reference:
 
     Only a reference measured under these settings (``NanowellSettings.key``, which names the reference well) and
     this measurement version counts: one from another configuration describes another measurement."""
+    # heavy: would load numpy
     from pipeline import nanowell_measure as nm
 
     well = reference_well(settings)
@@ -299,6 +299,7 @@ def load(output_dir, settings) -> Reference:
 def kept_templates(output_dir, well: str) -> dict:
     """The reference's saved templates by timepoint, for an incremental run of the reference well itself, whose kept
     timepoints are not measured again and so bring no template of their own."""
+    # heavy: would load numpy
     from pipeline import nanowell_measure as nm
 
     index = read_index(output_dir)

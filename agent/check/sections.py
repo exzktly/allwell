@@ -18,14 +18,25 @@ from collections.abc import Callable
 from importlib import metadata
 from pathlib import Path
 
+from agent import connecting
 from agent.check import pictures
 from agent.check.report import Item, Section
 from agent.check.scrub import Plain, words_of_the_source
+from agent.jobs import LIVE
+from agent.persons_files import app_folder
 from agent.protocol import (
     ConversionSettings, JobStatus, NanowellAnchorView, OpenDataset, PlanConversion, PlanRun, ReadPlateMap, Refused,
     RunErrors, RunSettings, StartConversion, StartRun, StopJob, TestConnection, ValidateDataset, jsonable, need)
+import allwell_agent
+from review.data.dataset_layout import resolve
+from review.features import registry
+from services import remote_config
+from services.remote_config import left_out_remotes
 from util.bounded_run import run_bounded
+from util.disk_space import free_bytes
 from util.foreign_python import no_window_kwargs
+from util.state_dir import STATE_DIR_ENV
+from version import __version__
 
 REPO = Path(__file__).resolve().parents[2]
 #: The packages whose versions decide what a run or a figure gives.
@@ -70,8 +81,6 @@ class Given:
 
 def _app():
     """The agent's worker, imported here: it is an entry point, and loads the app only when it is asked something."""
-    import allwell_agent
-
     return allwell_agent
 
 
@@ -91,8 +100,6 @@ def computer(look: Section, given: Given) -> None:
 
 
 def _versions(item: Item) -> None:
-    from version import __version__
-
     found = {}
     for name in PACKAGES:
         try:
@@ -143,13 +150,10 @@ def _stardist(item: Item) -> None:
 
 
 def _room(item: Item, given: Given) -> None:
-    from review.features.registry import build_feature_registry
-    from util.disk_space import free_bytes
-
     def gb(n):
         return None if n is None else round(n / 1e9, 1)
 
-    memory = build_feature_registry().query("agent.memory", None)
+    memory = registry.build_feature_registry().query("agent.memory", None)
     free, room = gb(free_bytes(given.work)), gb(memory["available_bytes"])
     # Below these a run on a real plate is refused or killed.
     short = [what for what, n, least in (("free disk space", free, 10), ("free memory", room, 4)) if n is not None and n < least]
@@ -158,10 +162,6 @@ def _room(item: Item, given: Given) -> None:
 
 
 def _connector(item: Item, given: Given, look: Section) -> None:
-    from agent.persons_files import app_folder
-    from agent import connecting
-    from util.state_dir import STATE_DIR_ENV
-
     # The person's own folder, not the one this process keeps its state in.
     python = connecting.python_in(app_folder() / "agent-env")
     if not python.is_file():
@@ -269,8 +269,6 @@ def _follow(worker, look: Section, job_id: str) -> dict:
 
 
 def _live():
-    from agent.jobs import LIVE
-
     return LIVE
 
 
@@ -376,11 +374,8 @@ def _failures(item: Item, worker, folder: Path, look: Section) -> None:
 
 
 def _open(item: Item, worker, folder: Path, look: Section, kept: dict) -> None:
-    from review.data.dataset_layout import resolve
-    from review.features.registry import build_feature_registry
-
     # The app keeps fast copies of the tables beside them. For the check they go into its own state folder.
-    build_feature_registry().query("agent.keep_caches_away", None, resolve(folder).out_dir)
+    registry.build_feature_registry().query("agent.keep_caches_away", None, resolve(folder).out_dir)
     try:
         told = kept["dataset"] = _ask(worker, "open_dataset", OpenDataset(str(folder)))
     except Refused as why:
@@ -543,10 +538,8 @@ def remote(look: Section, given: Given) -> None:
 
 
 def _sign_in(item: Item, given: Given) -> None:
-    from services.remote_config import left_out_remotes, load_remotes
-
     # A left-out one passes on to the test, which refuses it and says why.
-    need(given.remote, [*load_remotes(), *left_out_remotes()], "saved connection")
+    need(given.remote, [*remote_config.load_remotes(), *left_out_remotes()], "saved connection")
     told = _ask(None, "test_connection", TestConnection(run_on=given.remote, test="ssh"))
     kind = told["run_on"]["kind"]
     item.judge(not told["passed"], ("The remote let All-Well in." if told["passed"] else "The remote did not let All-Well in.")

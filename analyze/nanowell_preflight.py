@@ -9,8 +9,15 @@ the nanowells on the seams: they are counted from a crop blended from the tiles 
 from __future__ import annotations
 
 from pathlib import Path
+import zipfile
 
-from analyze.domain.nanowell_fields import PLATE_FORMAT_CHOICES
+from analyze.domain.nanowell_fields import parse_grid, PLATE_FORMAT_CHOICES
+from pipeline.incremental_keys import fov_keys_from_member_names
+from pipeline.nanowell_parallel import nanowell_volume_cost
+from util.acquisition_record import (
+    AcquisitionRecordError, read_record_file, timepoint_depth, validate_record_paths,
+)
+from util.well_token import canonical_well_label, well_archives
 
 #: Findings listed per kind before the rest are summarised: a plate of 96 wells with the same fault says it once.
 MAX_LISTED = 5
@@ -24,6 +31,7 @@ def wells_directory(raw: str) -> Path:
 
 def _pitch_and_diameter(plate_format: str, opts: dict | None = None) -> tuple[float, float]:
     """The format's nominal (pitch, diameter); a custom format's from the form's fields (*opts*)."""
+    # heavy: would load numpy
     from pipeline.nanowell_run import plate_pitch_diameter
 
     opts = opts or {}
@@ -35,6 +43,7 @@ def seam_site_estimate(plan, plate_format: str, margin_um: float | None, *, phas
     """``(sites on the seams, sites in all)``, at most, for the format's lattice laid over the tiles of *plan*
     (:func:`pipeline.tile_grid.seam_site_estimate`, which asks the run's own ownership code); *margin_um* ``None`` is a tenth
     of the diameter."""
+    # heavy: would load numpy
     from pipeline.tile_grid import seam_site_estimate as estimate
 
     pitch, diameter = _pitch_and_diameter(plate_format, opts)
@@ -44,8 +53,6 @@ def seam_site_estimate(plan, plate_format: str, margin_um: float | None, *, phas
 def record_pixel_size_um(raw: str) -> float | None:
     """The pixel size the dataset at *raw*'s acquisition record gives (µm, its first timepoint's x), or ``None``
     without a readable record that states one: what the form converts a cell size given in pixels by."""
-    from util.acquisition_record import AcquisitionRecordError, read_record_file
-
     if not raw:
         return None
     try:
@@ -62,8 +69,6 @@ def record_pixel_size_um(raw: str) -> float | None:
 def tiles_need_describing(raw: str) -> bool:
     """Whether the dataset at *raw* leaves a nanowell run to be told how the tiles of a well lie: its acquisition record
     is absent, or cannot place some well's. An unreadable record is not that; :func:`nanowell_input_report` refuses it."""
-    from util.acquisition_record import AcquisitionRecordError, read_record_file
-
     try:
         record = read_record_file(wells_directory(raw) / "acquisition.json")
     except AcquisitionRecordError:
@@ -73,9 +78,8 @@ def tiles_need_describing(raw: str) -> bool:
 
 def nanowell_input_report(raw: str, opts: dict) -> tuple[list[str], list[str]]:
     """``(problems, warnings)`` for the dataset at *raw* under the form's nanowell *opts*."""
-    from util.well_token import canonical_well_label, well_archives
+    # heavy: would load numpy
     from pipeline.tile_grid import OK, place_from_record, tiles_from_record
-    from util.acquisition_record import AcquisitionRecordError, read_record_file, validate_record_paths
 
     problems: list[str] = []
     warnings: list[str] = []
@@ -132,8 +136,6 @@ def _stack_warnings(record: dict, opts: dict) -> list[str]:
     set and tiles of several planes, every tile is read whole to take its sharpest phase plane. Nothing with no
     handling set (page 0 is read, and the Z card's own sentence says so) or with 2-D tiles. The depth is the one the files
     hold (``util.acquisition_record.timepoint_depth``), the deepest of the timepoints'."""
-    from util.acquisition_record import timepoint_depth
-
     if not opts.get("z_handling"):
         return []
     depths = [timepoint_depth(meta) or 1 for meta in (record.get("timepoints") or {}).values()]
@@ -151,8 +153,9 @@ def _volume_warnings(record: dict, opts: dict, depth: int) -> list[str]:
     """What segmenting in *Whole volume* costs: the time and GPU memory of the record's nanowells
     (:func:`pipeline.nanowell_parallel.nanowell_volume_cost`) over the planes the card keeps of the files' *depth*
     (:func:`pipeline.zstack_volume.measured_pages`). Nothing when the record says too little to work them out."""
+    # heavy: would load numpy
     from analyze.z_cost import nanowell_volume_sentence
-    from pipeline.nanowell_parallel import nanowell_volume_cost
+    # heavy: would load numpy
     from pipeline.zstack_volume import measured_pages, volume_args
 
     planes = len(measured_pages(volume_args(opts), record, depth) or ())
@@ -167,11 +170,6 @@ def _pattern_report(zips, opts: dict, *, lead: str = "There is no acquisition re
     size and the overlap's sufficiency are the run's to find. Said once, as a warning: the placement is the
     user's description, not a record, and a wrong scan order puts tiles in the wrong cells.
     """
-    import zipfile
-
-    from analyze.domain.nanowell_fields import parse_grid
-    from pipeline.incremental_keys import fov_keys_from_member_names
-
     rows, cols = parse_grid(str(opts.get("nanowell_grid"))) or (0, 0)
     schema = str(opts.get("filename_schema") or "")
     sep = str(opts.get("filename_sep") or "_")
@@ -211,6 +209,7 @@ def _channel_of(name: str, schema: str, sep: str) -> str | None:
 
 
 def _unplaced(record: dict) -> list[str]:
+    # heavy: would load numpy
     from pipeline.nanowell_pattern_record import unplaced_wells
 
     return unplaced_wells(record)

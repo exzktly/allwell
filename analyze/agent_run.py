@@ -63,6 +63,15 @@ from util.acquisition_record import RECORD_FILENAME, AcquisitionRecordError, new
 from util.channel_roles import quantified_channel_tokens
 from util.schema import DEFAULT_SCHEMA, DEFAULT_SEP, SCHEMA_FIELDS, parse_schema, validate_schema
 from util.well_token import canonical_well_label
+from services.remote_batch_auto import launcher_resources
+from services.remote_hold import can_request, hold_time_limit_s, HoldError, sbatch_options
+from services import remote_transport
+from services.remote_staging import input_well_containers
+from services.remote_runner import OutputFilter, RemoteRunner
+from pipeline.cli_args import run_options_from_argv, settings_key_from_argv
+from pipeline.settings_record import refuse_mixed_incremental
+from services.remote_run_state import refuse_remote_mixed_incremental
+from pipeline.run_report import recorded_completeness
 
 #: What the agent calls a run that goes to no connection.
 HERE = preferences.HERE
@@ -163,8 +172,6 @@ def _target(host: RemoteHost | None) -> dict:
         return {"name": HERE, "kind": HERE}
     if not host.compute_launcher.strip():
         return {"name": host.name, "kind": "ssh", "host": host.ssh_alias}
-    from services.remote_batch_auto import launcher_resources
-    from services.remote_hold import HoldError, sbatch_options
 
     try:
         partition = sbatch_options(host.compute_launcher)[2]
@@ -183,8 +190,6 @@ def targets() -> dict:
 def _goes_to(host: RemoteHost | None, keep_node: bool | None) -> dict:
     """What an answer says of where a run goes: :func:`_target`, and under ``keeps_a_node`` the node it asks for and leaves there
     when it ends, ``None`` when it asks for one of its own that goes with it."""
-    from services.remote_hold import can_request, hold_time_limit_s
-
     can, why_not = (False, "Only a Slurm connection keeps a node.") if host is None else can_request(host)
     if keep_node and not can:
         raise Refused(f"keep_node does not apply to {host.name if host else HERE}: {why_not}")
@@ -224,10 +229,8 @@ def _needs_sign_in(host: RemoteHost) -> str:
 
 def _check_sign_in(host: RemoteHost) -> None:
     """Refuse a host that will not let the app in by itself, now and not after an upload was prepared."""
-    from services.remote_transport import ssh_control
-
     try:
-        answer = ssh_control(host, ["true"], check=False, timeout_s=SIGN_IN_LIMIT_S, what="signing in")
+        answer = remote_transport.ssh_control(host, ["true"], check=False, timeout_s=SIGN_IN_LIMIT_S, what="signing in")
     except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
         raise Refused(f"{host.name} ({host.ssh_alias}) could not be reached: {exc}") from exc
     if answer.returncode == 0:
@@ -308,8 +311,6 @@ def _well_order(well: str) -> tuple:
 
 def _read_dataset(folder: Path, schema: dict | None) -> tuple[Path, Path, Dataset]:
     """The input and output folders of the dataset in *folder*, and what its images are."""
-    from services.remote_staging import input_well_containers
-
     try:
         input_dir, output_dir = resolve_input_output(folder)
     except ValueError as exc:
@@ -487,18 +488,12 @@ def _command(worked: _Worked) -> list[str]:
 
 
 def _host_extras(worked: _Worked) -> list[str]:
-    from services.remote_runner import OutputFilter, RemoteRunner
-
     return RemoteRunner(worked.host)._host_argv_extras(OutputFilter(worked.spec.output_filter))
 
 
 def _refuse_to_mix_settings(worked: _Worked) -> None:
     """A well measured under other settings is not added to: its rows would not be comparable. The pipeline says so
     when it starts, and the client of a remote run before it sends anything; the plan says it first, in their words."""
-    from pipeline.cli_args import run_options_from_argv
-    from pipeline.settings_record import refuse_mixed_incremental
-    from services.remote_run_state import refuse_remote_mixed_incremental
-
     argv = _command(worked)
 
     def refuse(message: str) -> None:
@@ -518,9 +513,6 @@ def _refuse_to_mix_settings(worked: _Worked) -> None:
 
 def _finished(worked: _Worked, wells: list[str]) -> list[str]:
     """The *wells* a run of these settings has no work on, by the rule of whichever side will judge it."""
-    from pipeline.cli_args import settings_key_from_argv
-    from pipeline.run_report import recorded_completeness
-
     out, opts = worked.output, worked.settled.opts
     # A run that fills in what is missing decides image by image, so the rule for whole wells says nothing of one. What it
     # has no work on is what a plain run of the same settings would skip.
@@ -766,6 +758,7 @@ def run(instructions: dict, job: Job) -> dict:
     before = _recorded(worked.output)
     kept = None
     if worked.goes_to["keeps_a_node"]:
+        # cycle: agent_run -> agent_node -> agent_run
         from analyze.agent_node import keep_for_a_run
 
         job.progress(stage="Asking for a node to keep")

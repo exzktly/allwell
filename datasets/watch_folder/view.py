@@ -22,6 +22,7 @@ from datasets.core.tool_page import foot_row, tool_page
 from datasets.watch_folder.controls import CARD, FOLDER_CARD, SPECS, WatchFolderStore
 from datasets.watch_folder.state import WatchFolderState
 from datasets.watch_folder.watch_folder_compute import WatchStatus
+from ui import text_roles
 from ui.controls.binding import Binder
 from ui.controls.build import render_form
 from widgets.card import Card
@@ -117,7 +118,6 @@ class WatchFolderPage(LogPanelMixin, QWidget):
 
     def set_status_text(self, text: str, *, failed: bool = False) -> None:
         """The outcome under the button: words, and the failure tone when it is one — no ✓ / ✗ in front."""
-        from ui import text_roles
         self._status_label.setText(text)
         self._status_label.setVisible(bool(text))
         text_roles.set_role(self._status_label, text_roles.HELP, tone=text_roles.FAILURE if failed else None)

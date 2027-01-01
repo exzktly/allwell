@@ -32,14 +32,26 @@ where the GUI is not installed.
 
 from __future__ import annotations
 
+import csv
 from dataclasses import dataclass
+from datetime import datetime, timezone
+import json
 from pathlib import Path
+import time
+import zipfile
 
+from pipeline.done_groups import read_done_record
 from pipeline.incremental_keys import (
     fov_keys_from_member_names,
     read_done_fov_keys_from_folder,
     read_done_fov_keys_from_zip,
 )
+from pipeline.run_report import merge_into_pipeline_info
+from pipeline.well_skip import existing_csv_for_well, out_folder_path, out_zip_path
+from util.csv_gz import (
+    csv_stem, existing_csv, glob_csvs, GZ_READ_ERRORS, is_csv_name, open_csv_text,
+)
+from util.well_token import canonical_well_label
 
 #: The five states a well can be in, in the order a plate legend reads them.
 #: Every surface that paints or labels well health imports this rather than
@@ -310,8 +322,6 @@ def nanowell_coverage(well: str, *, in_members, grid_path: Path, sites_path: Pat
     timepoint) pairs of a CSV are owner tiles, not the input's tiles. ``csv_state`` describes the
     nanowell table, the file every nanowell plot reads. Missing timepoints are ``("", timepoint)`` pairs.
     """
-    import json
-
     intent = {tp for _fov, tp in fov_keys_from_member_names(
         in_members or (), schema=schema, sep=sep, skip_hidden=skip_hidden, images_only=True)} \
         if in_members is not None else set()
@@ -370,8 +380,6 @@ def _member_names(container: Path) -> set | None:
     from an empty set, which would claim the container was read and found to
     hold nothing.
     """
-    import zipfile
-
     if container is None:
         return None
     try:
@@ -404,10 +412,6 @@ def csv_keys_and_state(path: Path) -> tuple[set[tuple[str, str]], str]:
     rules — :func:`csv_keys_from_rows` and :func:`reduce_csv_state` — so what
     they *mean* by a key or by "empty" cannot drift.
     """
-    import csv
-
-    from util.csv_gz import GZ_READ_ERRORS, existing_csv, open_csv_text
-
     found = existing_csv(path)
     if found is None:
         return set(), "missing"
@@ -512,9 +516,6 @@ def wells_with_output(output_dir: Path, csv_prefix: str) -> set[str]:
     goes through the shared ``canonical_well_label`` parser, so ``a1``, ``A1``
     and ``A01`` land on one key rather than three.
     """
-    from util.csv_gz import csv_stem, is_csv_name
-    from util.well_token import canonical_well_label
-
     found: set[str] = set()
     directory = Path(output_dir)
     try:
@@ -543,10 +544,6 @@ def _csv_prefixes_present(output_dir: Path) -> list[str]:
     ``--csv_prefix`` values, which leaves a plate whose wells are split across
     two sets of measurements files. Nothing downstream reads both.
     """
-    from util.well_token import canonical_well_label
-
-    from util.csv_gz import csv_stem, glob_csvs
-
     prefixes: set[str] = set()
     for path in glob_csvs(output_dir):
         head, sep_, tail = csv_stem(path.name).rpartition("_")
@@ -557,9 +554,6 @@ def _csv_prefixes_present(output_dir: Path) -> list[str]:
 
 def _scan_well_coverage(well, container, out_dir, csv_prefix, schema, sep, fov_field_present, failed):
     """One well's coverage: per timepoint when it was run in nanowell mode, per (fov, timepoint) otherwise."""
-    from pipeline.done_groups import read_done_record
-    from pipeline.well_skip import existing_csv_for_well, out_folder_path, out_zip_path
-
     out_zip = out_zip_path(out_dir, well)
     out_folder = out_folder_path(out_dir, well)
     in_members = _member_names(container)
@@ -850,15 +844,12 @@ def utc_iso(epoch: float | None) -> str:
     """
     if epoch is None:
         return ""
-    from datetime import datetime, timezone
 
     return datetime.fromtimestamp(epoch, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def epoch_of(text) -> float | None:
     """The epoch time a UTC ISO-8601 string of :func:`utc_iso` stands for, or ``None`` when it is not one."""
-    from datetime import datetime, timezone
-
     if not isinstance(text, str) or not text:
         return None
     try:
@@ -899,8 +890,6 @@ def run_reached_its_end(info_path) -> bool:
     a complete pass when a well failed. Only meaningful for this run's own
     sidecar; a local one left by an earlier run describes that run.
     """
-    import json
-
     try:
         info = json.loads(Path(info_path).read_text())
     except (OSError, ValueError):
@@ -916,8 +905,6 @@ def failed_groups_by_well(info_path) -> dict:
     invocation processed — but naming failures is exactly what it is for, and a
     well it does not mention simply had none to report.
     """
-    import json
-
     try:
         report = json.loads(Path(info_path).read_text()).get("run_report") or {}
         wells = report.get("wells") or {}
@@ -1011,8 +998,6 @@ def record_run_check(
     stays free of the imaging stack and keeps importing cheaply on a remote
     host.
     """
-    from pipeline.run_report import merge_into_pipeline_info
-
     finished_at = utc_iso(_now())
     if skip:
         # A stub, not silence. "The check was turned off" and "this dataset
@@ -1063,6 +1048,4 @@ def record_run_check(
 
 
 def _now() -> float:
-    import time
-
     return time.time()

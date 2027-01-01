@@ -31,8 +31,13 @@ import os
 import shutil
 import time
 from pathlib import Path
+import sys as _sys
+import types
+from importlib import metadata as _md
 
+from util import safe_delete
 from util.aw_safe import swallowed
+from util.safe_delete import DeleteRefused
 
 log = logging.getLogger("process_microscopy")
 
@@ -47,14 +52,11 @@ def _ensure_pkg_resources_shim() -> None:
     that single call with ``importlib.metadata`` so the worker keeps
     loading even when setuptools no longer ships the legacy module.
     """
-    import sys as _sys
     try:
         import pkg_resources  # noqa: F401
         return
     except Exception:
         swallowed()  # was: pass (silent except)
-    import types
-    from importlib import metadata as _md
 
     class _DistInfo:
         def __init__(self, version: str) -> None:
@@ -108,8 +110,6 @@ def _purge_stardist_cache() -> list[str]:
     Folders go through ``util.safe_delete`` (strictly inside the StarDist
     folder, never a link). Returns the paths removed, for logging.
     """
-    from util.safe_delete import DeleteRefused, safe_rmtree
-
     roots: list[Path] = []
     kh = os.environ.get("KERAS_HOME")
     if kh:
@@ -136,7 +136,7 @@ def _purge_stardist_cache() -> list[str]:
             seen.add(key)
             try:
                 if t.is_dir():
-                    safe_rmtree(t, inside=models)
+                    safe_delete.safe_rmtree(t, inside=models)
                 else:
                     t.unlink()
                 removed.append(key)

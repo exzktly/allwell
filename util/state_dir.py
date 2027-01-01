@@ -88,6 +88,8 @@ import os
 import tempfile
 from contextvars import ContextVar
 from pathlib import Path
+import hashlib
+import shutil
 
 
 # ── the desktop app's own folder ────────────────────────────────────────────
@@ -341,8 +343,6 @@ def local_row_cache_dir(csv_dir: Path) -> Path:
     ``core.local_storage`` offers it for clearing; both name it through this
     function, which is why it lives in ``util/`` rather than in either.
     """
-    import hashlib
-
     try:
         absolute = Path(csv_dir).resolve()
     except OSError:
@@ -400,7 +400,6 @@ def adopt_legacy_file(target: Path, legacy: list[Path], *,
                 continue
         except OSError:
             continue
-        import shutil
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
             tmp = target.with_name(target.name + ".adopting")

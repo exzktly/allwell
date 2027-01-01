@@ -41,6 +41,7 @@ from __future__ import annotations
 import logging
 import zipfile
 from pathlib import Path
+import sys as _sys
 
 from util.image_exts import is_run_input_member
 from util.disk_space import (
@@ -161,6 +162,7 @@ def sample_image_planes(input_dir: Path, image_exts) -> int:
     if where is None:
         return 1
     try:
+        # heavy: would load numpy, tifffile
         from pipeline import zstack          # numpy and tifffile: imported when a plane count is asked for
         if member is None:
             return max(1, int(zstack.page_count(where)))
@@ -470,6 +472,7 @@ def preflight_scratch_for_run(
         groups_per_well = 1
     groups, concurrent = max(1, groups_per_well), max(1, min(workers, n_wells))
     planes = sample_image_planes(input_dir, image_exts)
+    # heavy: would load numpy, tifffile
     from pipeline import zstack
     keeps_planes = z_handling in zstack.EVERY_PLANE
     if planes > 1:
@@ -495,7 +498,6 @@ def preflight_scratch_for_run(
         log.warning("%s Continuing anyway (--allow_low_disk).", message)
         return
     if not ok:
-        import sys as _sys
         log.error("%s Exiting before processing anything.", message)
         _sys.exit(2)
     if message:

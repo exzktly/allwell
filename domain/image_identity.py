@@ -653,6 +653,7 @@ def cell_row_mask(rows, fov: Any, timepoint: Any, nucleus_id: Any) -> pd.Series 
     timepoint; a caller that needs one checks :func:`resolve_identity_column` itself."""
     import pandas as pd
 
+    # heavy: would load numpy, pandas
     from domain.text_columns import text_column
 
     id_column = resolve_identity_column(rows, *NUCLEUS_ID_COLUMN_NAMES)
@@ -684,6 +685,7 @@ def frame_token_series(df):
     """
     import pandas as pd
 
+    # heavy: would load numpy, pandas
     from domain.text_columns import as_text
     if df is None or df.empty:
         empty = pd.Series([], dtype=object)
@@ -731,6 +733,7 @@ def cell_keys_for_dataframe(
     from the same constructor. Lazy pandas import."""
     import pandas as pd
 
+    # heavy: would load numpy, pandas
     from domain.text_columns import as_text
     if df is None or df.empty:
         return pd.Series([], dtype=object)
@@ -778,6 +781,7 @@ def nucleus_id_series(column, index):
     import numpy as np
     import pandas as pd
 
+    # heavy: would load numpy, pandas
     from domain.text_columns import as_text
     if column is None:
         return pd.Series([""] * len(index), index=index, dtype=object)

@@ -64,8 +64,13 @@ import zipfile
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
+import argparse
+import sys
 
 import numpy as np
+
+from pipeline.nanowell_lattice import fit_plate_rigid
+from util.aw_safe import swallow
 
 log = logging.getLogger("allwell.nanowell")
 
@@ -1102,8 +1107,6 @@ def check_after_run(out_dir, well: str, order=None) -> dict | None:
     """:func:`check_well_dir` as the run calls it once a well's tables and montages are written: every timepoint
     that is not good is logged as a warning, and a check that cannot run is logged and leaves no sidecar (so the
     well reads :data:`NOT_CHECKED`), never failing the well."""
-    from util.aw_safe import swallow
-
     payload = None
     with swallow(f"the identity check of well {well}", level=logging.WARNING, logger=log):
         payload = check_well_dir(out_dir, well, order)
@@ -1208,6 +1211,7 @@ def stage_check(out_dir, wells=None) -> dict:
     *wells* limits which wells' sidecars are written and returned, never which wells are fitted: the verdict is the
     plate's, and fitted on the named wells alone it was either refused (fewer than :data:`STAGE_MIN_WELLS`, which
     replaced a well's flag with an empty block) or a different fit (review tracker M6)."""
+    # heavy: would load tifffile
     from pipeline.nanowell_task import plates_of
 
     folder = Path(out_dir) / NANOWELL_DIR
@@ -1246,7 +1250,7 @@ def stage_check(out_dir, wells=None) -> dict:
 
 def _stage_check_plate(grids: dict, results: dict) -> tuple[str | None, str]:
     """:func:`stage_check` over one plate's wells (*grids*), filling *results*; ``(reference, why none)``."""
-    from pipeline.nanowell_lattice import fit_plate_rigid
+    # heavy: would load tifffile
     from pipeline.nanowell_task import _INDEPENDENT
 
     origins: dict[str, dict] = {}
@@ -1320,8 +1324,6 @@ def _effective(payload: dict) -> dict[str, tuple[str, str]]:
 
 def stage_check_after_run(out_dir) -> None:
     """:func:`stage_check` as the run calls it at the end of a plate: each flagged well logged, a failure logged."""
-    from util.aw_safe import swallow
-
     with swallow("the nanowell identity stage cross-check", level=logging.WARNING, logger=log):
         result = stage_check(out_dir)
         for well, entries in sorted(result["wells"].items()):
@@ -1398,9 +1400,6 @@ def main(argv=None) -> int:
     when any timepoint is contradicted, 2 when none is but any is inconclusive, 3 when neither but any is partial
     (some of its nanowells left out), 0 when every timepoint is good. ``--numbers`` prints :func:`number_rows` as CSV
     in place of the summary."""
-    import argparse
-    import sys
-
     parser = argparse.ArgumentParser(description="Check that each nanowell address names the same nanowell at "
                                                  "every timepoint, and write nanowells/<well>_identity.json.")
     parser.add_argument("output_dir")

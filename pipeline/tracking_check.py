@@ -74,6 +74,7 @@ def check() -> dict:
     weights: dict[str, bool] = {}
     self_test = "missing"
     try:
+        # heavy: would load numpy, pandas
         from pipeline import tracking
     except Exception:  # numpy or pandas is not there, or does not load
         swallowed("pipeline.tracking did not import")

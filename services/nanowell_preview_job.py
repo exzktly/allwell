@@ -39,6 +39,11 @@ import subprocess  # noqa: E402
 import tempfile  # noqa: E402
 from pathlib import Path  # noqa: E402
 from typing import TYPE_CHECKING  # noqa: E402
+from types import SimpleNamespace
+from dataclasses import replace
+import faulthandler
+
+from util.schema import parse_schema
 
 if TYPE_CHECKING:
     from pipeline.zstack import ZSpec
@@ -90,6 +95,7 @@ def _refusing_segmenter(reason: str):
     """A segmenter that refuses to load, as Cellpose does when it is not installed: the preview then measures
     without counting and names *reason*."""
     def segment(*_args, **_kwargs):
+        # replaced by tests in sys.modules
         from pipeline.cellpose import CellposeUnavailable
 
         raise CellposeUnavailable(reason)
@@ -100,8 +106,7 @@ def z_job(opts: dict) -> dict:
     """The form's Z values as the job carries them: ``{"handling", "plane_index", "range_index", "step_every"}``, plain
     (a range is ``[first, last]`` indices, the stride a whole number), from the run options' ``z_handling``,
     ``z_plane_index``, ``z_range_index`` (``"A:B"`` or ``None``) and ``z_step_every``. All four ``None`` / 1 is no handling."""
-    from types import SimpleNamespace
-
+    # heavy: would load numpy, tifffile
     from pipeline.zstack import ZSpec
 
     spec = ZSpec.from_args(SimpleNamespace(**{k: opts.get(k) for k in
@@ -118,6 +123,7 @@ def z_job(opts: dict) -> dict:
 def z_spec_of(job: dict) -> ZSpec | None:
     """The :class:`pipeline.zstack.ZSpec` of a job's ``"z"`` entry; ``None`` for a job without one (an older job file) or
     with no handling."""
+    # heavy: would load numpy, tifffile
     from pipeline.zstack import ZSpec
 
     z = job.get("z")
@@ -134,9 +140,7 @@ def volume_plan_of(job: dict, spec: ZSpec | None):
     archive is in, from the card's Z step, pixel size and volume method; a nanowell run is given one segmentation method
     (``NANOWELL_SEGMENTATION_METHOD``), so that is the engine the method's default is read for. Its pixel size is the one the
     run measures at (``pipeline.zstack_volume.nanowell_pixel_size_um``: the record's, else the described grid's)."""
-    from dataclasses import replace
-    from types import SimpleNamespace
-
+    # heavy: would load numpy
     from pipeline.nanowell_run import NANOWELL_SEGMENTATION_METHOD
     from pipeline.zstack_volume import resolve_volume_plan_with_notes
 
@@ -155,10 +159,11 @@ def volume_plan_of(job: dict, spec: ZSpec | None):
 
 def compute(job: dict, segmenter=None):
     """The preview itself, in whichever process calls it. ``PreviewResult`` on success; raises on failure."""
+    # heavy: would load matplotlib, matplotlib.backends, numpy
     import process_microscopy as pm
 
+    # heavy: would load numpy, tifffile
     from pipeline.nanowell_preview import preview_timepoint
-    from util.schema import parse_schema
 
     spec = z_spec_of(job)
     settings, plan_notes = volume_plan_of(job, spec)
@@ -188,8 +193,6 @@ def serve(job_path: Path, out_path: Path) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     """Child entry (``<this file> JOB OUT``, or the launcher's sentinel)."""
-    import faulthandler
-
     argv = sys.argv[1:] if argv is None else argv
     if sys.stderr is not None:
         faulthandler.enable(sys.stderr)                    # a native crash leaves its stack for the parent's log

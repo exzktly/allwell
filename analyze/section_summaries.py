@@ -20,6 +20,8 @@ from __future__ import annotations
 
 from PySide6.QtWidgets import QAbstractButton, QComboBox, QLineEdit, QWidget
 
+from widgets.multi_select import MultiSelectButton
+
 
 def _controls(container: QWidget) -> list[QWidget]:
     """The settings inside *container*: its line edits, combos, checkable
@@ -30,8 +32,6 @@ def _controls(container: QWidget) -> list[QWidget]:
     behind when Qt deletes one of those crashed the interpreter when the pane
     was torn down.
     """
-    from widgets.multi_select import MultiSelectButton
-
     found: list[QWidget] = []
     for kind in (QLineEdit, QComboBox, QAbstractButton, MultiSelectButton):
         found += container.findChildren(kind)

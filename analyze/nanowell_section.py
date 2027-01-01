@@ -36,9 +36,12 @@ from analyze.nanowell_controls import (  # the fields' tables live beside their 
     option_values,
     recorded_values,
 )
+from analyze.nanowell_preflight import nanowell_input_report, record_pixel_size_um
+from services.remote_run_state import NANOWELL_REMOTE_INCREMENTAL_REFUSAL
 
 def settings_from_opts(opts: dict):
     """The pipeline's ``NanowellSettings`` for the form's run options (blank numeric fields take the defaults)."""
+    # heavy: would load numpy
     from pipeline.nanowell_run import COUNT_CELLPROB_THRESHOLD, COUNT_FLOW_THRESHOLD, NanowellSettings
 
     def number(key: str, default: float | None) -> float | None:
@@ -316,7 +319,6 @@ class AnalyzeNanowellSectionMixin:
             return
         if not (px > 0):
             return
-        from analyze.nanowell_preflight import record_pixel_size_um
 
         pixel = record_pixel_size_um(self._form_state.input_dir.strip())
         if pixel is None:
@@ -447,15 +449,11 @@ class AnalyzeNanowellSectionMixin:
         # before the remote sees it (``run_spec._nanowell_remote_resume_by_well``).
         if (remote and self._form_state.existing_output == "incremental"
                 and not incremental_is_moot(opts)):
-            from services.remote_run_state import NANOWELL_REMOTE_INCREMENTAL_REFUSAL
-
             problems.append(NANOWELL_REMOTE_INCREMENTAL_REFUSAL)
         if remote and str(opts.get(REGISTRATION_FROM_KEY) or "").strip():
             self._nanowell_log_once("Reuse registration names a folder on this computer: its wells' located "
                                     "timepoints are sent to the host, which takes them as they are.")
         if not problems and check_input:
-            from analyze.nanowell_preflight import nanowell_input_report
-
             problems, warnings = nanowell_input_report(self._form_state.input_dir.strip(), opts)
             for warning in warnings:                # said, not refused: the run goes on, so say it where the run logs
                 self._nanowell_log_once(warning)
@@ -469,6 +467,7 @@ class AnalyzeNanowellSectionMixin:
 
     def _on_nanowell_preview(self) -> None:
         """Open the Test detection window for the form's current input and settings."""
+        # heavy: would load numpy
         from analyze.nanowell_preview import open_preview
 
         open_preview(self)

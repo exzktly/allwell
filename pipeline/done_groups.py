@@ -47,9 +47,11 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
+from pipeline.incremental_keys import fov_tp_from_name
 from util.aw_safe import swallow
 from util.json_write import write_json_atomic
 from util.settings_digest import primary_settings_key, settings_key_aliases
+from util.well_token import canonical_well_label
 
 #: Beside ``.aw_settings/`` and ``.aw_complete/``, dot-prefixed for their reason: every dataset scan skips it.
 DONE_DIRNAME = ".aw_done"
@@ -122,8 +124,6 @@ def read_done_record(output_dir: Path | str, well_label: str,
     """*well_label*'s record in *output_dir*, or ``None``: absent, unreadable, of another format, or — for a reader
     that passes its *settings_key* — made under other settings. ``None`` always means "decide by the earlier rule",
     never "nothing is done"."""
-    from util.well_token import canonical_well_label
-
     label = str(well_label)
     for spelling in dict.fromkeys((label, canonical_well_label(label) or label)):
         try:
@@ -179,8 +179,6 @@ def record_processed_groups(output_dir: Path | str, well_label: str, processed, 
     Best-effort, like the other bookkeeping: a record that cannot be written leaves none (a whole-well run
     withdrew the old one first), and the well is then read by the earlier rule.
     """
-    from pipeline.incremental_keys import fov_tp_from_name
-
     digest = primary_settings_key(settings_key)
     prior = read_done_record(output_dir, well_label, settings_key) if incremental else None
     groups = set(prior.groups) if prior else set()

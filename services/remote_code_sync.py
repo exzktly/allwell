@@ -26,6 +26,7 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 
 from services.remote_config import RemoteHost, resolve_rsync_binary
+from services.remote_delete import exec_sh
 from services.remote_transport import (
     _rsync_ssh_transport,
     rsync_remote,
@@ -102,8 +103,6 @@ def sync_pipeline_code(host: RemoteHost, cache, root: Path, files: Iterable[str]
 def _prune_old_versions(host: RemoteHost, cache, target: str, log: Callable[[str], None]) -> None:
     """Mark *target* as just used, then remove version directories nobody has
     synced into for :data:`CODE_KEEP_DAYS`. Failure costs disk, never a run."""
-    from services.remote_delete import exec_sh
-
     root = f"{host.remote_project_dir}/{CODE_SUBDIR}"
     touched = cache._ssh_run(["touch", target], check=False)
     pruned = cache._ssh_run(

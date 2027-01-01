@@ -20,9 +20,10 @@ copy-into-a-destination tools also share a run-and-confirm-restart cluster (:cla
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 
 from PySide6.QtCore import QObject, Signal
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QMessageBox, QWidget
 
 from core.worker_bridge import keep_until_finished
 from datasets.core.cancellation import is_cancelled
@@ -233,8 +234,7 @@ class DestinationToolController(QueueingToolController):
 
     def _destination_is_restart(self, dest_path: str) -> bool:
         """True if *dest_path* holds this tool's own unfinished attempt."""
-        from pathlib import Path
-
+        # heavy: would load numpy, tifffile
         from datasets.core.dataset_paths import DatasetPaths
 
         root = Path(dest_path)
@@ -246,8 +246,6 @@ class DestinationToolController(QueueingToolController):
         that holds leftovers from an interrupted attempt — the content is
         rebuilt from scratch rather than added to, so the user has to say so
         (see each tool's ``destination_has_marker`` / ``apply.clear_destination``)."""
-        from PySide6.QtWidgets import QMessageBox
-
         answer = QMessageBox.question(
             self.page,
             "Resume interrupted run?",

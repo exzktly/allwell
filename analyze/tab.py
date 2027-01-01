@@ -58,6 +58,10 @@ from analyze.form import (  # form builders (split out)
     # so ``from analyze.tab import _numeric_option_errors`` still resolves.
     _numeric_option_errors,  # noqa: F401 (re-export)
 )
+from analyze.remote_dialog import ManageRemotesDialog
+from services.remote_config import opening_remote, UNCHOSEN
+from services import remote_config
+from services.input_resolution_service import count_expected_wells
 
 
 # Numeric fields are plain QLineEdits with no validators, and bad values used to
@@ -236,10 +240,6 @@ class AnalyzeTab(AnalyzeBackgroundMapMixin, AnalyzeChannelRowsMixin, AnalyzeInpu
         this tab, holding its ``remotes_changed`` connection and every child
         dialog opened inside it — five opens measured five live dialogs.
         """
-        # Lazy import to avoid pulling the dialog module into the
-        # AnalyzeTab import graph on startup — the dialog imports
-        # services.remote_runner which has heavier-weight dependencies.
-        from analyze.remote_dialog import ManageRemotesDialog
         dlg = ManageRemotesDialog(self)
         dlg.remotes_changed.connect(self._reload_remotes_combo)
         try:
@@ -263,8 +263,7 @@ class AnalyzeTab(AnalyzeBackgroundMapMixin, AnalyzeChannelRowsMixin, AnalyzeInpu
         would move a local run onto an SSH host on any ``remotes_changed``.
         """
         try:
-            from services.remote_config import UNCHOSEN, load_remotes, opening_remote
-            names = list(load_remotes())
+            names = list(remote_config.load_remotes())
             if self._form_state.remote_name == UNCHOSEN:
                 self._form_state.remote_name = opening_remote(names) or UNCHOSEN
         except (ValueError, OSError) as exc:
@@ -359,7 +358,6 @@ class AnalyzeTab(AnalyzeBackgroundMapMixin, AnalyzeChannelRowsMixin, AnalyzeInpu
 
     def _expected_well_count(self, opts: dict) -> int:
         # Same layout detection as resolve_input_output (no GUI/service drift).
-        from services.input_resolution_service import count_expected_wells
         return count_expected_wells(opts["raw"])
 
     # ------------------------------------------------------------------

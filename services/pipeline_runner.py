@@ -50,7 +50,7 @@ import re
 import subprocess
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from collections.abc import Callable
 
@@ -93,7 +93,10 @@ from services.remote_runner import (
     stage_local_zips,
 )
 from services import run_journal, run_provenance, tracking_env
-from services.remote_finished_wells import argv_forcing, drop_finished, nanowell_forced
+from services.remote_finished_wells import (
+    argv_forcing, drop_finished, finished_here, nanowell_forced, tracking_skip_note,
+    untracked_finished_wells, wells_with_csvs,
+)
 from services.remote_plate_record import record_plate_settings
 from services.remote_process import run_local_auto_threshold
 from services.remote_recover import recover_finished_outputs
@@ -1009,9 +1012,6 @@ def scope_staged_to_only_wells(zipped, only_wells, *, keep=()):
     """
     if not only_wells:
         return zipped, None
-    from dataclasses import replace
-
-    from util.well_token import canonical_well_label
 
     wanted = _canonical_force_wells(only_wells)
     kept_blanks = _canonical_force_wells(keep)
@@ -2415,9 +2415,6 @@ class PipelineRunner:
         remote run does not upload again (:mod:`services.remote_finished_wells`).
         Asked of every well with a per-well CSV here; an empty-well blank is
         never one (it is the correction's input), and the log names the rest."""
-        from services.remote_finished_wells import (
-            finished_here, tracking_skip_note, untracked_finished_wells, wells_with_csvs)
-
         extras = self._host_extras()
         blanks = ()
         if "empty_well" in (opts.get("background"), opts.get("flatfield")):
@@ -2523,8 +2520,6 @@ class PipelineRunner:
         ``<well>_out.zip`` too when this run's fetch brings archives back
         (``OutputFilter.FULL``). A CSV-only run never fetches one, so asking for
         it would upload a finished blank alone and recompute it every time."""
-        from services.remote_finished_wells import finished_here
-
         if "empty_well" not in (opts.get("background"), opts.get("flatfield")):
             return False
         blanks = {canonical_well_label(b) or b for b in blank_wells_for_run(

@@ -27,6 +27,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from services import remote_listing
 from services.remote_config import resolve_rsync_binary, to_rsync_path
 from services.remote_transport import (
     _remote_quote, _rsync_ssh_transport, _rsync_takes_several_sources, rsync_remote,
@@ -45,6 +46,7 @@ def track_file_names(well: str) -> tuple[str, str, str, str]:
     The ``.name`` of ``pipeline.track_tables``' path functions, imported inside the function so importing the fetcher
     does not import pandas.
     """
+    # heavy: would load numpy, pandas
     from pipeline import track_tables as tt
 
     folder = Path()
@@ -109,6 +111,7 @@ def fetch_tracks_of(fetcher, well: str) -> None:
 
 def _warn_of_a_record_without_links(fetcher, well: str, folder: Path) -> None:
     """Decision 15: a record naming a ``tracked`` field with no links file beside it is a well Review shows as untracked."""
+    # heavy: would load numpy, pandas
     from pipeline import track_tables as tt
 
     record_file = tt.record_path(folder, well)
@@ -133,12 +136,10 @@ def pull_tracks_again(verifier, well: str, log) -> None:
     last), so a well with no tracking files makes no pull and writes no note. The well leaves
     ``run.tracks_unfetched`` only when the listing succeeded and every pull landed.
     """
-    from services.remote_listing import list_remote_glob
-
     run = verifier._run
     if run is None or not run.tracked:
         return
-    host, files, _bytes = list_remote_glob(
+    host, files, _bytes = remote_listing.list_remote_glob(
         verifier.host, _glob_of(run, verifier.host.ssh_alias, well),
         on_failure=lambda why: log(f"[remote] end-of-run retry: {well}'s tracking files could not be listed ({why}); "
                                     f"the remote copy is kept.\n"))
@@ -154,9 +155,7 @@ def wells_with_tracks_not_here(host, remote_output_dir: str, local_output_dir) -
     """The wells whose tracking record an output directory on the remote holds and ``out/tracks/`` here does not, or
     ``None`` when the remote could not be listed. For ``remote_reuse``: an earlier attempt's directory with such a
     well still holds work this run did not bring home, and is not removed."""
-    from services.remote_listing import list_remote_glob
-
-    _host, files, _bytes = list_remote_glob(host, f"{host.ssh_alias}:{_remote_quote(f'{remote_output_dir}/{TRACKS_DIR}')}/*_record.json")
+    _host, files, _bytes = remote_listing.list_remote_glob(host, f"{host.ssh_alias}:{_remote_quote(f'{remote_output_dir}/{TRACKS_DIR}')}/*_record.json")
     if files is None:
         return None
     here = Path(local_output_dir) / TRACKS_DIR

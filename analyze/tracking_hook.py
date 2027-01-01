@@ -23,6 +23,8 @@ from __future__ import annotations
 import logging
 from types import ModuleType
 
+from core.profile import active_profile
+
 log = logging.getLogger(__name__)
 
 #: What a build without the feature says to a queued or resumed job that asks to track on this computer: the sentence
@@ -66,8 +68,6 @@ class NoTrackingSection:
 
 def tracking_in_build() -> bool:
     """Whether the active profile ships the Tracking feature."""
-    from core.profile import active_profile
-
     features = active_profile().features
     return features is None or FEATURE in features
 
@@ -84,6 +84,7 @@ def tracking_controls_module() -> ModuleType | None:
     if not tracking_in_build():
         return None
     try:
+        # optional: the caller handles a failed import
         import analyze.tracking_controls as controls
     except ModuleNotFoundError as exc:
         return _not_deleted(exc, "analyze.tracking_controls")
@@ -95,6 +96,7 @@ def local_tracking_module() -> ModuleType | None:
     if not tracking_in_build():
         return None
     try:
+        # optional: the caller handles a failed import
         import analyze.tracking_local as local
     except ModuleNotFoundError as exc:
         return _not_deleted(exc, "analyze.tracking_local")
@@ -113,6 +115,7 @@ def tracking_section_mixin() -> type:
     if not tracking_in_build():
         return NoTrackingSection
     try:
+        # optional: the caller handles a failed import
         from analyze.tracking_section import AnalyzeTrackingSectionMixin
     except ModuleNotFoundError as exc:
         # Only the section module itself being absent is a deleted feature. A module the section imports that is

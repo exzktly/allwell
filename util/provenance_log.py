@@ -122,6 +122,7 @@ def _app_version() -> str | None:
     # caller that cannot see it (a stripped-down host) records None, which reads
     # as "unknown" rather than as a version that never existed.
     try:
+        # optional: the caller handles a failed import
         from version import __version__
     except ImportError:
         _LOG.debug("version.py not importable; provenance line records no version")

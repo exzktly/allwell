@@ -51,7 +51,7 @@ from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import QHBoxLayout, QPushButton, QWidget
 
 from ui import theme
-from widgets import form_registry
+from widgets import form_registry, icons
 
 #: Side of the × button, in pixels. The same 18 the Variables rail's row delete
 #: uses — it is the smallest square that still takes a click without demanding
@@ -124,7 +124,6 @@ def remove_button(parent: QWidget, object_name: str, tooltip: str) -> QPushButto
     caller that builds its own row around it. :func:`row_remove_button` is how
     a caller holding a finished row gets back to it.
     """
-    from widgets import icons
     button = QPushButton(parent)
     button.setIcon(icons.make_icon("x", 12))
     button.setAccessibleName(tooltip or "Remove")

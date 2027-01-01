@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 from PySide6.QtCore import QEvent, QMargins, QObject, QPoint, QRect, QSize, Qt
 from ui import theme
 from PySide6.QtWidgets import (
-    QHBoxLayout, QLabel, QLayout, QSizePolicy, QStyle, QWidget,
+    QHBoxLayout, QLabel, QLayout, QSizePolicy, QSpacerItem, QStyle, QWidget,
 )
 
 
@@ -246,7 +246,6 @@ class FlowLayout(QLayout):
         return None
 
     def addSpacing(self, size: int) -> None:
-        from PySide6.QtWidgets import QSizePolicy, QSpacerItem
         self.addItem(QSpacerItem(int(size), 0,
                                  QSizePolicy.Fixed, QSizePolicy.Minimum))
 

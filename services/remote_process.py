@@ -27,6 +27,7 @@ from functools import lru_cache, partial
 import threading
 from pathlib import Path
 from collections.abc import Callable
+import logging as _logging
 from services.subprocess_kill import own_process_group_kwargs
 from services.subprocess_text import TEXT_UTF8
 from services.remote_config import (
@@ -35,7 +36,7 @@ from services.remote_config import (
 )
 from util.channel_roles import quantified_channel_tokens
 from util.aw_safe import swallow, swallowed
-from services.remote_finished_wells import csv_prefix_from_argv
+from services.remote_finished_wells import csv_prefix_from_argv, finished_here
 from services.remote_registration import named_registration, send_registration
 from services.remote_run_state import (
     OutputFilter,
@@ -92,6 +93,7 @@ from services.remote_scratch import (
     source_fingerprint,
 )
 from services.remote_manifest import repo_root
+from services import run_journal
 
 
 def _record_remote_in_journal(
@@ -104,8 +106,6 @@ def _record_remote_in_journal(
     still runs, and the only thing lost is the fallback address a later run
     could have re-attached to.
     """
-    from services import run_journal
-
     try:
         run_journal.record_remote(
             local_output_dir,
@@ -314,6 +314,7 @@ def _auto_threshold_args_from_argv(argv):
     honouring it would mean a batched run never got thresholds at all. *argv* carries this computer's ``--input_dir``,
     which a referenced phase channel is read from. ``ValueError`` when the pipeline would refuse the options.
     """
+    # heavy: would load numpy
     from pipeline.cli_args import flag_options_from_argv
 
     args = flag_options_from_argv(argv)
@@ -1048,7 +1049,6 @@ class _BatchedRemoteProcess:
             # pipeline's own skip), recorded under these settings, and not forced by --force or --force_wells. Staging has already left out every other finished well, so what is
             # found here is a finished empty-well blank: not processed again, though `_upload_blanks` still
             # sends it as the correction's input.
-            from services.remote_finished_wells import finished_here
 
             # The flags every batch's host argv carries beyond the run's own: the host's extras, and the blank's
             # `--background_dir` in this run's directory with each earlier attempt's as an alias (`_blank_argv`).
@@ -1211,7 +1211,6 @@ class _BatchedRemoteProcess:
             # (audit E1). Record a non-zero code and surface the error in the
             # GUI log; the ``finally`` below still drains the fetcher and, now
             # that rc != 0, skips the auto-threshold pass.
-            import logging as _logging
             self._returncode = 1
             self._log(f"[remote] batched run failed: {exc}\n")
             _logging.getLogger(__name__).exception("batched remote run crashed")
@@ -1309,6 +1308,7 @@ def run_local_auto_threshold(local_output_dir, pipeline_argv, log) -> None:
         # Late import: the threshold pass pulls in the imaging stack.
         # Don't pay that cost on every import of the remote client.
         sys.path.insert(0, str(repo_root()))
+        # start-up: the environment or sys.path is set first
         from pipeline.auto_threshold_pass import run_auto_threshold_pass
         import logging
         log_pylog = logging.getLogger("allwell.local_auto_threshold")

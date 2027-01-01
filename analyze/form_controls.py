@@ -16,6 +16,7 @@ from ui import theme
 from services.remote_config import UNCHOSEN
 from ui.controls import spec as k
 from ui.controls.spec import ControlSpec, Option
+from core.profile import active_profile
 
 
 
@@ -86,8 +87,6 @@ def seg_method_options(_store) -> list[Option]:
     """The methods this build can run. Cellpose is a removable, torch-backed segmenter (profiles/full.toml): a
     profile that does not list it ships no torch or cellpose, so its methods are dropped from the picker rather
     than offered and failed at pipeline start."""
-    from core.profile import active_profile
-
     profile = active_profile()
     cellpose_ok = profile.features is None or "Cellpose" in profile.features
     return [Option(value, label) for value, label in SEG_METHODS
@@ -164,6 +163,7 @@ MANAGE_REMOTES = ControlSpec(
 def make_form_binder(page):
     """The one binder that keeps the form's spec-rendered controls on ``page._form_state``; its intents call the page's
     own commands when pressed."""
+    # heavy: would load PySide6
     from ui.controls.binding import Binder
 
     # The page holds its binder, so the binder holds the page only weakly (a strong reference back would keep the page's
@@ -278,6 +278,7 @@ def _stardist_help(which: int):
     def text(_store) -> str:
         # Read from the pipeline's single definition, when the page is built: importing it at module scope would pull
         # scipy and scikit-image into the form's import cost.
+        # heavy: would load numpy
         from pipeline.stardist import NMS_THRESH_HELP, PROB_THRESH_HELP
         return (PROB_THRESH_HELP, NMS_THRESH_HELP)[which]
     return text

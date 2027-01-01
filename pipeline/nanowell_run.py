@@ -27,10 +27,49 @@ import time
 from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING
+from collections import Counter
+import hashlib
+import json
 
 import numpy as np
 
+from pipeline import (
+    nanowell_detect, nanowell_infer, nanowell_lattice, nanowell_measure as nm, nanowell_parallel,
+    nanowell_reference as nref, nanowell_reference as ref, nanowell_seams, nanowell_sites,
+    tile_register,
+)
+from pipeline.nanowell_detect import (
+    check_orientation, describe_fiducial, FITTED, MIN_REFINE_RADIUS_PX, PREDICTED, SiteDetection,
+    SiteGeometry, square_search_points, SQUARE_SIZE_FACTORS,
+)
+from pipeline.nanowell_frames import best_step, KEPT_OUTRANKED, settle_frames, SHIFT, TIE
+from pipeline.nanowell_infer import (
+    ARRAY_CIRCLE, ARRAY_POLYGON, compare_given, DIAMETER_AGREEMENT, find_wells_by_contrast,
+    infer_array, PITCH_AGREEMENT,
+)
+from pipeline.nanowell_inspect import inspection_sites
+from pipeline.nanowell_lattice import (
+    _disk_covered, ArrayBoundary, fiducial_accepted, index_points, nearest_site,
+    nearest_site as lattice_snap, roster, roster as disk_roster, TileRectangle,
+)
+from pipeline.nanowell_measure import CROP_REACH, MEASURE_VERSION
 from pipeline.nanowell_outlines import OUTLINE_COLUMN, encode_footprint_outlines, encode_outlines, extend_aligned
+from pipeline.nanowell_parallel import (
+    ahead as nanowell_ahead, ordered_results, serialised, synchronised,
+)
+from pipeline.nanowell_seams import blend_square, is_seam_tile, rectangles_of, seam_tiles, SeamTiles
+from pipeline.nanowell_sites import (
+    bubble_mask, check_consistency, check_format, shared_array_radius, site_coverage,
+    site_visibility, TimepointLattice,
+)
+from pipeline.tile_grid import OK as GRID_OK, ownership_report, place_from_record, tiles_from_record
+from pipeline.tile_register import (
+    _require_2d, agreed_offsets, build_montage, disagreeing_pairs, LATTICE, neighbour_pairs,
+    pair_offsets, plane_shifts, TileObservation,
+)
+from pipeline.zstack_volume import at_pixel_size
+from util.acquisition_record import timepoint_depth
+from util.nanowell_anchors import origin_phrase
 
 if TYPE_CHECKING:
     from pipeline.tile_grid import GridPlan
@@ -335,13 +374,9 @@ def _tile_fit(image, pixel_size_um: float, settings: NanowellSettings, pitch_um:
     of 13 um and its pitch 0.7 % short, which the lattice-phase steps between tiles multiplied into tiles 33 um off
     (tracker F13).
     """
-    from pipeline.nanowell_detect import detect_sites
-
     if settings.infer:
-        from pipeline.nanowell_infer import contrast_fit
-
-        return contrast_fit(image, pixel_size_um, expected_pitch_um=pitch_um, kind=kind)
-    found = detect_sites(image, pixel_size_um, diameter_um or settings.diameter_um,
+        return nanowell_infer.contrast_fit(image, pixel_size_um, expected_pitch_um=pitch_um, kind=kind)
+    found = nanowell_detect.detect_sites(image, pixel_size_um, diameter_um or settings.diameter_um,
                          expected_pitch_um=pitch_um or settings.pitch_um)
     return found.fit if found.ok else None
 
@@ -360,11 +395,9 @@ def working_pitch(images: dict, plan, pixel_size_um: float, settings: NanowellSe
     median is used; with none measurable, the nominal pitch, and the grid record says which. An inferred geometry
     (tracker X35) first tries :func:`_contrast_lattice`, which needs no seed at all.
     """
-    from pipeline.nanowell_detect import estimate_lattice_fft
-
     measured = []
     for tile in _centre_tiles(plan):
-        estimate = estimate_lattice_fft(images[tile], pixel_size_um, expected_pitch_um=settings.pitch_um)
+        estimate = nanowell_detect.estimate_lattice_fft(images[tile], pixel_size_um, expected_pitch_um=settings.pitch_um)
         if estimate.ok and estimate.pitch_um:
             measured.append(float(estimate.pitch_um))
     return (float(np.median(measured)), "tiles") if measured else (settings.pitch_um, "nominal")
@@ -381,11 +414,7 @@ def _contrast_lattice(images: dict, plan, pixel_size_um: float) -> tuple[float, 
     """``(pitch, kind)`` of the lattices fitted to the centre tiles' wells found by contrast, with no seed at all:
     the median pitch and the most common kind (the nearest tile's on a tie), or ``None`` when no centre tile fits.
     Every tile is then fitted as that kind: a sparse edge tile left to choose can pick the other (review X35-R7)."""
-    from collections import Counter
-
-    from pipeline.nanowell_infer import contrast_fit
-
-    fits = [fit for tile in _centre_tiles(plan) if (fit := contrast_fit(images[tile], pixel_size_um))]
+    fits = [fit for tile in _centre_tiles(plan) if (fit := nanowell_infer.contrast_fit(images[tile], pixel_size_um))]
     if not fits:
         return None
     counts = Counter(fit.kind for fit in fits)
@@ -447,9 +476,6 @@ def registration_key(record: dict, well: str, timepoint: str, images: dict, sett
     Nothing about measurement or segmentation is in it (cell diameter, margin, occlusion and clipping thresholds,
     the segmenter): those act after registration, which is the point of reusing it.
     """
-    import hashlib
-    import json
-
     pixels = hashlib.sha256()
     for tile in sorted(images):
         image = np.ascontiguousarray(images[tile])
@@ -487,8 +513,6 @@ def stored_placement(candidates, key: str, tile_ids) -> Placement | None:
 
 
 def _solved_placement(registration, key: str, fitted: int) -> Placement:
-    from pipeline.tile_register import LATTICE
-
     steps = tuple({"pair": f"{c.i}-{c.j}", "from": c.step_from, "moved_um": round(float(np.hypot(*c.step_moved_um)), 2)}
                   for c in registration.constraints if c.source == LATTICE)
     return Placement(tuple({"tile": t.tile_id, "left_um": t.left_um, "top_um": t.top_um, "source": t.source,
@@ -526,17 +550,12 @@ def _find_square(montage, detection, diameter: float, lattice_pitch: float, sett
     fit chose, so a real plate can confirm the square's cut (tracker F19, Q11). The refusal is the reason a folded fit
     gives, or ``None``.
     """
-    from pipeline.nanowell_detect import (
-        SQUARE_SIZE_FACTORS, check_orientation, describe_fiducial, score_fiducial, square_search_points,
-    )
-    from pipeline.nanowell_lattice import fiducial_accepted, nearest_site
-
     near = detection.boundary_centre_um
     if near is None and len(detection.points_um):
         near = np.median(np.asarray(detection.points_um, dtype=float), axis=0)
     search = (detection.points_um if near is None or not detection.fit.ok else
               square_search_points(detection.fit, detection.points_um, near, 2.2 * lattice_pitch))
-    candidate, scores = score_fiducial(montage.image, montage.um_per_px, diameter, search,
+    candidate, scores = nanowell_detect.score_fiducial(montage.image, montage.um_per_px, diameter, search,
                                        centre_um=detection.boundary_centre_um, search_radius_um=2.2 * lattice_pitch,
                                        pitch_um=lattice_pitch, size_factors=SQUARE_SIZE_FACTORS)
     fiducial = describe_fiducial(candidate, scores, near_centre=detection.boundary_centre_um is not None)
@@ -571,12 +590,6 @@ def locate_timepoint(timepoint: str, record: dict, well: str, images: dict, sett
     *preferred* maps a pair of tiles to the offset the well's other timepoints agree it has
     (``tile_register.agreed_offsets``), which settles a pair's whole-vector choice its overlap cannot.
     """
-    from pipeline.nanowell_detect import detect_sites, estimate_lattice_fft
-    from pipeline.nanowell_lattice import index_points, resolve_origin
-    from pipeline.nanowell_sites import check_format
-    from pipeline.tile_grid import OK as GRID_OK, tiles_from_record
-    from pipeline.tile_register import TileObservation, _require_2d, build_montage, register_tiles
-
     for tile_id in sorted(images):                      # a stack is a programming error: name the tile before any read
         _require_2d(tile_id, images[tile_id])
     found = tiles_from_record(record, well, timepoint)
@@ -608,7 +621,7 @@ def locate_timepoint(timepoint: str, record: dict, well: str, images: dict, sett
                                         _tile_fit(images[p.tile_id], px, settings, pitch, kind, tile_diameter))
                         for p in plan.placements]
         registration = _solved_placement(
-            register_tiles(observations, images=images, pixel_size_um=px, pitch_um=pitch, preferred=preferred), key,
+            tile_register.register_tiles(observations, images=images, pixel_size_um=px, pitch_um=pitch, preferred=preferred), key,
             sum(o.fit is not None for o in observations))
     fitted = registration.fitted
     warnings = [] if fitted else [
@@ -637,7 +650,7 @@ def locate_timepoint(timepoint: str, record: dict, well: str, images: dict, sett
             return refuse(NO_LATTICE, detection.reason)
         lattice_pitch = float(detection.fit.pitch)
     else:
-        estimate = estimate_lattice_fft(montage.image, montage.um_per_px, expected_pitch_um=pitch)
+        estimate = nanowell_detect.estimate_lattice_fft(montage.image, montage.um_per_px, expected_pitch_um=pitch)
         if not estimate.ok:
             return refuse(NO_LATTICE, estimate.reason)
         lattice_pitch = float(estimate.pitch_um)
@@ -663,7 +676,7 @@ def locate_timepoint(timepoint: str, record: dict, well: str, images: dict, sett
         # nothing (review X35-R3).
         seed["geometry"]["notes"].append(f"{reason}. The plate is addressed as measured")
     if not settings.infer:
-        detection = detect_sites(montage.image, montage.um_per_px, diameter, expected_pitch_um=lattice_pitch)
+        detection = nanowell_detect.detect_sites(montage.image, montage.um_per_px, diameter, expected_pitch_um=lattice_pitch)
         if not detection.ok:
             return refuse(NO_LATTICE, detection.reason)
     manual = (None if located.manual_anchor_um is None
@@ -672,7 +685,7 @@ def locate_timepoint(timepoint: str, record: dict, well: str, images: dict, sett
     located.fiducial = fiducial
     if folded is not None:
         return refuse(ORIENTATION_REFUSED, folded, fiducial=fiducial)
-    resolved = resolve_origin(detection.fit, fiducial=candidate, array_centre=detection.boundary_centre_um,
+    resolved = nanowell_lattice.resolve_origin(detection.fit, fiducial=candidate, array_centre=detection.boundary_centre_um,
                               plate_rigid=plate_rigid, fiducial_margin=FIDUCIAL_MARGIN, fiducial_ratio=FIDUCIAL_RATIO,
                               fiducial_refusal=fiducial["reason"], manual=manual, detected=detection.points_um)
     located.fit = detection.fit
@@ -703,8 +716,6 @@ def locate_timepoint(timepoint: str, record: dict, well: str, images: dict, sett
 def _tile_plan(record: dict, well: str, timepoint: str, expected_shape=None) -> GridPlan | None:
     """The tile plan the record gives the (well, timepoint) (``tile_grid.place_from_record``), or ``None`` when the
     record has no tiles for it."""
-    from pipeline.tile_grid import place_from_record, tiles_from_record
-
     found = tiles_from_record(record, well, timepoint)
     if found is None:
         return None
@@ -717,8 +728,6 @@ def _rebuilt(given: dict, record: dict, well: str, timepoint: str, images: dict,
     """A ``Located`` from an earlier run's located result (``pipeline.nanowell_located``), taken as it is: its tile
     plan rebuilt from the record and its montage from the kept positions and *images*. Its grid block names the folder
     it was taken from (``located_from``), and its registration the same folder."""
-    from pipeline.tile_register import _require_2d, build_montage
-
     for tile_id in sorted(images):
         _require_2d(tile_id, images[tile_id])
     given = dict(given)
@@ -748,8 +757,6 @@ def fitted_diameter(images: dict, positions: dict, px: float, sites_common, roug
     inside it, which is the array's middle unless a bubble covers it. *rough_um* seeds the fit, which keeps only
     radii within 30 % of it. ``None`` with fewer than ``MIN_DIAMETER_FITS`` fitted.
     """
-    from pipeline.nanowell_detect import FITTED, MIN_REFINE_RADIUS_PX, refine_sites
-
     if not rough_um > 0 or rough_um / 2 / px < MIN_REFINE_RADIUS_PX:
         return None, 0, None
     sites = np.asarray(sites_common, dtype=float).reshape(-1, 2)
@@ -764,7 +771,7 @@ def fitted_diameter(images: dict, positions: dict, px: float, sites_common, roug
             best, best_local = name, local[inside]
     if best is None:
         return None, 0, None
-    radii = [g.radius_um for g in refine_sites(images[best], px, best_local, rough_um, pitch_um=pitch_um)
+    radii = [g.radius_um for g in nanowell_detect.refine_sites(images[best], px, best_local, rough_um, pitch_um=pitch_um)
              if g.geometry == FITTED]
     if len(radii) < MIN_DIAMETER_FITS:
         return None, len(radii), best
@@ -779,8 +786,6 @@ def _diameter_block(block: dict, measured: float | None, settings: NanowellSetti
     either way (tracker F4: the tolerance once decided *which* diameter was used, and the first real plate, at
     +25.8 %, sat on it).
     """
-    from pipeline.nanowell_infer import DIAMETER_AGREEMENT, compare_given
-
     block["diameter_check"] = compare_given(measured, settings.diameter_um, DIAMETER_AGREEMENT, "nanowell diameter",
                                             "nanowells are found, fitted, owned and measured at the measured "
                                             "diameter")
@@ -806,8 +811,6 @@ def _tile_diameter(images: dict, plan, px: float, pitch_um: float | None = None)
     decides. *info* carries the rough diameter, the number of fits and the tile, and ``why_not`` names the reason
     when none measured. Measured before registration, because registration's per-tile fits need it (tracker F13).
     """
-    from pipeline.nanowell_infer import find_wells_by_contrast
-
     info = {"diameter_rough_um": None, "diameter_fits": 0, "diameter_tile": None, "why_not": ""}
     reasons = []
     for tile in _centre_tiles(plan):
@@ -839,12 +842,6 @@ def _detect_by_contrast(montage, settings: NanowellSettings, tile_diameter: floa
     for an outline the montage cuts) and its radius the circle's. The ``ArrayGeometry`` carries every lattice site
     of the array, which is what the roster of a non-circular array is made from.
     """
-    from pipeline.nanowell_detect import SiteDetection
-    from pipeline.nanowell_infer import (
-        ARRAY_CIRCLE, ARRAY_POLYGON, PITCH_AGREEMENT, compare_given, find_wells_by_contrast,
-        infer_array,
-    )
-
     block = {"method": "contrast", "notes": []}
     wells = find_wells_by_contrast(montage.image, montage.um_per_px, covered=montage.covered)
     block["rejected"] = wells.rejected
@@ -930,8 +927,6 @@ class Measured:
 def _roster_positions(located: Located, radius_um: float | None, sites=None):
     """Roster addresses and their lattice positions in the montage frame: the disk of *radius_um* about the origin,
     or, for an array that is not a circle, the addresses *sites* (the well's shared roster, tracker X35)."""
-    from pipeline.nanowell_lattice import roster
-
     fit = located.fit
     addresses = tuple(sorted(sites)) if sites is not None else roster(fit, located.origin_montage, radius_um)
     basis = np.column_stack((fit.a1, fit.a2))
@@ -950,8 +945,6 @@ def _unaddressed_positions(located: Located, radius_um: float | None, settings: 
     alone added the ring beyond the rim when the fitted radius ran large: 18 rows of floor on a rendered 265-site
     array (review F20f). Only with no outline fitted are the sites found all there is.
     """
-    from pipeline.nanowell_lattice import index_points, nearest_site as lattice_snap
-
     montage = located.montage
     detected = located.detected_common - np.asarray(montage.origin_um)
     if located.array_sites is not None:
@@ -993,10 +986,8 @@ def _fit_geometry(image, px: float, centres_local: np.ndarray, indices, diameter
     A fit needs a nanowell at least ``MIN_REFINE_RADIUS_PX`` across; at a coarser pixel size every site
     is ``predicted`` at the nominal radius, which the row says.
     """
-    from pipeline.nanowell_detect import PREDICTED, SiteGeometry, refine_sites
-
     try:
-        fitted = refine_sites(image, px, centres_local, diameter_um, pitch_um=pitch_um)
+        fitted = nanowell_detect.refine_sites(image, px, centres_local, diameter_um, pitch_um=pitch_um)
     except ValueError:
         fitted = [SiteGeometry(i, tuple(c), diameter_um / 2, PREDICTED) for i, c in enumerate(centres_local)]
     shift = np.asarray(offset, dtype=float)
@@ -1026,8 +1017,6 @@ def _owned_geometries(located: Located, images: dict, settings: NanowellSettings
 
 def _visibility_and_coverage(located: Located, geoms: dict, array_radius_um: float):
     """Visibility on the montage (where a bubble is visible as a whole); coverage from the registered tiles."""
-    from pipeline.nanowell_sites import bubble_mask, site_coverage, site_visibility
-
     montage, boundary = located.montage, located.boundary
     ordered = [geoms[i] for i in range(len(geoms))]
     on_montage = [replace(g, centre_um=(g.centre_um[0] - montage.origin_um[0], g.centre_um[1] - montage.origin_um[1]))
@@ -1059,9 +1048,6 @@ def _pooled_template(located: Located, images: dict, settings: NanowellSettings,
     Every such site's crop is levelled by its own floor and surround (``nanowell_measure.level_crops``) and the
     template is each pixel's modal level over them, so no nanowell has to be empty (tracker L1).
     """
-    from pipeline import nanowell_measure as nm
-    from pipeline.nanowell_detect import FITTED
-
     px = located.pixel_size_um
     half = nm.template_half(settings.diameter_um / 2 / px)
     crops = []
@@ -1087,8 +1073,6 @@ def _pooled_template(located: Located, images: dict, settings: NanowellSettings,
 
 def _local_fit(owner, indices, located, geoms, template):
     """The sites *owner* owns, in its own pixel frame, split into (those the template covers, those it does not)."""
-    from pipeline import nanowell_measure as nm
-
     left, top = located.positions[owner]
     local = [replace(geoms[i], centre_um=(geoms[i].centre_um[0] - left, geoms[i].centre_um[1] - top)) for i in indices]
     return nm.fits_template(template, local, pixel_size_um=located.pixel_size_um)
@@ -1157,8 +1141,6 @@ def _smoothed_offsets(levels: dict, order, owner_of, centres, nanowells: set, ra
     outvotes up to three wrong readings, as it does for the gain. Bare floor outside the array (a site not in
     *nanowells*) lends no offset but takes its neighbours'. A site with fewer than three offsets in reach takes its
     tile's median, as its gain does; only a tile with no nanowell offset at all leaves each site its own."""
-    from pipeline import nanowell_measure as nm
-
     offsets = [levels[i][0] if levels.get(i) is not None and i in nanowells else math.nan for i in order]
     smoothed = nm.neighbourhood_median(centres, offsets, radius_um, groups=owner_of)
     return {i: None if levels.get(i) is None else
@@ -1171,8 +1153,6 @@ def _site_levels(located, images, template, fitted: dict, geoms, pitch_um: float
 
     *fitted* maps each tile to the sites it owns that the template covers. A site with no level of its own (its
     surround off the image) takes its tile's median level."""
-    from pipeline import nanowell_measure as nm
-
     px = located.pixel_size_um
     order, owner_of, surrounds, contrasts = [], [], [], []
     for owner, sites in fitted.items():
@@ -1235,8 +1215,6 @@ def _normalise(located, images, template, by_tile, geoms, channels, pitch_um: fl
     texture threshold, from every site's interior with the cells clipped away, serves the whole timepoint. A
     fluorescence channel's background is each tile's median floor level.
     """
-    from pipeline import nanowell_measure as nm
-
     px = located.pixel_size_um
     out = Normalisation()
     tiles = [t for t in by_tile if t is not None]
@@ -1305,9 +1283,6 @@ def _confluence_basis(located, images, template, reference, norm: Normalisation,
     threshold is ``None``, so every site's confluence is undefined, and the note says why. The same calibration
     divides the rim-removed segmenter input (:func:`_segmenter_rim`), and the reference's false-count baseline at
     this timepoint (``Reference.false_cells``) is put on ``out.template``, so the grid record carries it."""
-    from pipeline import nanowell_measure as nm
-    from pipeline import nanowell_reference as ref
-
     if reference is None or reference.own:
         own = replace(template, texture_cut=norm.threshold)
         out.template["_object"] = own
@@ -1336,8 +1311,6 @@ def _reference_rim(owner, indices, located, images, geoms, template, norm: Norma
     threshold ``None``). Each site is brought to the reference template's levels (``norm.confluence``) before the
     division; a site the reference template does not cover, or that has no level against it, is not among the sites,
     and its pixels are flat in the image, as every pixel outside a site is (``nanowell_measure.rim_suppress``)."""
-    from pipeline import nanowell_measure as nm
-
     if norm.confluence is None:
         return None
     reference, levels, threshold = norm.confluence
@@ -1354,8 +1327,6 @@ def _tile_confluence(fit_sites, px: float, template, norm: Normalisation, rim, r
     (:func:`_reference_rim`) when the reference is another well's template, else on *rim* (the tile divided by the
     timepoint's own template, which is then the reference). A site the reference template does not cover, or that
     has no level against it, is ``None``; so is every site when the reference has no threshold here."""
-    from pipeline import nanowell_measure as nm
-
     reference, levels, threshold = norm.confluence or (template, norm.levels, norm.threshold)
     out = dict.fromkeys((g.index for g in fit_sites))
     if reference.array is template.array and levels is norm.levels:
@@ -1426,9 +1397,6 @@ def _volume_tile(owner, volume: VolumeInputs, settings: NanowellSettings, px: fl
     is the locating plane's alone), each plane levelled and masked as ``settings.segment_scale`` says and all scaled by the
     locating plane's range (:func:`pipeline.nanowell_measure.segmenter_scale_stack`). The tile's volumes are measured at *px*,
     the pixel size its areas and positions are (:func:`pipeline.zstack_volume.at_pixel_size`)."""
-    from pipeline import nanowell_measure as nm
-    from pipeline.zstack_volume import at_pixel_size
-
     stack, planes = volume.phase(owner), volume.planes(owner)
     if stack is None or planes is None:
         raise ValueError(f"Tile {owner} has no phase stack to measure in a Whole volume run.")
@@ -1448,9 +1416,6 @@ def _tile_contents(owner, indices, located, images, settings, geoms, addresses, 
     focus, its ``n_cells`` and area estimate are ``None`` (not counted, never zero) and there are no cell rows.
     *on_segmented*, when given, is ``f(n)``, called as *n* more of the tile's nanowells are segmented. *keep*, when
     given, is ``(wanted, kept)``: each wanted site's crop as the segmenter saw it is put in *kept* (:func:`_keep_crops`)."""
-    from pipeline import nanowell_measure as nm
-    from pipeline.nanowell_sites import rim_focus
-
     px = located.pixel_size_um
     left, top = located.positions[owner]
     norm = norm or Normalisation()
@@ -1509,7 +1474,7 @@ def _tile_contents(owner, indices, located, images, settings, geoms, addresses, 
                           "interior_imaged": nm.interior_imaged(images[owner].shape, px, g),
                           "area": None if area is None else area[g.index],
                           "fluor": {c: f[g.index] for c, f in fluorescence.items()},
-                          "focus": rim_focus(images[owner], px, g),
+                          "focus": nanowell_sites.rim_focus(images[owner], px, g),
                           "level": norm.levels.get(g.index), "view": view[g.index],
                           "seg_template": seg_template if segment is not None else None} for g in fit_sites}
     return contents, table, notes
@@ -1533,7 +1498,6 @@ def _keep_crops(keep, seen, labels, px, fit_sites, addresses, lowhigh=None, coun
     (``counted``, from *counts*). Nothing when *keep* is ``None``."""
     if keep is None:
         return
-    from pipeline import nanowell_measure as nm
 
     wanted, kept = keep
     seen = np.asarray(seen, dtype=float)
@@ -1579,10 +1543,9 @@ def _cell_rows(labels, px, fit_sites, counts, addresses, owner, origin, channel_
     """The cell table for the cells one tile's segmentation counted, in the well's columns. With *volume* (a
     ``nanowell_measure.VolumeMeasure``) *labels* is the tile's ``(Z, Y, X)`` label image and each cell is one 3-D object:
     its outline is its footprint."""
-    from pipeline import nanowell_measure as nm
-
     footprints = None
     if volume is not None:
+        # heavy: would load scipy
         from pipeline.zstack_cells import cell_footprints
 
         footprints = cell_footprints(labels)
@@ -1718,12 +1681,6 @@ def _prepare_timepoint(located: Located, images: dict, settings: NanowellSetting
     """The first half of :func:`measure_timepoint`: everything before any tile's contents are measured. With
     *mask_store* (``pipeline.nanowell_masks.MaskStore``) the segmenter answers from the masks an earlier run made of
     exactly the same input, and segments only what it has not seen."""
-    from pipeline import nanowell_measure as nm
-    from pipeline.nanowell_detect import FITTED, MIN_REFINE_RADIUS_PX
-    from pipeline.nanowell_sites import check_format
-    from pipeline.nanowell_seams import is_seam_tile
-    from pipeline.tile_grid import ownership_report
-
     px = located.pixel_size_um
     if located.diameter_um is not None and located.diameter_um != settings.diameter_um:
         settings = replace(settings, diameter_override_um=located.diameter_um)
@@ -1801,9 +1758,6 @@ def _prepare_timepoint(located: Located, images: dict, settings: NanowellSetting
 def _production_segmenter(settings: NanowellSettings, px: float, volume: VolumeInputs | None):
     """The segmenter a run counts with when none is handed in: Cellpose's label-free path on a plane, its 3-D counterpart
     (``nanowell_measure.cellpose_volume_segmenter``) on a volume, its anisotropy worked from *px*, the tile's pixel size."""
-    from pipeline import nanowell_measure as nm
-    from pipeline.zstack_volume import at_pixel_size
-
     if volume is None:
         return nm.cellpose_segmenter(settings.segmenter_diameter_px(px), **settings.segmenter_options())
     if settings.volume_plan is None:
@@ -1840,9 +1794,6 @@ def _plane_drift(images: dict, volume: VolumeInputs, px: float) -> dict | None:
     ``{"focus_plane_index", "tiles" (sampled), "tiles_total" (the timepoint's), "tiles_measured", "planes": [{"plane_index", "shift_px": [dx, dy] | None,
     "shift_um": [dx, dy] | None, "tiles"}], "max_shift_px", "max_shift_um"}``, plane indices being acquisition indices. A
     plane no tile could match has ``None`` shifts, never zero. ``None`` for a stack of one plane or no stack at all."""
-    from pipeline.nanowell_seams import is_seam_tile
-    from pipeline.tile_register import plane_shifts
-
     tiles = sorted(t for t in images if not is_seam_tile(t))
     tiles_total = len(tiles)
     if len(tiles) > PLANE_DRIFT_TILES:
@@ -1926,8 +1877,6 @@ def _empty_well_backgrounds(norm: Normalisation, reference, timepoint, channels,
     reference has no level for at this timepoint (it lacks the channel, was not measured, or was refused by the earlier count-based rule) gets
     no background, so every fluorescence number of it is blank rather than measured above the well's own floor: the
     run asked for the empty well, and a silent substitute would read as the number asked for."""
-    from pipeline import nanowell_reference as nref
-
     norm.tile_backgrounds = {}
     if reference is None or reference.own:
         return []
@@ -1957,15 +1906,13 @@ def _with_seam_tiles(located: Located, images: dict, channels: dict | None, repo
     covering tiles' stacks blended plane by plane at the tiles' registered positions (``tile_register.fused_crop``), its
     planes are those of the tile its sites are reported under, and its 2-D geometry image (confluence, focus, the area
     estimate) is blended in 2-D as for any run. The returned *volume* answers a seam tile id with these."""
-    from pipeline.nanowell_seams import SeamTiles, rectangles_of, seam_surround_um, seam_tiles
-
     if not report.fused_indices:
         return located, images, channels, report, SeamTiles(report.owners), volume
     px = located.pixel_size_um
     pitch = located.pitch_um or settings.pitch_um
     diameter = located.diameter_um or settings.diameter_um
     rectangles = rectangles_of(located.plan, located.positions)
-    surround = seam_surround_um(diameter, pitch, px)
+    surround = nanowell_seams.seam_surround_um(diameter, pitch, px)
     seams = seam_tiles(report, centres, rectangles, images, diameter, pitch, surround, px)
     if seams.positions:
         located = replace(located, positions={**located.positions, **seams.positions})
@@ -1978,10 +1925,6 @@ def _with_seam_tiles(located: Located, images: dict, channels: dict | None, repo
 
 def _finish_timepoint(prep: _Prepared, *, on_segmented=None, inspect: dict | None = None) -> Measured:
     """The second half of :func:`measure_timepoint`: every tile's contents, then a row for every roster site."""
-    from pipeline import nanowell_measure as nm
-    from pipeline.nanowell_parallel import ordered_results, serialised, synchronised
-    from pipeline.nanowell_seams import is_seam_tile
-
     located, images, settings, channels, out = prep.located, prep.images, prep.settings, prep.channels, prep.out
     addressed, addresses, points_m, detected = prep.addressed, prep.addresses, prep.points_m, prep.detected
     report, fused, kind, geoms, by_tile = prep.report, prep.fused, prep.kind, prep.geoms, prep.by_tile
@@ -2084,8 +2027,6 @@ def flag_template_drift(blocks: dict, order) -> None:
     ``TEMPLATE_DRIFT_LIMIT`` it is ``suspect`` and its notes say so. Recomputed whole on every call, so a kept
     block is never flagged twice or against a stale earliest.
     """
-    from pipeline import nanowell_measure as nm
-
     earliest_tp = earliest = None
     for tp in order:
         block = blocks.get(tp) or {}
@@ -2117,9 +2058,6 @@ def record_digest(record: dict, well: str, timepoint: str) -> str:
     A reused timepoint is only still right if this has not changed (the images themselves are not hashed,
     exactly as the per-field path does not hash them: replacing them is what ``--force`` is for).
     """
-    import hashlib
-    import json
-
     tiles = sorted((t["field"], t["mosaic_xy_px"], t["stage_xy_um"]) for t in record["tiles"]
                    if t["well"] == well and t["timepoint"] == timepoint)
     meta = record.get("timepoints", {}).get(timepoint, {})
@@ -2162,8 +2100,6 @@ def _stack_planes(record: dict, tp) -> int:
     """How many planes the record says a tile of timepoint *tp* holds: ``0`` for a 2-D run (no planes stated, or one).
     The depth the files hold (``util.acquisition_record.timepoint_depth``: a cut dataset's kept planes, not the acquired
     depth)."""
-    from util.acquisition_record import timepoint_depth
-
     depth = timepoint_depth((record.get("timepoints") or {}).get(tp))
     return depth if depth is not None and depth > 1 else 0
 
@@ -2211,8 +2147,6 @@ def _seam_blend_bytes(planes: int, shape: tuple[int, int], itemsize: int = _STAC
     ``height`` × ``width`` the rectangle is copied out of it (``float32``, one copy of the tile's own planes), which is added;
     for a non-square tile that counts the copy as made while the square is still held, so the figure is an upper bound there
     (the working set is mostly freed by then). ``0`` for a 2-D tile, whose seam tile is blended in 2-D with the tile's other work."""
-    from pipeline.nanowell_seams import blend_square
-
     if planes <= 1:
         return 0
     height, width = int(shape[0]), int(shape[1])
@@ -2243,10 +2177,10 @@ def _with_planes(text: str, planes: int) -> str:
 def _thread_share() -> int | None:
     """What the worker's threads may plan to hold: its memory share less the tile cache's part of it
     (``nanowell_tiles.CACHE_SHARE``); ``None`` where the memory available cannot be read."""
-    from pipeline.nanowell_parallel import worker_memory_budget
+    # heavy: would load tifffile
     from pipeline.nanowell_tiles import CACHE_SHARE
 
-    budget = worker_memory_budget()
+    budget = nanowell_parallel.worker_memory_budget()
     return None if budget is None else int(budget * (1 - CACHE_SHARE))
 
 
@@ -2315,13 +2249,10 @@ def _tile_threads_why(prep: _Prepared) -> tuple[int, str]:
     timepoint's tiles and the next one's, being prepared (and, for a stack's seam tiles, ``SEAM_BLEND_TILES`` covering
     stacks a thread holds while it blends one: :func:`_seam_blend_bytes`); one when the count is Cellpose's on a CPU, whose own
     threads already use the cores and which nothing else could overlap with."""
-    from pipeline.nanowell_parallel import gpu_in_use, thread_budget
-    from pipeline.nanowell_seams import is_seam_tile
-
-    threads = thread_budget()
+    threads = nanowell_parallel.thread_budget()
     if threads <= 1:
         return 1, "the worker has one thread"
-    if prep.cellpose and not gpu_in_use():
+    if prep.cellpose and not nanowell_parallel.gpu_in_use():
         return 1, "Cellpose has no GPU here and uses every core itself"
     pixels = max((np.asarray(img).size for img in prep.images.values()), default=0)
     seam_shapes = {tuple(np.shape(img)[-2:]) for t, img in prep.images.items() if is_seam_tile(t)}
@@ -2369,8 +2300,6 @@ def _images_for(record: dict, well: str, timepoint: str, load_phase) -> dict:
 
 
 def _bounds(located: Located):
-    from pipeline.nanowell_lattice import ArrayBoundary
-
     if located.boundary is None:
         return ArrayBoundary("unresolved", "no boundary")
     return ArrayBoundary("fitted", "", tuple(located.boundary["centre_um"]), located.boundary["radius_um"])
@@ -2379,8 +2308,6 @@ def _bounds(located: Located):
 def _shared_radius(located: dict, timepoints, settings: NanowellSettings, fixed_radius_um: float | None):
     """One array radius for the well's roster, from the timepoints' boundaries, or the earlier run's *fixed* one,
     each timepoint's deviation flagged past half the array's measured pitch (not the format's nominal guess)."""
-    from pipeline.nanowell_sites import shared_array_radius
-
     measured = [located[tp].pitch_um for tp in timepoints if located[tp].pitch_um]
     pitch = float(np.median(measured)) if measured else settings.pitch_um
     shared = shared_array_radius({tp: _bounds(located[tp]) for tp in timepoints}, pitch)
@@ -2395,8 +2322,6 @@ def _shared_radius(located: dict, timepoints, settings: NanowellSettings, fixed_
 
 def _own_roster(located: Located) -> frozenset:
     """The addresses of an anchored timepoint's own inferred array sites, relative to its origin."""
-    from pipeline.nanowell_lattice import index_points
-
     return frozenset((p.q, p.r) for p in index_points(located.array_sites, located.fit, located.origin_montage)
                      if not p.outlier)
 
@@ -2415,8 +2340,6 @@ def _refuse_other_kinds(outcome, candidates, kept_kind: str | None = None) -> li
     address, so they decide), else the most common among *candidates*, the earliest's on a tie: a hexagonal and
     a square address cannot name the same nanowell, so a timepoint of the other kind can neither join the vote on
     the roster nor be joined to the others over time. Returns the timepoints refused."""
-    from collections import Counter
-
     kinds = {tp: outcome.located[tp].fit.kind for tp in candidates}
     counts = Counter(kinds.values())
     if kept_kind is None and len(counts) < 2:
@@ -2440,8 +2363,6 @@ _INFERRED_SHIFT_WHY = "its own middle site was not the array's (a bubble or the 
 def _shift_origin(located: Located, shift, onto: str, why: str = _INFERRED_SHIFT_WHY) -> None:
     """Move *located*'s addresses by *shift* lattice steps: the same sites, each named ``(q + dq, r + dr)``, and say
     so in its notes, *why* being the reason the move was needed."""
-    from pipeline.nanowell_lattice import index_points
-
     basis = np.column_stack((located.fit.a1, located.fit.a2))
     located.origin_montage = tuple(np.asarray(located.origin_montage) - basis @ np.asarray(shift, dtype=float))
     located.indexed = index_points(located.detected_common - np.asarray(located.montage.origin_um), located.fit,
@@ -2464,8 +2385,6 @@ def _unaddress(outcome, tp: str, reason: str) -> None:
 
 def _lit(located: Located) -> frozenset:
     """The addresses of an anchored timepoint's sites where a whole light nanowell was found, relative to its origin."""
-    from pipeline.nanowell_lattice import index_points
-
     sites = np.asarray(located.array_sites)[np.asarray(located.array_found, dtype=bool)]
     if not len(sites):
         return frozenset()
@@ -2482,8 +2401,6 @@ def _spans(sites, kind: str) -> tuple:
     """``(first, last)`` row of *sites* along each of the lattice's row directions, counting only rows that hold at
     least ``_MIN_EDGE_GROUP`` sites: a bright speck beside the array is a row of one, and must not decide where the
     array ends (review X35-R12)."""
-    from collections import Counter
-
     out = []
     for _name, f in _axes(kind):
         counts = Counter(f(a) for a in sites)
@@ -2596,8 +2513,6 @@ def _agreed_sites(located: dict, anchored, own: dict, kind: str) -> tuple[frozen
     ``_MIN_EDGE_GROUP`` connected sites lit there that touches the agreed ones (an edge row a bubble hid at the
     others: a nanowell does not appear, but a bright speck can). Anything else one timepoint alone proposed is left
     out and named on that timepoint, so a single false positive cannot add sites to every timepoint for good."""
-    from collections import Counter
-
     held = Counter(a for sites in own.values() for a in sites)
     agreed = {a for a, n in held.items() if n >= 2}
     lit = {tp: _lit(located[tp]) for tp in anchored}
@@ -2660,8 +2575,6 @@ def _settle_diameter(outcome, measurable, settings: NanowellSettings, reference:
     montage's light blobs (``diameter_rough_only``, about a tenth small). Where the diameter came from — ``measured``,
     ``rough``, ``format`` (nothing could be measured) or an earlier run's source — is kept on the outcome and in every
     timepoint's geometry block, so the plate's comparison counts only measured wells (review F20b, F20c)."""
-    from pipeline.nanowell_infer import DIAMETER_AGREEMENT, compare_given
-
     blocks = [outcome.timepoints[tp].get("geometry", {}) for tp in measurable]
     fitted = [(b.get("diameter_check") or {}).get("measured_um") for b in blocks if not b.get("diameter_rough_only")]
     rough = [(b.get("diameter_check") or {}).get("measured_um") for b in blocks if b.get("diameter_rough_only")]
@@ -2736,8 +2649,6 @@ def misanchored(detected: dict, kept=()) -> dict:
     X35a-R7). A run settles such steps before deciding the rim (:func:`_settle_steps`), so here a timepoint is listed
     only when that could not: one further off than ``nanowell_frames.STEP_REACH``, or against an earlier run's
     sites."""
-    from pipeline.nanowell_frames import best_step
-
     out = {}
     for tp, mine in detected.items():
         others = set(kept).union(*(d for t, d in detected.items() if t != tp))
@@ -2773,9 +2684,6 @@ def _settle_steps(outcome, anchored, kept: dict | None = None) -> tuple[list, li
     wins, a new timepoint off it is moved onto it, with no re-analysis; when a new frame outranks it or ties with it,
     nothing is moved: ``outcome.frame_change`` says which timepoints sit how far off, and the caller analyses the
     well again over every timepoint, so that the frame is chosen with all of them in view."""
-    from pipeline.nanowell_frames import KEPT_OUTRANKED, SHIFT, TIE, settle_frames
-    from util.nanowell_anchors import origin_phrase
-
     kept = kept or {}
     found = {tp: _detected_addresses(outcome.located[tp]) for tp in anchored}
     methods = {tp: outcome.located[tp].origin_method for tp in anchored}
@@ -2827,9 +2735,6 @@ def _evidence_roster(located: dict, anchored, radius_um: float, settings: Nanowe
     (``{"detected": sites, "imaged": sites}``, from its rows), so that an incremental run decides the roster a run
     over every timepoint would (review X35a-R1).
     """
-    from pipeline.nanowell_lattice import _disk_covered, roster as disk_roster
-    from pipeline.nanowell_lattice import TileRectangle
-
     first = located[anchored[0]]
     pitch = float(first.fit.pitch)
     candidates = disk_roster(first.fit, first.origin_montage, radius_um + 0.75 * pitch)
@@ -2915,8 +2820,6 @@ def _checkpoint_key(outcome, tp, located, radius_um, roster, settings, shifts) -
     disk-rule checkpoint is never taken back into an evidence-rule well (X35a). The well's diameter joins it whatever
     the geometry: every geometry now measures at the median over the well's timepoints, which a resumed run over
     another set of timepoints can move (review F21b)."""
-    from pipeline.nanowell_measure import MEASURE_VERSION
-
     # The registration's own key: the tiles' positions decide which pixels every nanowell is measured from, and a
     # timepoint registered again with its well's agreed tile layout has moved a tile a lattice step (tracker U9b).
     key = {"radius_um": radius_um, "record_digest": outcome.timepoints[tp]["record_digest"],
@@ -2954,8 +2857,6 @@ def _consistency(located: dict, anchored, radius_um: float | None, reference: di
     An inferred array passes each timepoint's *own* address set (*own_rosters*), not the shared roster every
     timepoint is measured against, so a timepoint that saw a different array is a ``roster_mismatch`` (review
     X35-R1); *reference_tp* is then the registration's reference, and *reference_roster* an earlier run's roster."""
-    from pipeline.nanowell_sites import TimepointLattice, check_consistency
-
     lattices = []
     for tp in anchored:
         addresses = own_rosters[tp] if own_rosters is not None else _roster_positions(located[tp], radius_um)[0]
@@ -3036,7 +2937,6 @@ def _inspection(inspect, points, imaged, segment) -> tuple[dict, dict] | None:
     nothing is segmented)."""
     if inspect is None or segment is None:
         return None
-    from pipeline.nanowell_inspect import inspection_sites
 
     return inspection_sites(points, [i for indices in imaged.values() for i in indices]), inspect
 
@@ -3046,8 +2946,6 @@ def cellpose_scale_text(located, settings: NanowellSettings) -> str:
     pixels, the factor Cellpose resizes every image by to bring that diameter to its models' 30 pixels, and, for a
     count on crops, a crop's side before and after. A count that finds nothing can be at a scale where a cell is a
     few pixels, or a nanowell fills the network's 256-pixel tile; this is the line that says which."""
-    from pipeline.nanowell_measure import CROP_REACH
-
     px = float(located.pixel_size_um)
     cell_px = settings.cell_diameter_um / px
     factor = 30.0 / cell_px if settings.resize != "none" else 1.0
@@ -3097,8 +2995,6 @@ class _SiteCount:
 def _layout_pairs(located: Located) -> list[tuple[str, str]]:
     """The neighbouring pairs of a located timepoint's tiles whose two tiles registration placed by lattice phase (the
     pairs whose whole-vector choice can go wrong, and can be put right)."""
-    from pipeline.tile_register import LATTICE, TileObservation, neighbour_pairs
-
     if located.plan is None or not located.positions:
         return []
     sources = {t.get("tile"): t.get("source") for t in located.grid.get("tiles") or ()}
@@ -3121,8 +3017,6 @@ def _agree_tile_layouts(outcome: WellOutcome, timepoints, kept_layouts, locate, 
     disagreed (``tile_layout``). Content that disagrees with the agreement still wins, with a registration warning:
     it was measured on that timepoint's own pixels.
     """
-    from pipeline.tile_register import agreed_offsets, disagreeing_pairs, pair_offsets
-
     located = {tp: outcome.located[tp] for tp in timepoints if outcome.located[tp].positions}
     pitches = [loc.pitch_um for loc in located.values() if loc.pitch_um]
     if not pitches:
@@ -3255,13 +3149,10 @@ def run_well(well: str, record: dict, timepoints, load_phase, settings: Nanowell
     ``pipeline.nanowell_tiles.VolumeSource``: each tile's phase stack and planes, which the measuring reads in place of the
     one plane (*channels* then answer with stacks).
     """
-    from pipeline.nanowell_parallel import ahead as nanowell_ahead
-    from pipeline.nanowell_parallel import gpu_in_use, ordered_results, thread_budget
-
     outcome = WellOutcome(well)
     timepoints = list(timepoints)
     steps = _Steps(progress, len(timepoints), site_progress, note, settings, cellpose=segmenter is None)
-    threads = thread_budget()
+    threads = nanowell_parallel.thread_budget()
     _say_volume_rim(note, settings, volume)
 
     def located_for(tp, preferred=None, stem=""):
@@ -3371,7 +3262,7 @@ def run_well(well: str, record: dict, timepoints, load_phase, settings: Nanowell
     # are measured (the GPU's part). A timepoint's preparation needs only the earliest template so far, which is
     # known once the timepoint before it is prepared, so each is prepared with what a serial loop would give it.
     # Not for Cellpose on a CPU: there is no GPU time to overlap, and its own threads already use the cores.
-    ahead = (nanowell_ahead() if threads > 1 and (segmenter is not None or gpu_in_use()) else None)
+    ahead = (nanowell_ahead() if threads > 1 and (segmenter is not None or nanowell_parallel.gpu_in_use()) else None)
     said_threads = False
     started: dict = {}
 

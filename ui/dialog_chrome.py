@@ -22,6 +22,9 @@ from PySide6.QtWidgets import QAbstractButton, QCheckBox, QDialog, QPushButton, 
 
 from ui import text_roles, theme
 from ui.page_chrome import ActionRow, PageHeader
+from widgets.canvas import make_canvas
+from widgets.card import Card
+from widgets.overflow_row import OverflowRow
 
 
 def frame(dialog: QWidget, title: str, *, detail: str = "", commands: tuple[QWidget, ...] = (),
@@ -118,7 +121,6 @@ def footer(parent: QWidget, primary: QPushButton | None = None, *others: QWidget
         # auto-default button in the focus chain — in Add remote server, *Test SSH* inside the form.
         primary.setDefault(True)
         return ActionRow(primary, parent, others=others)
-    from widgets.overflow_row import OverflowRow
 
     row = OverflowRow(parent, right=True)
     row.setObjectName("ActionRow")
@@ -156,8 +158,7 @@ def curve_window(parent: QWidget | None, title: str, *, help: str = ""):  # noqa
     """
     from matplotlib.figure import Figure
 
-    from widgets.canvas import make_canvas
-    from widgets.card import Card
+    # heavy: would load matplotlib, matplotlib.backends, numpy
     from widgets.mpl_toolbar import MplToolbar
 
     dialog = QDialog(parent)

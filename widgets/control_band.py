@@ -43,22 +43,22 @@ from __future__ import annotations
 
 import shiboken6
 from PySide6.QtCore import QEvent, Qt, Signal
-from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QAbstractButton, QCheckBox, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget,
+)
 
 from ui import theme
 from widgets import form_registry
 from widgets.checkbox_fit import fit_checkbox_width
-from widgets.control_band_form import PANEL_PROPERTY, PANEL_ROW
+from widgets.control_band_form import BandForm, PANEL_PROPERTY, PANEL_ROW
 from widgets.flow_layout import FlowLayout, flow_group, sync_flow_height
+from widgets.segmented_control import SegmentedControl
+from widgets.summary_button import has_summary, summary_of
 
 
 def summary_face(widget: QWidget):
     """The button that summarises a setting in *widget* (``widgets.summary_button``): *widget* itself, or the face of
     a picker built round one (``faceButton``), when a producer gave it a caption and a value. ``None`` otherwise."""
-    from PySide6.QtWidgets import QAbstractButton
-
-    from widgets.summary_button import has_summary
-
     face = widget.faceButton() if callable(getattr(widget, "faceButton", None)) else widget
     return face if isinstance(face, QAbstractButton) and has_summary(face) else None
 
@@ -112,8 +112,6 @@ class SummaryGroup(QWidget):
 
     def follow(self) -> None:
         """Read the caption from the button's summary again."""
-        from widgets.summary_button import summary_of
-
         caption, value = summary_of(self._face)
         borrowed = bool(self._face.property("listRow") or self._face.property("sheetValue"))
         text = caption if value and not borrowed else ""
@@ -138,8 +136,6 @@ _NO_SLOT = object()
 def _compact_segments(widgets) -> None:
     """Draw every segmented control among *widgets* at the band's row height (``SegmentedControl.setCompact``): at
     a form's height one made its band taller than a band is on every other page."""
-    from widgets.segmented_control import SegmentedControl
-
     for widget in widgets:
         for seg in ([widget] if isinstance(widget, SegmentedControl) else []) + widget.findChildren(SegmentedControl):
             seg.setCompact(True)
@@ -568,7 +564,6 @@ class ControlBand(QWidget):
         caller owns that host and deletes it after the form is undone. Without
         one the form is laid out inside the band.
         """
-        from widgets.control_band_form import BandForm
         on = bool(on)
         if on == (self._form is not None):
             return

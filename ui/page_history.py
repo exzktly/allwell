@@ -22,6 +22,7 @@ from PySide6.QtCore import QObject, Signal
 
 from core.nav_history import NavHistory
 from core.safe import swallowed
+from widgets.icon_button import IconButton
 
 #: The shortcuts the window binds (``allwell._install_shortcuts``), named in
 #: the buttons' tooltips.
@@ -72,7 +73,6 @@ class PageHistory(QObject):
     def make_button(self, direction: str, parent=None):
         """An ``IconButton`` going *direction* (``"back"`` or ``"forward"``),
         enabled only while that direction has somewhere to go."""
-        from widgets.icon_button import IconButton
         back = direction == "back"
         btn = IconButton("chevron-left" if back else "chevron-right", parent,
                          tooltip=(f"Back to the previous page ({BACK_SHORTCUT})" if back

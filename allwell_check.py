@@ -10,12 +10,13 @@ from __future__ import annotations
 
 import sys
 
+from agent.check.run import main as run
+
 
 def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):     # a Windows terminal may not have every letter that is printed
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(errors="replace")
-    from agent.check.run import main as run
 
     return run(argv)
 

@@ -23,6 +23,7 @@ from core.worker_bridge import run_off_thread
 from ui.mcp_window.state import McpState
 from ui.mcp_window.view import McpWindow
 from services.remote_config import left_out_refusal, left_out_remotes, load_remotes, opening_remote, write_remote
+from services.remote_hold import can_request
 
 JOBS_EVERY_MS = 5_000
 PACKAGED = ("This is the packaged All-Well. Connect it with its extension: in Claude Desktop, Settings, Extensions, install All-Well's .mcpb "
@@ -243,7 +244,6 @@ class McpController(QObject):
         place = state.run_on or opening_remote(state.connections)
         problem = problem or left_out.get(place, "")          # where a run would go, and why none starts there
         host = hosts.get(place or "")
-        from services.remote_hold import can_request
         state.can_keep_node = host is not None and can_request(host)[0]
         state.keep_node = host is not None and host.keep_node
         self.window.say(self.window.may_problem, problem, failed=True)

@@ -35,8 +35,12 @@ plate would have addressed stay unaddressed and say why — never the run itself
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
+import json
 from pathlib import Path
 
+from services import remote_config, remote_transport
+from services.remote_config import to_rsync_path
+from services.remote_transport import rsync_remote
 from util.aw_safe import swallow
 from util.well_token import canonical_well_label
 
@@ -72,8 +76,6 @@ def seed_plate_grids(cache, run, run_wells: Iterable[str], log: Callable[[str], 
     files = plate_grid_records(run.local_output_dir, run_wells)
     if not files:
         return 0
-    from services.remote_config import resolve_rsync_binary, to_rsync_path
-    from services.remote_transport import _rsync_ssh_transport, _rsync_with_retry, rsync_remote
 
     dest_dir = f"{run.remote_output_dir}/{NANOWELL_DIR}"
     sent = 0
@@ -82,9 +84,9 @@ def seed_plate_grids(cache, run, run_wells: Iterable[str], log: Callable[[str], 
         # ``--update``: a record already on the host and newer (a re-attached directory an earlier attempt of
         # this run wrote) is kept rather than replaced by the older local copy.
         *flags, target = rsync_remote(cache.host.ssh_alias, f"{dest_dir}/")
-        cmd = [resolve_rsync_binary(), *_rsync_ssh_transport(cache.host), "-a", "--update", *flags,
+        cmd = [remote_config.resolve_rsync_binary(), *remote_transport._rsync_ssh_transport(cache.host), "-a", "--update", *flags,
                *(to_rsync_path(p) for p in files), target]
-        result = _rsync_with_retry(cmd, log_fn=log, timeout=120)
+        result = remote_transport._rsync_with_retry(cmd, log_fn=log, timeout=120)
         if result.returncode == 0:
             sent = len(files)
     if sent:
@@ -99,8 +101,6 @@ def seed_plate_grids(cache, run, run_wells: Iterable[str], log: Callable[[str], 
 def confluence_reference_to_send(local_output_dir, run_wells: Iterable[str]) -> Path | None:
     """*local_output_dir*'s saved confluence reference folder, when the well it was measured on is not in
     *run_wells*; ``None`` when there is none, its index is unreadable, or this run measures that well itself."""
-    import json
-
     folder = Path(local_output_dir) / NANOWELL_DIR / REFERENCE_DIR
     try:
         well = json.loads((folder / REFERENCE_INDEX).read_text()).get("well")
@@ -120,17 +120,15 @@ def seed_confluence_reference(cache, run, run_wells: Iterable[str], log: Callabl
     folder = confluence_reference_to_send(run.local_output_dir, run_wells)
     if folder is None:
         return False
-    from services.remote_config import resolve_rsync_binary, to_rsync_path
-    from services.remote_transport import _rsync_ssh_transport, _rsync_with_retry, rsync_remote
 
     dest_dir = f"{run.remote_output_dir}/{NANOWELL_DIR}"
     sent = False
     with swallow("copy the plate's confluence reference to the remote"):
         cache._ssh_run(["mkdir", "-p", dest_dir], check=True)
         *flags, target = rsync_remote(cache.host.ssh_alias, f"{dest_dir}/")
-        cmd = [resolve_rsync_binary(), *_rsync_ssh_transport(cache.host), "-a", "--update", *flags,
+        cmd = [remote_config.resolve_rsync_binary(), *remote_transport._rsync_ssh_transport(cache.host), "-a", "--update", *flags,
                to_rsync_path(folder), target]
-        sent = _rsync_with_retry(cmd, log_fn=log, timeout=120).returncode == 0
+        sent = remote_transport._rsync_with_retry(cmd, log_fn=log, timeout=120).returncode == 0
     if sent:
         log("[remote] nanowell: sent the plate's empty confluence reference, so the wells of this run read their "
             "confluence against it\n")

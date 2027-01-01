@@ -22,6 +22,7 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QScrollA
 from ui import buttons, text_roles, theme
 from ui.page_chrome import ActionRow
 from widgets.card import Card
+from widgets.path_field import PathField
 
 
 #: The disclosure's text, closed and open. A button with no menu, so the caret in its text is its only arrow
@@ -184,7 +185,6 @@ def fields_reason(page: QWidget) -> str:
     ("Choose a folder for “Source dataset”."), else the first one whose path is refused, in its own words. Empty when every
     field is filled and valid — the tool's other conditions say their own reasons in place (a plate verdict, a
     well count)."""
-    from widgets.path_field import PathField
     fields = [f for f in page.findChildren(PathField) if f.isVisibleTo(page) and f.isEnabled()]
     for f in fields:
         if not f.path() and not f.is_pending():
@@ -202,7 +202,6 @@ class _ReasonFromFields(QObject):
     def __init__(self, page: QWidget, row: ActionRow) -> None:
         super().__init__(row)
         self._page, self._row = page, row
-        from widgets.path_field import PathField
         # A field can change without the action's state changing (the source filled, the destination still
         # empty), so each field's own change re-reads the reason too — a Browse or a path set from code (a swap,
         # a restored job, a queued job's pending output), which ``stateChanged`` carries and ``changed`` does not.

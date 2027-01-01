@@ -15,7 +15,7 @@ from PySide6.QtCore import QRect, QSize, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetrics
 from PySide6.QtWidgets import QApplication, QStyle, QStyledItemDelegate, QStyleOptionViewItem
 
-from ui import theme
+from ui import text_roles, theme
 
 #: The item data role the detail line is read from.
 DETAIL_ROLE = Qt.UserRole + 41
@@ -23,8 +23,6 @@ DETAIL_ROLE = Qt.UserRole + 41
 
 def _help_font() -> QFont:
     """The help-text role's font as the application sheet draws it."""
-    from ui import text_roles
-
     label = text_roles.help_text("")
     label.ensurePolished()
     font = QFont(label.font())

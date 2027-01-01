@@ -45,6 +45,7 @@ import os
 import threading
 import zlib
 from pathlib import Path
+import inspect
 
 import numpy as np
 
@@ -79,8 +80,6 @@ def code_digest(*modules) -> str:
     module-level constant of a plain type. Without them, editing ``cellpose_segmenter``'s default
     ``flow_threshold`` (which the run leaves at its default) or a module constant changed every mask the code would
     make and retired none of the stored ones."""
-    import inspect
-
     h = hashlib.blake2b(digest_size=12)
     for module in modules:
         h.update(module.__name__.encode())

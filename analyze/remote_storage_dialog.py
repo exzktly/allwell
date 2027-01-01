@@ -23,8 +23,8 @@ from dataclasses import replace
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QAbstractItemView, QDialog, QHeaderView, QMessageBox,
-    QTreeWidget, QTreeWidgetItem, QWidget,
+    QAbstractItemView, QDialog, QHeaderView, QInputDialog, QMessageBox, QTreeWidget,
+    QTreeWidgetItem, QWidget,
 )
 
 from analyze import dialog_controls as dc
@@ -37,6 +37,10 @@ from ui.controls.build import build_control, render_actions
 from ui import dialog_chrome, text_roles
 from widgets.card import Card
 from widgets.form_grid import FormGrid
+from services.remote_upload import DatasetCache
+from widgets.two_line_delegate import DETAIL_ROLE, TwoLineDelegate
+from widgets.flow_layout import flow_group
+from widgets.overflow_row import OverflowRow
 
 _DAY = 86400
 COLUMNS = ("Project", "Kind", "Folder", "Size", "Created", "Last used", "Expires", "Local output")
@@ -200,7 +204,6 @@ class RemoteStorageDialog(QDialog):
     def __init__(self, parent: QWidget | None, host: RemoteHost, *, cache=None) -> None:
         super().__init__(parent)
         if cache is None:
-            from services.remote_upload import DatasetCache
             cache = DatasetCache(host)
         self._host = host
         self._cache = cache
@@ -236,7 +239,6 @@ class RemoteStorageDialog(QDialog):
         self._tree.itemSelectionChanged.connect(self._refresh_buttons)
         # Too narrow for its columns (a phone), each folder is a two-line row instead: its project, then its kind,
         # size and expiry (:meth:`_fit_columns`). The widths the columns want are measured when the rows are filled.
-        from widgets.two_line_delegate import TwoLineDelegate
         self._two_line = TwoLineDelegate(self._tree)
         self._plain = self._tree.itemDelegateForColumn(0)
         folders.body().addWidget(self._tree, 1)
@@ -244,8 +246,6 @@ class RemoteStorageDialog(QDialog):
         # The selected folders' commands, shown once a folder is selected, on one line at any width: those that do not
         # fit are a ⋯ menu at its end, Delete (the destructive one) the first to go there. "Expire in [14] days" is one
         # piece; in the menu it reads with the number the box holds.
-        from widgets.flow_layout import flow_group
-        from widgets.overflow_row import OverflowRow
         self._keep_btn, self._expire_btn, self._clear_btn, self._delete_btn = render_actions(
             [dc.STORAGE_KEEP, dc.STORAGE_EXPIRE, dc.STORAGE_CLEAR, dc.STORAGE_DELETE], self._binder)
         self._expire_days = self._number(dc.STORAGE_EXPIRE_DAYS)
@@ -280,8 +280,6 @@ class RemoteStorageDialog(QDialog):
 
     def _expire_from_menu(self) -> None:
         """*Expire in…* chosen from the ⋯ menu, where the days box is not on screen: ask for the days, then expire."""
-        from PySide6.QtWidgets import QInputDialog
-
         box = self._expire_days
         days, ok = QInputDialog.getInt(self, self._expire_btn.text(), "Days:", box.value(), box.minimum(), box.maximum())
         if ok:
@@ -387,7 +385,6 @@ class RemoteStorageDialog(QDialog):
             row.setData(_COL_CREATED, _SORT_ROLE, item.created or 0)
             row.setData(_COL_USED, _SORT_ROLE, item.last_used)
             row.setData(_COL_EXPIRES, _SORT_ROLE, expiry_text(item, listing.now, days)[1])
-            from widgets.two_line_delegate import DETAIL_ROLE
             row.setData(0, DETAIL_ROLE, " · ".join(part for part in (
                 "Run" if item.kind == "run" else "Dataset", human_bytes(item.size),
                 expiry_text(item, listing.now, days)[0]) if part))

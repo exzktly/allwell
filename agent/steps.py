@@ -73,10 +73,13 @@ def requests_of(chain: list[tuple[JobSpec, list[ChainLink]]], *, asks_again: boo
 
 def _planner(method: str) -> Callable[[Any], tuple[dict, dict | None]]:
     if method == "plan_conversion":
+        # heavy: would load numpy, tifffile
         from datasets.agent_conversion import plan_with_promise
     elif method == "plan_run":
+        # heavy: would load PySide6, numpy, tifffile
         from analyze.agent_run import plan_with_promise
     else:
+        # heavy: would load numpy, pandas, tifffile
         from datasets.agent_change import plan_with_promise
     return plan_with_promise
 
@@ -90,6 +93,7 @@ def plan_one(step: app_jobs.Step) -> tuple[dict, dict | None]:
     """The answer of *step*'s own planner, and what it promises. One in place is only looked at from afar: what it deletes or
     adds is worked out when the steps before it have ended."""
     if in_place(step):
+        # heavy: would load numpy, pandas, tifffile
         from datasets.agent_change import look_ahead
 
         return look_ahead(step.request)
@@ -106,6 +110,7 @@ def plan(steps: dict[str, app_jobs.Step]) -> list[Planned]:
         for number, (job_id, step) in enumerate(steps.items(), 1):
             try:
                 if step.method == "plan_conversion":
+                    # heavy: would load numpy, tifffile
                     from datasets.agent_conversion import without_idle
 
                     step = dataclasses.replace(step, request=without_idle(step.request))
@@ -127,15 +132,18 @@ def _start_one(planned: Planned, *, approved: bool = True) -> dict:
     """Begin a step, or without *approved* only see that it still is what its plan says."""
     plan_id, request = planned.answer["plan_id"], planned.step.request
     if planned.step.method == "plan_conversion":
+        # name: start means something else in this module
         from datasets.agent_conversion import start
 
         started = P.StartConversion(request.source, request.destination, plan_id, request.settings, approved=approved)
     elif planned.step.method == "plan_run":
+        # name: start means something else in this module
         from analyze.agent_run import start
 
         started = P.StartRun(plan_id=plan_id, approved=approved, **{f.name: getattr(request, f.name)
                                                                     for f in dataclasses.fields(request)})
     else:
+        # name: start means something else in this module
         from datasets.agent_change import start
 
         started = P.StartDatasetChange(plan_id, approved=approved)

@@ -38,6 +38,7 @@ from services.remote_config import UNCHOSEN, load_remotes, opening_remote
 from widgets.value_combo import ValueCombo
 from widgets.wrap_checkbox import WrapCheckBox
 from ui import theme
+from widgets.card import Card
 
 
 class AnalyzeRunFooterMixin:
@@ -101,7 +102,6 @@ class AnalyzeRunFooterMixin:
         """
         # The run's foot is a card (ARCHITECTURE.md §8, *The pages*) on the page's canvas, pinned under the form:
         # Run on and Manage…, then the commands with the primary last, then why it cannot run yet.
-        from widgets.card import Card
         footer.setAttribute(Qt.WA_StyledBackground, True)
         outer = QVBoxLayout(footer)
         outer.setContentsMargins(theme.Spacing.md, theme.Spacing.sm, theme.Spacing.md, theme.Spacing.md)

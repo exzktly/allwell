@@ -25,7 +25,7 @@ from PySide6.QtCore import QEvent, QObject, QRect, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QFontMetricsF, QPainter, QPen
 from PySide6.QtWidgets import QAbstractButton, QSizePolicy, QWidget
 
-from ui import theme
+from ui import text_roles, theme
 
 from widgets.summary_button import CHEVRON, literal_ampersands, split_summary_text, summary_of
 
@@ -258,7 +258,6 @@ class TwoLineRowPainter(QObject):
 
     def __init__(self, button: QAbstractButton, detail: str, *, hairline: bool = True) -> None:
         super().__init__(button)
-        from ui import text_roles
 
         self.detail = detail
         self._hairline = hairline

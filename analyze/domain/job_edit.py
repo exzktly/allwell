@@ -51,6 +51,7 @@ from __future__ import annotations
 
 from core.safe import swallowed
 from pipeline.background import LEGACY_BACKGROUND_METHOD
+from services.remote_batch_step import upload_ahead_mode
 from services.remote_config import why_unusable
 
 
@@ -178,8 +179,6 @@ class AnalyzeJobEditMixin:
             batch.setText(str(opts["remote_batch_size"] or ""))
         ahead = getattr(self, "_remote_upload_ahead_cb", None)
         if ahead is not None and "remote_upload_ahead" in opts:
-            from services.remote_batch_step import upload_ahead_mode
-
             ahead.setValue(upload_ahead_mode(opts["remote_upload_ahead"]))
 
         # Refused by ``_apply_pipeline_info`` on purpose — a sidecar's subset

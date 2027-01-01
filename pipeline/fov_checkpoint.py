@@ -21,8 +21,10 @@ from pathlib import Path
 
 import logging
 
+from pipeline import suspend
 from pipeline.io import (
     _sweep_stale_scratch_dirs_all, remove_directory, scratch_base_for)
+from pipeline.run_report import complete_seal_path, recorded_well_report, well_is_whole
 from util.aw_safe import swallow, swallowed
 from util.settings_digest import primary_settings_key, settings_key_aliases
 
@@ -213,9 +215,6 @@ def release_staging(output_dir: Path, well_label: str, tmp_images: Path, *, trac
     its checkpoints are kept too, so the resume re-tracks it and does not segment
     it again.
     """
-    from pipeline import suspend
-    from pipeline.run_report import complete_seal_path, recorded_well_report, well_is_whole
-
     finished = (well_is_whole(recorded_well_report(output_dir, well_label))
                 and complete_seal_path(output_dir, well_label).is_file())
     if (suspend.is_suspended() and (os.environ.get(suspend.REQUEST_FILE_ENV) or tracked)

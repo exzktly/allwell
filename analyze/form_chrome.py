@@ -15,14 +15,21 @@ folded section, leaves no visible trace of having happened at all.
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QObject, Qt
+import weakref
+
+from PySide6.QtCore import QEvent, QObject, QSignalBlocker, Qt
 from PySide6.QtWidgets import (
-    QBoxLayout, QHBoxLayout, QLabel, QLineEdit, QSizePolicy, QWidget,
+    QApplication, QBoxLayout, QComboBox, QHBoxLayout, QLabel, QLineEdit, QSizePolicy, QSpacerItem,
+    QWidget,
 )
 
+from core.safe import swallow
 from ui import text_roles
 from ui import theme
+from ui.controls.build import adopt, build_control
+from widgets import form_registry
 from widgets.collapsible_section import CollapsibleSection
+from widgets.info_icon import info_icon
 
 _QWIDGETSIZE_MAX = 16_777_215   # Qt's QWIDGETSIZE_MAX: a label column with no ceiling
 
@@ -134,7 +141,6 @@ class AnalyzeFormChromeMixin:
         text = ""
         card = getattr(self, "_section_cards", {}).get(title)
         if card is not None and not card.isExpanded():
-            from core.safe import swallow
             with swallow(f"summarising the {title} section"):
                 text = summary() or ""
         # Elided to the width the header leaves it: a schema or a well list
@@ -215,8 +221,6 @@ class AnalyzeFormChromeMixin:
         form nests rows inside cells inside bodies, so ``isAncestorOf`` on the
         way up is one pass whatever the depth.
         """
-        from PySide6.QtWidgets import QApplication
-
         focus = QApplication.focusWidget()
         if focus is None:
             return ""
@@ -249,7 +253,6 @@ class AnalyzeFormChromeMixin:
         the form with inline paragraphs. Delegates to ``widgets.info_icon`` so
         the Review pane's tabs raise the same marker rather than a lookalike.
         """
-        from widgets.info_icon import info_icon
         return info_icon(parent, info)
 
     # Control widths for the Analyze form. The form is one column — every
@@ -281,8 +284,6 @@ class AnalyzeFormChromeMixin:
         the larger target; a tooltip that answers only over a narrow entry box
         is one most people never see.
         """
-        from widgets import form_registry
-
         row = QWidget(parent)
         # Named so ``_normalise_field_widths`` and the pane's own builders can find the form's rows.
         row.setObjectName("AnalyzeFormRow")
@@ -334,8 +335,6 @@ class AnalyzeFormChromeMixin:
         composite widget (the schema picker's position combos) is reached the
         same way, since each sits in a row of its own.
         """
-        from PySide6.QtWidgets import QComboBox, QLineEdit, QSpacerItem
-
         for row in host.findChildren(QWidget, "AnalyzeFormRow"):
             lay = row.layout()
             if lay is None or lay.count() < 2:
@@ -420,8 +419,6 @@ class AnalyzeFormChromeMixin:
         """The text box of *spec*, bound to the form's binder and added to *parent*'s layout (a row's cell). *item*
         is the row the binder shows and hides with the spec's ``visible`` rule, when the control is not alone in
         its row's cell."""
-        from ui.controls.build import build_control
-
         widget, adapter = build_control(spec, parent, store=self._form_binder.store)   # a child from the start: a
         # parentless widget takes a window's default geometry (640 px wide) until a layout first places it
         self._fill_now(self._form_binder.attach(spec, widget, adapter, item=item, home=spec.place.home))
@@ -432,8 +429,6 @@ class AnalyzeFormChromeMixin:
         """Any spec-built control (a check box, a pop-up, a text box), bound and added to *parent*'s layout, showing
         its options and its state at once: a restore or a reader that runs before the form's first refresh finds
         the choices in place."""
-        from ui.controls.build import build_control
-
         widget, adapter = build_control(spec, parent, store=self._form_binder.store)   # a child from the start: a
         # parentless widget takes a window's default geometry (640 px wide) until a layout first places it
         bound = self._form_binder.attach(spec, widget, adapter, item=item, home=spec.place.home)
@@ -444,16 +439,12 @@ class AnalyzeFormChromeMixin:
 
     def _adopt_control(self, spec, widget: QWidget, *, item: QWidget | None = None) -> QWidget:
         """Bind a widget the page built itself (it offers ``bindingAdapter()``) to *spec*, showing its state at once."""
-        from ui.controls.build import adopt
-
         self._fill_now(adopt(spec, widget, self._form_binder, item=item))
         return widget
 
     def _after_form_refresh(self, fn) -> None:
         """Run ``fn(page)`` after every refresh of the form's binder: what a row shows that no spec owns (a help note,
         a count). The binder is held by the page, so it holds the page only weakly."""
-        import weakref
-
         ref = weakref.ref(self)
 
         def run() -> None:
@@ -465,8 +456,6 @@ class AnalyzeFormChromeMixin:
 
     def _fill_now(self, bound) -> None:
         """Put *bound*'s options and state into its widget, with its signals blocked: nothing reads this as a change."""
-        from PySide6.QtCore import QSignalBlocker
-
         spec, store = bound.spec, self._form_binder.store
         blocker = QSignalBlocker(bound.widget)
         try:

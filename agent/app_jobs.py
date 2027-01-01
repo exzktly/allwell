@@ -183,6 +183,7 @@ def _run(spec: dict, after: list[str]) -> Step:
     opts = dict(spec.get("opts") or {})
     if opts.get("force") or opts.get("incremental") or opts.get("force_wells"):
         _refuse("analyze", "it changes results that are there already. Plan such a run with plan_run.")
+    # heavy: would load PySide6, numpy, tifffile
     from analyze.agent_run_settings import fresh_state, options_of
 
     untouched = options_of(fresh_state(), 1)

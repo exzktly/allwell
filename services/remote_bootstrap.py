@@ -26,8 +26,10 @@ import subprocess
 import sys
 import tempfile
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
+
+from services.remote_conda import CONDA_ENV_SHELL_HELPERS
 
 
 # Repo root resolved from this file's location. Used to locate the
@@ -50,6 +52,7 @@ def _required_files() -> tuple[str, ...]:
     _MEIPASS), matching :func:`sync_required_files`."""
     if str(REPO_ROOT) not in sys.path:
         sys.path.insert(0, str(REPO_ROOT))
+    # start-up: the environment or sys.path is set first
     from services.remote_runner import _REQUIRED_REMOTE_FILES
     return _REQUIRED_REMOTE_FILES
 
@@ -242,6 +245,7 @@ def _open_log_file() -> tuple[Path, object] | tuple[None, None]:
         # were not).
         if str(REPO_ROOT) not in sys.path:
             sys.path.insert(0, str(REPO_ROOT))
+        # start-up: the environment or sys.path is set first
         from util.state_dir import gui_state_dir
         log_dir = gui_state_dir()
         log_dir.mkdir(parents=True, exist_ok=True)
@@ -352,6 +356,7 @@ def _ssh_binary() -> str:
     accept-new (everywhere) consistency.
     """
     sys.path.insert(0, str(REPO_ROOT))
+    # replaced by tests or the app at its source module
     from services.remote_config import resolve_ssh_binary
     return resolve_ssh_binary()
 
@@ -368,6 +373,7 @@ def _rsync_binary() -> str:
     deep inside the bandwidth probe.
     """
     sys.path.insert(0, str(REPO_ROOT))
+    # replaced by tests or the app at its source module
     from services.remote_config import resolve_rsync_binary
     return resolve_rsync_binary()
 
@@ -423,6 +429,7 @@ def _ssh_run(
     handles that one-shot interaction.
     """
     sys.path.insert(0, str(REPO_ROOT))
+    # start-up: the environment or sys.path is set first
     from services.remote_config import keepalive_options, known_hosts_options, require_alias
     from services.remote_transport import guard_script, pack_for_login_shell
     require_alias(alias)
@@ -501,6 +508,7 @@ def _load_existing_key(alias: str) -> str:
     # time the path may not include it yet.
     sys.path.insert(0, str(REPO_ROOT))
     try:
+        # replaced by tests or the app at its source module
         from services.remote_config import get_remote
         host = get_remote(alias)
     except Exception:  # best-effort
@@ -511,6 +519,7 @@ def _load_existing_key(alias: str) -> str:
 def _refused_target(alias: str) -> str:
     """Why nothing can be bootstrapped under *alias*, or ``""``: its saved entry is left out of the servers, or there is no saved entry and *alias* itself is one ssh would read as an option."""
     sys.path.insert(0, str(REPO_ROOT))
+    # start-up: the environment or sys.path is set first
     from services.remote_config import EntryRefused, alias_refusal, get_remote
     try:
         saved = get_remote(alias)
@@ -944,8 +953,6 @@ def force_clean_script() -> str:
     corrupt"). The prefix is resolved through conda and removed too, and
     anything that is not the env's own directory is refused. Both envs, ``allwell`` and ``allwell-cellpose``.
     """
-    from services.remote_conda import CONDA_ENV_SHELL_HELPERS
-
     envs = f"{ENV_NAME} {CELLPOSE_ENV_NAME}"
     return (
         CONDA_ENV_SHELL_HELPERS
@@ -992,7 +999,6 @@ def env_setup_script(env_name: str = ENV_NAME) -> str:
     # if_missing is correctly skipped for the system-conda case but the
     # next step here used to fail with "source: no such file or
     # directory" on $HOME/miniforge3/etc/profile.d/conda.sh.
-    from services.remote_conda import CONDA_ENV_SHELL_HELPERS
 
     return (
         f"set -euo pipefail\nENV_NAME={env_name}\n"
@@ -1081,6 +1087,7 @@ def sync_required_files(alias: str, *, ssh_key_path: str = "") -> None:
     # Import locally so the script works even if services/ isn't on
     # sys.path (the bash/PowerShell wrappers add it).
     sys.path.insert(0, str(REPO_ROOT))
+    # start-up: the environment or sys.path is set first
     from services.remote_config import RemoteHost
     from services.remote_runner import RemoteRunner
 
@@ -1351,8 +1358,10 @@ def measure_bandwidth(alias: str, *, ssh_key_path: str = "") -> float:
     # MSYS2's rsync) and ``dup() in/out/err failed`` kills the fork
     # → rsync exit 12 / ``connection unexpectedly closed``.
     sys.path.insert(0, str(REPO_ROOT))
+    # start-up: the environment or sys.path is set first
     from services.remote_config import keepalive_options, known_hosts_options, resolve_ssh_for_rsync
     from services.remote_transport import rsync_remote
+    # replaced by tests or the app at its source module
     from util.bounded_run import run_bounded
     rsync_argv = [_rsync_binary(), "-a"]
     ssh_inner = [
@@ -1434,6 +1443,7 @@ def default_config_path() -> Path:
     different file from the one the app reads on Windows.
     """
     sys.path.insert(0, str(REPO_ROOT))
+    # start-up: the environment or sys.path is set first
     from services.remote_config import default_config_path as app_config_path
 
     return app_config_path()
@@ -1457,6 +1467,7 @@ def write_or_update_remotes_toml(
     # Late import so this module stays usable when services/ isn't on
     # sys.path yet (early in the wrapper script).
     sys.path.insert(0, str(REPO_ROOT))
+    # start-up: the environment or sys.path is set first
     from services.remote_config import (
         RemoteHost, _format_block, get_remote, write_remote,
     )
@@ -1470,7 +1481,6 @@ def write_or_update_remotes_toml(
     # explicitly overridden below); fall back to defaults otherwise.
     prior = get_remote(alias, path=path)
     base = prior or RemoteHost(name=alias, ssh_alias=alias)
-    from dataclasses import replace
     # v5.2.9: do NOT overwrite ssh_alias with the section name. A user
     # may have set up `[remote.j]` with `ssh_alias = "jupyterhub"` so
     # the section is short to type but the ssh target matches their
@@ -1594,6 +1604,7 @@ def main(argv: list[str] | None = None) -> int:
     ssh_target = args.alias
     sys.path.insert(0, str(REPO_ROOT))
     try:
+        # replaced by tests or the app at its source module
         from services.remote_config import get_remote
         host_entry = get_remote(args.alias)
     except Exception:  # best-effort

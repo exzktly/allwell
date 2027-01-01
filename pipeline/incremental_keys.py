@@ -17,6 +17,10 @@ from __future__ import annotations
 
 import zipfile
 from pathlib import Path
+import csv
+
+from util.csv_gz import existing_csv, GZ_READ_ERRORS, open_csv_text
+from util.image_exts import is_run_input_member
 
 
 def read_done_fov_keys(csv_path: Path | str) -> set[tuple[str, str]]:
@@ -29,10 +33,6 @@ def read_done_fov_keys(csv_path: Path | str) -> set[tuple[str, str]]:
     re-normalisation. A missing / unreadable / column-less CSV yields an empty
     set (treated as "nothing done yet", i.e. process everything).
     """
-    import csv
-
-    from util.csv_gz import GZ_READ_ERRORS, existing_csv, open_csv_text
-
     path = existing_csv(csv_path)
     if path is None:
         return set()
@@ -111,8 +111,6 @@ def fov_keys_from_member_names(
     different decision from fixing what it counts as present, and making both
     at once would make neither reviewable.
     """
-    from util.image_exts import is_run_input_member
-
     keys: set[tuple[str, str]] = set()
     for name in names:
         base = Path(name).name
@@ -189,6 +187,7 @@ def incremental_done_fov_keys(
     *settings_key* ``None`` takes a record made under any settings: the caller has no key and already treats
     the CSV's keys the same way.
     """
+    # cycle: incremental_keys -> done_groups -> incremental_keys
     from pipeline.done_groups import recorded_done_keys
 
     prior = Path(prior_dir)

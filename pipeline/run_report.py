@@ -27,8 +27,11 @@ import tempfile
 import threading
 from pathlib import Path
 
+from pipeline.done_groups import record_processed_groups
+from pipeline.incremental_keys import read_done_fov_keys
 from util.aw_safe import swallow, swallowed
 from util.json_write import write_json_atomic
+from util.well_token import canonical_well_label
 
 _log = logging.getLogger(__name__)
 
@@ -89,6 +92,7 @@ def this_build() -> str:
     silence (tracker F7). Reuse across builds stays allowed — keying on the build would recompute every plate on
     every upgrade — but it is named in the log (:func:`seal_build`)."""
     try:
+        # optional: the caller handles a failed import
         from version import __version__
     except ImportError:
         return ""
@@ -120,8 +124,6 @@ def cross_build_note(builds: dict, *, current: str | None = None) -> str:
 
 def well_of_out_zip(name: str) -> str | None:
     """The canonical well a ``<well>_out.zip`` file name belongs to, or ``None`` for any other name."""
-    from util.well_token import canonical_well_label
-
     name = str(name).rsplit("/", 1)[-1]
     if not name.endswith("_out.zip"):
         return None
@@ -130,8 +132,6 @@ def well_of_out_zip(name: str) -> str | None:
 
 def well_of_seal(name: str) -> str | None:
     """The canonical well a completion seal's file name (``<well>.json``) belongs to, or ``None``."""
-    from util.well_token import canonical_well_label
-
     name = str(name).rsplit("/", 1)[-1]
     return canonical_well_label(name[: -len(".json")]) if name.endswith(".json") else None
 
@@ -190,8 +190,6 @@ def finished_on_this_host(output_dir: Path | str, well_label: str, *, records: d
     Only the host has those two pieces of evidence beside the output, which is why only this caller grandfathers;
     the app's readers of a remote directory (:func:`finished_wells` alone) treat every unsealed well as unfinished.
     """
-    from util.well_token import canonical_well_label
-
     label = canonical_well_label(str(well_label)) or str(well_label)
     sealed = sealed_wells(output_dir)
     if label in finished_wells({label}, sealed):
@@ -274,8 +272,6 @@ def wells_left_part_way(output_dir: Path | str, wells) -> list[str]:
     plain one do the same thing. Wells are compared canonically (``A1`` is ``A01``). An unreadable folder answers
     with every well, so the caller stays on the safe side.
     """
-    from util.well_token import canonical_well_label
-
     wanted = {canonical_well_label(str(w)) or str(w) for w in wells}
     root = Path(output_dir)
     sealed = sealed_wells(root)
@@ -366,11 +362,11 @@ def seal_well_complete(output_dir: Path | str, well_label: str, *, rewritten: bo
         write_json_atomic(path, {"well": str(well_label), "build": this_build()})
     except OSError:
         return None
-    from util.well_token import canonical_well_label
 
     with swallow(f"Well {well_label}: clearing the note that its completion seal was withdrawn"):
         for spelling in {str(well_label), canonical_well_label(str(well_label)) or str(well_label)}:
             withdrawn_note_path(output_dir, spelling).unlink(missing_ok=True)
+    # cycle: run_report -> error_records -> run_report
     from pipeline.error_records import retire_superseded
 
     retire_superseded(output_dir, well_label, rewritten=rewritten)
@@ -689,8 +685,6 @@ def record_well_completeness(
     a documented, serialised, read field that no branch could populate
     (CLAUDE.md §7.7).
     """
-    from pipeline.incremental_keys import read_done_fov_keys
-
     keys: set = set()
     if csv_path is not None:
         try:
@@ -699,8 +693,6 @@ def record_well_completeness(
             keys = set()
     no_cells = None
     if processed is not None:
-        from pipeline.done_groups import record_processed_groups
-
         done = record_processed_groups(output_dir, well_label, processed, schema=schema, sep=sep,
                                        settings_key=settings_key, incremental=incremental, csv_keys=keys)
         if done is not None:

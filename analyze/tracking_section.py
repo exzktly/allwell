@@ -190,6 +190,7 @@ class AnalyzeTrackingSectionMixin:
 
     def open_local_tracking_setup(self) -> None:
         """Open the *Local tracking* dialog and check again when it changed the path or a test result."""
+        # replaced by tests in sys.modules
         from analyze.tracking_env_dialog import LocalTrackingDialog
 
         dialog = LocalTrackingDialog(self)

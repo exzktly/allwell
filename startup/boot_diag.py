@@ -47,6 +47,11 @@ import os
 import sys
 import time
 from pathlib import Path
+import traceback
+import logging
+import threading
+
+from util.state_dir import BOOT_LOG_NAME, gui_state_dir
 
 _LOG_FILE = None          # lazily-opened append handle for the boot log
 _LOG_PATH: Path | None = None
@@ -65,7 +70,6 @@ def user_state_dir() -> Path:
     ``sys._MEIPASS``, a fresh temp tree unpacked per launch, so the cache was
     rebuilt every launch.
     """
-    from util.state_dir import gui_state_dir
     return gui_state_dir()
 
 
@@ -73,8 +77,6 @@ def caller_chain(*, skip_files: tuple[str, ...] = (), depth: int = 6) -> str:
     """The calls that led here, outermost first, as ``file:line function`` -- frames in *skip_files* (a caller's own
     forwarding) and this function's left out, so what remains is what started it: a button's slot, a timer, the end
     of a run. For a boot-log line that has to say who asked for something (``dataset load: opening``)."""
-    import traceback
-
     skip = {os.path.basename(__file__), *skip_files}
     frames = [f for f in traceback.extract_stack()[:-1] if os.path.basename(f.filename) not in skip]
     return " → ".join(f"{os.path.basename(f.filename)}:{f.lineno} {f.name}" for f in frames[-depth:]) or "unknown"
@@ -84,7 +86,6 @@ def log_path() -> Path:
     """Absolute path to the boot log (stable for the process lifetime)."""
     global _LOG_PATH
     if _LOG_PATH is None:
-        from util.state_dir import BOOT_LOG_NAME
         _LOG_PATH = user_state_dir() / BOOT_LOG_NAME
     return _LOG_PATH
 
@@ -288,7 +289,6 @@ def announce_previous_ending() -> None:
     """
     text = describe_previous_ending()
     if text:
-        import logging
         logging.getLogger("allwell.boot").warning("%s", text)
 
 
@@ -450,9 +450,6 @@ def _all_thread_stacks() -> str:
     make the next launch keep and report this log as a crash that never
     happened.
     """
-    import threading
-    import traceback
-
     names = {t.ident: t.name for t in threading.enumerate()}
     parts = []
     for ident, frame in sys._current_frames().items():
@@ -479,8 +476,6 @@ def install_qt_cross_thread_trace() -> None:
         from PySide6.QtCore import QtMsgType, qInstallMessageHandler
     except Exception:
         return
-    import logging
-    import threading
 
     # Qt's own warnings reach the application log too, beside every other
     # warning the app raises. Debug and info chatter stay on stderr only.
@@ -534,8 +529,6 @@ def install_qt_cross_thread_trace() -> None:
 def install_excepthook() -> None:
     """Route uncaught exceptions to the boot log + a best-effort GUI dialog, so
     a failure is never silent even without a usable console. Never raises."""
-    import traceback
-
     def _hook(exc_type, exc, tb):
         if issubclass(exc_type, KeyboardInterrupt):
             sys.__excepthook__(exc_type, exc, tb)
@@ -597,10 +590,6 @@ def _install_thread_excepthook() -> None:
     ``threading.excepthook``, whose default prints to stderr — which a
     double-clicked app does not have. The default still runs afterwards.
     """
-    import logging
-    import threading
-    import traceback
-
     previous = threading.excepthook
 
     def _thread_hook(args):

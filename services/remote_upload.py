@@ -58,6 +58,7 @@ from services.remote_transport import (
     spawn_transfer,
     ssh_control,
 )
+from services.remote_delete import remote_delete
 
 
 _LOG = logging.getLogger(__name__)
@@ -324,8 +325,6 @@ class DatasetCache:
                 raise RuntimeError(refusal)
             return subprocess.CompletedProcess(list(remote_argv), RM_REFUSED_EXIT, "", refusal)
         if remote_argv and str(remote_argv[0]).rsplit("/", 1)[-1] == "rm":
-            from services.remote_delete import remote_delete
-
             targets = [str(a) for a in remote_argv[1:] if not str(a).startswith("-")]
             result = remote_delete(self, self.host.remote_staging_dir, targets, timeout_s=timeout_s)
             if check and result.returncode != 0:

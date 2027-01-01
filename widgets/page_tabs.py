@@ -16,7 +16,7 @@ No All-Well coupling — a plain reusable widget; its rules are in :func:`qss`, 
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QEvent, Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QToolButton, QWidget
 
 from ui import theme
@@ -122,7 +122,6 @@ class PageTabs(QWidget):
                     w.style().polish(w)
 
     def eventFilter(self, obj, ev) -> bool:  # noqa: N802 — Qt naming
-        from PySide6.QtCore import QEvent
 
         if ev.type() in (QEvent.Show, QEvent.Hide):
             self._restyle()                 # a page showed or hid one of its commands: the group joins up again

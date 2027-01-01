@@ -24,6 +24,8 @@ import time
 from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtWidgets import QMessageBox, QVBoxLayout, QWidget
 
+from analyze import scheduler_test_dialog
+from analyze.granted_node_log_dialog import GrantedNodeLogDialog
 from core.safe import swallow
 from services.remote_config import RemoteHost
 from services.remote_hold import (
@@ -38,7 +40,9 @@ from services.remote_hold import (
     step_launcher,
 )
 from services.remote_upload import DatasetCache
+from services.scheduler_probe import ProbeRun
 from ui import buttons, text_roles, theme
+from widgets.overflow_row import OverflowRow
 
 #: How often the selected host's node is read while the panel is on screen, in milliseconds.
 POLL_MS = 10_000
@@ -91,7 +95,6 @@ class GrantedNodePanel(QWidget):
                                  "the cluster holds about the job.")
         self._log_btn.clicked.connect(self._on_show_log)
         # One line at any width: the commands that do not fit (on a phone) are a ⋯ menu at its end.
-        from widgets.overflow_row import OverflowRow
         row = OverflowRow(self)
         for button in (self._request_btn, self._release_btn, self._test_btn, self._log_btn):
             row.add(button)
@@ -202,8 +205,6 @@ class GrantedNodePanel(QWidget):
         host, state = self._host, self._states.get(self._host.name) if self._host else None
         if host is None or state is None or state.phase not in ("granted", "busy"):
             return
-        from analyze.scheduler_test_dialog import SchedulerTestDialog
-        from services.scheduler_probe import ProbeRun
 
         try:
             probe = ProbeRun(host, launcher=step_launcher(StepTarget.from_state(state),
@@ -211,7 +212,7 @@ class GrantedNodePanel(QWidget):
         except ValueError as exc:
             QMessageBox.warning(self, "Test the node", str(exc))
             return
-        self._probe_dialog = SchedulerTestDialog(self, probe, f"{host.name or host.ssh_alias} (granted node)")
+        self._probe_dialog = scheduler_test_dialog.SchedulerTestDialog(self, probe, f"{host.name or host.ssh_alias} (granted node)")
         self._probe_dialog.show()
 
     # ── Show log ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -220,7 +221,6 @@ class GrantedNodePanel(QWidget):
         host, node = self._host, self._node()
         if host is None or node is None:
             return
-        from analyze.granted_node_log_dialog import GrantedNodeLogDialog
 
         previous, self._log_dialog = self._log_dialog, None
         if previous is not None:

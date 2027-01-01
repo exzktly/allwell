@@ -54,8 +54,8 @@ if _ROOT not in _sys.path:
 from PySide6.QtCore import QPoint, QSize, QTimer, Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
-    QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton, QScrollArea,
-    QSizePolicy, QToolButton, QVBoxLayout, QWidget,
+    QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton, QScrollArea, QSizePolicy,
+    QToolButton, QVBoxLayout, QWidget,
 )
 
 from widgets.color_mark import ColorButton
@@ -65,7 +65,11 @@ from util.aw_safe import swallowed
 from widgets.plate_geometry import PLATE_ALIGNMENT, apply_plate_geometry
 from widgets import menu_exec
 from widgets.owned_action import owned_action
-from widgets import touch_glyph
+from widgets import icons, touch_glyph
+from widgets.chip_group import ChipGroup
+from widgets.well_plate_selector import WellPlateSelector
+from widgets.overflow_row import OverflowRow
+from widgets.colour_page import ColourPage
 
 # Pixel geometry for this module's controls. Named rather than written
 # inline so the number is stated once and a reader can see what it sizes
@@ -138,7 +142,6 @@ def _clean_reps(reps, *, allowed: set) -> list[list[str]] | None:
 def window_page(title: str, widget: QWidget, anchor: QWidget | None):
     """The page opener used when the window gives the list none: *widget* in a
     small window of its own. Returns the callable that closes it."""
-    from PySide6.QtWidgets import QDialog
     window = QDialog(anchor.window() if anchor is not None else None)
     window.setAttribute(Qt.WA_DeleteOnClose, True)
     window.setWindowTitle(title)
@@ -243,7 +246,6 @@ class _SelectionRow(QFrame):
 
         self._kebab = touch_glyph.mark(QToolButton(top))
         self._kebab.setObjectName("RowGhost")
-        from widgets import icons
         self._kebab.setIcon(icons.make_icon("more-horizontal", 14))    # the drawn icon, not a "⋯" in the text
         self._kebab.setToolTip("More")
         self._kebab.setAccessibleName("More")
@@ -371,8 +373,6 @@ class _SelectionRow(QFrame):
         says so. It renders the named placeholder, which is a fact about the
         selection rather than a symptom, and the only path that reaches it.
         """
-        from widgets.chip_group import ChipGroup
-
         if not self._wells:
             lbl = QLabel("(no wells)", parent)
             lbl.setProperty("textRole", "label")
@@ -468,7 +468,6 @@ class _SelectionRow(QFrame):
                           "a full-grid plate", level=logging.WARNING)
                 plate = None
         if plate is None:
-            from widgets.well_plate_selector import WellPlateSelector
             plate = WellPlateSelector()
         try:
             # The app-wide plate geometry (widgets/plate_geometry.py): same caps,
@@ -500,7 +499,6 @@ class _SelectionRow(QFrame):
         cv.setSpacing(theme.Spacing.sm)
         cv.addWidget(QLabel("Choose wells for this selection"))
         cv.addWidget(plate, 1, PLATE_ALIGNMENT)
-        from widgets.overflow_row import OverflowRow
 
         br = OverflowRow(content, right=True)       # the popover's foot: one line at any width, OK always on it
         cancel = QPushButton("Cancel")
@@ -916,7 +914,6 @@ class SavedSelectionsList(QWidget):
         s = self._by_id(sel_id)
         if s is None:
             return
-        from widgets.colour_page import ColourPage
         # The one colour page: the palette's swatches over the custom picker.
         old = self._recolour_page
         if old is not None and shiboken6.isValid(old) and old.isHidden():

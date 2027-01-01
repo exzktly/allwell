@@ -25,6 +25,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from datasets.core.member_names import is_os_junk_member
 from domain.unfinished_dataset import refusal_as_source
 from pipeline.zstack import plane_number
 from pipeline.zstack_record import first_member_depth, handling_phrase
@@ -205,8 +206,6 @@ def destination_has_content(dest: DatasetPaths) -> bool:
     """True if *dest*'s ``in`` or ``out`` folder exists and holds any file other than operating-system debris
     (``member_names.is_os_junk_member``): a fresh destination someone opened in Finder holds a ``.DS_Store``, and
     is still empty."""
-    from datasets.core.member_names import is_os_junk_member
-
     def _has(folder: Path) -> bool:
         return folder.is_dir() and any(not is_os_junk_member(entry.name) for entry in folder.iterdir())
 

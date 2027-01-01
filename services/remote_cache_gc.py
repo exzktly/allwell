@@ -133,6 +133,7 @@ def collect_garbage(cache, max_bytes: int, log: Callable[[str], None]) -> None:
         # on one filesystem — and its stamp, label and expiry with it, through
         # checks that refuse a linked bookkeeping folder. (Imported here: that
         # module imports this one's constants.)
+        # cycle: remote_cache_gc -> remote_storage -> remote_cache_gc
         from services import remote_storage
         items = [remote_storage.StorageItem("dataset", d.key, 0, d.last_used) for d in evict]
         outcomes, error = remote_storage.delete_items(cache, items)

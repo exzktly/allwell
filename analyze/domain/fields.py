@@ -334,6 +334,7 @@ def _nanowell_option_errors(opts: dict) -> list[str]:
     """The nanowell section's field errors, or none in a build that does not ship the section (its rules go with
     it: ``analyze.nanowell_hook``). Without the section nothing sets the options, so there is nothing to check."""
     try:
+        # optional: the caller handles a failed import
         from analyze.domain.nanowell_fields import nanowell_option_errors
     except ModuleNotFoundError:
         return []

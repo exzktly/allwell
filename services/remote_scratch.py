@@ -25,8 +25,12 @@ import time
 import zipfile
 from collections.abc import Callable, Iterable
 from pathlib import Path
+import json
+import logging as _logging
 
+from util.acquisition_record import read_record_file, RECORD_FILENAME
 from util.dir_scan import files_in
+from util.nanowell_anchors import ANCHORS_FILENAME
 from util.state_dir import SCRATCH_DIR_ENV, default_scratch_dir
 from util.well_token import is_valid_well_name
 
@@ -144,8 +148,6 @@ def source_fingerprint(input_dir: "Path | None") -> str:
     if not archives:
         return ""
     try:
-        from util.acquisition_record import RECORD_FILENAME, read_record_file
-        from util.nanowell_anchors import ANCHORS_FILENAME
         record = read_record_file(Path(input_dir) / RECORD_FILENAME)
         # Anchors set by hand decide a nanowell well's addresses, so a run re-done after one was set must not
         # re-attach to the run that left the well unaddressed.
@@ -154,7 +156,6 @@ def source_fingerprint(input_dir: "Path | None") -> str:
         base = fingerprint_archives(archives)
         if record is None and anchors is None:
             return base
-        import json
         digest = hashlib.blake2b(base.encode("ascii"), digest_size=16)
         if record is not None:
             digest.update(json.dumps(record, sort_keys=True).encode("utf-8"))
@@ -204,7 +205,6 @@ def _scratch_dir() -> Path:
             # Don't silently ignore a user-set scratch dir — falling back
             # elsewhere can later fill a small system drive with GB of staging
             # (audit E14). Surface it so the misconfiguration is visible.
-            import logging as _logging
             _logging.getLogger(__name__).warning(
                 "ALLWELL_SCRATCH_DIR=%r is unusable (%s); falling back to "
                 "the app folder's scratch/", override, exc)

@@ -61,6 +61,8 @@ from PySide6.QtWidgets import (
 from ui import theme
 from widgets import form_registry
 from widgets._support import with_alpha
+from widgets.overflow_row import OverflowRow
+from widgets.plate_geometry import apply_plate_caps, plate_role
 
 _ROW_LETTERS = "ABCDEFGH"
 
@@ -1661,7 +1663,6 @@ class WellPlateSelector(QWidget):
         set, so a plate built while phone layout was on kept its phone-sized
         caps after leaving it — 781×497 instead of 330×210 — and one built at
         the desk kept the desk's in phone layout, where its labels grow."""
-        from widgets.plate_geometry import apply_plate_caps, plate_role
         role = plate_role(self)
         if role is not None:
             apply_plate_caps(self, role)
@@ -1776,7 +1777,6 @@ class WellPlateSelector(QWidget):
         root.addWidget(self._grid, 1)
 
         # One line at any width (``widgets.overflow_row``): stacked one under another on a phone they took three lines.
-        from widgets.overflow_row import OverflowRow
         self._actions_host = OverflowRow(self)
         self._btn_all = QPushButton("All 96")
         self._btn_all.setToolTip("Select all loaded wells")

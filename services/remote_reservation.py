@@ -59,6 +59,7 @@ from typing import Any
 
 from services.remote_commands import _compose_reservation_cmd, pack_for_login_shell
 from services.remote_config import RemoteHost, scale_launcher_time
+from services.remote_delete import AW_RM
 from services.remote_heartbeat import _UploadHeartbeat
 from services.remote_srun_retry import QUEUE_WAIT_EXIT, queue_wait_seconds
 from services.remote_transport import _remote_quote
@@ -119,8 +120,6 @@ def _stale_reservations_script(root: str) -> str:
     """Shell that removes the reservation directories under *root* nobody has beaten for
     :data:`STALE_RESERVATION_MIN` minutes. ``find -L`` reads through a handed-over reservation's heartbeat link to
     the run's own, so a run still going — however long — keeps its reservation's files."""
-    from services.remote_delete import AW_RM
-
     root_q = _remote_quote(root)
     stale = STALE_RESERVATION_MIN
     # Removed through the delete layer (``aw_rm``): only what resolves inside *root* on the host, a link as a link.
@@ -159,8 +158,6 @@ def _release_script(paths: ReservationPaths) -> str:
     """Shell that ends a reservation nobody took: ``srun`` (or the login shell) killed, the job cancelled if it was
     granted, and its directory removed. The job id is the reservation's own — its directory has a random name — so it
     is cancelled without the ownership checks a run directory's sweep needs."""
-    from services.remote_delete import AW_RM
-
     pid_q, slurm_q = _remote_quote(paths.pidfile), _remote_quote(f"{paths.pidfile}.slurm")
     return (
         AW_RM +

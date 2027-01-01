@@ -136,6 +136,7 @@ def end_worker_on_signals(worker: Supervisor) -> None:
 async def serve(config: Config) -> None:
     if config.problem:
         print(f"All-Well's MCP server: {config.problem}", file=sys.stderr)
+    # optional: this module needs an optional package
     from agent.mcp_server.server import build_server        # here, so that the flags are readable without ``mcp``
 
     command, missing, hello = config.command, (), None
@@ -171,6 +172,7 @@ async def serve(config: Config) -> None:
 
 async def serve_the_install(config: Config, missing: tuple[str, ...]) -> None:
     """Serve what says what All-Well lacks and installs it, for a source whose Python cannot run it."""
+    # optional: this module needs an optional package
     from agent.mcp_server.server import build_install_server
 
     windows = ApprovalWindows([sys.executable, str(Path(__file__).with_name("plain_question.py"))])

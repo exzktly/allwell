@@ -18,6 +18,7 @@ from __future__ import annotations
 import xml.etree.ElementTree as ET
 
 from pipeline.converter_record import TileSource
+from pipeline.ome_explode import _unit_to_um
 
 
 def _local(tag: str) -> str:
@@ -26,8 +27,6 @@ def _local(tag: str) -> str:
 
 def _um(value, unit, default_unit: str | None) -> float | None:
     """*value* in µm, or ``None`` when it is not a number or its unit is not a stated length."""
-    from pipeline.ome_explode import _unit_to_um
-
     try:
         number = float(value)
     except (TypeError, ValueError):

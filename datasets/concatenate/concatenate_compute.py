@@ -36,6 +36,8 @@ import statistics
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+import os
+import csv
 
 from util.aw_safe import swallow
 from pipeline.field_quality_record import (
@@ -679,8 +681,6 @@ def _disk_signature(root: Path | str) -> tuple:
     """What changes when a dataset's readable state does: the sidecars' and each input container's size and
     modification time. Each entry of ``in/`` is stated, not only the folder: an archive overwritten in place
     (``cp`` over it) moves its own time and not the folder's, and so does an image added to a well folder."""
-    import os
-
     root = Path(root)
     stamps: list = [str(root), str(root.resolve())]
     for path in (root / "out" / "pipeline_info.json", root / "in" / "acquisition.json", root / "acquisition.json"):
@@ -871,8 +871,6 @@ def known_channel_tokens(info1: dict, info2: dict) -> tuple[str, ...]:
 
 
 def _csv_header(path: Path) -> list[str]:
-    import csv
-
     with swallow(f"read CSV header {path}"):
         with open_csv_text(path) as handle:
             return next(csv.reader(handle), [])

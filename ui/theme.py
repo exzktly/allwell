@@ -17,6 +17,9 @@ must agree on them.
 
 from __future__ import annotations
 
+import os
+import sys
+
 # ── Well palette ─────────────────────────────────────────────────────────────
 # The 96 well-rank colours live in :mod:`domain.well_palette` and are
 # re-exported here under the same name, so ``theme.WELL_COLORS_TUPLE`` reads
@@ -732,9 +735,6 @@ def _icon_path(name: str) -> str:
     they paint a consistent shipped SVG instead of Qt's inconsistent (and on the
     dark theme, invisible) native arrows.
     """
-    import os
-    import sys
-
     # `assets/` is repository-level and this module is one level down in `ui/`,
     # so the source-tree base is the *parent* of this file's directory. Resolving
     # it beside the file instead points at `ui/assets/icons`, which does not
@@ -923,14 +923,17 @@ def qss() -> str:
     # The six text roles and the unset value (ui/text_roles.py), last among the label rules so a role is what
     # a label that carries one looks like. Imported here, not at module scope: that module builds Qt labels,
     # and this one is read by every widget before Qt is needed.
+    # heavy: would load PySide6
     from ui import buttons as _button_kinds
     from ui import text_roles as _text_roles
     _roles = _text_roles.qss(c, t)
     _buttons = _button_kinds.qss(c, t)
+    # heavy: would load PySide6
     from widgets import notice as _notice
     from widgets import status_chip as _status_chip
     _notices = _notice.qss(c, r)
     _chips = _status_chip.qss(c, t, r)
+    # cycle: theme -> component_qss -> theme
     from ui import component_qss as _component_qss
     _components = _component_qss.qss(c, t, r)
     return f"""
@@ -2213,6 +2216,7 @@ def desk_ceiling(px: int) -> int:
     out = round(px * ui_scale())
     unit = touch_unit()
     if unit:
+        # cycle: theme -> phone_layout -> theme
         from core import phone_layout
 
         out = max(out, round(phone_layout.TOUCH_MIN_PT * unit))
@@ -2244,6 +2248,7 @@ def _touch_qss(u: float) -> str:
     pins stay on one floor. Appended last, so it wins over the desk rules
     above it.
     """
+    # cycle: theme -> phone_layout -> theme
     from core import phone_layout
 
     def pt(n: float) -> int:

@@ -126,54 +126,63 @@ class Job:
 
 
 def _convert(instructions: dict, job: Job) -> dict:
+    # heavy: would load numpy, tifffile
     from datasets.agent_conversion import run
 
     return run(instructions, job)
 
 
 def _change_dataset(instructions: dict, job: Job) -> dict:
+    # heavy: would load numpy, pandas, tifffile
     from datasets.agent_change import run
 
     return run(instructions, job)
 
 
 def _run_pipeline(instructions: dict, job: Job) -> dict:
+    # heavy: would load PySide6, numpy, tifffile
     from analyze.agent_run import run
 
     return run(instructions, job)
 
 
 def _watch(instructions: dict, job: Job) -> dict:
+    # cycle: job_process -> watches -> job_process
     from agent.watches import run
 
     return run(instructions, job)
 
 
 def _make_sample(instructions: dict, job: Job) -> dict:
+    # heavy: would load numpy, tifffile
     from datasets.agent_sample import run
 
     return run(instructions, job)
 
 
 def _try_segmentation(instructions: dict, job: Job) -> dict:
+    # heavy: would load numpy
     from agent.tries import run
 
     return run(instructions, job)
 
 
 def _keep_node(instructions: dict, job: Job) -> dict:
+    # heavy: would load PySide6, numpy, tifffile
     from analyze.agent_node import keep
 
     return keep(instructions, job)
 
 
 def _test_connection(instructions: dict, job: Job) -> dict:
+    # heavy: would load PySide6, numpy, tifffile
     from analyze.agent_connection import run
 
     return run(instructions, job)
 
 
 def _delete_storage(instructions: dict, job: Job) -> dict:
+    # heavy: would load PySide6, numpy, tifffile
     from analyze.agent_storage import run
 
     return run(instructions, job)

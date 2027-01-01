@@ -36,6 +36,8 @@ from util.channel_roles import LABELFREE_METHODS, phase_role_conflicts
 from widgets.text_combo import TextCombo
 from widgets.value_combo import ValueCombo
 from ui import theme
+from widgets.page_stack import CurrentPageStack
+from widgets.notice import Notice
 
 #: The widths of the Segmentation channel and Cytoplasm channel fields, in pixels.
 _SEG_CHANNEL_FIELD_W = 160
@@ -80,6 +82,7 @@ def _threshold_help() -> tuple[str, str]:
     would pull scipy and scikit-image into the Analyze form's import cost, and
     this runs only when the form is actually built.
     """
+    # heavy: would load numpy
     from pipeline.stardist import NMS_THRESH_HELP, PROB_THRESH_HELP
     return PROB_THRESH_HELP, NMS_THRESH_HELP
 
@@ -96,7 +99,6 @@ class AnalyzeSegParamsMixin:
         """
         # Per-method parameter panel — swapped by _refresh_segmentation_hints so
         # only the selected routine's controls are shown.
-        from widgets.page_stack import CurrentPageStack
         # Sized to the current method's page alone; see CurrentPageStack.
         self._seg_param_stack = CurrentPageStack(sec)
         # A QStackedWidget's height is the max over *all* pages, so the short
@@ -516,7 +518,6 @@ class AnalyzeSegParamsMixin:
         row.layout().addWidget(self._nuclear_token_edit)
         # What the typed name is, as a notice (``widgets.notice``): a caution in the attention severity when the
         # name is not a listed channel, plain information when it is.
-        from widgets.notice import Notice
         self._seg_channel_note = Notice(parent=section)
         self._seg_channel_note.hide()
         section.layout().addWidget(self._seg_channel_note)

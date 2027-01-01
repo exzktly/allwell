@@ -36,6 +36,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from datasets.core.nanowell_rim import step_against_roster
 from datasets.core.nanowell_tables import TEMPLATE_SUFFIX, carry_nanowell_tables, nanowell_dir, sites_table
 from domain.nanowell_roster import roster_rule
 from util.timepoint import parse_hours
@@ -112,6 +113,7 @@ def _address(row: dict) -> tuple[int, int] | None:
 
 
 def _ok(grid: dict) -> set[str]:
+    # heavy: would load numpy
     from pipeline.nanowell_run import OK
 
     return {tp for tp, block in (grid.get("timepoints") or {}).items() if block.get("status") == OK}
@@ -178,7 +180,7 @@ def _stepped_off(grid1: dict, rows1: list[dict], grid2: dict, rows2: list[dict])
 
     The rim cannot tell a step from a bubble or glare over one side, but a set-aside timepoint is measured again by
     an incremental Analyze, from the images, so a needless one costs that run and nothing else."""
-    from datasets.core.nanowell_rim import step_against_roster
+    # heavy: would load numpy
     from pipeline.nanowell_run import misanchored
 
     aside = {tp: ("dataset 2's own analysis flagged it roster_mismatch (its nanowells sat a lattice step from its "
@@ -208,6 +210,7 @@ def plan_link(ds1_out, ds2_out, relabel: Callable[[str], str]) -> NanowellLink:
     *relabel* renames a dataset 2 timepoint as Concatenate renames its images. Reads only; the tables have been
     checked by ``refuse_unusable_tables`` already.
     """
+    # heavy: would load numpy
     from pipeline.nanowell_measure import SOURCE_EARLIEST
 
     first, second = _grids(ds1_out), _grids(ds2_out)
@@ -278,6 +281,7 @@ def _write_table(folder: Path, well: str, grid: dict, rows: list[dict], header: 
 
 def _carry_ds2_template(src: Path, dest: Path, relabel, kept: set) -> None:
     """Dataset 2's earliest template, renamed, when the destination has none and its timepoint is carried."""
+    # heavy: would load numpy
     from pipeline import nanowell_measure as nm
 
     if dest.is_file() or not src.is_file():
@@ -295,6 +299,7 @@ def carry_linked_tables(link: NanowellLink, ds1_out, ds2_out, dest_out, relabel:
     roster kept and every timepoint's template compared again with the well's earliest; on their own where only
     dataset 2 analysed the well.
     """
+    # heavy: would load numpy
     from pipeline.nanowell_run import flag_template_drift
 
     first = _grids(ds1_out)

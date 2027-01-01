@@ -26,9 +26,16 @@ from collections.abc import Callable
 from pathlib import Path
 
 from pipeline.run_report import cross_build_note
-from services import remote_finished_wells as _finished
+from services import remote_finished_wells as _finished, run_journal
+from services.remote_commands import HOLD_DIR
+from services.remote_delete import AW_RM, refusal
 from services.remote_fetch_tracks import wells_with_tracks_not_here
-from services.remote_run_id import _choose_remote_output_dir, _forced_from_argv, _pipeline_launch_is_pointless
+from services.remote_run_id import (
+    _choose_remote_output_dir, _forced_from_argv, _pipeline_launch_is_pointless,
+    LEGACY_UPLOAD_HEARTBEAT, remote_run_dir, UPLOAD_HEARTBEAT,
+)
+from services.remote_transport import _remote_quote
+from services.remote_wait_snippets import UPLOAD_HEARTBEAT_STALE_S
 from services.slurm_ids import squeue_listing
 from util.aw_safe import swallowed
 from util.well_token import canonical_well_label
@@ -88,8 +95,6 @@ def reattach_output_dir(runner, fresh: str, local_output_dir: Path, pipeline_arg
     rewritten. A listing that fails holds nothing as far as this is concerned: the fresh directory costs a
     recomputed well, never a wrong one.
     """
-    from services import run_journal
-
     try:
         stored = run_journal.stored_remote_address(
             local_output_dir, argv_digest=argv_digest, source_key=source_key, host_alias=host_alias)
@@ -120,9 +125,6 @@ def reattach_output_dir(runner, fresh: str, local_output_dir: Path, pipeline_arg
 def holds_pending(cache, run_dir: str) -> bool:
     """Whether *run_dir*'s ``keep/`` still holds archives for an end-of-run re-anchoring nobody ran — a nanowell run
     suspended before its final pass, or one whose pass failed. Unknown (a listing that failed) counts as yes."""
-    from services.remote_commands import HOLD_DIR
-    from services.remote_transport import _remote_quote
-
     result = cache._ssh_script(f"ls {_remote_quote(f'{run_dir}/{HOLD_DIR}')}/*.zip >/dev/null 2>&1 "
                                f"&& echo AW_HELD; echo AW_LISTED\n", check=False)
     out = (result.stdout or "") if result is not None else ""
@@ -156,11 +158,6 @@ def remove_if_idle_script(runs_root: str, *, stale: int) -> str:
     """The shell that defines ``_aw_clean <dir>`` (:data:`_REMOVE_IF_IDLE`) with what it needs: the delete layer's
     ``aw_rm``, and *runs_root* as the root every removal must resolve inside. The one way to build it, for the
     cleanup and for its tests."""
-    from services.remote_commands import HOLD_DIR
-    from services.remote_delete import AW_RM
-    from services.remote_run_id import LEGACY_UPLOAD_HEARTBEAT, UPLOAD_HEARTBEAT
-    from services.remote_transport import _remote_quote
-
     return (AW_RM + f"_aw_runs={_remote_quote(runs_root)}\n"
             + _REMOVE_IF_IDLE.format(heartbeat=UPLOAD_HEARTBEAT, legacy=LEGACY_UPLOAD_HEARTBEAT, stale=stale,
                                      hold=HOLD_DIR))
@@ -174,8 +171,6 @@ def confine_to_runs(dirs: dict, runs_root: str) -> dict:
     """The entries of *dirs* (run directory -> its output directory) that are run directories: directly inside
     *runs_root*, named like a run, and passing the delete layer's check (``remote_delete.refusal``). The others are
     what a malformed or foreign journal entry named, and are never removed."""
-    from services.remote_delete import refusal
-
     return {d: out for d, out in dirs.items()
             if not refusal(runs_root, d) and posixpath.dirname(d.rstrip("/")) == runs_root.rstrip("/")
             and _RUN_DIR_NAME.match(posixpath.basename(d.rstrip("/")))}
@@ -197,11 +192,6 @@ def clean_earlier_attempts(runner, *, log: Callable[[str], None]) -> None:
 
     The re-attached output directory this run wrote into is among them, and goes like the rest once verified.
     """
-    from services import run_journal
-    from services.remote_run_id import remote_run_dir
-    from services.remote_transport import _remote_quote
-    from services.remote_wait_snippets import UPLOAD_HEARTBEAT_STALE_S
-
     run = runner._run
     own = remote_run_dir(runner.host, run.run_id)
     try:

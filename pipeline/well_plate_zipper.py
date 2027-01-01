@@ -33,6 +33,7 @@ _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
+from util import frozen_io
 # ---------------------------------------------------------------------------
 # Schema vocabulary + parser — shared with process_microscopy via util.schema so
 # the two entry points cannot drift. They previously kept separate copies whose
@@ -46,6 +47,7 @@ from util.schema import (  # noqa: E402  (module-level, after the stdlib block)
     parse_schema,
     validate_schema,
 )
+from util.well_token import canonical_well_label
 
 
 def build_arg_parser():
@@ -119,7 +121,6 @@ def _extract_well_from_filename(
     Returns the normalised well label (e.g. "A01") if the filename contains a
     valid 96-well plate position at the schema's "well" slot, otherwise None.
     """
-    from util.well_token import canonical_well_label
     stem = os.path.splitext(fname)[0]
     well_idx = _well_index_from_schema(schema)
     if well_idx is None:
@@ -285,8 +286,7 @@ def main():
     # be silently dropped and the grouping phase would look frozen. Rebind the
     # streams onto the live descriptors first (shared with the pipeline
     # subprocess via util.frozen_io). No-op from source / in a console build.
-    from util.frozen_io import ensure_std_streams
-    ensure_std_streams()
+    frozen_io.ensure_std_streams()
 
     args = build_arg_parser().parse_args()
 

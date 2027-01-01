@@ -28,6 +28,9 @@ from collections.abc import Callable, Iterable, Iterator
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor, wait
 from itertools import islice
+import sys
+
+from pipeline.parallelism import GPU_SHARERS_ENV
 
 #: Overrides the threads a nanowell worker uses (a positive integer). Unset, a worker uses its ``OMP_NUM_THREADS``,
 #: which ``process_microscopy._worker_init`` sets from the run's plan; ``1`` runs every step serially, as before.
@@ -95,8 +98,6 @@ ON_GPU_ATTR = "allwell_on_gpu"
 def _loaded_segmenter_on_gpu() -> bool | None:
     """Whether the Cellpose models this process has loaded are on a GPU, read from ``pipeline.cellpose``'s model
     cache (each model carries :data:`ON_GPU_ATTR`) without importing it; ``None`` when none has loaded."""
-    import sys
-
     cellpose = sys.modules.get("pipeline.cellpose")
     models = getattr(cellpose, "_CELLPOSE_MODELS", None) or {}
     found = [flag for m in models.values() if (flag := getattr(m, ON_GPU_ATTR, None)) is not None]
@@ -110,7 +111,6 @@ def release_cellpose_gpu_cache() -> None:
     and must not start to here."""
     if not _loaded_segmenter_on_gpu():
         return
-    import sys
 
     sys.modules["pipeline.cellpose"].release_cached_gpu_memory()
 
@@ -124,8 +124,6 @@ def gpu_in_use(environ=None) -> bool:
     too old) was otherwise treated as a GPU node (review tracker L10). Before that — and with *environ* given — the
     main process's plan: it exports how many workers share each GPU (``parallelism.GPU_SHARERS_ENV``) only when it
     found one."""
-    from pipeline.parallelism import GPU_SHARERS_ENV
-
     if environ is None:
         loaded = _loaded_segmenter_on_gpu()
         if loaded is not None:
@@ -399,6 +397,7 @@ class NanowellVolumeCost:
 def volume_gpu_key(native: bool, scope: str) -> str:
     """The ``VOLUME_GPU_PEAK_BYTES`` entry of a Whole volume nanowell run: native 3-D Cellpose on crops or on whole tiles, or its
     plane stitching."""
+    # heavy: would load numpy
     from pipeline.zstack_volume import nanowell_crops_key
 
     return nanowell_crops_key("cellpose_3d" if native else "cellpose_stitched", {"segment_scope": scope})
@@ -407,6 +406,7 @@ def volume_gpu_key(native: bool, scope: str) -> str:
 def _placed_plans(record: dict):
     """``(plan, tile_size_px, pixel_size_um)`` of each (well, timepoint) of *record* whose tiles place on a grid, the way the run
     places them (:func:`pipeline.tile_grid.place_from_record`); one that cannot be placed is left out."""
+    # heavy: would load numpy
     from pipeline.tile_grid import OK, place_from_record, tiles_from_record
 
     keys = {(tile["well"], tile["timepoint"]) for tile in record.get("tiles") or ()}
@@ -437,6 +437,7 @@ def nanowell_volume_cost(record: dict, opts: dict, *, planes: int, depth: int) -
     work an anisotropy from, or asked for) takes the slower of ``STITCHED_SECONDS_PER_MEGAPIXEL_PLANE`` for each megapixel of
     plane. The method and anisotropy are the run's own (``plan_volume`` at the files' *depth*, so a record that holds no depth
     still names the planes measured and their spacing)."""
+    # heavy: would load numpy
     from pipeline.nanowell_run import plate_pitch_diameter
     from pipeline.nanowell_measure import crop_side_px
     from pipeline.nanowell_seams import seam_surround_um, seam_tile_estimate

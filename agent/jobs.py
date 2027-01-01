@@ -220,6 +220,7 @@ def writing_in(folder: Path, *, waiting: bool = True) -> str | None:
 def _forget_old() -> None:
     known = every()
     live = {job_id for job_id in known if state(job_id) in LIVE}
+    # cycle: jobs -> recipe_runs -> jobs
     from agent import recipe_runs
 
     # One that waits still has to read how these ended, and so has a recipe that waits for the person.

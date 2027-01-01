@@ -19,9 +19,13 @@ import csv
 import json
 import zipfile
 from pathlib import Path
+import gzip
+import os
+import shutil
 
 from domain.nanowell_roster import mixed_rules_note, roster_rule
 from pipeline.incremental_keys import fov_keys_from_member_names
+from util.well_token import canonical_well_label
 
 NANOWELL_DIRNAME = "nanowells"
 SCHEME_VERSION = 1
@@ -64,8 +68,6 @@ def sites_table(folder: Path, well: str) -> Path | None:
 
 
 def _open_text(path: Path, mode: str):
-    import gzip
-
     return gzip.open(path, mode + "t", newline="", encoding="utf-8") if path.suffix == ".gz" else \
         path.open(mode, newline="", encoding="utf-8")
 
@@ -77,8 +79,6 @@ def nanowell_table_problems(paths) -> list[str]:
     well whose files are written twice (``A01_grid.json`` beside ``A1_grid.json``) would have one copy silently
     overwrite the other. Empty when the dataset has no tables.
     """
-    from util.well_token import canonical_well_label
-
     folder = nanowell_dir(paths.out_dir)
     if not folder.is_dir():
         return []
@@ -121,10 +121,6 @@ def carry_nanowell_tables(src_out, dest_out, well_map: dict, *, keep_timepoint=N
     re-anchoring never fits one rigid motion across two plates. Callers refuse unusable tables first
     (:func:`refuse_unusable_tables`): a pair missing its other half here is a bug, and raises.
     """
-    import os
-
-    from util.well_token import canonical_well_label
-
     src, dest = nanowell_dir(src_out), nanowell_dir(dest_out)
     written: dict[str, int] = {}
     for grid_path in sorted(src.glob("*_grid.json")) if src.is_dir() else []:
@@ -179,6 +175,7 @@ def recheck_identity(dest_out, wells, emit) -> dict:
     wells = sorted(wells)
     if not wells:
         return {}
+    # heavy: would load numpy
     from pipeline.nanowell_identity import audit, summary_lines
 
     try:
@@ -196,8 +193,7 @@ def recheck_identity(dest_out, wells, emit) -> dict:
 def _carry_template(src: Path, dest: Path, kept_timepoints: set) -> None:
     """Carry the well's kept earliest template (what a later incremental run falls back to) when the timepoint it
     was built at is still in the destination; without it, the next run builds one from the earliest kept."""
-    import shutil
-
+    # heavy: would load numpy
     from pipeline.nanowell_measure import load_template
 
     loaded = load_template(src) if src.is_file() else None

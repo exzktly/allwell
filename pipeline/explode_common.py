@@ -43,6 +43,7 @@ from pipeline.timepoints import (  # noqa: F401
 )
 from util.well_token import canonical_well_label
 from util.z_words import ordinal, plane_list, planes_phrase
+from util.acquisition_record import effective_z_step
 
 
 def publishing_total(images_per_well: int) -> int:
@@ -449,7 +450,6 @@ def z_cut_step(acquired_um, kept) -> "tuple[float | None, str | None]":
     A source that states no step says ``"Z step not recorded in the source"``; a pick whose planes are not
     evenly spaced says so, since that is a different thing to fix.
     """
-    from util.acquisition_record import effective_z_step
     if kept is not None and len(kept) <= 1:
         return None, ""             # one plane has no spacing, so there is nothing to state
     step, reason = effective_z_step(acquired_um, kept)

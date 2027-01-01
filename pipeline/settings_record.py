@@ -15,7 +15,11 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from pipeline.input_layout import find_well_zips
+from pipeline.well_skip import _canonical_force_wells, select_only_wells
+from pipeline.zstack_record import page0_settings_key, probe_first_member
 from util.aw_safe import swallow
+from util.csv_gz import existing_csv
 from util.json_write import write_json_atomic
 from util.settings_digest import (
     difference_phrases, primary_settings_key, settings_difference, settings_key_aliases, settings_key_for, settings_match,
@@ -49,8 +53,6 @@ def names_frames_rule(path: Path) -> bool:
 def wrote_whole_well(csv_path: Path, records, *, incremental: bool) -> bool:
     """Whether a finished well task replaced all of the well's output. One that measured no cell (no *records*) leaves an
     earlier CSV where it was."""
-    from util.csv_gz import existing_csv
-
     return not incremental and (bool(records) or existing_csv(csv_path) is None)
 
 
@@ -158,8 +160,6 @@ def mixed_incremental_wells(prior_dir: Path | str, output_dir: Path | str, wells
     from before the record existed is not refused. A well with a record and no output is not listed: there is
     nothing for new rows to sit beside.
     """
-    from util.csv_gz import existing_csv
-
     dirs = [Path(prior_dir)] + ([Path(output_dir)] if Path(output_dir) != Path(prior_dir) else [])
     out = []
     for well in wells:
@@ -205,9 +205,6 @@ def input_holds_no_stack(input_dir: Path) -> bool:
     way: an input with no well archive is not one that holds no stack, and neither is one whose deepest channel holds more
     than one plane, nor one with a channel that could not be read (it may be the stack).
     """
-    from pipeline.input_layout import find_well_zips
-    from pipeline.zstack_record import probe_first_member
-
     first = next(iter(find_well_zips(Path(input_dir))), None)
     if first is None:
         return False
@@ -224,7 +221,6 @@ def _page0_key_when_nothing_differs(options: dict, input_dir: Path) -> str:
     """
     if not options.get("z_handling"):
         return ""
-    from pipeline.zstack_record import page0_settings_key
 
     return page0_settings_key(options) if input_holds_no_stack(input_dir) else ""
 
@@ -239,8 +235,6 @@ def refuse_mixed_incremental(args, input_dir: Path, output_dir: Path, error) -> 
     """
     if not args.incremental or args.force:
         return
-    from pipeline.input_layout import find_well_zips
-    from pipeline.well_skip import _canonical_force_wells, select_only_wells
 
     options = vars(args)
     key = settings_key_for(options)

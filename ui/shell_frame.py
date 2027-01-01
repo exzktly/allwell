@@ -16,6 +16,7 @@ from PySide6.QtCore import QEvent, QObject, QRectF
 from PySide6.QtGui import QPainterPath, QRegion
 from PySide6.QtWidgets import QSplitter, QWidget
 
+from core import phone_layout
 from ui import theme
 
 #: The page panel's corner radius and the gap round it (ARCHITECTURE.md §8, *The window*: 12 and 8 pixels).
@@ -94,8 +95,6 @@ def lend_to_header(header_layout, at: int, band: QWidget, widgets: list) -> None
     """At the desk, move *widgets* (the mode switch, the history arrows) from *band* into *header_layout* at
     index *at*, and hide the band; in phone layout put them back and show it. Follows phone layout for as long
     as *band* lives."""
-    from core import phone_layout
-
     lender = _HeaderLender(header_layout, at, band, widgets)
     lender.arrange(phone_layout.is_on())
     phone_layout.follow(band, lender.arrange)
@@ -103,8 +102,6 @@ def lend_to_header(header_layout, at: int, band: QWidget, widgets: list) -> None
 
 def install(review) -> None:
     """Give *review* (``ReviewApp``) its W1 gaps and its rounded page."""
-    from core import phone_layout
-
     split: QSplitter | None = getattr(review, "_h_pane", None)
     page = getattr(review, "_central_pane_stack", None)
     if split is None or page is None:

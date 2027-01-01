@@ -34,7 +34,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from PySide6.QtCore import QSize, Qt, QTimer
+from PySide6.QtCore import QEvent, QSize, Qt, QTimer
 from PySide6.QtWidgets import (
     QAbstractButton, QHBoxLayout, QLabel, QLayout, QMenu, QPushButton, QSizePolicy, QToolButton, QVBoxLayout, QWidget,
 )
@@ -42,6 +42,7 @@ from PySide6.QtWidgets import (
 from ui import theme
 from widgets.owned_action import owned_action
 from widgets import touch_glyph
+from widgets.icons import make_icon
 
 #: The ⋯ button's icon (``widgets/icons.py``): the sign of a menu, with no caret beside it.
 MORE_ICON = "more-horizontal"
@@ -104,7 +105,6 @@ class OverflowRow(QWidget):
         # layout would otherwise impose: that sum is the width the row exists to do without.
         self._layout.setSizeConstraint(QLayout.SetNoConstraint)
         self._layout.addStretch(1)
-        from widgets.icons import make_icon
 
         self.setProperty(ONE_LINE, True)
         self.more = touch_glyph.mark(QToolButton(self))
@@ -219,8 +219,6 @@ class OverflowRow(QWidget):
 
     def eventFilter(self, obj, event) -> bool:  # noqa: N802 — Qt naming
         """An item shown or hidden by its page, not by this row: what the page wants, and fit again."""
-        from PySide6.QtCore import QEvent
-
         if not self._toggling and event.type() in (QEvent.ShowToParent, QEvent.HideToParent):
             if event.type() == QEvent.HideToParent:
                 # Hidden by the page, not by the row — including an item the row had already moved to the ⋯, which the
@@ -336,7 +334,6 @@ class OverflowRow(QWidget):
         self._queue_fit()
 
     def event(self, event) -> bool:  # noqa: D102 — a child asked for a new size: its text changed (a reason
-        from PySide6.QtCore import QEvent  # rewritten), so whether it fits beside the items is to decide again
 
         # A held item with a short text is decided from its own text too: a new one may now fit, or no longer.
         if event.type() == QEvent.LayoutRequest and not self._toggling and (

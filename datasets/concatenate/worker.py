@@ -11,6 +11,8 @@ without a Qt event loop.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from PySide6.QtCore import QThread, Signal
 
 from datasets.core.cancellation import failure_message
@@ -20,6 +22,8 @@ from datasets.concatenate.concatenate_compute import (
     ConcatError, build_merge_plan, parse_gap_hours,
 )
 from datasets.concatenate.in_place import append_in_place, build_append_plan, recover_dataset
+from util.zip_append import AppendJournalError
+from util import zip_append
 
 
 class ConcatenateWorker(QThread):
@@ -107,12 +111,9 @@ class UndoAppendWorker(QThread):
         self._mode = mode
 
     def run(self) -> None:  # noqa: D401 — QThread entry point
-        from pathlib import Path
-
-        from util.zip_append import AppendJournalError, recover
 
         try:
-            result = recover(Path(self._root) / "in", force=self._mode == "force",
+            result = zip_append.recover(Path(self._root) / "in", force=self._mode == "force",
                              keep=self._mode == "keep")
         except (AppendJournalError, OSError) as exc:
             self.done.emit("refused", str(exc))

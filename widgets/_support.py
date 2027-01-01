@@ -16,6 +16,7 @@ if _ROOT not in _sys.path:
 
 from ui import theme  # after the sys.path fix above
 from PySide6.QtGui import QColor
+from PySide6.QtWidgets import QApplication
 
 __all__ = [
     "theme", "lerp_color", "with_alpha", "run_demo",
@@ -61,8 +62,6 @@ def with_alpha(color, alpha: float) -> QColor:
 
 def run_demo(factory, title: str, *, size=(380, 320)) -> None:
     """Open a small standalone window hosting ``factory()`` with the v2 theme."""
-    from PySide6.QtWidgets import QApplication
-
     app = QApplication.instance() or QApplication(_sys.argv)
     app.setStyleSheet(theme.qss())
     w = factory()

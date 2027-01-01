@@ -32,6 +32,8 @@ if TYPE_CHECKING:
 
 import os as _os
 import sys as _sys
+import io
+import math
 
 _ROOT = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
 if _ROOT not in _sys.path:
@@ -47,6 +49,9 @@ from widgets.canvas import make_canvas
 from widgets.icon_button import IconButton
 from widgets.mpl_toolbar import MplToolbar
 from util.aw_safe import swallowed
+from widgets.fig_clipboard import axis_tight_bbox_inches, hidden_sibling_axes
+from widgets import fig_clipboard
+from widgets.toast import Toast
 
 import matplotlib
 matplotlib.use("QtAgg", force=False)
@@ -56,6 +61,7 @@ matplotlib.use("QtAgg", force=False)
 matplotlib.rcParams["legend.framealpha"] = 0.0
 matplotlib.rcParams["legend.facecolor"] = "none"
 from matplotlib.backends.backend_qtagg import NavigationToolbar2QT as _NavToolbar
+from matplotlib.colors import same_color
 from matplotlib.figure import Figure as _Figure
 
 
@@ -221,8 +227,6 @@ def repaint_theme_ink(host, fg: str, muted: str) -> None:
 def _recolour(artist, colour: str) -> None:
     """Give *artist* a new ink, a line's markers with it where they were filled or edged in the old one: a marker whose
     colour was set outright (the style pass does) no longer follows its line's."""
-    from matplotlib.colors import same_color
-
     if hasattr(artist, "get_markerfacecolor"):
         old = artist.get_color()
         face, edge = (same_color(getter(), old) for getter in (artist.get_markerfacecolor, artist.get_markeredgecolor))
@@ -244,6 +248,7 @@ def _make_segmented(items, parent=None, *, current=None) -> SegmentedControl | N
     a time) and optionally select *current* by data. Returns ``None`` if the
     widget isn't importable."""
     try:
+        # optional: the enclosing try handles a failed import
         from widgets.segmented_control import SegmentedControl
     except Exception:  # pragma: no cover
         return None
@@ -499,8 +504,6 @@ class PlotCard(QFrame):
         With more than one axes the crop is the point of the affordance, and
         the caller hides the siblings so a neighbour's ink cannot bleed in.
         """
-        from widgets.fig_clipboard import axis_tight_bbox_inches
-
         if len(self.figure.axes) <= 1:
             return "tight"
         return axis_tight_bbox_inches(
@@ -562,9 +565,6 @@ class PlotCard(QFrame):
         ax = self._hover_ax
         if ax is None:
             return
-        from widgets.fig_clipboard import (
-            copy_figure_to_clipboard, hidden_sibling_axes,
-        )
         # Capture in publication mode (the canonical export look), then
         # revert — mirrors the whole-canvas Copy path.
         with self._publication_capture():
@@ -573,7 +573,7 @@ class PlotCard(QFrame):
             # labels / ticks that fall inside the crop rectangle don't bleed
             # into the exported panel.
             with hidden_sibling_axes(self.figure, ax):
-                result = copy_figure_to_clipboard(
+                result = fig_clipboard.copy_figure_to_clipboard(
                     self.figure,
                     svg_kwargs={"bbox_inches": bbox},
                     pdf_kwargs={"bbox_inches": bbox},
@@ -585,7 +585,6 @@ class PlotCard(QFrame):
         copied = "panel" if len(self.figure.axes) > 1 else "plot"
         msg = result.message if failed else f"Copied {copied} to clipboard"
         try:
-            from widgets.toast import Toast
             Toast.show_message(self.window(), msg,
                                kind="danger" if failed else "success")
         except Exception:
@@ -615,11 +614,7 @@ class PlotCard(QFrame):
         ax = self._hover_ax
         if ax is None or self._save_handler is None:
             return
-        import io
 
-        from widgets.fig_clipboard import (
-            hidden_sibling_axes, render_figure_svg,
-        )
         # Render the hovered panel in publication mode (the canonical export
         # look), mirroring the Copy path, then revert.
         png_bytes = b""
@@ -633,7 +628,7 @@ class PlotCard(QFrame):
                 self.figure.savefig(
                     buf, format="png", bbox_inches=bbox, dpi=300,
                     facecolor=self.figure.get_facecolor())
-                svg_bytes = render_figure_svg(
+                svg_bytes = fig_clipboard.render_figure_svg(
                     self.figure, bbox_inches=bbox,
                     facecolor=self.figure.get_facecolor())
             png_bytes = buf.getvalue()
@@ -661,10 +656,8 @@ class PlotCard(QFrame):
         ``b""`` when the render fails, which the caller treats as "this one
         stays a picture" rather than as an error.
         """
-        from widgets.fig_clipboard import render_figure_svg
-
         with self._publication_capture():
-            return render_figure_svg(
+            return fig_clipboard.render_figure_svg(
                 self.figure, bbox_inches="tight",
                 facecolor=self.figure.get_facecolor())
 
@@ -681,9 +674,6 @@ class PlotCard(QFrame):
         """Save the WHOLE figure (all panels) as a single Saved Plots entry."""
         if self._save_handler is None:
             return
-        import io
-
-        from widgets.fig_clipboard import render_figure_svg
 
         # Render the entire figure in publication mode (the canonical export
         # look), mirroring the per-panel save path, then revert.
@@ -694,7 +684,7 @@ class PlotCard(QFrame):
             self.figure.savefig(
                 buf, format="png", bbox_inches="tight", dpi=300,
                 facecolor=self.figure.get_facecolor())
-            svg_bytes = render_figure_svg(
+            svg_bytes = fig_clipboard.render_figure_svg(
                 self.figure, bbox_inches="tight",
                 facecolor=self.figure.get_facecolor())
             png_bytes = buf.getvalue()
@@ -722,7 +712,6 @@ class PlotCard(QFrame):
         except Exception as exc:  # surface to the user, a handler that returns no Outcome included
             message, ok = f"Save failed: {exc}", False
         try:
-            from widgets.toast import Toast
             Toast.show_message(self.window(), message, kind="success" if ok else "danger")
         except Exception:
             swallowed()
@@ -1058,7 +1047,6 @@ if __name__ == "__main__":
     def _plot():
         card.figure.clear()
         ax = card.add_subplot(111)
-        import math
         xs = [i * 0.1 for i in range(120)]
         for k, color in enumerate(card.traceColors()):
             ax.plot(xs, [math.sin(x + k * 0.6) * (1.0 - 0.12 * k) for x in xs],

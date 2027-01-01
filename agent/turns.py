@@ -18,11 +18,15 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
+import json
 
 from agent import jobs
+from agent.persons_files import app_folder
 from agent.protocol import Refused
 from pipeline.file_lock import exclusive_file_lock
-from services.job_lanes import LOCAL, WATCH, conflicts
+from services.job_kinds import KIND_LABEL
+from services.job_lanes import LOCAL, WATCH, conflicts, folders
+from services.job_queue import JobSpec, JobState, queue_path
 from util.json_write import write_json_atomic
 
 if TYPE_CHECKING:
@@ -129,6 +133,7 @@ def would_wait_for(reads: set[str], writes: set[str]) -> str | None:
 
 def wait(job_id: str, job: Job) -> None:
     """Return when it is this job's turn, having taken it. Raises when it was stopped first, or never can begin."""
+    # cycle: turns -> job_process -> turns
     from agent.job_process import Stopped
 
     folder = jobs.jobs_dir() / job_id
@@ -161,6 +166,7 @@ def _told(job_id: str) -> dict:
 def listed() -> dict:
     """An agent's jobs, those that have not ended in the order they stand, with the recipes that wait for the person after
     them, and the person's own queue."""
+    # cycle: turns -> recipe_runs -> turns
     from agent import recipe_runs
 
     live = [q.id for q in _live()]
@@ -210,11 +216,6 @@ UNREADABLE = (OSError, ValueError, KeyError, TypeError, AttributeError)
 
 def persons_jobs() -> list:
     """The jobs of the person's queue, as its file has them; raises one of :data:`UNREADABLE`."""
-    import json
-
-    from agent.persons_files import app_folder
-    from services.job_queue import JobSpec, queue_path
-
     path = queue_path(app_folder())
     if not path.is_file():
         return []
@@ -223,9 +224,6 @@ def persons_jobs() -> list:
 
 def persons_queue() -> dict:
     """The person's queue as its file has it. Not read through ``load_queue``, which takes a running job for one a crash left."""
-    from services.job_kinds import KIND_LABEL
-    from services.job_lanes import folders
-
     try:
         found = persons_jobs()
     except UNREADABLE as exc:
@@ -241,7 +239,5 @@ def persons_queue() -> dict:
 
 def persons_job_at(reads: set[str], writes: set[str]) -> str | None:
     """A job of the person's own queue that is running, by what a window last saved, and uses these folders."""
-    from services.job_queue import JobState
-
     return next((job["title"] for job in persons_queue()["jobs"] if job["state"] == JobState.RUNNING
                  and conflicts((reads, writes), (set(job["reads"]), set(job["writes"])))), None)

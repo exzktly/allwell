@@ -19,11 +19,13 @@ from pathlib import Path
 
 import posixpath
 
+from services import run_journal
 from services.remote_batch_ledger import checked, fail
 from services.remote_commands import BATCH_REANCHOR, BATCH_SKIP, HOLD_DIR
 from services.remote_fetch_nanowells import held_wells
 from services.remote_handoff import hand_off_and_wait, raise_flag
 from services.remote_run_id import remote_run_dir
+from services.remote_transport import _remote_quote
 from util.well_token import canonical_well_label
 
 
@@ -48,7 +50,6 @@ def adopt_earlier_holds(proc, run_dir: str) -> bool:
     """
     if not proc._final_pass:
         return True
-    from services.remote_transport import _remote_quote
 
     run, here = proc._fetcher.run, f"{run_dir}/{HOLD_DIR}"
     then = "stopping before anything is launched"
@@ -89,8 +90,6 @@ def adopt_earlier_holds(proc, run_dir: str) -> bool:
 def _earlier_run_dirs(proc, run_dir: str) -> list[str]:
     """Every run directory an earlier attempt of this run used: the re-attached output's, and each attempt the
     journal recorded under the run's keys (a batched attempt's input is its run directory's ``in/``)."""
-    from services import run_journal
-
     dirs = [posixpath.dirname(proc._runner._run.remote_output_dir.rstrip("/"))]
     keys = proc._journal_keys
     if keys is not None:
@@ -198,8 +197,6 @@ def _back_to_keep(proc, keep: str, staged: str) -> None:
     held for it" while the timepoints stayed unaddressed (tracker F4). Best-effort: a move that fails leaves them
     where they are, which is what happened before.
     """
-    from services.remote_transport import _remote_quote
-
     q_keep = _remote_quote(keep)
     in_dir = f"{posixpath.dirname(keep.rstrip('/'))}/in"
     script = (f"mkdir -p {q_keep} && for f in {_remote_quote(staged)}/*.zip {_remote_quote(in_dir)}/*.zip; do "

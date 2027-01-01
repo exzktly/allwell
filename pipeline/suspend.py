@@ -31,6 +31,9 @@ import signal
 import threading
 import time
 from pathlib import Path
+import multiprocessing
+from multiprocessing.connection import wait
+import atexit
 
 from util.aw_safe import swallowed
 
@@ -186,9 +189,6 @@ def exit_with_parent() -> None:
     the parent exits, so this never fires there. A no-op in a process that is
     not a spawned child.
     """
-    import multiprocessing
-    from multiprocessing.connection import wait
-
     parent = multiprocessing.parent_process()
     if parent is None:
         return
@@ -296,7 +296,6 @@ def watch_parent(output_dir, *, log=None, poll_s: float = 2.0) -> None:
                 last_beat = time.monotonic()
             time.sleep(poll_s)
 
-    import atexit
     atexit.register(_clear)
     threading.Thread(target=_watch, name="aw-parent-watch", daemon=True).start()
 

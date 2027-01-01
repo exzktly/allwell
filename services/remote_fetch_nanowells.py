@@ -40,9 +40,14 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from services.remote_csv import run_csv_name
+from pipeline import nanowell_reference as nref
+from pipeline.nanowell_reference import DIR_NAME
+from services import remote_transport
+from services.remote_csv import retire_superseded_csvs, run_csv_name
 from services.remote_fetch_tracks import track_paths_to_delete
 from services.remote_transport import _remote_quote
+from util import safe_delete
+from util.well_token import canonical_well_label
 
 NANOWELL_DIR = "nanowells"
 #: ``pipeline.nanowell_masks.MASKS_SUFFIX``, restated so this module stays free of the pipeline's numeric imports
@@ -154,8 +159,6 @@ def pull_nanowell_results(verifier, *, log) -> list[str]:
     Returns, as verification's "missing" entries, the wells whose second pull did not all arrive: their copy here
     predates the re-anchoring, so they say so rather than "pulled again", and the remote copy is kept for them.
     """
-    from services.remote_csv import retire_superseded_csvs
-
     run = verifier._run
     if run is None or not run.nanowell:
         return []
@@ -195,13 +198,10 @@ def _set_reference_aside(folder: Path) -> Path | None:
     """Move the local empty reference out of the way of the pull; the place it went, or ``None`` when there is none.
     One a previous pull set aside and never settled (the app stopped between the two) is the plate's and comes back
     first."""
-    from pipeline.nanowell_reference import DIR_NAME
-    from util.safe_delete import safe_rmtree
-
     current, kept = folder / DIR_NAME, folder / f".{DIR_NAME}{_KEPT_SUFFIX}"
     if kept.is_dir():
         if current.exists():
-            safe_rmtree(current, inside=folder)
+            safe_delete.safe_rmtree(current, inside=folder)
         kept.rename(current)
     if not current.is_dir():
         return None
@@ -211,10 +211,6 @@ def _set_reference_aside(folder: Path) -> Path | None:
 
 def _settle_reference(folder: Path, kept: Path | None, pulled: bool, run, log) -> None:
     """Keep the empty reference the pull brought, or put back the one set aside (:func:`_set_reference_aside`)."""
-    from pipeline import nanowell_reference as nref
-    from util.safe_delete import safe_rmtree
-    from util.well_token import canonical_well_label
-
     current = folder / nref.DIR_NAME
     index = nref.read_index(folder.parent) if pulled and current.is_dir() else None
     well = canonical_well_label(str((index or {}).get("well") or "")) or ""
@@ -224,7 +220,7 @@ def _settle_reference(folder: Path, kept: Path | None, pulled: bool, run, log) -
     whole = index is not None and all((current / name).is_file() for name in named)
     if index is not None and ours and whole:
         if kept is not None:
-            safe_rmtree(kept, inside=folder)
+            safe_delete.safe_rmtree(kept, inside=folder)
         return
     # A run that does not measure the reference well is sent this computer's reference, and the pull brings that
     # same copy back: nothing was refused, so nothing is said. Saying it was "not taken" on every such run was a
@@ -235,7 +231,7 @@ def _settle_reference(folder: Path, kept: Path | None, pulled: bool, run, log) -
                f"this run did not measure {well or 'its well'}" if index is not None else "the pull failed")
         log(f"[remote] the empty reference fetched back was not taken ({why}); the one here is kept.\n")
     if current.exists():
-        safe_rmtree(current, inside=folder)
+        safe_delete.safe_rmtree(current, inside=folder)
     if kept is not None:
         kept.rename(current)
 
@@ -274,8 +270,6 @@ def held_wells(ssh_run, hold_dir: str) -> set[str] | None:
     them: the pipeline decided (``pipeline.nanowell_task.hold_for_final_pass``), so the app reads its answer rather
     than deciding again from records it may not have pulled yet. ``None`` when the listing failed — the caller keeps
     every well then, since a held well released here loses the archive and the output its pass re-runs from."""
-    from util.well_token import canonical_well_label
-
     listed = ssh_run(["find", hold_dir, "-maxdepth", "1", "-name", "*.zip", "-print"], check=False)
     if listed is None or getattr(listed, "returncode", 1) != 0:       # `_start_driver` made the directory
         return None
@@ -296,9 +290,6 @@ def release_batch(fetcher, wells, *, log, held=()) -> list[str]:
     is kept too: the final pass re-runs it from its archive and its earlier output, so all three stay until that
     pass's own release, which passes none.
     """
-    from services.remote_csv import retire_superseded_csvs
-    from services.remote_transport import delete_remote_paths
-
     run = fetcher.run
     if not run.nanowell:
         return []
@@ -334,7 +325,7 @@ def release_batch(fetcher, wells, *, log, held=()) -> list[str]:
             retire_superseded_csvs([f"{run.csv_prefix}_{well}.csv.gz"], local)
             # Per well, as verification says it: the plate turns the well back to downloaded on this line.
             log(f"[remote] {well}: pulled again after the end-of-run re-anchoring re-ran it.\n")
-        delete_remote_paths(fetcher.host, _per_well_remote_paths(run, well), what=f"per-well files of {well}",
+        remote_transport.delete_remote_paths(fetcher.host, _per_well_remote_paths(run, well), what=f"per-well files of {well}",
                             log_fn=log)
         run.nanowell_released.add(well)
         released.append(well)

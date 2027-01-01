@@ -27,16 +27,30 @@ from typing import Any
 
 from PySide6.QtCore import QEvent, QObject, Qt, Signal
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QHBoxLayout, QLineEdit, QPushButton, QSizePolicy, QToolButton,
+    QCheckBox, QComboBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QToolButton,
     QWidget,
 )
 
-from ui import buttons, theme
+from ui import buttons, dialog_chrome, text_roles, theme
 from ui.controls import spec as k
 from ui.controls.binding import Binder, Bound
 from ui.controls.spec import ControlSpec, Option
-from widgets.labeled_combo import LabeledComboBox
+from ui.metrics import text_width
+from widgets.check_row import CheckList
+from widgets.control_band_form import HEADING_PROPERTY, IN_FORM_PROPERTY, PANEL_PROPERTY, PANEL_ROW
+from widgets.elided_combo import elide_text
+from widgets.elided_label import CaptionColumn, ElidedLabel
+from widgets.labeled_combo import LabeledComboBox, unlabelled
+from widgets.labelled_field import LabelledField
+from widgets.list_row import make_list_row
+from widgets.multi_select import Heading, MultiSelect
+from widgets.overflow_row import OverflowRow
+from widgets.path_field import folder_picker, PathField
+from widgets.segmented_control import SegmentedControl
+from widgets.spin_box import DoubleSpinBox, SpinBox
 from widgets.summary_button import set_summary
+from widgets.toggle_switch import ToggleSwitch
+from widgets.view_tabs import ViewTabs
 
 
 # ── adapters: how the binder drives each kind ────────────────────────────────
@@ -279,11 +293,8 @@ class _FitPlaceholder(QObject):
         self._fit()
 
     def _fit(self) -> None:
-        from ui.metrics import text_width
-
         # The width the style gives a line edit for that text: its frame, padding and text margins included. In a
         # band's form the row gives the width (``control_band_form.IN_FORM_PROPERTY``).
-        from widgets.control_band_form import IN_FORM_PROPERTY
 
         need = 0 if self._edit.property(IN_FORM_PROPERTY) else text_width(self._edit, self._edit.placeholderText())
         if self._edit.minimumWidth() != need:
@@ -371,8 +382,6 @@ class _RangeWidget(QWidget):
     """A low and a high bound: two number boxes."""
 
     def __init__(self, spec: ControlSpec, parent: QWidget | None) -> None:
-        from widgets.spin_box import SpinBox
-
         super().__init__(parent)
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -423,7 +432,6 @@ class _MultiAdapter:
         _refuse_separators("multi-select", options)
         if options == self._options:
             return
-        from widgets.multi_select import Heading
 
         chosen = set(self.w.checked())
         self._options = list(options)
@@ -498,16 +506,13 @@ def build_control(spec: ControlSpec, parent: QWidget | None, *, in_inspector: bo
         if spec.refresh_on_open:
             w = _opening_combo(spec, label, parent)
         elif spec.compact:
-            from widgets.labeled_combo import unlabelled
             w = unlabelled(label, parent)
         else:
             w = QComboBox(parent)
         # A choice held narrower than its entry writes it shortened with an ellipsis rather than clipped mid-word.
-        from widgets.elided_combo import elide_text
         elide_text(w)
         adapter = _ComboAdapter(w, clear_unmatched=bool(spec.extra.get("clear_unmatched")))
     elif kind == k.SEGMENTED:
-        from widgets.segmented_control import SegmentedControl
         w = SegmentedControl(parent)
         if inspector_row:
             w.setCollapsible(True)       # a row narrower than its segments shows one pop-up of them (#1388 phone-sheet tracker row P10)
@@ -515,7 +520,6 @@ def build_control(spec: ControlSpec, parent: QWidget | None, *, in_inspector: bo
         if store is not None:
             adapter.set_options(spec.options_for(store))
     elif kind == k.TABS:
-        from widgets.view_tabs import ViewTabs
         w = ViewTabs(parent)
         adapter = _WidgetAdapter(w)
         if store is not None:
@@ -524,11 +528,9 @@ def build_control(spec: ControlSpec, parent: QWidget | None, *, in_inspector: bo
         w = QCheckBox(label, parent)
         adapter = _CheckAdapter(w)
     elif kind in (k.SWITCH, k.CHECKBOX):
-        from widgets.toggle_switch import ToggleSwitch
         w = ToggleSwitch(label, parent, trailing=inspector_row)
         adapter = _CheckAdapter(w)
     elif kind == k.NUMBER:
-        from widgets.spin_box import DoubleSpinBox, SpinBox
         # Places and a minimum read from the store are read now when there is a store, else left to the binder's first
         # refresh (``Binder._refresh_one`` sets them on every refresh, before the value).
         places = spec.decimals_for(store) if store is not None or not callable(spec.decimals) else 0
@@ -552,7 +554,6 @@ def build_control(spec: ControlSpec, parent: QWidget | None, *, in_inspector: bo
             _FitPlaceholder(w)
         adapter = _TextAdapter(w, spec)
     elif kind == k.PATH:
-        from widgets.path_field import PathField, folder_picker
         w = PathField(label, pick=spec.extra.get("pick") or folder_picker(label),
                       validator=spec.extra.get("validator"), parent=parent)
         adapter = _PathAdapter(w)
@@ -560,11 +561,9 @@ def build_control(spec: ControlSpec, parent: QWidget | None, *, in_inspector: bo
         w = _RangeWidget(spec, parent)
         adapter = _RangeAdapter(w)
     elif kind == k.MULTI:
-        from widgets.multi_select import MultiSelect
         w = MultiSelect(parent, empty_text=spec.extra.get("empty_text", "Nothing to choose from."))
         adapter = _MultiAdapter(w)
     elif kind == k.PAGE_ROW:
-        from widgets.control_band_form import PANEL_PROPERTY, PANEL_ROW
         w = buttons.tool_button(parent)
         w.setToolButtonStyle(Qt.ToolButtonTextOnly)
         # A row that opens a page, wherever it is: the phone sheet's form lays it out as one (caption in the label
@@ -574,7 +573,6 @@ def build_control(spec: ControlSpec, parent: QWidget | None, *, in_inspector: bo
             w.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             w.setProperty("inspectorRow", True)
         if inspector_row:
-            from widgets.list_row import make_list_row
             make_list_row(w, hairline=False)                # the inspector row under it draws the hairline
         adapter = _PageRowAdapter(w, label)
         adapter.set_value("")
@@ -636,8 +634,6 @@ def fit_to_row(widget: QWidget) -> None:
     """Let *widget* (or each pop-up inside it) take the width its row gives it rather than its longest entry's: a
     pop-up sized to its entries held a phone's Controls sheet several hundred pixels wider than the screen (Scatter's
     channel and property pop-ups, 838 px in a 432 px sheet)."""
-    from widgets.elided_combo import elide_text
-
     combos = [widget] if isinstance(widget, QComboBox) else widget.findChildren(QComboBox)
     for combo in combos:
         elide_text(combo)          # narrower than its entries now, so it writes them shortened with an ellipsis
@@ -671,17 +667,12 @@ class ColumnRows:
     """
 
     def __init__(self, parent: QWidget, layout, *, inspector: bool = True) -> None:
-        from widgets.elided_label import CaptionColumn
-
         self._parent = parent
         self._layout = layout
         self.inspector = inspector
         self._captions = CaptionColumn()
 
     def add_row(self, caption: str, *widgets: QWidget) -> QWidget:
-        from ui import text_roles
-        from widgets.elided_label import ElidedLabel
-
         row = QWidget(self._parent)
         row.setObjectName("InspectorRow")
         row.setAttribute(Qt.WA_StyledBackground, True)          # its hairline is a style-sheet border
@@ -728,9 +719,6 @@ def render_band(band, specs: Sequence[ControlSpec], binder: Binder, *, registry=
     *group_titles* names, by group, a heading the band's form stands above that group's shown rows
     (``widgets.control_band_form``). A titled group is no flow item: its controls are added one by one, in page order,
     so the row looks as it would with no group."""
-    from widgets.control_band_form import HEADING_PROPERTY
-    from widgets.labelled_field import LabelledField
-
     out: dict[str, Bound] = {}
     titles = group_titles or {}
     for run in _groups(specs, loose=titles):
@@ -750,7 +738,6 @@ def render_band(band, specs: Sequence[ControlSpec], binder: Binder, *, registry=
                 item.setProperty(HEADING_PROPERTY, titles[spec.place.group])
             caption = None
             if item is not widget:
-                from PySide6.QtWidgets import QLabel
                 caption = next((c for c in item.findChildren(QLabel) if c.text() == label), None) if label else None
             out[spec.id] = binder.attach(spec, widget, adapter, item=item if item is not widget else None,
                                          label=caption, home=k.BAND)
@@ -838,8 +825,6 @@ def render_check_list(parent: QWidget | None, specs: Sequence[ControlSpec], bind
     (``widgets.check_row.CheckList``). Each row is bound like a check box — the same adapter, the same state — and
     All / None tick every row that can be ticked, each written as the user's change. Returns ``(list, {id: Bound})``;
     the caller adds the list to its page (a hand-built page calls this and adds the widget to its layout)."""
-    from widgets.check_row import CheckList
-
     rows = CheckList(parent)
     # All / None tick every row through its own ``toggled`` inside one batch of the binder, written as one change when
     # it ends: written row by row, a page whose writes redraw drew itself once per row.
@@ -860,8 +845,6 @@ def render_check_list(parent: QWidget | None, specs: Sequence[ControlSpec], bind
 
 def _caption_of(row, caption: str) -> QWidget | None:
     """The label a rows host drew *caption* in: the row itself when it is that label, else its child of that text."""
-    from PySide6.QtWidgets import QLabel
-
     if isinstance(row, QLabel) and row.text() == caption:
         return row
     if not isinstance(row, QWidget):
@@ -897,8 +880,6 @@ def render_form(grid, specs: Sequence[ControlSpec], binder: Binder, *, registry=
 def render_foot(parent: QWidget, specs: Sequence[ControlSpec], binder: Binder, *, registry=None):
     """A foot row from action specs: the one primary at the right, made the **default** so Enter does it, the
     others to its left in page order. Returns ``(row, {id: Bound})``; the row is ``ui.dialog_chrome.footer``'s."""
-    from ui import dialog_chrome
-
     primaries = [s for s in specs if s.kind == k.ACTION and s.button == k.PRIMARY]
     if len(primaries) > 1:
         raise ValueError("a foot row has one primary action: " + ", ".join(s.id for s in primaries))
@@ -950,8 +931,6 @@ def render_action_row(specs: Sequence[ControlSpec], binder: Binder, *, parent: Q
     :func:`render_actions` into a box layout of its own had to be converted by hand each time such a rule changed.
     *right*: the buttons sit at the row's right end. *keep*: spec ids that never leave the row. *overflow_first*:
     spec ids that are the first to leave it (a destructive command)."""
-    from widgets.overflow_row import OverflowRow
-
     ids = {spec.id for spec in specs}
     unknown = sorted((set(keep) | set(overflow_first)) - ids)
     if unknown:

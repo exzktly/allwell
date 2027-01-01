@@ -34,6 +34,11 @@ import zipfile
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
+import stat as _stat
+import csv
+import gzip
+import csv as _csv
+import io as _io
 
 from util.well_token import safe_well
 
@@ -80,6 +85,13 @@ from pipeline.capacity import (  # noqa: F401
     preflight_scratch_for_run,
     preflight_scratch_space,
 )
+from pipeline.node_disk import node_local_scratch
+from pipeline.zstack import write_stack
+from util.csv_gz import (
+    csv_stem, existing_csv, glob_csvs, gz_path, GZ_READ_ERRORS, gzip_csv, is_gz_csv_name,
+    open_csv_text, plain_name, plain_path,
+)
+from pipeline.error_records import write_note
 
 # Log under the pipeline logger name so worker-log output is unchanged.
 log = logging.getLogger("process_microscopy")
@@ -401,7 +413,6 @@ def _node_local_scratch_once() -> Path | None:
     if _NODE_LOCAL_DECIDED or os.environ.get(NODE_SCRATCH_DECLINED_ENV, "").strip():
         return None
     _NODE_LOCAL_DECIDED = True
-    from pipeline.node_disk import node_local_scratch
 
     folder, reason = node_local_scratch()
     if folder is not None:
@@ -565,8 +576,6 @@ def remove_directory(path: Path, *, retries: int = 4, backoff: float = 0.5) -> N
     3. Logs at WARNING only after every attempt fails — so a transient
        remote-FS hiccup no longer pollutes the GUI log.
     """
-    import stat as _stat
-
     path = Path(path)
     if not os.path.lexists(path):
         return
@@ -864,8 +873,6 @@ def _safe_imwrite_stack(out_path: Path | str, stack: np.ndarray, *, z_step_um: f
 
     *z_step_um* is the **effective** spacing between the planes the stack holds (the stack holds only the measured
     planes, so a stride widens it); it is not the acquisition record's stored-plane spacing."""
-    from pipeline.zstack import write_stack
-
     arr = np.asarray(stack)
     _atomic_write(out_path, int(arr.nbytes),
                   lambda tmp: write_stack(tmp, arr, z_step_um=z_step_um, plane_indices=plane_indices))
@@ -1034,7 +1041,6 @@ _safe_well = safe_well
 
 
 def _write_single_csv(records: list[dict], out_path: Path) -> None:
-    import csv
     fieldnames = list(records[0].keys())
 
     # Atomic write: tmp → fsync → rename. Without this a downstream consumer
@@ -1061,8 +1067,6 @@ def compress_well_csv(csv_path: Path | str) -> Path:
     spellings (:mod:`util.csv_gz`). Returns the plain path unchanged when there
     is nothing to compress or compression failed.
     """
-    from util.csv_gz import gzip_csv
-
     path = Path(csv_path)
     if not path.is_file():
         return path
@@ -1115,11 +1119,6 @@ def merge_records_into_gz_csv(
     after. Never plain on disk. Raises on an unreadable existing file, as :func:`merge_records_into_csv` does —
     an unreadable target is not an empty one.
     """
-    import csv
-    import gzip
-
-    from util.csv_gz import existing_csv, gz_path, open_csv_text, plain_path
-
     path = plain_path(csv_path)
     gz = gz_path(path)
     existing = existing_csv(path)
@@ -1376,10 +1375,6 @@ def merge_records_into_csv(
     field order. The write is atomic (tmp → fsync → rename). When the target
     doesn't exist this is a plain fresh write. Returns the number of rows added.
     """
-    import csv
-
-    from util.csv_gz import existing_csv, open_csv_text, plain_path
-
     # The target is named by its plain spelling; the file holding it may be the
     # gzipped one (a finished well's CSV is compressed). Rows are read from
     # whichever exists and the merged file is written plain — the caller
@@ -1483,10 +1478,6 @@ def merge_fetched_csvs(tmp_csv_dir: Path | str, target_dir: Path | str, *,
     used to read the log line "the new rows were not added" and then mark the
     well fetched and delete its remote copy anyway (tracker row A6).
     """
-    import csv as _csv
-
-    from util.csv_gz import GZ_READ_ERRORS, existing_csv, glob_csvs, open_csv_text, plain_name
-
     tmp_csv_dir, target_dir = Path(tmp_csv_dir), Path(target_dir)
     total = 0
     for partial in glob_csvs(tmp_csv_dir):
@@ -1548,11 +1539,6 @@ def _salvage_cut_csv(path: Path) -> tuple[list[dict], tuple[str, str] | None]:
     Validate & Repair names, while a group with a few cells fewer is a wrong number nothing would ever flag. The
     rows are assumed grouped, as the pipeline writes them: one group's rows, then the next's.
     """
-    import csv as _csv
-    import io as _io
-
-    from util.csv_gz import GZ_READ_ERRORS, open_csv_text
-
     lines: list[str] = []
     try:
         with open_csv_text(path) as fh:
@@ -1577,8 +1563,6 @@ def _merge_onto_cut_csv(target: Path, fetched: list[dict], exc: BaseException, *
     incremental run will ever compute it again — only a forced re-run of the well restores it, and a log line
     scrolls away. Returns how many fetched rows were added.
     """
-    from util.csv_gz import csv_stem, existing_csv
-
     existing = existing_csv(target)
     salvaged, cut = _salvage_cut_csv(existing) if existing is not None else ([], None)
     aside = existing.with_name(f".{existing.name}.truncated") if existing is not None else None
@@ -1597,7 +1581,6 @@ def _merge_onto_cut_csv(target: Path, fetched: list[dict], exc: BaseException, *
                f"short. The well's out.zip still lists that group as done, so an incremental run will not "
                f"recompute it: re-run well {well} with --force (Force in Analyze) to restore it.")
     with swallow(f"recording the cut-short CSV of {well}"):
-        from pipeline.error_records import write_note
         write_note(target.parent, well, f"{well}_local_csv_cut_short.txt", message,
                    exception_type=type(exc).__name__)
     if log_fn:
@@ -1608,8 +1591,6 @@ def _merge_onto_cut_csv(target: Path, fetched: list[dict], exc: BaseException, *
 def _place_fetched_csv(partial: Path, target_dir: Path, *, log_fn=None) -> int | None:
     """Move a fetched CSV with no local counterpart into *target_dir* as it is (gzipping a plain one); return its
     row count, for the merge tally, or ``None`` when it could not be placed — which is not "a CSV of no rows"."""
-    from util.csv_gz import GZ_READ_ERRORS, gzip_csv, is_gz_csv_name, open_csv_text
-
     try:
         with open_csv_text(partial) as fh:
             rows = max(0, sum(1 for _ in fh) - 1)
@@ -1735,6 +1716,7 @@ def save_volume_overlay(nir_raw_stack: np.ndarray, labels: np.ndarray, out_path:
     two cells stacked one above the other in Z, whose footprints overlap, are both outlined, which a boundary drawn from
     the maximum-projected labels would not do.
     """
+    # heavy: would load scipy
     from pipeline.zstack_cells import footprint_outlines
 
     _write_outline_png(np.asarray(nir_raw_stack).max(axis=0), footprint_outlines(np.asarray(labels)), out_path)

@@ -34,7 +34,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from services.remote_config import RemoteHost, load_remotes, parse_slurm_time, render_slurm_time
+from services.remote_config import (
+    RemoteHost, load_remotes, parse_slurm_time, render_slurm_time, launcher_time_seconds,
+)
 from services.remote_heartbeat import _UploadHeartbeat
 from services.remote_hold_owner import claim_owner, orphaned_by, takeover_script
 from services.remote_jobs import _only_my_job
@@ -56,6 +58,7 @@ from services.remote_wait_snippets import (
     UPLOAD_HEARTBEAT_STALE_S,
     _heartbeat_stale_snippet,
 )
+from services.remote_reservation import batches_upper_bound
 
 #: How often the hold script looks at its files, in seconds.
 HOLD_POLL_S = 15
@@ -1182,9 +1185,6 @@ def run_estimate_s(host: RemoteHost, n_wells: int, batch_size: int, nanowell: bo
     """How long the run will want the node, from the scheduler command's own ``--time`` (one batch's budget, as
     :func:`~services.remote_config.scale_launcher_time` reads it) times the batches, plus the one batch's allowance
     for transfers it adds. ``0`` when the command sets no ``--time``: nothing to compare."""
-    from services.remote_config import launcher_time_seconds
-    from services.remote_reservation import batches_upper_bound
-
     per = launcher_time_seconds(host.compute_launcher)
     batches = batches_upper_bound(n_wells, batch_size, nanowell=nanowell)
     return per * (batches + 1) if per and batches else per

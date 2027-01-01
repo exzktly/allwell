@@ -11,6 +11,10 @@ from collections.abc import Callable
 from PySide6.QtWidgets import QWidget
 
 from agent import jobs
+from datasets.concatenate.dashboard import ConcatDashboard
+from datasets.core.converter_dashboard import ConverterDashboard
+from datasets.merge_plates.dashboard import MergePlatesDashboard
+from datasets.subset.dashboard import SubsetDashboard
 from ui.job_window import JobWindow
 from widgets.plate_progress import PlateProgress
 
@@ -18,28 +22,20 @@ CONVERSION = "conversion"
 
 
 def _converter(parent: QWidget) -> PlateProgress:
-    from datasets.core.converter_dashboard import ConverterDashboard
-
     dashboard = ConverterDashboard(parent)
     dashboard.report_only()
     return dashboard
 
 
 def _concatenate(parent: QWidget) -> PlateProgress:
-    from datasets.concatenate.dashboard import ConcatDashboard
-
     return ConcatDashboard(parent)
 
 
 def _subset(parent: QWidget) -> PlateProgress:
-    from datasets.subset.dashboard import SubsetDashboard
-
     return SubsetDashboard(parent)
 
 
 def _merge(parent: QWidget) -> PlateProgress:
-    from datasets.merge_plates.dashboard import MergePlatesDashboard
-
     return MergePlatesDashboard(parent)
 
 

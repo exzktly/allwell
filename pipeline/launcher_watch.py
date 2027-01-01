@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
+import time
 
 __all__ = ["ORPHAN_EXIT_CODE", "PARENT_PID_ENV", "exit_with_launcher"]
 
@@ -28,8 +30,6 @@ def exit_with_launcher(poll_s: float = 1.0) -> bool:
     a daemon thread waits for it to go (:func:`_wait_for_launcher`) and ends the process with ``os._exit``: nothing
     is left to report to, and what it was writing is staging that the next launch removes.
     """
-    import threading
-
     raw = os.environ.get(PARENT_PID_ENV, "")
     if not raw.isdigit() or not hasattr(os, "getppid"):
         return False
@@ -55,8 +55,6 @@ def _wait_for_launcher(pid: int, poll_s: float) -> None:
     step would end at once. Windows does not re-parent, and a virtual environment's ``python.exe`` may start the real
     interpreter as its child, so there the launcher's own process is opened and waited for by pid.
     """
-    import time
-
     if not _IS_WINDOWS:
         while os.getppid() == pid:
             time.sleep(poll_s)
@@ -97,8 +95,6 @@ def _wait_for_windows_process(pid: int, poll_s: float) -> None:
 
 
 def _sleep_for_ever(poll_s: float) -> None:
-    import time
-
     while True:
         time.sleep(poll_s)
 

@@ -22,9 +22,10 @@ from __future__ import annotations
 
 from analyze.form_controls import options, row_check, row_choice, row_text
 from pipeline.background import DEFAULT_BACKGROUND_METHOD, default_background_radius
+import pipeline.shape_features as sfc
 from ui import text_roles
 from ui.controls import spec as k
-from ui.controls.spec import ControlSpec
+from ui.controls.spec import ControlSpec, Option
 
 #: Flat-field choices, ``(pipeline value, label)``. The value is the ``--flatfield`` argument and what
 #: ``pipeline_info.json`` records; the label is what the form shows. ``none`` leads because it is the default.
@@ -210,9 +211,6 @@ SHAPE_METRICS_TIP = ("Per-cell morphology features to measure, written as shape_
 def shape_options(_store) -> list:
     """The shape metrics the pipeline can write, by their labels. Read from the pipeline when the form is built:
     importing it at module scope would pull scikit-image into the form's import cost."""
-    import pipeline.shape_features as sfc
-    from ui.controls.spec import Option
-
     return [Option(key, sfc.BY_KEY[key].label) for key in sfc.SELECTABLE_KEYS]
 
 

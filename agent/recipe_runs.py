@@ -248,7 +248,9 @@ def _refuse_unless_it_waits(run: dict) -> int:
 def _next(run: dict, number: int) -> tuple[steps.Planned, list[steps.Planned]]:
     """The step in place at *number*, planned from the disk as it is, and the steps that start with it. Refuses
     when one of those would not do what the person approved."""
+    # cycle: recipe_runs -> recipes -> recipe_runs
     from agent.recipes import requests_of_record
+    # heavy: would load numpy, pandas, tifffile
     from datasets.agent_change import plan_the_edit
 
     record, ids = run["recipe"], run["recipe"]["jobs"]
@@ -285,6 +287,7 @@ def _next(run: dict, number: int) -> tuple[steps.Planned, list[steps.Planned]]:
 def go_on(request: P.ContinueRecipe) -> dict:
     """The step the recipe waits before, planned from the disk. With the person's approval of that plan, by its id, it is
     started and the steps after it, up to the next one in place."""
+    # heavy: would load numpy, pandas, tifffile
     from datasets.agent_change import look_again, start
 
     run_id = request.run_id

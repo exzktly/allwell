@@ -40,7 +40,7 @@ from dataclasses import dataclass
 
 from ui.page_chrome import ActionRow
 from ui import text_roles, theme
-from services import run_journal
+from services import input_resolution_service, run_journal, run_journal as _journal
 from analyze.run_spec import tracked_resume_note
 from services.run_spec import RunSpec, RunSpecError
 from services.suspend_record import (
@@ -53,6 +53,7 @@ from services.suspend_record import (
 )
 from core.safe import swallow, swallowed
 from ui import buttons
+from pipeline.run_report import wells_left_part_way
 
 
 @dataclass(frozen=True)
@@ -626,9 +627,7 @@ class AnalyzeSuspendMixin:
             return ""
         resolved = self.UNRESOLVED
         with swallow("resolving the output folder for the resume banner"):
-            from services.input_resolution_service import plan_input_layout
-
-            plan = plan_input_layout(Path(raw))
+            plan = input_resolution_service.plan_input_layout(Path(raw))
             if plan.output_dir is not None:
                 resolved = str(plan.output_dir)
         return resolved
@@ -811,8 +810,6 @@ class AnalyzeSuspendMixin:
         guessing one from the other is how a resume gets offered for a
         different plate.
         """
-        from services import run_journal as _journal
-
         if any(same_dir(r.input_dir, raw_input) for r in _suspended_runs()):
             return self._UNFINISHED_CAUSE["suspended"]
         for entry in _journal.unfinished_runs():
@@ -894,7 +891,6 @@ class AnalyzeSuspendMixin:
             if named and folders:
                 # A run limited to named wells can leave half-done only those wells' output, so only they decide:
                 # an unfinished run that never touched them, or left them whole, is no reason to resume them.
-                from pipeline.run_report import wells_left_part_way
 
                 part_way = sorted({w for out in folders for w in wells_left_part_way(out, named)})
                 if not part_way:

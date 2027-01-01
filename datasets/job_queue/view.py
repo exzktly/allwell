@@ -18,7 +18,7 @@ anyway.
 
 from __future__ import annotations
 
-from PySide6.QtCore import QPoint, Signal
+from PySide6.QtCore import QPoint, Qt as _Qt, Signal
 from PySide6.QtWidgets import (
     QAbstractButton,
     QLabel,
@@ -40,6 +40,8 @@ from datasets.job_queue.row import JobRow
 from widgets import menu_exec
 from widgets.owned_action import owned_action
 from ui import text_roles
+from widgets.card import Card
+from widgets.overflow_row import OverflowRow
 
 # The order the "Add job" menu offers the tools in — Analyze first because
 # it is the run everything else exists to prepare for or tidy up after, then
@@ -140,9 +142,7 @@ class JobQueuePage(QWidget):
         # bordered box carrying a layout stretch, so one sentence rendered as
         # a page-height empty panel.
         # The empty state (ARCHITECTURE.md §8, *The pages*): a card with a heading, two lines and one button.
-        from PySide6.QtCore import Qt as _Qt
 
-        from widgets.card import Card
         self._empty_hint = Card(parent=self)
         heading = QLabel("No jobs queued", self._empty_hint)
         heading.setProperty("textRole", "sectionHeading")
@@ -180,7 +180,6 @@ class JobQueuePage(QWidget):
         # row of a box layout, the buttons stretched the rows beneath past a narrow window and pushed every status chip
         # and ⋯ off its right edge, and wrapped onto two lines they no longer read as one row. Start and Stop always
         # show; the commands that do not fit are a ⋯ menu at the end, Clear all (the blunt one) the first to go.
-        from widgets.overflow_row import OverflowRow
         header = OverflowRow(self)
 
 

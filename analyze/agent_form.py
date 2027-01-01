@@ -37,9 +37,11 @@ from analyze.seg_params import AnalyzeSegParamsMixin
 from analyze.tracking_hook import tracking_controls_module, tracking_section_mixin
 from analyze.well_scope import AnalyzeRunScopeMixin
 from analyze.z_stack_section import ZStackSection
+from services.pipeline_service import build_pipeline_args
 from ui.controls import spec as k
 from ui.controls.spec import ControlSpec
 from util.schema import parse_schema, validate_schema
+from util.state_dir import gui_state_dir
 from util.well_token import format_background_well_map, parse_background_well_map
 
 #: ``{spec id: the field of the request that sets it}``.
@@ -142,8 +144,6 @@ def _modules() -> list[ModuleType]:
 
 def _specs() -> Iterator[ControlSpec]:
     """Every control of the form's sections that is bound to its state, once each."""
-    from util.state_dir import gui_state_dir
-
     scratch = str(gui_state_dir())
     seen = set()
     for module in _modules():
@@ -264,8 +264,6 @@ class WindowlessForm:
 
     def asks_for(self) -> tuple[list[str], dict]:
         """What this form hands a run: its command line, on folders of no meaning, and what no command line carries."""
-        from services.pipeline_service import build_pipeline_args
-
         opts = self._collect_run_options()
         beside = ("scratch_dir", "skip_wells", "remote_batch_size", "remote_upload_ahead", "allow_low_disk")
         return (build_pipeline_args(Path("pipeline"), Path("in"), Path("out"), opts),

@@ -12,8 +12,10 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
+from pathlib import Path
 
 from PySide6.QtCore import QObject
+from PySide6.QtWidgets import QFileDialog, QInputDialog
 
 from services import recipe_journal
 from services.job_kinds import KIND_LABEL, describe_detail, input_label
@@ -31,8 +33,6 @@ def _when(ts: float | None) -> str:
 
 def run_line(summary: recipe_journal.RunSummary) -> str:
     """One run as its list row: when, on what, how far, how it stands."""
-    from pathlib import Path
-
     target = Path(summary.input).name or summary.input
     return (f"{_when(summary.applied_at)} · {target} · "
             f"{summary.done}/{len(summary.steps)} steps · {summary.status}")
@@ -183,23 +183,17 @@ class RecipesController(QObject):
 
     # ── the questions, one seam each ─────────────────────────────────────────
     def _ask_rename(self, name: str) -> str:
-        from PySide6.QtWidgets import QInputDialog
-
         text, ok = QInputDialog.getText(self.page.window(), "Rename recipe",
                                         "New name:", text=name)
         return text if ok else ""
 
     def _ask_export_path(self, name: str) -> str:
-        from PySide6.QtWidgets import QFileDialog
-
         path, _filter = QFileDialog.getSaveFileName(
             self.page.window(), "Export recipe", f"{name}.allwell-recipe.json",
             "All-Well recipe (*.json)")
         return path
 
     def _ask_import_path(self) -> str:
-        from PySide6.QtWidgets import QFileDialog
-
         path, _filter = QFileDialog.getOpenFileName(
             self.page.window(), "Import recipe", "", "All-Well recipe (*.json)")
         return path

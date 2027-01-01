@@ -56,11 +56,13 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+import shutil
+import inspect
 
 import numpy as np
 import pandas as pd
 
-from pipeline import track_tables as tt
+from pipeline import file_lock, nanowell_parallel, track_tables as tt, tracking_launch
 from pipeline.incremental_keys import fov_tp_from_name
 from pipeline.launcher_watch import exit_with_launcher
 from util.aw_safe import swallow, swallowed
@@ -79,6 +81,14 @@ WEIGHTS_ENV = "ALLWELL_TRACK_WEIGHTS"
 from util.track_models import (  # noqa: F401  (re-exported: the models' names are this module's too)
     MODEL_LABELS, MODELS, VOLUME_MODEL, VOLUME_MODELS, model_for_volume, place_name, setup_hint, volume_model_note,
 )
+from util import safe_delete
+from pipeline.tiff_codecs import MissingCodecError
+from pipeline.track_divisions import drop_doubtful_divisions, run_last_frames
+from util.acquisition_record import (
+    AcquisitionRecordError, pixel_size_um_in_force, read_record_file, RECORD_FILENAME,
+    recorded_pixel_size_um, um_per_plane_index,
+)
+from util.distances_3d_reason import reason_3d
 
 
 class TrackingUnavailable(RuntimeError):
@@ -571,7 +581,6 @@ def stack_limit_bytes() -> int:
         limit = float(text) * 2**30
     except ValueError:
         raise ValueError(f"ALLWELL_TRACK_MAX_STACK_GB must be a number of gigabytes, not {text!r}") from None
-    from pipeline import nanowell_parallel
 
     available = nanowell_parallel.memory_available()
     if available is None:
@@ -621,6 +630,7 @@ class FieldScratch:
         self._count = 0
 
     def _parent(self) -> Path:
+        # heavy: would load tifffile
         from pipeline.nanowell_tiles import local_temp_dir
 
         parent = local_temp_dir()
@@ -630,8 +640,6 @@ class FieldScratch:
 
     def require(self, n_bytes: int) -> None:
         """Raise :class:`FieldSkipped` unless the scratch disk has *n_bytes* free."""
-        import shutil
-
         free = shutil.disk_usage(self._parent()).free
         if n_bytes > free:
             raise FieldSkipped(
@@ -652,11 +660,9 @@ class FieldScratch:
     def close(self) -> None:
         """Remove the folder and whatever is left in it; harmless when none was made. It goes through the delete layer,
         held to the parent the folder was made in, so nothing outside the scratch this object created can be removed."""
-        from util.safe_delete import safe_rmtree
-
         folder, self._folder = self._folder, None
         if folder is not None:
-            safe_rmtree(folder, inside=folder.parent)
+            safe_delete.safe_rmtree(folder, inside=folder.parent)
 
 
 def _raw_member_for(label_member: str, raw: dict[str, str], in_zip: Path) -> str:
@@ -671,6 +677,7 @@ def _raw_member_for(label_member: str, raw: dict[str, str], in_zip: Path) -> str
 
 def _header(archive: zipfile.ZipFile, member: str) -> tuple[tuple[int, ...], np.dtype]:
     """A TIFF member's ``(rows, columns)`` and dtype from its header; no pixel is decoded."""
+    # heavy: would load tifffile
     from pipeline.zstack import stack_header
 
     try:
@@ -687,7 +694,7 @@ def _read_2d(archive: zipfile.ZipFile, member: str, shape: tuple[int, ...]) -> n
     label stack) or a colour image is refused here, naming the member, before a pixel is read. Tracking in 3-D
     is not built, so a label stack is not reduced to one of its planes.
     """
-    from pipeline.tiff_codecs import MissingCodecError
+    # heavy: would load tifffile
     from pipeline.zstack import open_stack
 
     try:
@@ -725,8 +732,9 @@ def _read_raw_plane(
     A plane or range beyond the member's depth is :class:`FieldSkipped`, naming the member and the depth; the shape
     check against the field's other frames follows.
     """
+    # heavy: would load tifffile
     from pipeline.io import ColourImageError, PlaneRequestError, load_2d_reduced
-    from pipeline.tiff_codecs import MissingCodecError
+    # heavy: would load tifffile
     from pipeline.zstack import native_dtype, page_count, read_page0_2d, stack_header
 
     data = archive.read(member)
@@ -776,6 +784,7 @@ def _size_text(n_bytes: int) -> str:
 
 def _raw_header(archive: zipfile.ZipFile, member: str) -> tuple[tuple[int, ...], np.dtype, int]:
     """A raw member's ``(rows, columns)`` and dtype and its depth in planes, from its headers; no pixel is decoded."""
+    # heavy: would load tifffile
     from pipeline.zstack import stack_header
 
     try:
@@ -805,6 +814,7 @@ def _label_plane_indices(label_source, raw_source, considered: tuple, label_memb
     depth is refused naming both numbers: the raw planes could not be matched to the label planes, and guessing would pair
     a mask with the wrong optical section. Every index must be a plane the raw member holds.
     """
+    # heavy: would load tifffile
     from pipeline.zstack import read_plane_indices
 
     try:
@@ -824,6 +834,7 @@ def _label_plane_indices(label_source, raw_source, considered: tuple, label_memb
 
 def _volume_frame_plan(label_data: bytes, raw_data: bytes, z_spec, label_member: str, raw_member: str) -> tuple:
     """``(shape, label depth, raw dtype, plane indices, raw pages, raw depth)`` of one frame of a volume field from its headers."""
+    # heavy: would load tifffile
     from pipeline.io import PlaneRequestError, considered_pages
     from pipeline.zstack import open_stack
 
@@ -848,6 +859,7 @@ def _volume_frame_plan(label_data: bytes, raw_data: bytes, z_spec, label_member:
 
 def _read_volume_frame(labels_zip, raw_zip, member: str, raw: str, pages: Sequence[int]) -> tuple[np.ndarray, np.ndarray]:
     """One frame of a whole-volume field: its label stack whole and, from the raw member, the planes at *pages*."""
+    # heavy: would load tifffile
     from pipeline.zstack import open_stack, read_stack
 
     labels = _as_int32(read_stack(labels_zip.read(member)), member)
@@ -865,8 +877,6 @@ def _read_volume_field(
     A field whose figure (:func:`field_memory_bytes`) is above *limit* is **streamed** when a *scratch* is given: its
     two stacks are ``np.memmap`` files on the node's local disk and are filled one frame at a time, so one frame is
     resident while they are read (:attr:`FieldStacks.streamed`). Without a *scratch* it is skipped, as it was before."""
-    from pipeline.tiff_codecs import MissingCodecError
-
     plans = [
         _volume_frame_plan(labels_zip.read(f.member), raw_zip.read(raw), z_spec, f.member, raw)
         for f, raw in zip(members, raw_members)
@@ -1125,6 +1135,7 @@ def _volume_centroids(labels: np.ndarray, z_plane_indices: Sequence[int] | None 
 
     Each frame is given its **own full id list** (every label but 0), so the centroid helper is never asked about a
     subset of the ids it was handed labels for."""
+    # heavy: would load scipy
     from pipeline.zstack_cells import acquisition_position, cell_centroids_3d, cell_footprints
 
     columns = ["t", "nucleus_id", "row", "col", "area", "z", "volume_vox"]
@@ -1548,11 +1559,9 @@ def _loads(load: Callable[..., object], name: str, root: Path, *, level: int = l
 
 def _download(load: Callable[..., object], models: Sequence[str], root: Path) -> None:
     """Fetch *models* into *root* through a staging folder, one process at a time (see :func:`fetch_weights`)."""
-    from pipeline.file_lock import exclusive_file_lock
-
     root.mkdir(parents=True, exist_ok=True)
     staging = root / f".incoming-{socket.gethostname()}"
-    with exclusive_file_lock(root / ".fetch.lock", on_wait=lambda: print(WAITING_LINE, flush=True)):
+    with file_lock.exclusive_file_lock(root / ".fetch.lock", on_wait=lambda: print(WAITING_LINE, flush=True)):
         _clear_staging(staging)
         try:
             for name in models:
@@ -1970,8 +1979,6 @@ def _drop_doubtful_divisions(
 ) -> tuple[pd.DataFrame, int]:
     """:func:`pipeline.track_divisions.drop_doubtful_divisions` on the field's edges, with each cell's area (a volume's
     voxels) from *centroids* and each frame's run from *runs*."""
-    from pipeline.track_divisions import drop_doubtful_divisions, run_last_frames
-
     size = "volume_vox" if "volume_vox" in centroids.columns else "area"
     area = {(int(t), int(i)): float(a) for t, i, a in zip(centroids["t"], centroids["nucleus_id"], centroids[size])}
     position = {token: k for k, token in enumerate(timepoints)}
@@ -1993,6 +2000,7 @@ def _drift_masks(labels: np.ndarray) -> np.ndarray:
     (:func:`pipeline.zstack_cells.footprint_union` of each frame), a ``(T, Y, X)`` boolean stack. Drift is estimated and corrected in XY only: the
     projection is of the masks, whichever plane a cell is on, so a cell that moves between planes is still the
     same footprint, and Z is never registered (the record says so: ``parameters["drift_axes"]``)."""
+    # heavy: would load scipy
     from pipeline.zstack_cells import footprint_union
 
     labels = np.asarray(labels)
@@ -2169,6 +2177,7 @@ def z_spec_from_record(record: Mapping) -> tuple[object, bool]:
     ``(None, False)`` for a record with no ``z`` (a well the launcher did not track) and for a run with no handling. The pair is what
     :func:`read_field_stacks` is given to read the frames as the step saw them, for a reader that shows them.
     """
+    # heavy: would load tifffile
     from pipeline.zstack import ZSpec
 
     z = (record.get("provenance") or {}).get("z")
@@ -2249,12 +2258,6 @@ def well_scales(
     None of the three is a reuse key and none is written into a table: the links and tracks files hold pixels and planes, and
     the micrometre columns are derived from these numbers on read, so a corrected pixel size takes effect without relinking.
     """
-    from util.acquisition_record import (
-        RECORD_FILENAME, AcquisitionRecordError, read_record_file, pixel_size_um_in_force,
-        recorded_pixel_size_um, um_per_plane_index,
-    )
-    from util.distances_3d_reason import reason_3d
-
     path = Path(in_zip).parent / RECORD_FILENAME
     try:
         record = read_record_file(path)
@@ -2322,9 +2325,7 @@ def _environment_hider() -> Callable[[str], str]:
     :func:`pipeline.tracking_launch.environment_hider` does the same for what it records). ``sys.executable`` is not
     resolved, so a virtual environment is found under its own folder.
     """
-    from pipeline.tracking_launch import environment_hider
-
-    return environment_hider(sys.executable, sys.prefix, sys.base_prefix)
+    return tracking_launch.environment_hider(sys.executable, sys.prefix, sys.base_prefix)
 
 
 def track_well(
@@ -2364,6 +2365,7 @@ def track_well(
     :func:`model_for_volume` of *model* whatever the caller asked for, says so on standard error
     (:func:`volume_model_note`), and records the model that linked.
     """
+    # heavy: would load tifffile
     from pipeline.output_images import is_phase_token
 
     phase = is_phase_token(nuclear_token, phase_token)
@@ -2584,8 +2586,6 @@ def _write_geff(
     ``allwell_um_per_plane_index``. When neither scale is known, neither axis scales nor extra keys are written. The installed version is read from the signature, not assumed: ``geff`` arrives
     as a dependency of Trackastra and is not pinned here.
     """
-    import inspect
-
     import geff
 
     if not volume:
@@ -2753,9 +2753,7 @@ def _run_self_test() -> int:
 
 def _marker_unsaved(err: OSError) -> str:
     """The self-test's last line when its result cannot be recorded in the environment's own folder."""
-    from pipeline.tracking_launch import SELFTEST_UNSAVED
-
-    return f"{SELFTEST_UNSAVED}: {sys.prefix} cannot be written ({err.strerror or err})"
+    return f"{tracking_launch.SELFTEST_UNSAVED}: {sys.prefix} cannot be written ({err.strerror or err})"
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -2792,6 +2790,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         z_spec = None
         if args.z_handling is not None:
+            # heavy: would load tifffile
             from pipeline.zstack import ZSpec
 
             z_spec = ZSpec.from_args(args)

@@ -23,6 +23,9 @@ from pathlib import Path
 from agent import app_jobs, jobs, plans, recipes, steps
 from agent.job_process import Failed, Job, Stopped
 from agent.protocol import PlanConversion, PlanRun, PlanWatch, Refused, StartWatch, read_params
+from datasets.watch_folder.watch_folder_compute import (
+    DEFAULT_POLL_SECONDS, DEFAULT_QUIET_MINUTES, poll_interval, SETTLED, SettleTracker, snapshot,
+)
 from services.job_lanes import WATCH
 from services.job_recipes import Recipe
 
@@ -88,6 +91,7 @@ def _really(folder: Path) -> list[Path]:
 
 
 def _refuse_a_taken_place(new: list[Path], written: list[Path], read: list[Path]) -> None:
+    # heavy: would load numpy, tifffile
     from datasets.core.agent_conversion import can_be_made
 
     for dest in new:
@@ -106,6 +110,7 @@ def _refuse_a_taken_place(new: list[Path], written: list[Path], read: list[Path]
 
 def _in_advance(asked: dict[str, app_jobs.Step]) -> tuple[dict[str, dict], list[dict]]:
     """Where each analysis will run, by its job's id, and what has to be asked now, because nobody is there later."""
+    # heavy: would load PySide6, numpy, tifffile
     from analyze.agent_run import before_the_images
 
     where, questions = {}, []
@@ -147,8 +152,6 @@ def _number(given: float | None, otherwise: float, what: str, *, least: float, m
 
 def _work_out(request: PlanWatch, was: dict | None = None) -> tuple[dict, dict]:
     """``(the record, the answer)`` of a watch as things are now. *was* is the plan it is checked against."""
-    from datasets.watch_folder.watch_folder_compute import DEFAULT_QUIET_MINUTES, snapshot
-
     folder = plans.absolute(request.folder, "folder")
     if folder.exists() and not folder.is_dir():
         raise Refused(f"{folder} is a file. A watch waits for a folder.")
@@ -235,14 +238,6 @@ def _then(record: dict) -> str:
 # ── the job ─────────────────────────────────────────────────────────────────
 
 def _until_settled(record: dict, job: Job, since: float) -> str:
-    from datasets.watch_folder.watch_folder_compute import (
-        DEFAULT_POLL_SECONDS,
-        SETTLED,
-        SettleTracker,
-        poll_interval,
-        snapshot,
-    )
-
     tracker = SettleTracker(record["quiet_minutes"] * 60.0, require_change=record["require_change"], armed_at=since)
     began, said = time.monotonic(), None
     while True:
@@ -283,8 +278,6 @@ def _touches(answer: dict, method: str) -> tuple[list[Path], list[Path]]:
 
 def _refuse_what_was_not_approved(record: dict, done: list[steps.Planned]) -> None:
     """The person's approval was for these places, for new folders, and for no question left open. Raises otherwise."""
-    from datasets.watch_folder.watch_folder_compute import snapshot
-
     folder = Path(record["folder"])
     links = _outside([(folder / name).resolve() for name in snapshot(folder) or {}], [str(folder.resolve())])
     if folder.resolve() != folder or links:

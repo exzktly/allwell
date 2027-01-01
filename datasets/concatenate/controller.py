@@ -13,6 +13,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from PySide6.QtCore import QObject
+from PySide6.QtWidgets import QMessageBox
 
 from core.worker_bridge import keep_until_finished
 from datasets.core.dataset_paths import shorten_headline
@@ -108,8 +109,6 @@ class ConcatenateController(DestinationToolController):
             self._start_undo(root, "undo")
 
     def _ask(self, title: str, text: str) -> bool:
-        from PySide6.QtWidgets import QMessageBox
-
         return QMessageBox.question(self.page, title, text, QMessageBox.Yes | QMessageBox.No,
                                     QMessageBox.No) == QMessageBox.Yes
 

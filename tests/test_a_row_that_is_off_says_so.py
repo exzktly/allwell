@@ -27,7 +27,7 @@ PAGES = ("Bar Plots", "Line Graphs", "Response Curves")
 @pytest.fixture(autouse=True)
 def _scopes_of_its_own(monkeypatch):
     """The fold-change scopes a test registers are dropped after it."""
-    from review.domain import fold_change_scopes
+    from review.core import fold_change_scopes
 
     monkeypatch.setattr(fold_change_scopes, "_REGISTERED_SCOPES", {})
 
@@ -136,7 +136,7 @@ def test_the_row_names_the_baseline_the_numbers_use(qtbot, tmp_path):
     """A stored timepoint the dataset does not list: the calculation takes each member's earliest point, and the row
     and the page's own list say *earliest*, not the timepoint nothing was divided by."""
     from review.core import inspector_panels, inspector_service
-    from review.persistence import view_state
+    from review.core import view_state_controller as view_state
 
     ctx, rows = _three_pages(qtbot, tmp_path)
     ctx.state.selection.selected_wells = {"A01", "A02"}
@@ -169,7 +169,7 @@ def test_a_baseline_that_is_no_whole_hour_reads_whole(qtbot, tmp_path):
 
 def test_the_rows_follow_a_saved_view_and_a_newly_loaded_dataset(qtbot, tmp_path):
     from review.domain.control_ref import ControlRef
-    from review.persistence import view_state
+    from review.core import view_state_controller as view_state
 
     ctx, rows = _three_pages(qtbot, tmp_path)
     view_state.restore(ctx, {"fold_change": {"vs_control_on": True, "control": ControlRef.for_well("A02").to_storage()}})
@@ -369,7 +369,7 @@ def _decorated_page(qtbot, tmp_path):
 
 def test_color_and_split_says_no_variables_then_off_then_what_it_colors_by(qtbot, tmp_path):
     from review.core import group_by_controller
-    from review.persistence import view_state
+    from review.core import view_state_controller as view_state
 
     ctx, window, band, row = _decorated_page(qtbot, tmp_path)
     assert as_read(row) == "Color & split: No variables ›"

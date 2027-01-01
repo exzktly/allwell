@@ -195,7 +195,7 @@ def test_a_nanowell_asked_for_opens_the_inspector_in_the_real_window(nanowell_ap
     from review.core import inspector_service as svc
     from review.core import split_view
     from review.features.nanowell import controller as nwc
-    from review.persistence import view_state
+    from review.core import view_state_controller as view_state
     from tests.test_nanowell_page_on_a_phone import _press_point
 
     nanowell_app.resize(1600, 950)

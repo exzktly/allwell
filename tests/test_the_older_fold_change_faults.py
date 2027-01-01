@@ -170,7 +170,7 @@ def _cells_mean(ctx, plate, well: str, t: int, *, scale_for) -> float | None:
 
 
 def _cell_scale(ctx, *wells):
-    from review.core.channel_state_controller import get_all_fluor_gates
+    from review.domain.cutoffs import get_all_fluor_gates
 
     plot, state = ctx.state.plot, fc.fold_change_state(ctx)
     control = state.control

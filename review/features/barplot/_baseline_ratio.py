@@ -34,7 +34,9 @@ from dataclasses import replace
 
 from review.domain import plot_members as _members
 from review.domain import ratio_of_ratios as rr
+from review.domain.baseline_reliability import NONE_WEAK, below_its_sem
 from review.domain.fold_change import resolve_control_wells
+from review.domain.numeric import is_number
 from review.domain.significance import p_phrase
 from review.domain.stats_compute import group_replicate_stats
 from review.domain.stats_tests import bh_adjust, contrast_t_test
@@ -137,6 +139,8 @@ def apply_relative_to(ctx, collector, items: list) -> list:
             threshold=req.threshold, fluor_gates=req.fluor_gates)
         return [r.mean for r in reps]
 
+    sem_bars = _bars_with_sem(ctx, collector, by_key_tp) if op == "ratio" else {}
+
     out = []
     for item in items:
         stage1 = (item.mean, item.spread, item.has_mean)
@@ -163,19 +167,26 @@ def apply_relative_to(ctx, collector, items: list) -> list:
             out.append(_blank(item, stage1, rr.NOT_CROSSED, problem, base_key))
             continue
         base = by_key_tp.get((base_key, float(item.tp)))
-        if not item.has_mean:
-            out.append(_blank(item, stage1, rr.NO_VALUE, "no value at this timepoint"))
-            continue
-        if base is None or not base.has_mean:
+        if base is None:
             out.append(_blank(item, stage1, rr.BASELINE_NO_VALUE,
                               f"its baseline {base_key} has no value at this timepoint",
                               base_key))
             continue
+        # Each panel is divided on its own: a bar with no cell above the cut has no mean, and its fraction and its events
+        # are still measured. A panel is blank only where the bar or its baseline has no value of that panel.
+        frac, frac_spread = _panel(item, base, "frac", "frac_spread", item.has_frac and base.has_frac, op)
+        n, n_spread = _panel(item, base, "n_above", "n_above_spread",
+                             is_number(item.n_above) and is_number(base.n_above), op)
+        weak = _weak_panels(sem_bars.get((base_key, float(item.tp))))
+        if not item.has_mean or not base.has_mean:
+            outcome, detail = ((rr.NO_VALUE, "no mean at this timepoint") if not item.has_mean else
+                               (rr.BASELINE_NO_VALUE, f"its baseline {base_key} has no mean at this timepoint"))
+            out.append(replace(
+                _blank(item, stage1, outcome, detail, base_key),
+                frac=frac, frac_spread=frac_spread, has_frac=math.isfinite(frac),
+                n_above=n, n_above_spread=n_spread, rel_tick=label, weak=weak))
+            continue
         mean, spread = rr.combine(item.mean, item.spread, base.mean, base.spread, op)
-        frac, frac_spread = rr.combine(item.frac, item.frac_spread, base.frac,
-                                       base.frac_spread, op)
-        n, n_spread = rr.combine(item.n_above, item.n_above_spread, base.n_above,
-                                 base.n_above_spread, op)
         named = {cell_names.get(cell) or ",".join(sorted(cell)): (cell, w)
                  for cell, w in weights.items()}
         test = contrast_t_test({n: values(c, item.tp) for n, (c, _w) in named.items()},
@@ -185,7 +196,7 @@ def apply_relative_to(ctx, collector, items: list) -> list:
             frac=frac, frac_spread=frac_spread, has_frac=math.isfinite(frac),
             n_above=n, n_above_spread=n_spread, stage1=stage1,
             rel_baseline=base_key, rel_outcome=rr.OK, interaction=test,
-            rel_tick=label,
+            rel_tick=label, weak=weak,
             interaction_label=rr.contrast_label(weights, log=log)))
 
     tested = [i for i, it in enumerate(out) if it.interaction is not None and it.interaction.ok]
@@ -196,6 +207,22 @@ def apply_relative_to(ctx, collector, items: list) -> list:
     slice_.rel_notice = _notice(out, name, label, within_names, log=log,
                                 per_fov=bool(req.per_fov_spread), op=op)
     return out
+
+
+def _bars_with_sem(ctx, collector, by_key_tp: dict) -> dict:
+    """*by_key_tp* with each bar's SEM as its spread, which is what says whether a baseline bar can be told from zero."""
+    if collector.req.use_sem:
+        return by_key_tp
+    twin = type(collector)(ctx, replace(collector.req, use_sem=True), None)
+    return {(it.key, float(it.tp)): it for tp in {tp for _key, tp in by_key_tp} for it in twin.items_for_tp(tp)}
+
+
+def _weak_panels(base) -> tuple[bool, bool, bool]:
+    """Which panels of the baseline bar *base* are smaller than their own SEM (``domain/baseline_reliability``)."""
+    if base is None:
+        return NONE_WEAK
+    return (below_its_sem(base.mean, base.spread), below_its_sem(base.frac, base.frac_spread),
+            below_its_sem(base.n_above, base.n_above_spread))
 
 
 def _not_crossed(vset, slice_, x_wells, x_ctrl, base_ctrl, x_ctrl_name: str,
@@ -234,6 +261,13 @@ def _not_crossed(vset, slice_, x_wells, x_ctrl, base_ctrl, x_ctrl_name: str,
                     f"{base_ctrl_name} differ on {variable.name}, so this would "
                     f"not be a ratio of ratios {fix}")
     return ""
+
+
+def _panel(item, base, value: str, spread: str, has: bool, op: str) -> tuple[float, float]:
+    """One panel's ``(R, spread)``, or NaN where the bar or its baseline has no value there (*has*)."""
+    if not has:
+        return _NAN, _NAN
+    return rr.combine(getattr(item, value), getattr(item, spread), getattr(base, value), getattr(base, spread), op)
 
 
 def _blank(item, stage1, outcome: str, detail: str, base_key: str = ""):

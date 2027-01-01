@@ -91,6 +91,7 @@ _PROG_BAR_W = 180
 _TP_LB_MIN_H = 120
 # Sibling-feature ctx forms reached through core.lazy proxies — a call, not an
 # import statement, so no module-load cycle and no deferred-import-budget hit.
+from review.domain.baseline_reliability import unreliable_cell, weak_at
 from review.domain.numeric import is_number
 from review.persistence.member_names import MARK
 from ui import buttons
@@ -180,7 +181,7 @@ def _norm_well_token(tok: str) -> str:
 
 def _attach_fc_row(row: dict, npt: tuple, band_lbl: str,
                    vs_control: bool, vs_t0: bool, control_label: str,
-                   outcome: str = "") -> None:
+                   outcome: str = "", weak: bool = False) -> None:
     """Add the fold-change columns to a per-timepoint CSV row.
 
     Used by both the line and bar batch exporters so the column shape stays
@@ -211,6 +212,7 @@ def _attach_fc_row(row: dict, npt: tuple, band_lbl: str,
     row["fold_change_mode"] = "+".join(parts) or "off"
     row["fold_change_control"] = control_label if vs_control else ""
     row["fold_change_outcome"] = str(outcome or "") if vs_control else ""
+    row["fold_change_unreliable"] = unreliable_cell(weak and has_mean)
 
 
 def _limit_edit_w() -> int:
@@ -2944,7 +2946,7 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
                                     row, fc_pts[i].as_aggpoint(), band_lbl,
                                     fc_vs_ctrl, fc_vs_t0,
                                     _control_cell(getattr(fc_series, "fc_control", None)),
-                                    getattr(fc_series, "fc_outcome", ""),
+                                    getattr(fc_series, "fc_outcome", ""), weak_at(fc_series, pt.t),
                                 )
                             rows_out.append(row)
                     if rows_out:
@@ -2960,6 +2962,7 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
                                 "fold_change_mode",
                                 "fold_change_control",
                                 "fold_change_outcome",
+                                "fold_change_unreliable",
                             ]
                         if csv_path is not None:
                             with open(csv_path, "w", newline="") as fh:

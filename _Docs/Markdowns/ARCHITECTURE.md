@@ -2813,6 +2813,7 @@ review/
 │   │                                    Nanowells page's Colour & split page; settle clears what the plate lost (§2)
 │   ├── population_band.py            ← the Plotting band's Population picker (all cells or one Cell
 │   │                                    Gating size class, §6.2j) and the footer line naming it
+│   ├── weak_baseline_mark.py         ← the † such a fold change is drawn with, and its footer sentence
 │   ├── threshold_note.py             ← the sentence an unset, cut-nothing ON cutoff draws instead of bars
 │   └── ui_helpers.py, notifications.py, dnd.py
 ├── data/                          ← IO + decode
@@ -2850,6 +2851,7 @@ review/
 │   ├── batch_models.py, ratio_models.py, selections_model.py, plate_layout.py
 │   ├── fold_change.py, fold_change_scopes.py, fold_change_state.py
 │   ├── fold_change_series_cache.py, control_ref.py
+│   ├── baseline_reliability.py       ← which fold changes rest on a baseline smaller than its own SEM
 │   ├── plot_members.py, plot_order.py, fold_change_pairing.py
 │   ├── member_names.py               ← which member a saved name with a unit on every label means (§5.7;
 │   │                                    `persistence/member_names.py` applies it)
@@ -5556,7 +5558,7 @@ outside `held_view`. Three things tell a request's rule from the dataset's:
   and in `settings`, a quality filter with nothing to judge.
 
 `share_of_cells_on` and `n_cells_on` in a figure's `values` are whole counts over all the row's cells, where `fraction_on` and
-`cells_on` are means over its replicates. A figure's histograms answer their bins (`histograms`: `bin_edges`, and `cells_in_bin` for
+`cells_on` are means over its replicates. `baseline_below_its_sem` names those of a row's values the figure marks †. A figure's histograms answer their bins (`histograms`: `bin_edges`, and `cells_in_bin` for
 each group): the renderers note the counts on the bars they draw (`domain/column_histogram.note_counts`), and `counts_drawn` reads them
 back off the figure. A group with too few cells for bars is named (`no_bars_for`), and past 2,000 bars none are listed.
 
@@ -10831,7 +10833,11 @@ test_not_installed_is_single_tab`.)
   `MouseButtonPress` delivery (e.g. a click that lands while Image Table
   "Generate" is recompositing the focused pane) would mutate the widget tree
   mid-dispatch and crash — running it on the next event-loop turn lets the click
-  finish first. Split auto-exits on a mode switch (connected to
+  finish first. It also waits for the mouse button to come up
+  (`_SplitFocusWatcher._focus_when_released`, which asks again every `_RELEASE_POLL_MS`): the
+  switch redraws the page, and a figure that tells a click from a drag at the
+  release (the Nanowells Distribution) would lose a press redrawn away under the
+  pointer. Split auto-exits on a mode switch (connected to
   `app.modeChanged`), on rail navigation (`split_nav_intercept` in
   `_on_section_nav_changed`), and at the **start of a dataset load**
   (`load_controller.load_directory`) — the load restores view-state + redraws
@@ -10845,6 +10851,14 @@ test_not_installed_is_single_tab`.)
   hides the toggle button (and its right-pane dropdown, if open) outside
   Review and shows it again on returning — previously it just sat in the
   Analyze/Datasets top bar with nothing for it to act on.
+- **A jump to another page.** Links and buttons go to a page through
+  `_notebook.setCurrentByName(name)`, and while split the notebook is hidden and
+  has given both panes' pages away. So `install_split_view` sets the notebook's
+  `NamedPageStack.show_page_hook` to `_show_page`: a page in a pane becomes the
+  focused pane and the call answers `True`; any other page of the notebook leaves
+  Split View first, as rail navigation does, and is then shown. Callers do nothing
+  of their own. Guards: `tests/test_split_view.py` and, through the real window,
+  `tests/test_split_view_links_app.py`.
 
 ### 5.10a The 3-D view (a window of its own, one-line removable)
 
@@ -21876,6 +21890,9 @@ Edit on, the canvas focused. Two entries reach it: *Correct … in All-Well…* 
 the switch with `_viewer_phone.EDITING_NEEDS_DESK` and holds editing off, and `EditorBody.set_middle_only` hides the neighbouring panes, the lineage
 band and the inspector column, so the middle frame takes the strip, bare (`MiddleFrame.set_bare`: no notice and no caption, so a
 sideways phone keeps the picture's height), with the header's frame chip hidden and a least side of half `Metrics.editor_min_frame`.
+Where the body is wide enough for the least frame beside the column of the header and the frame bar, its least height is the taller of
+those two, not the three stacked (`EditorBody.minimumSizeHint`, asked again when the width changes), and it stands them side by side at any
+height too low for the stack (`is_side_by_side`), the frame giving up the width the column needs.
 The frame bar's step buttons are the touch floor wide there (`FrameBar._fit_steps`, `theme.desk_ceiling`, held in the buttons'
 own sheet on a phone because the application sheet's touch rule replaces a code-set width at each polish, and re-fitted by
 `_aw_rescale`). `tests/test_tracking_cells_view.py` drives all of this through the page's real
@@ -31716,13 +31733,14 @@ CSV output (additive in both line and bar paths):
      features/batch_export/bar_panel._run_batch      (bar)
 
    The mean_<ch>_<metric> / err_<band>_<ch>_<metric> columns always
-   carry the RAW values. When fold-change is active, five columns are
+   carry the RAW values. When fold-change is active, six columns are
    appended:
        fold_change_mean             — normalized mean
        fold_change_<sd|sem>         — normalized spread
        fold_change_mode             — "control" | "t0" | "control+t0"
        fold_change_control          — the control THIS row was divided by
        fold_change_outcome          — why the row is what it is
+       fold_change_unreliable       — why the figure marks it †, else blank
 
    Both CSVs are implemented via two calls to their tab's own
    collector — collect_bar_items / collect_bar_items_for_group for
@@ -31927,6 +31945,21 @@ baseline was resolved at while the panel's values were computed (`BarItem.baseli
 nothing is computed twice and each panel counts its own (`baseline_fallbacks`). The Line tab and the batch line
 figure title their panels before the series are collected and reword them afterwards
 (`lineplot.controller.retitle_fallbacks`), and the batch bar figure does the same once its bars are collected.
+
+**A baseline smaller than its own SEM is marked, never blanked** (`domain/baseline_reliability`). It is a pass over
+what the collectors already produced and changes no number: `BaselineCheck` reads the timepoint each panel's baseline
+was resolved at (`baseline_ts`) and the control the member was divided by, takes their value and SEM there from the
+producers the plots reduce, always with `use_sem=True`, and `weak_baseline` says whether what was divided by is
+smaller than its SEM. Under *Control first* that is the member after its control, both errors propagated by
+`_apply_axis`; under *Baseline first* the member's baseline and its control's are judged separately. The flags are
+carried as `weak` on `BarItem` and `LineSeries` (one per panel), on `ResponsePoint` and on `CellScaleSpec`. A bar, a
+point and a CSV row at the baseline's own timepoint are 1 by construction and not flagged (`BaselineCheck.at`,
+`weak_at`). *Then relative to* judges the baseline *bar* instead, and collects the bars a second time with the SEM
+when the SD is shown (`barplot/_baseline_ratio._bars_with_sem`). The drawing is `core/weak_baseline_mark`: each panel
+records that it drew a mark, and `note_weak_baselines` spends that record to add the sentence to the observations
+footer, so it is called once per draw, after `stamp_cells_footer`. `_draw_values` lists the marked values of a row
+for an agent under `baseline_below_its_sem`. `tests/test_an_unreliable_baseline_is_marked.py` holds it.
+
 `fold_change_suffix_for(ctx, scope)` needs the scope because the
 member list differs per tab; a caller that names none gets the single-control
 reading rather than a guess.
@@ -32023,7 +32056,8 @@ raw and cannot overwrite the note the drawn figure reads, and Batch Export,
 which collects through `collect_bar_items_for_group`, never reaches it. It
 matches bars with `variable_pairing.match_by_variable` over the same
 `member_wells` stage 1 resolves through; combines the Mean, Fraction and Events
-panels with `ratio_of_ratios.combine`; keeps stage 1's `(mean, spread,
+panels with `ratio_of_ratios.combine`, each on its own values (`_panel`), so a bar or a baseline
+with no mean blanks the Mean panel alone, with outcome `no_value` or `baseline_no_value`, which describe the mean; keeps stage 1's `(mean, spread,
 has_mean)` on `BarItem.stage1` so the CSV's `fold_change_*` columns never change
 meaning; and tests each bar's interaction with `stats_tests.contrast_t_test`
 over the replicate values `group_replicate_stats` returns — the records every

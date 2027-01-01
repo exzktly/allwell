@@ -34008,6 +34008,8 @@ help while `qtbot` still holds the app).
     and holds the outcomes, the grey-palette leak included. A fixture that stubs a module's function patches it with
     `monkeypatch`, never by assigning to the module (`tests/_zstack_phone_pages.py` assigned `tab_view.playground_repopulate_dropdowns`
     and left the Playground dock unpopulated for every later test on the worker).
+    The palette is not compared for a test that is the first on its worker to import `ui.theme`: before it there was
+    none.
 
 **The slow lane runs on demand, not on PRs and not on a schedule** —
 `.github/workflows/slow-lane.yml`, six round-robin shards plus eight runners for the

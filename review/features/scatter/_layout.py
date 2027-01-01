@@ -16,7 +16,7 @@ from core.safe import swallowed
 from review.core.plot_annotations import value_label_settings
 from review.core.plot_style import (
     apply_export_style_to_current, figure_prefs, log_base_value, reconfigure_stacked_axes,
-    tokens_for as _tokens_for_ax,
+    tokens_for,
 )
 from review.features.scatter._annotations import note_sampled, note_value_labels_unavailable
 from review.domain.time_rescale import rescale_for
@@ -71,7 +71,7 @@ def _style_scatter_ax(ctx, ax, fig=None):
     to the single / faceted scatter figure (``_scatter_fig``). The aggregate
     scatter passes ``_scatter_agg_fig``. (audit A16 — this was re-inlined at both
     scatter/controller.py call sites.)"""
-    _bg, _title_fg, _muted_fg, _grid, _spine = _tokens_for_ax(ax)
+    _bg, _title_fg, _muted_fg, _grid, _spine = tokens_for(ax)
     if fig is None:
         fig = ctx.widgets.get_or_none("_scatter_fig")
     try:

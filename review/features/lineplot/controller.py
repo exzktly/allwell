@@ -57,7 +57,7 @@ from review.core.plot_annotations import (
     value_label_settings,
 )
 from review.core.plot_style import (
-    apply_export_style_to_current, apply_time_rescale, show_panel_key, tokens_for as _tokens_for_ax,
+    apply_export_style_to_current, apply_time_rescale, follows_theme, show_panel_key, tokens_for,
 )
 from review.domain.time_rescale import axis_label as time_axis_label
 from review.domain.time_rescale import rescale_for as time_rescale_for
@@ -1075,7 +1075,7 @@ def redraw_line_plots(
     fc_misses: set = set()
     # Theme-aware chrome colors (track the active PlotCard's Publication/Screen
     # state) — the renderer's *trace* colours stay rank-based.
-    _bg, _title_fg, _muted_fg, _grid, _spine = _tokens_for_ax(ax_mean)
+    _bg, _title_fg, _muted_fg, _grid, _spine = tokens_for(ax_mean)
     # framealpha=0 keeps the legend frame transparent so whatever sits behind
     # the box (gridlines, curves) shows through correctly — fixes the wrong
     # legend background in non-default themes.
@@ -1139,8 +1139,8 @@ def redraw_line_plots(
             ax.set_title("")
             ax.cla()
             ax.set_facecolor(_bg)
-            ax.text(0.5, 0.5, NO_DATA_MSG, transform=ax.transAxes,
-                    ha="center", va="center", color=_muted_fg, fontsize=theme.PlotType.emph)
+            follows_theme(ax.text(0.5, 0.5, NO_DATA_MSG, transform=ax.transAxes,
+                                  ha="center", va="center", color=_muted_fg, fontsize=theme.PlotType.emph), muted=True)
             ax.set_axis_off()
         canvas.draw_idle()
         ctx.notify.set_status("No data loaded.")
@@ -1165,9 +1165,9 @@ def redraw_line_plots(
         # One line, on the first panel only. Invisible on screen (the tab's
         # shared placeholder is in front of this canvas) but present in anything
         # exported from the figure, which carries no placeholder with it.
-        ax_mean.text(0.5, 0.5, EMPTY_SELECTION_EXPORT_NOTE,
-                     transform=ax_mean.transAxes, ha="center", va="center",
-                     color=_muted_fg, fontsize=theme.PlotType.emph)
+        follows_theme(ax_mean.text(0.5, 0.5, EMPTY_SELECTION_EXPORT_NOTE,
+                                   transform=ax_mean.transAxes, ha="center", va="center",
+                                   color=_muted_fg, fontsize=theme.PlotType.emph), muted=True)
         canvas.draw_idle()
         return
 

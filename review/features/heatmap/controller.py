@@ -59,7 +59,7 @@ from review.domain.heatmap_metrics import (  # noqa: F401
 )
 from review.features.heatmap._observations import nanowell_grid
 from review.core.plot_style import (
-    forget_renderer_marks, own_xtick_angle, tokens_for,
+    follows_theme, forget_renderer_marks, own_xtick_angle, tokens_for,
 )
 from review.core.figure_fit import mark_cell_value
 from review.core.ui_helpers import EmptyReason, refresh_empty_state_pages
@@ -754,11 +754,11 @@ def _draw_heatmap(ctx) -> None:
         # Themed muted token, not a hard-coded "gray" — see the same sweep in
         # distribution/controller._empty_msg.
         _bg, _title_fg, _muted_fg, _grid, _spine = tokens_for(ax)
-        ax.text(
+        follows_theme(ax.text(
             0.5, 0.5, "No timepoints loaded.",
             ha="center", va="center", transform=ax.transAxes,
             fontsize=theme.PlotType.emph, color=_muted_fg,
-        )
+        ), muted=True)
         ax.set_axis_off()
         canvas.draw_idle()
         # This path ends the draw early, so the refresh at the foot of the full draw never ran: a layout

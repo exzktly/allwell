@@ -5622,7 +5622,9 @@ row, holding five actions:
   The file holds the plot's whole cell population and marks what the plot did
   with each row rather than filtering any of it away — `plot_in_population` for
   the cells the statistic was computed over, `plot_above_threshold` for the
-  "on" half of it, `plot_in_gate` on Scatter, and so on. That is deliberate:
+  "on" half of it, `plot_in_gate` on Scatter, and so on. Scatter's
+  `plot_x_above_floor` and `plot_y_above_floor` apply a channel's floor as the
+  figure does: to its mean intensity, and only while the floor is not 0. That is deliberate:
   the cells a cutoff excluded are the denominator a fraction was computed
   against, so a file without them could not reproduce the number on the figure.
   A `#` comment block above the table records the value column, timepoints,

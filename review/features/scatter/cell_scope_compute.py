@@ -11,10 +11,11 @@ nicety — a gate's percentage is denominated by the population it was drawn ove
 which is the property ``tests/test_plot_export_parity.py`` exists to hold, so a
 file filtered down to the gate could not reproduce the percentage on the figure.
 
-**Count and shape columns bypass the intensity cutoff.** An smFISH spot tally or
-a morphology value is not a fluorescence intensity, and an intensity floor of a
-few hundred would empty the population; ``column_gating_exempt`` owns that rule
-(``scatter/collect.py:199``) and the axis markers below follow it.
+**An axis's floor judges only what the figure applies it to.** The floor is a
+minimum on a channel's mean intensity, and 0.0 is "off". The axis markers ask
+``fluor_floor_judges_column``, as ``scatter/_cells.py`` does, so a total, a
+count, a shape value or a ratio passes, and so does every row while the floor is
+off.
 """
 
 from __future__ import annotations
@@ -24,7 +25,7 @@ import pandas as pd
 
 from review.data.data_loading import resolve_value_series
 from review.data.metric_labels import SYNTHETIC_METRIC_KEYS
-from review.domain.metric_registry import column_gating_exempt
+from review.domain.metric_registry import fluor_floor_judges_column
 from review.features.export.cell_scope_compute import CellScope, MarkerFn, plotted_wells, scope_from_ctx
 from review.features.scatter.collect import gates_for_axes
 from review.features.scatter.controller import (
@@ -38,11 +39,11 @@ from review.data.observations import is_nanowell_cell_column, nanowell_observati
 
 
 def _axis_marker(col: str, gate: float):
-    """Rows passing one axis's own floor — or all of them, if it is exempt."""
-    exempt = column_gating_exempt(col)
+    """Rows passing one axis's own floor — or all of them, where the figure applies none to *col*."""
+    judges = fluor_floor_judges_column(col, gate)
 
     def _marker(df, scope):
-        if exempt:
+        if not judges:
             return np.ones(len(df), dtype=bool)
         values = resolve_value_series(df, col, scope.ratios).to_numpy()
         with np.errstate(invalid="ignore"):

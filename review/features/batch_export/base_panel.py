@@ -79,10 +79,6 @@ from review.domain.dataset_name import dataset_display_name
 from review.domain.fold_change_state import FoldChangeState
 
 
-
-
-
-
 def _rep_sets_loaded(ctx):
     """All rep-sets with >=1 loaded well (hidden included), from typed state."""
     return plot_replicate_sets_loaded(ctx)
@@ -91,17 +87,6 @@ def _rep_sets_loaded(ctx):
 # Sibling-feature ctx forms reached through core.lazy proxies — a call, not an
 # import statement, so no module-load cycle and no deferred-import-budget hit.
 _col_for_scatter_axis = _lazy("review.features.scatter.controller", "col_for_scatter_axis")
-_get_all_profile_names = _lazy("review.features.export.style", "get_all_profile_names_ctx")
-_ensure_custom_export_profiles = _lazy("review.features.export.style", "ensure_custom_export_profiles_ctx")
-# The Line-Graphs tab's shared renderer, reused by the batch line figure (proxy
-# is callable, so ``_LineAxes(...)`` constructs the dataclass) — a call, not an
-# import statement, so it stays off the deferred-import budget.
-_render_line_series = _lazy("review.features.lineplot.controller", "render_line_series")
-_LineAxes = _lazy("review.features.lineplot.controller", "LineAxes")
-
-
-
-
 
 
 class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
@@ -258,7 +243,7 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
         #: runner can clear it without knowing which mode it is running.
         self._run_scatter_axes = None
         #: The destinations this run is writing to, or ``None`` between runs.
-        #: See :meth:`_destinations` for why it is a snapshot.
+        #: Read through :func:`_output.destinations`, which says why it is a snapshot.
         self._run_dests: frozenset | None = None
         #: The style this run's figures are drawn with, read once when it starts (:meth:`_figure_style`), or ``None``
         #: between runs.

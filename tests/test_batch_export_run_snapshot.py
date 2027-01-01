@@ -24,6 +24,8 @@ the defects are in the *sequence* of reads, not in any widget.
 """
 from __future__ import annotations
 
+import ast
+
 import tempfile
 from contextlib import contextmanager
 from pathlib import Path
@@ -118,38 +120,59 @@ def test_the_channel_and_the_column_are_read_together(qapp):
     assert metric == "mean_intensity"
 
 
+_LIVE_READS = {"_export_val_col_for", "_selected_export_metric_key", "_selected_export_channel"}
+#: The jobs that are module functions rather than closures: the line export's.
+_TOP_LEVEL_JOBS = {"_run.py": ("export_line_group", "_write_line_csv")}
+
+
+def _is_job(name: str, nested: bool) -> bool:
+    """A per-job function by its name: a ``_run_*`` closure, or a ``_run_*_job`` method."""
+    return name.startswith("_run_") and (nested or name.endswith("_job"))
+
+
+def _live_reads_in_jobs(tree, file: str, top_level: tuple[str, ...] = ()) -> tuple[list[str], list[str]]:
+    """The per-job functions of *tree*, and each live panel read inside one."""
+    jobs, offenders = [], []
+    nested = {node for outer in ast.walk(tree) if isinstance(outer, ast.FunctionDef)
+              for node in ast.walk(outer) if isinstance(node, ast.FunctionDef) and node is not outer}
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.FunctionDef):
+            continue
+        if not (_is_job(node.name, node in nested) or (node in tree.body and node.name in top_level)):
+            continue
+        jobs.append(node.name)
+        offenders += [f"{file}:{call.lineno} {node.name} calls {call.func.attr}" for call in ast.walk(node)
+                      if isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
+                      and call.func.attr in _LIVE_READS]
+    return jobs, offenders
+
+
 def test_no_per_job_closure_reads_a_live_combo():
     """A guard on the shape, not on one instance of it.
 
     Hoisting the two reads fixes today's split pair; this keeps the next one from
-    being reintroduced by someone adding a third field to the same closure.
+    being reintroduced by someone adding a third field to the same job.
     """
-    import ast
-
-    live = {"_export_val_col_for", "_selected_export_metric_key",
-            "_selected_export_channel"}
-    offenders = []
-    for name in ("base_panel.py", "bar_panel.py"):
-        path = Path("review/features/batch_export") / name
-        tree = parse_source(path)
-        for outer in ast.walk(tree):
-            if not isinstance(outer, ast.FunctionDef):
-                continue
-            for node in ast.walk(outer):
-                if not isinstance(node, ast.FunctionDef) or node is outer:
-                    continue
-                if not node.name.startswith("_run_"):
-                    continue
-                for call in ast.walk(node):
-                    if (isinstance(call, ast.Call)
-                            and isinstance(call.func, ast.Attribute)
-                            and call.func.attr in live):
-                        offenders.append(f"{name}:{call.lineno} {node.name} "
-                                         f"calls {call.func.attr}")
+    folder = Path("review/features/batch_export")
+    offenders, with_jobs = [], set()
+    for name in sorted([p.name for p in folder.glob("*_panel.py")] + list(_TOP_LEVEL_JOBS)):
+        top_level = _TOP_LEVEL_JOBS.get(name, ())
+        jobs, found = _live_reads_in_jobs(parse_source(folder / name), name, top_level)
+        assert set(top_level) <= set(jobs), f"{name} no longer defines {top_level}; re-point this guard"
+        offenders += found
+        if jobs:
+            with_jobs.add(name)
+    assert with_jobs >= {"_run.py", "line_panel.py", "bar_panel.py", "scatter_panel.py", "response_panel.py",
+                         "nanowell_panel.py", "side_views_panel.py"}, f"a mode's job is not scanned: {with_jobs}"
     assert offenders == [], (
-        "a per-job closure re-reads a live panel selection; the runner pumps "
-        "processEvents() between jobs, so these must be snapshotted before the "
-        "loop:\n  " + "\n  ".join(offenders))
+        "a per-job function re-reads a live panel selection; the window stays live between jobs, so these must be "
+        "snapshotted before the loop:\n  " + "\n  ".join(offenders))
+
+
+def test_the_live_read_guard_fires_on_a_top_level_job_function():
+    tree = ast.parse("def export_line_group(panel):\n    return panel._export_val_col_for('_line_channel_cb')\n")
+    jobs, offenders = _live_reads_in_jobs(tree, "_run.py", _TOP_LEVEL_JOBS["_run.py"])
+    assert offenders == ["_run.py:2 export_line_group calls _export_val_col_for"]
 
 
 # ── item 99: the multi-tp scatter aggregate keeps its timepoint colour ──────

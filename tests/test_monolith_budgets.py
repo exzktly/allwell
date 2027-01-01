@@ -349,7 +349,7 @@ AGENT_TOOL_MODULE_BUDGET = 800
 
 #: Batch Export's shared panel. What a part of the page owns lives beside it (_group_editor, _axes_block, _output,
 #: _fold_change_row, _scopes, _saved_groups) and what one mode owns in that mode's own module.
-BATCH_EXPORT_BASE_PANEL_BUDGET = 1282
+BATCH_EXPORT_BASE_PANEL_BUDGET = 1267
 
 
 def _line_count(rel: str) -> int:

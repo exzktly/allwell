@@ -856,7 +856,7 @@ def test_batch_failure_preserves_prior_export(ctx, tmp_path, monkeypatch):
 # that writes nothing and never calls `_out_path`. So every `_out_path` call
 # site and every `if csv_path is not None:` skip in the four real job bodies
 # was unexercised: a reviewer put `raise RuntimeError` as the first statement
-# of `base_panel._run_group` (now ``_run.export_line_group``) and 140 tests stayed green. These are the tests
+# of `_run.export_line_group` and 140 tests stayed green. These are the tests
 # that run the real thing.
 
 def _deck_only(panel, out):

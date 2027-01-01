@@ -7658,7 +7658,7 @@ nothing ticked is refused by `_run_is_refused`, which is also the one pre-flight
 every mode's `_run_batch` opens with.
 
 **The chosen destinations are snapshotted for the life of a run**
-(`panel._destinations`, filled from `_output.ticked_destinations` in `_begin_run` and
+(`panel._run_dests`, read through `_output.destinations`, filled from `_output.ticked_destinations` in `_begin_run` and
 cleared in `_finish_run`), for the same reason the spool and the axes are: the
 window is live while an export runs, so the Write to: row would be too (it is
 also greyed for the run's length, which makes the snapshot invisible rather than

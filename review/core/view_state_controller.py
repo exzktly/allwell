@@ -21,7 +21,9 @@ from review.domain.line_colors import LINE_COLOR_MODES
 from review.domain.response_colors import RESPONSE_COLOR_MODES
 
 import logging
+import math
 
+from review.persistence._doc import Dropped
 from review.persistence import _doc, member_names
 from review.core import fold_change_scopes, view_failed_load as failed_load
 from review.core.channel_state_controller import set_active_channel, sync_metric_combos
@@ -452,6 +454,62 @@ def _restore_error_bars(ctx, state: dict) -> dict[str, dict]:
     return tabs
 
 
+def _of(kind):
+    return lambda value: isinstance(value, kind)
+
+
+def _factor(value) -> bool:
+    if isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(float(value))
+    except (TypeError, ValueError):
+        return False
+
+
+#: What each key :func:`snapshot` writes must hold for :func:`restore` to take it; ``null`` is a key that is not there.
+#: :func:`usable_view` is the one gate, so what a load reports as unreadable is what is left out.
+VIEW_VALUES = {
+    **dict.fromkeys(("active_centre_tab", "active_channel", "active_metric", "err_kind", "show_mode",
+                     "value_label_format", "group_by_variable", "colour_by_variable", "split_by_variable",
+                     "sub_split_by_variable"), _of(str)),
+    **dict.fromkeys(("use_sem", "use_fov_replicates", "show_threshold_line", "show_significance",
+                     "show_value_labels"), _of((bool, int))),
+    **dict.fromkeys(("selected_wells", "line_order_rsets", "line_order_wells", "group_by_hidden_values"),
+                    lambda value: isinstance(value, list) and all(isinstance(item, str) for item in value)),
+    **dict.fromkeys(("selection_visibility", "legend_visible", "tabs", "fold_change", "export_style_prefs"), _of(dict)),
+    "export_axis_prefs": lambda value: isinstance(value, dict) and all(isinstance(v, dict) for v in value.values()),
+    "line_color_mode": lambda value: isinstance(value, str) and value in LINE_COLOR_MODES,
+    "response_color_mode": lambda value: isinstance(value, str) and value in RESPONSE_COLOR_MODES,
+    "significance_label_mode": lambda value: isinstance(value, str) and value in SIGNIFICANCE_LABEL_MODES,
+    **dict.fromkeys(("time_scale", "time_offset", "focus_timepoint"), _factor),
+}
+
+
+def usable_view(view: dict, lost: list | None = None) -> dict:
+    """*view* without the values that cannot be read, each of which is given to *lost*. A figure's axis preferences are
+    kept one by one, so only the unusable ones go."""
+    lost = [] if lost is None else lost
+    out = {}
+    for key, value in view.items():
+        if value is None and key != "focus_timepoint":
+            continue
+        if value is not None and key in VIEW_VALUES and not VIEW_VALUES[key](value):
+            lost.append(key)
+            if not (key == "export_axis_prefs" and isinstance(value, dict)):
+                continue
+        out[key] = value
+    return out
+
+
+def view_losses(view: dict) -> Dropped | None:
+    """What of a saved view cannot be read, for the load's report."""
+    lost: list = []
+    usable_view(view, lost)
+    total = sum(view.get(key) is not None for key in VIEW_VALUES)
+    return Dropped(len(lost), total, "value") if lost else None
+
+
 def restore(ctx, state: dict, *, prefer_home: bool = False) -> list[str]:
     """Apply *state* in two phases — cross-cutting now, per-tab deferred.
 
@@ -480,7 +538,7 @@ def restore(ctx, state: dict, *, prefer_home: bool = False) -> list[str]:
     failed: list[str] = []
     if not isinstance(state, dict):
         return failed
-    state = member_names.for_view(ctx, state)
+    state = member_names.for_view(ctx, usable_view(state))
 
     # Cross-cutting state — apply eagerly.
 

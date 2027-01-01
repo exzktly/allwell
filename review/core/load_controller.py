@@ -42,7 +42,7 @@ from review.persistence import _doc, keep_copy, losses
 from review.core import idle_memory, plot_hold, view_failed_load as failed_load
 from review.domain.state_defaults import restore_slice_defaults
 from review.persistence.cell_gating import unusable_entries
-from review.core.view_state_controller import default_replicate_unit, say_gaps
+from review.core.view_state_controller import default_replicate_unit, say_gaps, view_losses
 from review.data.dataset_layout import resolve as resolve_layout
 from review.data.image_discovery import make_default_fov_tp_extractor
 from util import zip_append
@@ -57,6 +57,8 @@ from review.data.saved_cells_gate import apply_saved_cells_gate_to_cache
 from review.core.group_by_controller import refresh_group_by_combo
 from review.core.app_shell_view import refresh_dataset_button
 from review.core.tab_controller import on_tab_change
+
+_logger = logging.getLogger("review")
 
 
 # ── "Opening dataset…" responsiveness guard ─────────────────────────────────
@@ -575,7 +577,7 @@ def _persistence_doc_gaps(ctx) -> list[_Gap]:
     if ds.persistence_doc_degraded:
         return [_Gap(f"everything in persistence.json ({_IN_THE_DOC}), which could not be read and will be kept beside "
                      "a new one", brief="persistence.json")]
-    return [_Gap(name) for name in _doc.unread_sections(ctx.state) + losses.in_document(ctx.state)]
+    return [_Gap(name) for name in _doc.unread_sections(ctx.state) + losses.in_document(ctx.state, view_losses)]
 
 
 def _run_record_gaps(ctx) -> list[_Gap]:
@@ -1021,6 +1023,16 @@ def _load_curation_layers(ctx, app) -> list[_Gap]:
     return unread
 
 
+def _load_section(persistence, domain: str, gaps: list[_Gap]) -> None:
+    """Load *domain*; one whose loader raises is named among *gaps*. The registry notes it, so it is copied before it is
+    saved over."""
+    try:
+        persistence.load(domain)
+    except Exception:
+        _logger.exception("Loading %s failed", domain)
+        gaps.append(_Gap(_doc.SECTION_TYPES[domain][1]))
+
+
 def _restore_loaded_dataset(ctx, app, d: Path, label, progress, left: str) -> tuple[str, bool, list[_Gap]]:
     """Everything a load does once its wells are open, each phase named on *progress*.
 
@@ -1040,21 +1052,17 @@ def _restore_loaded_dataset(ctx, app, d: Path, label, progress, left: str) -> tu
         try:
             app._load_sample_definitions_from_pipeline_info()
         except Exception:
-            swallowed()  # was: pass (silent except)
+            _logger.exception("Loading the sample definitions failed")
+            keep_copy.note_block(ctx.state, "sample_definitions")
+            gaps.append(_Gap("sample definitions"))
     # The plate's annotation axes. Unconditional, and its loader assigns even
     # when the new dataset has no block: a plot grouped by `Dose` would
     # otherwise keep drawing the previous plate's doses over this plate's
     # numbers, with the page's own masthead naming the new dataset. Before the
     # export groups and the draw order, which name their values.
     app._persistence.load("sample_variables")
-    try:
-        app._persistence.load("plot_groups")
-    except Exception:
-        swallowed()
-    try:
-        app._persistence.load("export_groups")
-    except Exception:
-        swallowed()
+    _load_section(app._persistence, "plot_groups", gaps)
+    _load_section(app._persistence, "export_groups", gaps)
     if hasattr(app, "_plot_groups_refresh"):
         try:
             app._plot_groups_refresh()
@@ -1062,10 +1070,7 @@ def _restore_loaded_dataset(ctx, app, d: Path, label, progress, left: str) -> tu
             swallowed()
     unread = _load_curation_layers(ctx, app)
     # Hydrate user-defined line-plot draw order (line_order.json).
-    try:
-        app._persistence.load("line_order")
-    except Exception:
-        swallowed()  # was: pass (silent except)
+    _load_section(app._persistence, "line_order", gaps)
     app._refresh_sidebar_map()
     _preview = app._app_state.feature_slice("preview")
     if _preview is not None and _preview.selected_well not in app._app_state.dataset.well_paths:
@@ -1123,6 +1128,8 @@ def _restore_loaded_dataset(ctx, app, d: Path, label, progress, left: str) -> tu
             logging.getLogger("review").exception(
                 "Eager Cell Gating load from pipeline_info failed"
             )
+            keep_copy.note_block(ctx.state, "cell_gating")
+            gaps.append(_Gap("gates and ON cutoffs"))
     # Hydrate saved smFISH thresholds so the spinbox shows the value
     # that matches the spot counts already baked into the per-well CSVs.
     # The smFISH tab is built lazily, so this primarily populates the
@@ -1141,6 +1148,7 @@ def _restore_loaded_dataset(ctx, app, d: Path, label, progress, left: str) -> tu
             keep_copy.note_section(ctx.state, "view_state", "saved view")
     except Exception:
         logging.getLogger("review").exception("view_state load failed")
+        gaps.append(_Gap("saved view"))
     if hasattr(app, "_heatmap_layout_table"):
         try:
             ctx.features.call("heatmap.refresh_layout_panel", ctx)

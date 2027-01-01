@@ -145,6 +145,9 @@ class DatasetState:
     layers_read: set = field(default_factory=set)
     wrote: set = field(default_factory=set)
     kept: dict = field(default_factory=dict)
+    #: Whether the last look at ``pipeline_info.json`` found every noted block in it known, so that the whole file a
+    #: writer of a block writes next is known too.
+    blocks_settled: bool = False
     #: What a load has still to say about those files, after its own lines.
     kept_notices: list = field(default_factory=list)
     #: Every "kept as" line said, until a caller with no status line takes them (``allwell_agent.answer``).
@@ -229,6 +232,7 @@ class DatasetState:
         self.unread.clear()
         self.layers_read.clear()
         self.wrote.clear()
+        self.blocks_settled = False
         self.kept.clear()
         self.kept_notices.clear()
         self.kept_said.clear()

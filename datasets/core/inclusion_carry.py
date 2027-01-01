@@ -60,7 +60,7 @@ def _read_doc(out_dir: Path, emit: Callable[[str], None], label: str) -> dict:
     path = out_dir / PERSISTENCE_FILENAME
     if path.is_file():
         try:
-            loaded = json.loads(path.read_text(encoding="utf-8"))
+            loaded = json.loads(path.read_text(encoding="utf-8-sig"))
         except (OSError, ValueError) as exc:
             emit(f"Warning: {label}'s {PERSISTENCE_FILENAME} could not be read ({exc}); its QC limits, crop "
                  "region and fields excluded by hand are not carried.")
@@ -69,7 +69,7 @@ def _read_doc(out_dir: Path, emit: Callable[[str], None], label: str) -> dict:
     legacy = out_dir / LEGACY_QC_FILENAME
     if "qc_params" not in doc and legacy.is_file():
         try:
-            doc["qc_params"] = json.loads(legacy.read_text(encoding="utf-8"))
+            doc["qc_params"] = json.loads(legacy.read_text(encoding="utf-8-sig"))
         except (OSError, ValueError) as exc:
             emit(f"Warning: {label}'s {LEGACY_QC_FILENAME} could not be read ({exc}); its QC limits are not "
                  "carried.")

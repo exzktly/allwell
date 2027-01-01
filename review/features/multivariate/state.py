@@ -20,6 +20,29 @@ MODE_FACET = "facet"
 MODES = (MODE_CORRELATION, MODE_DIMRED, MODE_CLUSTERING, MODE_FACET)
 
 
+def _read_as(key: str, current, value):
+    """*value* as the kind of setting *current* is; ``TypeError`` or ``ValueError`` when it is not one."""
+    if isinstance(current, bool):
+        if not isinstance(value, (bool, int)):
+            raise TypeError(value)
+        return bool(value)
+    if isinstance(current, int):
+        return int(value)
+    if isinstance(current, str) or current is None:
+        if not isinstance(value, str):
+            raise TypeError(value)
+        return value
+    if not isinstance(value, list):
+        raise TypeError(value)
+    return [float(v) for v in value] if key == "timepoints" else _names(value)
+
+
+def _names(value: list) -> list:
+    if not all(isinstance(v, str) for v in value):
+        raise TypeError(value)
+    return list(value)
+
+
 @dataclass
 class MultivariateState:
     """Higher-dimensional analysis tab state.
@@ -78,13 +101,17 @@ class MultivariateState:
             "facet_agg": self.facet_agg,
         }
 
-    def apply_config(self, data: dict) -> None:
-        """Restore the persisted subset from *data* (missing keys keep defaults)."""
+    def apply_config(self, data: dict, lost: list | None = None) -> None:
+        """Restore the persisted subset from *data* (missing keys keep defaults). A value that cannot be read keeps the
+        default too, and its key is given to *lost*."""
         if not isinstance(data, dict):
             return
-        for key in self.to_config():
-            if key in data and data[key] is not None:
-                setattr(self, key, data[key])
-        # Normalize numeric fields that JSON may have widened.
-        self.timepoints = [float(t) for t in (self.timepoints or [])]
-        self.cluster_count = int(self.cluster_count)
+        lost = [] if lost is None else lost
+        for key, current in self.to_config().items():
+            value = data.get(key)
+            if value is None:
+                continue
+            try:
+                setattr(self, key, _read_as(key, current, value))
+            except (TypeError, ValueError, OverflowError):
+                lost.append(key)

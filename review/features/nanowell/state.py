@@ -512,9 +512,12 @@ class NanowellState:
                 "qc_wells": self.qc_wells,
                 "selected_sites": [list(s) for s in self.selected_sites], "thresholds": dict(self.thresholds)}
 
-    def apply_config(self, config: dict) -> None:
-        """Take each recognised value from *config*; anything else keeps its default."""
+    def apply_config(self, config: dict, lost: list | None = None) -> None:
+        """Take each recognised value from *config*; anything else keeps its default, and a key whose saved value, or
+        part of it, is left behind is given to *lost*. An older form that is converted loses nothing."""
         fresh = NanowellState()
+        lost = [] if lost is None else lost
+        lost.extend(_refused(config))
         view = config.get("view")
         self.view = _RENAMED_VIEWS.get(view, view) if _RENAMED_VIEWS.get(view, view) in VIEWS else fresh.view
         # A rule, or a named timepoint (``series_compute.baseline_at``) — kept even when this dataset has no such
@@ -573,18 +576,90 @@ class NanowellState:
         tps = config.get("extremes_tps")
         self.extremes_tps = [str(tp) for tp in tps if isinstance(tp, str)] if isinstance(tps, list) else []
         self.layers = _layers_from(config)
-        sites = []
-        for item in config.get("selected_sites") or []:
-            if (isinstance(item, (list, tuple)) and len(item) == 3 and isinstance(item[0], str)
-                    and all(isinstance(v, int) and not isinstance(v, bool) for v in item[1:])):
-                sites.append([item[0], int(item[1]), int(item[2])])
-        # One nanowell at a time (``controller._select``): a page saved while several could be selected opens on
-        # the last of them.
-        self.selected_sites = sites[-1:]
+        self.selected_sites = _sites_from(config)
         thresholds = config.get("thresholds")
         self.thresholds = {k: float(v) for k, v in (thresholds.items() if isinstance(thresholds, dict) else ())
                            if isinstance(k, str) and isinstance(v, (int, float)) and not isinstance(v, bool)
                            and math.isfinite(v)}
+
+
+def _refused(config: dict) -> list[str]:
+    """The keys of *config* that :meth:`NanowellState.apply_config` does not take whole."""
+    def one_of(allowed):
+        return lambda value: isinstance(value, str) and value in allowed
+
+    def whole(value):
+        return isinstance(value, int) and not isinstance(value, bool)
+
+    def number(value):
+        return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+    def all_of(kind, test):
+        return lambda value: isinstance(value, kind) and all(test(item) for item in value)
+
+    def table(build):
+        return lambda value: isinstance(value, dict) and len(build(value)) == len(value)
+
+    def switch(value):
+        return isinstance(value, bool)
+
+    def text(value):
+        return isinstance(value, str)
+
+    def site(item):
+        return (isinstance(item, (list, tuple)) and len(item) == 3 and isinstance(item[0], str)
+                and all(whole(v) for v in item[1:]))
+
+    takes = {
+        "view": lambda value: one_of(VIEWS)(_RENAMED_VIEWS.get(value, value) if text(value) else value),
+        "baseline": is_baseline, "axis": one_of(AXES), "metric": one_of(METRIC_KEYS),
+        **dict.fromkeys(("well", "timepoint", "control", "channel", "image_channel", "composite_colour",
+                         "composite_sort", "composite_label", "rare_strata", "rare_donor"), text),
+        **dict.fromkeys(("cohort", "moving_centred", "composite_desc", "crop_cells", "crop_metrics", "popout_labels",
+                         "popout_tps_none", "qc_montage", "qc_overlay"), switch),
+        **dict.fromkeys(("moving", "baseline_moving", "popout_rows"), whole),
+        **dict.fromkeys(("violin_smooth", "hist_bins", "start_min", "start_max"), number),
+        "dist_style": lambda value: style_or_default(value) == value,
+        "identity_mode": one_of(IDENTITY_MODES), "identity_colour": one_of(IDENTITY_COLOURS),
+        "stats_unit": one_of(STATS_UNITS), "stats_test": one_of(STATS_TESTS),
+        "rare_direction": one_of(RARE_DIRECTIONS), "qc_wells": one_of(QC_WELLS),
+        "subset": lambda value: value == {} or restore_subset(value) != Subset() or not value.get("conditions"),
+        "saved_subsets": table(saved_from_config),
+        "excluded_wells": all_of(list, lambda w: isinstance(w, str) and bool(w)),
+        "extremes_n": lambda value: whole(value) and 1 <= value <= EXTREMES_MAX_N,
+        "popout_cols": lambda value: whole(value) and (1 <= value <= POPOUT_MAX_COLS or value == NanowellState.popout_cols),
+        **dict.fromkeys(("popout_tps", "popout_channels", "extremes_tps"), all_of(list, text)),
+        "popout_grid": one_of(POPOUT_GRIDS), "popout_source": one_of(POPOUT_SOURCES),
+        "popout_layout": one_of(POPOUT_LAYOUTS),
+        **dict.fromkeys(("windows", "gate_windows"), table(_windows_from)),
+        "display_ranges": table(_display_ranges_from),
+        "layers": lambda value: isinstance(value, dict) and all(
+            ArrayLayers.from_config(value).to_config().get(k, v) == v for k, v in value.items() if v is not None),
+        "selected_sites": all_of(list, site),
+        "thresholds": lambda value: isinstance(value, dict) and all(number(v) for v in value.values()),
+    }
+    refused = []
+    for key, value in config.items():
+        if key not in takes or value is None:
+            continue
+        try:
+            if takes[key](value):
+                continue
+        except (TypeError, ValueError, AttributeError, OverflowError, KeyError):
+            pass
+        refused.append(key)
+    return refused
+
+
+def _sites_from(config: dict) -> list:
+    sites = []
+    for item in config.get("selected_sites") or []:
+        if (isinstance(item, (list, tuple)) and len(item) == 3 and isinstance(item[0], str)
+                and all(isinstance(v, int) and not isinstance(v, bool) for v in item[1:])):
+            sites.append([item[0], int(item[1]), int(item[2])])
+    # One nanowell at a time (``controller._select``): a page saved while several could be selected opens on
+    # the last of them.
+    return sites[-1:]
 
 
 def _windows_from(block) -> dict:

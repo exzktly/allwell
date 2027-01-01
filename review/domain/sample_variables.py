@@ -843,7 +843,27 @@ def to_block(vset: VariableSet) -> dict:
     }
 
 
-def from_block(block) -> VariableSet:
+def _assignments_from(raw_assignments, variables: list, lost: list) -> dict[str, dict[str, str]]:
+    """The assignments of *raw_assignments* that name a value its variable lists; the rest are given to *lost*."""
+    known = {v.id: {val.id for val in v.values} for v in variables}
+    assignments: dict[str, dict[str, str]] = {}
+    if not isinstance(raw_assignments, (dict, type(None))):
+        lost.append(("assignments",))
+    if isinstance(raw_assignments, dict):
+        for variable_id, mapping in raw_assignments.items():
+            if variable_id not in known or not isinstance(mapping, dict):
+                entries = mapping if isinstance(mapping, dict) else [mapping]
+                lost.extend(("assignment", variable_id, well) for well in range(len(entries)))
+                continue
+            assignments[variable_id] = {
+                well: value_id for well, value_id in mapping.items()
+                if isinstance(value_id, str) and value_id in known[variable_id]
+            }
+            lost.extend(("assignment", variable_id, well) for well in mapping if well not in assignments[variable_id])
+    return assignments
+
+
+def from_block(block, lost: list | None = None) -> VariableSet:
     """Parse a ``variables`` block. Anything unreadable is an empty set.
 
     This file is hand-editable, is written by two programs, and survives across
@@ -861,23 +881,31 @@ def from_block(block) -> VariableSet:
     assignment pointing at a value the definition does not list is dropped —
     the well reads as unassigned, which the plate rings and the tab counts,
     rather than resolving to nothing at plot time.
+
+    *lost* is given one entry for each variable, value and assignment that is dropped.
     """
+    lost = [] if lost is None else lost
     if not isinstance(block, dict):
         return VariableSet()
     raw_variables = block.get("variables")
     if not isinstance(raw_variables, list):
+        if raw_variables is not None:
+            lost.append(("variables",))
         return VariableSet()
 
     variables: list[Variable] = []
     seen_variable_ids: set[str] = set()
-    for item in raw_variables:
+    for i, item in enumerate(raw_variables):
         if not isinstance(item, dict):
+            lost.append(("variable", i))
             continue
         variable_id = item.get("id")
         name = item.get("name")
         if not isinstance(variable_id, str) or not variable_id:
+            lost.append(("variable", i))
             continue
         if variable_id in seen_variable_ids:
+            lost.append(("variable", i))
             # The same argument the value-id dedupe below is written for, one
             # level up: ids address variables, so two sharing one id share one
             # ``assignments`` map, ``by_id`` answers with the first and
@@ -885,6 +913,7 @@ def from_block(block) -> VariableSet:
             continue
         seen_variable_ids.add(variable_id)
         if not isinstance(name, str) or not name.strip():
+            lost.append(("variable", i))
             continue
         kind = item.get("kind")
         if kind not in KINDS:
@@ -893,22 +922,32 @@ def from_block(block) -> VariableSet:
         unit = unit.strip() if isinstance(unit, str) and kind == NUMBER else ""
         values: list[VariableValue] = []
         seen_ids: set[str] = set()
-        for raw in (item.get("values") or []):
+        listed = item.get("values") or []
+        if not isinstance(listed, list):
+            lost.append(("variable", i))
+            listed = []
+        for j, raw in enumerate(listed):
             if not isinstance(raw, dict):
+                lost.append(("value", i, j))
                 continue
             value_id = raw.get("id")
             label = raw.get("label")
             if not isinstance(value_id, str) or not value_id or value_id in seen_ids:
+                lost.append(("value", i, j))
                 continue
             if not isinstance(label, str):
+                lost.append(("value", i, j))
                 continue
             number = raw.get("number")
             if isinstance(number, bool) or not isinstance(number, (int, float)):
+                if number is not None:
+                    lost.append(("value", i, j))
                 number = None
             elif number != number or number in (float("inf"), float("-inf")):
                 # NaN and the infinities pass ``isinstance(x, float)`` and then
                 # break every axis, fit and sort they reach. Treated as "this
                 # label is not a number", which is what they are.
+                lost.append(("value", i, j))
                 number = None
             seen_ids.add(value_id)
             values.append(VariableValue(id=value_id, label=label,
@@ -916,18 +955,7 @@ def from_block(block) -> VariableSet:
         variables.append(Variable(id=variable_id, name=name, kind=kind,
                                   unit=unit, values=tuple(values)))
 
-    known = {v.id: {val.id for val in v.values} for v in variables}
-    assignments: dict[str, dict[str, str]] = {}
-    raw_assignments = block.get("assignments")
-    if isinstance(raw_assignments, dict):
-        for variable_id, mapping in raw_assignments.items():
-            if variable_id not in known or not isinstance(mapping, dict):
-                continue
-            assignments[variable_id] = {
-                well: value_id for well, value_id in mapping.items()
-                if isinstance(well, str) and isinstance(value_id, str)
-                and value_id in known[variable_id]
-            }
+    assignments = _assignments_from(block.get("assignments"), variables, lost)
     return VariableSet(variables=tuple(variables), assignments=assignments)
 
 

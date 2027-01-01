@@ -302,6 +302,10 @@ def test_one_copy_of_the_document_holds_every_damaged_section(shell, qtbot, tmp_
     assert _copies(root) == [_copy_name(DOC)]
     assert said[-1] == _kept("field exclusions", DOC), said[-3:]
 
+    ctx.state.dataset.triage_decisions.clear()
+    window._persistence.save("triage_decisions")        # what it replaces now was written by this session
+    assert _copies(root) == [_copy_name(DOC)]
+
 
 def test_a_file_that_is_whole_or_absent_is_saved_with_no_copy_and_no_message(shell, qtbot, tmp_path):
     ctx, window, said = shell

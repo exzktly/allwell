@@ -15,6 +15,11 @@ from __future__ import annotations
 import logging
 
 from core.safe import swallow
+from review.domain import plot_members
+from review.domain.plot_members import (
+    groups_the_variable_replaced, variable_grouping_in_force, variable_replicate_sets,
+    wells_the_grouping_adds, wells_without_variable,
+)
 
 _logger = logging.getLogger("review")
 
@@ -180,6 +185,7 @@ def refresh_decoration_combos(ctx) -> None:
     band's own *Colour & split* row shows on the tabs whose renderer reads the controls (:data:`DECORATED_TABS`)
     whether or not a variable is defined.
     """
+    # heavy: would load PySide6
     from review.core import decoration_specs
 
     decoration_specs.settle(ctx)
@@ -187,6 +193,7 @@ def refresh_decoration_combos(ctx) -> None:
     button = ctx.widgets.get_or_none("_plotting_decorate_btn")
     if button is not None:
         button.setVisible(_current_tab_decorates(ctx))
+        # heavy: would load PySide6
         from review.core import inspector_panels
         inspector_panels.refresh(button)
 
@@ -198,6 +205,7 @@ def _current_tab_decorates(ctx) -> bool:
     changes on every tab switch and a cached one would show the control on the
     tab the user just left.
     """
+    # heavy: would load PySide6
     from review.core.tab_controller import current_centre_tab
 
     with swallow("read the current centre tab for the Decorate button"):
@@ -226,6 +234,7 @@ def set_decoration_variable(ctx, field: str, variable_id: str) -> None:
         # Either side can break the nesting rule: clearing the first split
         # orphans the second, and a second chosen with no first has nothing
         # to sit inside. The controls then follow the settled state.
+        # heavy: would load PySide6
         from review.core import decoration_specs
 
         decoration_specs.settle(ctx)
@@ -269,14 +278,9 @@ def grouping_summary(ctx) -> str:
     is a second answer, and its failure mode is a sentence confidently
     describing a figure that is not on screen.
     """
-    from review.domain.plot_members import (
-        groups_the_variable_replaced, plot_replicate_sets,
-        variable_grouping_in_force,
-    )
-
     if not (ctx.state.dataset.well_paths or {}):
         return ""
-    pooled = list(plot_replicate_sets(ctx))
+    pooled = list(plot_members.plot_replicate_sets(ctx))
     variable = _chosen_variable(ctx)
 
     if variable is None or not variable_grouping_in_force(ctx):
@@ -365,11 +369,6 @@ def group_by_shortfall(ctx) -> str:
     on screen accounts for it. §7's rule, in the one place a user is most
     likely to be comparing two plots.
     """
-    from review.domain.plot_members import (
-        variable_replicate_sets, wells_the_grouping_adds,
-        wells_without_variable,
-    )
-
     variable_id = str(ctx.state.plot.group_by_variable or "")
     if not variable_id:
         return ""

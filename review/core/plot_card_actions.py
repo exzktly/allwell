@@ -47,6 +47,7 @@ def _captured_at_full_fidelity(ctx, card_attr: str | None):
     if card_attr not in _BUDGETED_CARDS:
         yield
         return
+    # heavy: would load PySide6, matplotlib, matplotlib.backends
     from review.core.plot_orchestrator import redraw_app
 
     plot = ctx.state.plot

@@ -30,14 +30,21 @@ from collections.abc import Callable
 from functools import partial
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import (
-    QVBoxLayout, QWidget,
-)
+from PySide6.QtWidgets import QLabel as _QLabel, QTabBar, QVBoxLayout, QWidget
 from review.core.tab_controller import on_tab_change
 from core.safe import swallow, swallowed
 from ui import theme
 from review.core.plot_card_actions import PLOT_CARD_ATTRS
 from widgets.page_stack import NamedPageStack
+from review.core import decoration_specs as _decoration_specs, inspector_service
+from review.core.ui_helpers import OWN_CHANNEL_LEAVES, plotting_slot_name, refresh_plot_empty_states
+from review.core.app_shell_view import register_page_tabs
+from widgets.control_band import ControlBand
+from review.core.population_band import build_population_controls
+from widgets.labeled_combo import unlabelled as _QComboBox
+from review.core.group_by_controller import (
+    decoration_summary as _decoration_summary, refresh_decoration_combos, set_group_by_variable,
+)
 
 
 _logger = logging.getLogger("review.centre_view")
@@ -45,8 +52,6 @@ _logger = logging.getLogger("review.centre_view")
 
 def _retry_inspector_of(window_ref) -> None:
     """Ask the inspector to retry once the build's own deferred work has run, if the window is still alive."""
-    from review.core import inspector_service
-
     window = window_ref()
     if window is not None:
         inspector_service.retry(window._ctx)
@@ -130,7 +135,6 @@ def build_centre(win, parent: QWidget) -> None:
         # handler, the plotting sub-tab handler, and the startup drain, which
         # calls this same function), so one call covers all of them.
         try:
-            from review.core.ui_helpers import refresh_plot_empty_states
             refresh_plot_empty_states(win)
         except Exception:
             swallowed()
@@ -219,8 +223,6 @@ def build_centre(win, parent: QWidget) -> None:
 
         Each per-renderer page keeps its own rendering contract.
         """
-        from PySide6.QtWidgets import QTabBar
-
         # A standalone QTabBar carrying the nested-sub-tab object name, which
         # theme.qss styles alongside Home's bar — one rule, so the
         # two nested tab strips cannot drift apart.
@@ -236,7 +238,6 @@ def build_centre(win, parent: QWidget) -> None:
         # Datasets selector, not in this tab's body. Both are page selectors one
         # level apart, so they belong on one row sharing a bottom edge — stacked,
         # they were two strips of chrome above every plot.
-        from review.core.app_shell_view import register_page_tabs
         register_page_tabs(win, "Plotting", sub_seg)
 
         # ── The shared control band, above the canvas ────────────────────
@@ -245,7 +246,6 @@ def build_centre(win, parent: QWidget) -> None:
         # scope controls left in a flow that wraps instead of squeezing labels
         # over the control beside them, actions flush right. See
         # ``widgets/control_band.py``.
-        from widgets.control_band import ControlBand
         band = ControlBand(plotting_container)
         win._plotting_band = win._ctx.widgets.register("_plotting_band", band)
         # The band's sentences — what Group by did, why a plot has no nanowell view — are a help line under it, not
@@ -255,12 +255,13 @@ def build_centre(win, parent: QWidget) -> None:
         notes_lay = notes.layout()
         win._ctx.widgets.register("_plotting_notes", notes)
         # First in the row: Observations (cells | nanowells) changes what every other control lists.
+        # heavy: would load matplotlib, matplotlib.backends, numpy
         from review.core.observation_band import build_observation_controls
         build_observation_controls(win._ctx, band)
         # Beside it: Population (all cells, or one Cell Gating size class) — what every cell plot is drawn from.
-        from review.core.population_band import build_population_controls
         build_population_controls(win._ctx, band)
         # What the data was measured on (a Z-stack dataset): one static line in the same help row, for every leaf.
+        # heavy: would load numpy, pandas, tifffile
         from review.core.plotting_band import build_z_line
         build_z_line(win._ctx, band)
 
@@ -275,6 +276,7 @@ def build_centre(win, parent: QWidget) -> None:
         # row, "Points: Each observation ›", whose page holds the switch (a spec on the band's binder, written through
         # the feature's own set-mode hook, built for the inspector when the row opens), rather than a band item (the
         # user's decision, #1375).
+        # heavy: would load numpy, pandas, tifffile
         from review.core.plotting_band import POINTS, POINTS_LABELS, make_mode_row
 
         def _points_summary() -> str:
@@ -291,6 +293,7 @@ def build_centre(win, parent: QWidget) -> None:
         # The Channel and Property every plot tab shares are specs (``review/core/plotting_band.py``): the band labels each combo
         # from outside (ARCHITECTURE.md §8, *The page skeleton*), a box sizes itself to its current entry, and the Property has
         # a ceiling so a long entry elides rather than pushing the band to two rows.
+        # heavy: would load numpy, pandas, tifffile
         from review.core.plotting_band import build_channel_property_controls
         build_channel_property_controls(win._ctx, band)
 
@@ -304,13 +307,11 @@ def build_centre(win, parent: QWidget) -> None:
         # that it only ever carries controls that do something, and a "Group by"
         # offering nothing but "Wells / groups" is a control whose every option
         # is the status quo.
-        from widgets.labeled_combo import unlabelled as _QComboBox
 
         win._plotting_groupby_cb = win._ctx.widgets.register(
             "_plotting_groupby_cb", _QComboBox("Group by"))
 
         def _on_group_by(_idx: int) -> None:
-            from review.core.group_by_controller import set_group_by_variable
             with swallow("apply the Group by variable"):
                 set_group_by_variable(
                     win._ctx, win._plotting_groupby_cb.currentData() or "")
@@ -334,7 +335,6 @@ def build_centre(win, parent: QWidget) -> None:
         # the combo reading "Group by: Dose" does not say so. The sentence comes
         # from ``group_by_controller.grouping_summary``, which asks the pooling
         # seam what it decided rather than deciding again.
-        from PySide6.QtWidgets import QLabel as _QLabel
         win._plotting_grouping_note = win._ctx.widgets.register(
             "_plotting_grouping_note", _QLabel(""))
         win._plotting_grouping_note.setProperty("textRole", "help")
@@ -352,12 +352,9 @@ def build_centre(win, parent: QWidget) -> None:
         # combos whose only option is the status quo are two controls that do
         # nothing.
 
-        from review.core.group_by_controller import (
-            decoration_summary as _decoration_summary,
-        )
         # The page is the three choices (specs on the band's binder, ``review/core/decoration_specs.py``), built for
         # the inspector each time the row opens.
-        from review.core import decoration_specs as _decoration_specs
+        # heavy: would load numpy, pandas, tifffile
         from review.core.plotting_band import plotting_binder as _plotting_binder
 
         _dec_btn = _decoration_specs.make_row(
@@ -377,6 +374,7 @@ def build_centre(win, parent: QWidget) -> None:
         # "ON threshold: 1500 ›" and the page it opens holds the box, a number spec on the band's binder
         # (``plotting_band.ON_CUTOFF``), built when the row is pressed and deleted when it leaves. The binder
         # re-captions it, re-ranges it and retitles the row and its page ("ON spots" for a spot count).
+        # heavy: would load numpy, pandas, tifffile
         from review.core.plotting_band import make_on_cutoff_row as _make_on_cutoff_row
 
         _thr_btn = _make_on_cutoff_row(win._ctx, band)
@@ -418,6 +416,7 @@ def build_centre(win, parent: QWidget) -> None:
                 _build_pending(sub_title)
             on_tab_change(win._ctx, None)
             _refresh_channel_chip(sub_title)
+            # heavy: would load matplotlib, matplotlib.backends, numpy
             from review.core.observation_band import refresh as _refresh_observations
             _refresh_observations(win._ctx, sub_title)
             # Properties rail retired — its scope picker followed the
@@ -474,7 +473,6 @@ def build_centre(win, parent: QWidget) -> None:
             View toggle stays scatter-only — that one really is about scatter
             and not about owning a channel.
             """
-            from review.core.ui_helpers import OWN_CHANNEL_LEAVES
             is_scatter = title in ("Scatter Plot", "Scatter Cells", "Scatter Agg")
             owns_channel = title in OWN_CHANNEL_LEAVES
             for grp_attr in ("_plotting_channel_grp", "_plotting_metric_grp",
@@ -489,9 +487,6 @@ def build_centre(win, parent: QWidget) -> None:
             # answer the scatter group gets: only the tabs in
             # ``group_by_controller.DECORATED_TABS`` read Colour by / Split by,
             # and offering them elsewhere is a control that does nothing.
-            from review.core.group_by_controller import (
-                refresh_decoration_combos,
-            )
             with swallow("re-evaluate the Decorate button for this tab"):
                 refresh_decoration_combos(win._ctx)
             # The Scatter page is built lazily, so the toggle can outlive a
@@ -508,7 +503,6 @@ def build_centre(win, parent: QWidget) -> None:
             # is a matter of showing one slot and hiding the rest — a leaf with
             # its own band under this one would stack two control rows above
             # every plot, which is what the band replaced.
-            from review.core.ui_helpers import plotting_slot_name
             band.show_slot(plotting_slot_name(
                 "Scatter Plot" if is_scatter else title,
                 mode if is_scatter else None,
@@ -520,6 +514,7 @@ def build_centre(win, parent: QWidget) -> None:
             # refresh re-reads their entries and choices, so a sub-tab built after the dataset loaded never shows a
             # stale list. Refilling the combo by hand here (texts only) left its entries without their values, so the
             # control showed no choice.
+            # heavy: would load numpy, pandas, tifffile
             from review.core.channel_state_controller import refresh_plotting_band
 
             refresh_plotting_band(win._ctx)

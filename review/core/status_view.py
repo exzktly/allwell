@@ -16,6 +16,8 @@ from widgets.separator import build_hline_separator
 from core.log_view import append_entry, log_formatter
 from core.worker_bridge import GuiLogRelay
 from ui import buttons
+from widgets.elided_label import ElidedLabel
+from review.core.focus_view import build_focus_chip
 
 # Pixel geometry for this module's controls. Named rather than written
 # inline so the number is stated once and a reader can see what it sizes
@@ -102,6 +104,7 @@ class _GUILogHandler(logging.Handler):
 
 def build_bottom(win) -> None:
     """Build the persistent status/log footer strip."""
+    # heavy: would load matplotlib, matplotlib.backends, numpy
     from review import runtime_app as rt
 
     # Root layout on win must accept a bottom strip — we place it as a child.
@@ -134,12 +137,10 @@ def build_bottom(win) -> None:
     # Cut short with an ellipsis rather than held at its whole text: a plain label's least width is its text, and
     # "Image Table: generated 4 of 4 cell(s). Show scale bar is on…" (1,034 px) held the desk window 48 px wider than a
     # 1280 px screen. The whole message is its tooltip.
-    from widgets.elided_label import ElidedLabel
     win._status_lbl = ElidedLabel("Ready.", status_row)
     win._status_lbl.setProperty("textRole", "help")
     sr_l.addWidget(win._status_lbl, 1)
     # The focused cell, named wherever the user is (focus_view).
-    from review.core.focus_view import build_focus_chip
     sr_l.addWidget(build_focus_chip(win, status_row))
 
     # (The bottom-bar Threshold / Error-band chips were removed — those controls

@@ -11,6 +11,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from review.domain.viewer_state import resolve_pipeline_info_path
+
 
 def open_in_analyze(ctx, *, force_wells, only_wells, incremental: bool = True) -> bool:
     """Open Analyze on this dataset, incremental, scoped to the named wells.
@@ -58,8 +60,6 @@ def recorded_settings(ctx) -> dict:
     An unreadable or absent file hands over nothing, which leaves Analyze's form as it was rather than
     configuring it from a copy known to be lossy.
     """
-    from review.domain.viewer_state import resolve_pipeline_info_path
-
     data_dir = ctx.state.dataset.data_dir
     if not data_dir:
         return {}

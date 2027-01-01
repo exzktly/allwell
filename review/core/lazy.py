@@ -16,6 +16,7 @@ reference, import function-locally instead.
 from __future__ import annotations
 
 from collections.abc import Callable
+from importlib import import_module
 
 
 def lazy(module_path: str, attr: str) -> Callable:
@@ -23,7 +24,6 @@ def lazy(module_path: str, attr: str) -> Callable:
 
     def _proxy(*args, **kwargs):
         if not cache:
-            from importlib import import_module
             cache.append(getattr(import_module(module_path), attr))
         return cache[0](*args, **kwargs)
 

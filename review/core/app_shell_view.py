@@ -12,8 +12,12 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QMenu,
     QSizePolicy,
     QSplitter,
+    QStackedWidget,
+    QTabBar,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -22,7 +26,21 @@ from review.core.sidebar_view import build_sidebar
 from review.core.status_view import build_bottom
 from review.domain.dataset_name import dataset_display_name
 from widgets.owned_action import owned_action
-from ui import buttons
+from ui import buttons, text_roles
+from widgets.icons import make_icon
+from ui.palette_setting import add_palette_entries
+from ui.dataset_tools import TITLE
+from review.core.recent_view import entry_rows
+from widgets.icon_button import IconButton
+from core import phone_layout
+from ui.shell_controls import ShellControls
+from widgets.mode_bar import tab_bar_height as _tab_bar_height
+from widgets.settling_scroll_area import SettlingScrollArea
+from widgets.rail_nav import RailNav as _RailNav
+from review.core.rail_plate import build_rail_plate_slot, SLOT_KEY
+from review.core.empty_state_phone import follow_phone_layout
+from widgets.page_stack import LeastOfCurrentPageStack
+from review.core.split_view import install_split_view
 
 
 #: The left panel's width, shared by all three modes — Review's own rail,
@@ -67,13 +85,11 @@ def _dataset_button(win, parent):
     the plate opened ten minutes ago was to remember where it lived — while
     Home had known the answer the whole time.
     """
-    from PySide6.QtWidgets import QMenu, QToolButton
     btn = buttons.tool_button(parent)
     btn.setObjectName("DatasetButton")
     btn.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
     btn.setPopupMode(QToolButton.InstantPopup)
     btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-    from widgets.icons import make_icon
     btn.setIcon(make_icon("folder-open", 14))
     menu = QMenu(btn)
     # Rebuilt on every show rather than filled once: the history changes as the
@@ -87,7 +103,6 @@ def _dataset_button(win, parent):
     # The second line (window style W1, ARCHITECTURE.md §8, *The window*): how many wells and timepoints the dataset holds,
     # in the help role under the name. A label on the button, placed by ``_DatasetDetailPlacement``; the button's
     # ``detail`` property gives the line its room.
-    from ui import text_roles
     detail = text_roles.help_text("", btn)
     detail.setAttribute(Qt.WA_TransparentForMouseEvents, True)
     detail.hide()
@@ -134,8 +149,6 @@ def _fill_dataset_menu(win, menu) -> None:
 def _add_palette(menu) -> None:
     """The ``Palette`` choice: the application's setting, not the dataset's, set apart by a separator, and before the
     dataset tools so the menu still ends in them. The one place the window offers settings."""
-    from ui.palette_setting import add_palette_entries
-
     menu.addSeparator()
     add_palette_entries(menu)
 
@@ -167,7 +180,6 @@ def _add_dataset_tools(win, menu) -> None:
     tools = list(provider()) if callable(provider) else []
     if not tools:
         return
-    from ui.dataset_tools import TITLE
     menu.addSeparator()
     heading = menu.addAction(TITLE)
     heading.setEnabled(False)
@@ -179,8 +191,6 @@ def _add_dataset_tools(win, menu) -> None:
 
 def _add_recent_datasets(win, menu) -> None:
     """The datasets this user opened recently, under a ``Recent`` heading; nothing when there are none."""
-    from review.core.recent_view import entry_rows
-
     ctx = getattr(win, "_ctx", None)
     if ctx is None:
         return
@@ -296,7 +306,6 @@ def _build_rail_toggle(win) -> None:
     it never collides with the dataset head or the plate picker, and it reads as
     belonging to the edge it moves.
     """
-    from widgets.icon_button import IconButton
     btn = IconButton("panel-right-close", win, tooltip="Hide sidebar",
                      checkable=True)
     btn.setObjectName("RailToggle")
@@ -334,7 +343,6 @@ def position_rail_toggle(win) -> None:
     # buttons), and an overlay straddling a panel edge that is now the window's
     # own edge is a button half off the screen. Every other path into this
     # function ends by showing the toggle, which is why the check lives here.
-    from core import phone_layout
     if phone_layout.is_on():
         btn.hide()
         return
@@ -396,7 +404,6 @@ def build_page_tabs_host(win, parent):
     Review CSV, Saved Plots) show; the band keeps its height there rather
     than collapsing, so switching pages never shifts the content below it.
     """
-    from PySide6.QtWidgets import QStackedWidget
     host = QStackedWidget(parent)
     host.setObjectName("PageTabsHost")
     host.addWidget(QWidget(host))          # index 0 — the blank page
@@ -530,8 +537,6 @@ def register_page_tab_trailing(win, name: str, widget: QWidget, slot: QWidget) -
 
     For a control that changes what every sub-tab of a page draws, a mode rather than one sub-tab's choice: the
     Plotting pages' Observations row, which moved off their band so it fits one row (#1375)."""
-    from core import phone_layout
-
     trailing = getattr(win, "_page_tab_trailing", None)
     if trailing is None:
         trailing = win._page_tab_trailing = {}
@@ -542,8 +547,6 @@ def register_page_tab_trailing(win, name: str, widget: QWidget, slot: QWidget) -
 
 def place_page_tab_trailing(win) -> None:
     """Put each page's trailing widget in its tab row or back in its band slot (``register_page_tab_trailing``)."""
-    from core import phone_layout
-
     host = getattr(win, "_page_tabs_host", None)
     pages = getattr(win, "_page_tabs_by_name", None) or {}
     for name, (widget, slot) in (getattr(win, "_page_tab_trailing", None) or {}).items():
@@ -574,7 +577,6 @@ def mirror_tab_widget(win, name: str, tab_widget):
     hairline box around the page, and its top edge pushed every body nested in
     one of these widgets a pixel below where an un-nested page starts.
     """
-    from PySide6.QtWidgets import QTabBar
     tab_widget.setDocumentMode(True)
     bar = QTabBar()
     # Carry the source widget's name so theme.qss's one nested-sub-tab rule
@@ -617,7 +619,6 @@ def mirror_tab_widget(win, name: str, tab_widget):
 def build_ui(win) -> None:
     # The shell's controls — the title bar's, the rail's, the phone strip's — keep their values on one typed state behind
     # one binder (``ui/shell_controls.py``); whoever builds a control adopts it there. Made first, so the rail below can.
-    from ui.shell_controls import ShellControls
 
     win._shell = ShellControls()
     outer = QVBoxLayout(win)
@@ -632,7 +633,6 @@ def build_ui(win) -> None:
     # pane's tab row and pushes it down. Padded to the collapse button's natural
     # height it cost 43px on every Review tab to show one icon; at the tab bar's
     # height the band lines up with the tab row beside it and costs 10px less.
-    from widgets.mode_bar import tab_bar_height as _tab_bar_height
     # The shell's regions are named where they are built, so the theme's W1 rules (``ui/shell_frame``) reach them
     # at their first polish.
     top = QWidget()
@@ -684,7 +684,6 @@ def build_ui(win) -> None:
     # is unchanged.
     # A settling scroll area, because the rail plate is height-for-width: a plain one re-sizes it each time its
     # scroll bar comes and goes, synchronously, and at some sizes never stops (``widgets/settling_scroll_area``).
-    from widgets.settling_scroll_area import SettlingScrollArea
     _sidebar_scroll = SettlingScrollArea(sidebar)
     _sidebar_scroll.setWidgetResizable(True)
     _sidebar_scroll.setFrameShape(QFrame.NoFrame)
@@ -704,7 +703,6 @@ def build_ui(win) -> None:
     # Replaces the horizontal QTabWidget tab bar in centre_view.py; the
     # QTabWidget itself stays as page host (tab bar hidden) so existing
     # callers using tabText / setCurrentIndex / currentChanged still work.
-    from widgets.rail_nav import RailNav as _RailNav
 
     # Mode-seg moved to the titlebar (the dataset chip slot — redundant
     # with the OS window title). The sidebar no longer hosts a mode
@@ -726,7 +724,6 @@ def build_ui(win) -> None:
     # longer depends on whose section it is — see
     # ``core/rail_plate.py`` for what that fixes. Stretch 0: the slot is sized
     # by the plate, and the sections below keep the rail's slack as before.
-    from review.core.rail_plate import SLOT_KEY, build_rail_plate_slot
     win._sidebar_plate_slot = win._ctx.widgets.register(
         SLOT_KEY, build_rail_plate_slot(sidebar))
     sidebar_layout.addWidget(win._sidebar_plate_slot, 0)
@@ -770,7 +767,6 @@ def build_ui(win) -> None:
     win.installEventFilter(win._rail_toggle_filter)
     build_sidebar(win, win._sidebar_main_frame)
     # An empty plot's hint names where the plate is, which phone layout moves.
-    from review.core.empty_state_phone import follow_phone_layout
     follow_phone_layout(win)
 
     # Centre stack — wraps the existing plots widget so allwell can
@@ -780,7 +776,6 @@ def build_ui(win) -> None:
     # rail and the user can always switch back from Analyze).
     # Its least size is the current pane's: a plain stack's is its largest pane's, so a tall Review page held
     # Analyze and Datasets to its height (``widgets.page_stack.LeastOfCurrentPageStack``).
-    from widgets.page_stack import LeastOfCurrentPageStack
     win._central_pane_stack = LeastOfCurrentPageStack()
     win._central_pane_stack.setObjectName("ShellPage")
     centre = QWidget()
@@ -802,7 +797,6 @@ def build_ui(win) -> None:
     # double-pane view (toggle button + dropdown + reparenting). Comment it out
     # to remove the feature entirely — the win falls back to single-tab with no
     # other changes needed.
-    from review.core.split_view import install_split_view
     install_split_view(win._ctx)
 
     # Phase 11 (A6 / B23): Properties rail as an OVERLAY on the centre

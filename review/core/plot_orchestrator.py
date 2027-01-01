@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 from PySide6.QtWidgets import QFileDialog, QMessageBox
@@ -10,6 +11,11 @@ from review.core.plot_style import apply_ax_style, apply_export_style_to_current
 from ui import theme
 from core.safe import swallow
 from widgets.rc_lock import rc_overrides
+from review.data.metric_labels import METRIC_KEY_TO_LABEL
+from review.core.fold_change_scopes import defer_every_scope
+from review.core import fold_change_scopes
+from review.core.plot_failure import show_redraw_failed
+from review.core.scope_registry import redraw_app_scope
 
 
 
@@ -50,18 +56,15 @@ def redraw(
     a new tab added to either path could be missed. Both are now here.
     The runtime_app shim becomes a thin wrapper.
     """
-    import logging
     _logger = logging.getLogger("review")
 
-    from review.data.metric_labels import METRIC_KEY_TO_LABEL
     metric_label = METRIC_KEY_TO_LABEL.get(
         ctx.state.channel.active_metric, "Mean Intensity"
     )
 
     # Held (``core/plot_hold.py``): a load, or the gating pass a load started,
     # will draw the plate once at its end. Everything is owed until then.
-    from review.core.fold_change_scopes import defer_every_scope, plots_held
-    if plots_held(ctx):
+    if fold_change_scopes.plots_held(ctx):
         defer_every_scope(ctx)
         return
 
@@ -74,8 +77,7 @@ def redraw(
     # large wells, with Home in front. When the tab on screen cannot be told,
     # it is drawn, as before: a redundant draw costs time, a skipped one a
     # stale figure.
-    from review.core.fold_change_scopes import known_visible_scopes
-    _known = known_visible_scopes(ctx)
+    _known = fold_change_scopes.known_visible_scopes(ctx)
     if _known is not None and "line" not in _known:
         ctx.state.plot.fc_dirty_scopes.add("line")
     else:
@@ -95,7 +97,6 @@ def redraw(
             ctx.state.plot.fc_dirty_scopes.discard("line")
         except Exception as exc:
             _logger.exception("Line Graphs redraw failed")
-            from review.core.plot_failure import show_redraw_failed
             show_redraw_failed(ctx, ("Line Graphs",), exc)
 
     # 2 and 3. Distribution and Heat Map — lazy-built, so guard on the
@@ -155,7 +156,6 @@ def redraw(
                 _dirty.discard(_scope)
         except Exception as exc:
             _logger.exception("%s redraw failed", _tab)
-            from review.core.plot_failure import show_redraw_failed
             show_redraw_failed(ctx, (_tab,), exc)
 
 
@@ -207,6 +207,7 @@ def redraw_app(ctx) -> None:
     # is hidden behind the EmptyState page, so we can skip the actual
     # redraw — but ``redraw`` still tolerates the empty state via its
     # own no-data branch.
+    # heavy: would load pandas
     from review.data.data_loading import _all_fluor_values, _all_fluor_values_filtered
 
     refresh_plot_empty_states(ctx.window)
@@ -262,11 +263,8 @@ def redraw_every_scope(ctx) -> None:
     tab is on screen and marked dirty otherwise, which is the defer-until-viewed
     contract every other cross-tab setting already follows.
     """
-    from review.core.scope_registry import redraw_app_scope
-    from review.core.fold_change_scopes import redraw_scopes_or_defer
-
     redraw_app(ctx)
-    redraw_scopes_or_defer(ctx, skip=redraw_app_scope)
+    fold_change_scopes.redraw_scopes_or_defer(ctx, skip=redraw_app_scope)
 
 
 def _switch_to_batch_export_tab(ctx, mode: str) -> None:

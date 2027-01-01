@@ -7,10 +7,17 @@ that is done here.
 
 from __future__ import annotations
 
+from core.profile import active_profile
+from review.core import sample_definitions_controller as sample_definitions
+from review.persistence import (
+    cell_overrides, cell_sets, crop_region, export_groups, field_exclusions, line_order,
+    multivariate, nanowell, plot_groups, ratios, sample_variables, triage_decisions,
+)
 from review.persistence.registry import PersistenceRegistry
 
 
 def _load_heatmap_layouts(ctx) -> None:
+    # heavy: would load numpy, pandas
     from review.persistence import heatmap_layouts
 
     if heatmap_layouts.load_from_data_dir(ctx):
@@ -19,20 +26,9 @@ def _load_heatmap_layouts(ctx) -> None:
 
 def build_persistence_registry(ctx) -> PersistenceRegistry:
     """Create the registry and register every data-dir persistence domain."""
-    from review.persistence import (
-        cell_overrides,
-        cell_sets,
-        crop_region,
-        field_exclusions,
-        heatmap_layouts,
-        line_order,
-        qc_params,
-        plot_groups,
-        ratios,
-        sample_variables,
-        triage_decisions,
-    )
-    from review.core import sample_definitions_controller as sample_definitions
+    # heavy: would load numpy, pandas
+    from review.persistence import heatmap_layouts, qc_params
+    # heavy: would load numpy, pandas, tifffile
     from review.core import view_state_controller as view_state
 
     registry = PersistenceRegistry(ctx)
@@ -84,24 +80,20 @@ def build_persistence_registry(ctx) -> PersistenceRegistry:
     # ultimately belongs on each feature's descriptor via the PersistenceSpec
     # machinery scaffolded in core/feature_registry.py, which this function is
     # meant to "fold in"; until that lands, gate here.)
-    from core.profile import active_profile
     prof = active_profile()
 
     def _admits(feature: str) -> bool:
         return prof.features is None or feature in prof.features
 
     if _admits("Batch Export"):
-        from review.persistence import export_groups
         registry.register("export_groups",
                           save=export_groups.save_to_data_dir,
                           load=export_groups.load_from_data_dir)
     if _admits("Multivariate"):
-        from review.persistence import multivariate
         registry.register("multivariate",
                           save=multivariate.save_to_data_dir,
                           load=multivariate.load_from_data_dir)
     if _admits("Nanowells"):
-        from review.persistence import nanowell
         registry.register("nanowell",
                           save=nanowell.save_to_data_dir,
                           load=nanowell.load_from_data_dir)

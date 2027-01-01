@@ -24,6 +24,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from collections.abc import Callable
 
+from core.safe import swallowed
+from domain.image_identity import normalize_fov, normalize_tp
+from review.domain.viewer_state import parse_rc
+
 
 @dataclass(frozen=True)
 class ScopeSpec:
@@ -121,7 +125,6 @@ def _well_sort_key(label: str):
     comparing ``None`` with ``str`` and takes the whole popover down with it, so
     unparseable labels sort last, alphabetically, instead.
     """
-    from review.domain.viewer_state import parse_rc
     row, col = parse_rc(label)
     if row is None or col is None:
         return (1, "", "", str(label))
@@ -135,7 +138,6 @@ def scope_options(ctx) -> tuple[list[str], list[str], list[str]]:
     the tab is built lazily and can outlive several datasets, so a list captured
     once would offer the previous plate's wells.
     """
-    from domain.image_identity import normalize_fov, normalize_tp
     wells = sorted(ctx.state.dataset.well_paths.keys(), key=_well_sort_key)
     fovs = [normalize_fov(f) for f in (ctx.state.dataset.all_fovs_cache or [])]
     tps = [normalize_tp(t) for t in (ctx.state.dataset.all_timepoints_cache or [])]
@@ -150,7 +152,6 @@ def current_frame(ctx) -> tuple[str, str, str]:
     combo reading ``T01`` and an option list holding ``1`` are the same
     timepoint, and comparing them raw would leave the dropdown looking empty.
     """
-    from domain.image_identity import normalize_fov, normalize_tp
     # The well stays as the dataset spells it — see ``callbacks.override_key``.
     well = str(ctx.state.preview.selected_well or "").strip()
     fov_menu = (ctx.runtime.review_image.fov_menu
@@ -212,6 +213,7 @@ def refresh_scope_button(ctx, spec: ScopeSpec) -> None:
     if btn is None:
         return
     try:
+        # heavy: would load PySide6
         from review.core import inspector_panels
         inspector_panels.refresh(btn)       # "<title>: <the armed scope> ›"
     except RuntimeError:
@@ -219,5 +221,4 @@ def refresh_scope_button(ctx, spec: ScopeSpec) -> None:
         # (a tab torn down, the window closing). Relabelling is the least
         # important thing a scope change does — it must not be the thing that
         # stops the rest of it from running.
-        from core.safe import swallowed
         swallowed()

@@ -11,8 +11,14 @@ import logging
 
 from PySide6.QtWidgets import QMessageBox
 
+from domain import selections_format as _fmt
+from review.core import selection_controller, ui_helpers
 from review.core.ui_helpers import (
     commit_focused_notes as _commit_focused_notes,
+)
+from review.domain import selections_model as _sel
+from review.domain.sample_definitions import (
+    build_sample_definitions_v2, read_sample_definitions, save_to_pipeline_info as _write_block,
 )
 
 _logger = logging.getLogger("review")
@@ -63,7 +69,6 @@ def _labels_to_write(ds, *, keep_absent: bool) -> dict[str, str]:
     }
     if not keep_absent or not ds.data_dir:
         return live
-    from review.domain.sample_definitions import read_sample_definitions
     stored = (read_sample_definitions(ds.data_dir) or {}).get("well_labels")
     if not isinstance(stored, dict):
         return live
@@ -99,10 +104,6 @@ def autosave_to_pipeline_info(ctx, *, keep_absent_labels: bool = True) -> None:
     scope passes ``False``, through :func:`autosave_forgetting_absent_labels`.
     """
     app = ctx.window  # transitional bridge (B4)
-    from review.domain.sample_definitions import (
-        build_sample_definitions_v2,
-        save_to_pipeline_info as _write_block,
-    )
     ds = app._app_state.dataset
     if not ds.data_dir or app._app_state.selection.v2_writes_disabled:
         return
@@ -149,10 +150,6 @@ def autosave_forgetting_absent_labels(ctx) -> None:
 def save_to_pipeline_info(ctx) -> None:
     """Merge well labels + the unified ``selections`` model into pipeline_info.json."""
     app = ctx.window
-    from review.domain.sample_definitions import (
-        build_sample_definitions_v2,
-        save_to_pipeline_info as _write_block,
-    )
     if not app._app_state.dataset.data_dir:
         QMessageBox.warning(
             app, "No data loaded",
@@ -208,8 +205,6 @@ def _apply_unified_state(ctx, block, *, set_notes: bool = True) -> tuple[bool, d
     failure: logs, leaves the existing state alone, disables v2 writes for the
     session, and returns ``(False, {})``.
     """
-    from domain import selections_format as _fmt
-    from review.domain import selections_model as _sel
     sel_state = ctx.state.selection
     tok_to_label = ctx.state.dataset.tok_to_label
     # Mixed v1+v2 payload (both rep_sets/groups *and* a selections list
@@ -267,8 +262,7 @@ def _apply_unified_state(ctx, block, *, set_notes: bool = True) -> tuple[bool, d
         sel_state.notes_text = notes
         # No source editor — the text came off disk, so every box on screen is
         # a destination.
-        from review.core.ui_helpers import mirror_notes
-        mirror_notes(ctx, source_key="")
+        ui_helpers.mirror_notes(ctx, source_key="")
     return True, well_labels
 
 
@@ -279,7 +273,6 @@ def load_from_pipeline_info(ctx) -> bool:
     migrated state is persisted, with a one-time backup, on the next Save).
     Returns True when a block was found and applied.
     """
-    from review.domain.sample_definitions import read_sample_definitions
     if not ctx.state.dataset.data_dir:
         return False
     block = read_sample_definitions(ctx.state.dataset.data_dir)
@@ -293,6 +286,5 @@ def load_from_pipeline_info(ctx) -> bool:
     for tok, lab in (well_labels or {}).items():
         if tok in valid and str(lab).strip():
             ctx.state.dataset.well_labels[str(tok)] = str(lab).strip()
-    from review.core.selection_controller import invalidate_stats_cache
-    invalidate_stats_cache(ctx)
+    selection_controller.invalidate_stats_cache(ctx)
     return True

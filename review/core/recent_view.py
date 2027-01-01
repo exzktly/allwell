@@ -29,7 +29,9 @@ from pathlib import Path
 
 from PySide6.QtCore import QTimer
 
+from core import app_settings as core_app_settings
 from core.safe import swallow
+from review.core.recent_datasets import load, record_forget
 
 _logger = logging.getLogger("review")
 
@@ -49,15 +51,12 @@ def recent_datasets(ctx) -> list:
     seconds. A page build that walked five of those would hang the launch it is
     meant to speed up.
     """
-    from core.app_settings import app_settings
-    from review.core.recent_datasets import load
-
     # A module function, not ``ctx.window._qsettings``: ``ctx.window`` is the
     # review widget and that method belongs to the main window containing it,
     # so the guarded ``getattr`` spelling read ``None`` in the shipped app and
     # this list was empty on every launch while its tests passed.
     try:
-        return load(app_settings())
+        return load(core_app_settings.app_settings())
     except Exception:
         _logger.warning("could not read the recent-datasets list; there will "
                         "be no history to offer this session.", exc_info=True)
@@ -182,11 +181,8 @@ def forget_recent(ctx, path, *, then=None) -> None:
     A settings write that fails is logged and the repaint still runs, so the
     row comes back rather than vanishing from a list it is still stored in.
     """
-    from core.app_settings import app_settings
-    from review.core.recent_datasets import record_forget
-
     try:
-        record_forget(app_settings(), path)
+        record_forget(core_app_settings.app_settings(), path)
     except Exception:
         _logger.warning("could not remove %s from the recent-datasets list.",
                         path, exc_info=True)

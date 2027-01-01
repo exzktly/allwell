@@ -7,11 +7,11 @@ that can draw one listens for ``ctx.bus.focused_cell_changed`` and asks
 
 from __future__ import annotations
 
+from domain.image_identity import normalize_fov, normalize_tp
 from review.core.focus_state import FocusedCell
 
 
 def _norm(fov: str, tp: str) -> tuple[str, str]:
-    from domain.image_identity import normalize_fov, normalize_tp
     return normalize_fov(fov), normalize_tp(tp)
 
 

@@ -17,12 +17,25 @@ import re
 
 import logging
 from collections.abc import MutableMapping
+import textwrap
 
-from matplotlib.ticker import FixedLocator, LogFormatterSciNotation, LogLocator
+from matplotlib.colors import LogNorm
+from matplotlib.legend import Legend
+from matplotlib.ticker import (
+    FixedLocator, FuncFormatter, LogFormatterSciNotation, LogLocator, MaxNLocator, NullFormatter,
+    NullLocator, NullLocator as _NullLocator,
+)
+import numpy as _np
 
-from ui import theme
+from ui import theme, theme as _theme
 from core.safe import swallow, swallowed
 from review.core import figure_fit, margin_fit
+from widgets.plot_card import paired_ticklabel_colours, plot_tokens
+from review.domain.time_rescale import as_rescale, describe, format_scaled, is_active
+from core import phone_layout
+from review.core.tick_fit import fit_tick_labels
+from review.core.group_by_controller import group_by_shortfall
+from review.data import mask_source
 
 _logger = logging.getLogger("review")
 
@@ -50,12 +63,12 @@ def plot_font_family() -> str:
     if not _PLOT_FONT_REGISTERED:
         _PLOT_FONT_REGISTERED = True
         try:
+            # start-up: importing it has side effects
             from startup.app_fonts import register_mpl_ui_font
             register_mpl_ui_font()  # make matplotlib aware of the bundled .ttf
         except Exception:
             swallowed()
     try:
-        from ui import theme as _theme
         return _theme.Typography.family or "Helvetica"
     except Exception:
         return "Helvetica"
@@ -123,7 +136,6 @@ def tokens_for(ax) -> tuple:
 
     mode = plot_mode(ax)
     try:
-        from widgets.plot_card import plot_tokens
         return plot_tokens(mode)
     except Exception:
         return theme.CPub.bg, theme.Colors.text_primary, theme.CPub.text, theme.CPub.grid, theme.CPub.spine
@@ -294,8 +306,6 @@ def legends_on(ax) -> list:
     exactly the silent omission this function exists to end. Returns a list so
     a caller can ask whether there are any without walking the children twice.
     """
-    from matplotlib.legend import Legend
-
     return [child for child in ax.get_children() if isinstance(child, Legend)]
 
 
@@ -420,15 +430,10 @@ def apply_time_rescale(ax, rescale) -> None:
     An inactive rescale installs nothing: every redraw rebuilds its axes, so an
     unstamped axis is already showing the default formatter.
     """
-    from review.domain.time_rescale import (
-        format_scaled, is_active, as_rescale,
-    )
-
     rs = as_rescale(rescale)
     ax._aw_time_rescale = rs
     if not is_active(rs):
         return
-    from matplotlib.ticker import FuncFormatter
     ax.xaxis.set_major_formatter(
         FuncFormatter(lambda v, _pos, _r=rs: format_scaled(v, _r)))
 
@@ -464,8 +469,6 @@ def mark_time_rescale(*axes, rescale) -> None:
     ``features/batch_export`` into ``features/barplot`` for it would be a feature
     importing a feature.
     """
-    from review.domain.time_rescale import describe
-
     marker = describe(rescale)
     present = [ax for ax in axes if ax is not None]
     if not marker or not present:
@@ -513,8 +516,6 @@ def log_base_value(text) -> float:
     base has no real logarithm, so a typo in an editable field would otherwise
     take the axis down rather than the value with it.
     """
-    import math
-
     if isinstance(text, (int, float)) and not isinstance(text, bool):
         base = float(text)
     else:
@@ -590,8 +591,6 @@ def log_minor_subs(base: float) -> tuple[float, ...]:
     would leave the base most in need of a mark between its labels with none,
     an axis that labels every doubling being the emptiest of the lot.
     """
-    import math
-
     base = float(base)
     if not math.isfinite(base) or base <= 1.0:
         base = DEFAULT_LOG_BASE
@@ -634,8 +633,6 @@ def apply_log_minor_ticks(ax, which: str, base: float) -> None:
     one: a minor locator this function did not install belongs to whoever did,
     and is left where it is.
     """
-    from matplotlib.ticker import LogLocator, NullFormatter, NullLocator
-
     axis = ax.xaxis if which == "x" else ax.yaxis
     if not isinstance(axis.get_major_locator(), LogLocator):
         if isinstance(axis.get_minor_locator(), LogLocator):
@@ -677,9 +674,6 @@ def apply_axis_log_scale(ax, which: str, on: bool,
             axis.set_major_formatter(NarrowLogFormatter(base=float(base)))
         apply_log_minor_ticks(ax, which, base)
         return
-    import math
-
-    import numpy as _np
 
     log_base = math.log(base)
 
@@ -690,7 +684,6 @@ def apply_axis_log_scale(ax, which: str, on: bool,
         return _np.expm1(_np.asarray(u, dtype=float) * log_base)
 
     set_scale("function", functions=(_fwd, _inv))
-    from matplotlib.ticker import FuncFormatter
     mpl_axis = ax.xaxis if which == "x" else ax.yaxis
     # 0, then the powers of the base up to ten million — the reach the decade
     # ticks always had; matplotlib draws only the ones inside the view. A base
@@ -706,8 +699,6 @@ def apply_axis_log_scale(ax, which: str, on: bool,
 
 def _round_ticks_across(vmin, vmax) -> list[float]:
     """Round numbers across a view too narrow to hold two powers of its log axis's base (above zero)."""
-    from matplotlib.ticker import MaxNLocator
-
     lo, hi = sorted((float(vmin), float(vmax)))
     return [v for v in MaxNLocator(nbins=4).tick_values(lo, hi) if v > 0.0]
 
@@ -1050,7 +1041,6 @@ def set_pref_scope(ctx, fig, scope: str) -> None:
     if getattr(fig, "_aw_pref_scope", "") == scope:
         return
     fig._aw_pref_scope = scope
-    from core.safe import swallow
 
     for panel in list((ctx.widgets.get_or_none("_export_style_sidebars") or {}).values()):
         if getattr(panel, "_fig", None) is fig and hasattr(panel, "_resync_pref_fields"):
@@ -1085,8 +1075,6 @@ def regate_properties(ctx, fig) -> None:
     decides it is only known once the figure is drawn — whether it carries a
     legend at all, which panels it has to target. Visibility only, and cheap.
     """
-    from core.safe import swallow
-
     # getattr: written for a caller that passes no context, or a partial one.
     widgets = getattr(ctx, "widgets", None)
     if widgets is None:
@@ -1486,8 +1474,6 @@ def _apply_colour_limits(fig, prefs) -> None:
     on the artist the first time this pass meets it so that blanking a typed end gives the plot's own back without
     a redraw. A pair that is no range (low at or above high), or a non-positive low on a log colour scale, is left
     as the plot drew it. Its colour bar follows the mappable."""
-    from matplotlib.colors import LogNorm
-
     def typed(key: str) -> float | None:
         try:
             value = _to_float_or_none(prefs.get(key, ""))
@@ -1618,7 +1604,6 @@ def _style_axis_typography(ax, idx: int, axis_prefs: _AxisPrefs) -> str:
         tick.set_fontfamily(fam)
         tick.set_fontsize(tick_sz)
     # Tick labels a renderer gave a colour of their own for each theme (a group's name under its column) keep it.
-    from widgets.plot_card import paired_ticklabel_colours
 
     for axis, colour in paired_ticklabel_colours(
             ax, "publication" if str(_bg).lower() == theme.CPub.bg.lower() else "screen").items():
@@ -2045,7 +2030,6 @@ def _apply_tick_prefs(ax, idx: int, axis_prefs: _AxisPrefs) -> None:
     # between its two labelled powers — those are a property of the scale,
     # not a preference about tick density, so a log axis keeps them whatever
     # this row says and the row goes on governing the linear axes beside it.
-    from matplotlib.ticker import NullLocator as _NullLocator
 
     tick_minor = bool(axis_prefs.style(idx, "tick_minor", False))
     log_axes = [w for w in ("x", "y")
@@ -2127,7 +2111,6 @@ def _place_legend(legend, loc_name: str) -> None:
 def _break_to_fit(text: str, measured_px: float, room_px: float) -> str:
     """*text*, one line, broken at spaces into as many lines as it needs to fit *room_px*,
     given it measured *measured_px* on one line."""
-    import textwrap
     if "\n" in text or measured_px <= room_px or room_px <= 0 or not text:
         return text
     # As many characters as the room holds at this text's average width:
@@ -2371,7 +2354,6 @@ def _refit_on_resize(ctx, fig, canvas) -> None:
         return
 
     def _on_resize(_event) -> None:
-        from core import phone_layout
         on = phone_layout.is_on()
         if not on and not getattr(fig, "_aw_phone_fitted", False):
             # At the desk only a title the figure cannot hold is fitted, and a
@@ -2445,8 +2427,6 @@ def _figure_text_band(fig) -> tuple | None:
 def _fit_ticks(fig) -> None:
     """Keep neighbouring tick labels clear of each other (``tick_fit``), once the
     layout has settled; a figure that cannot be measured keeps its labels."""
-    from review.core.tick_fit import fit_tick_labels
-
     def fit_panels() -> None:
         # What a renderer decided from its panel's size, which was not yet the
         # size it ended up (``_aw_fit_to_panel(fig, ax)``).
@@ -2506,6 +2486,7 @@ def keep_panels_clear_of_footer(fig) -> None:
     """
     if fig is None or fig.bbox.height <= 0:
         return
+    # heavy: would load pandas
     from review.core.observation_band import FOOTER_GID
 
     has_footer = any(t.get_gid() == FOOTER_GID and t.get_visible() and t.get_text() for t in fig.texts)
@@ -2585,8 +2566,6 @@ def layout_engine_is_the_phone_s() -> bool:
     ``layout_constrained``; the Properties panel asks the same question to say so
     beside the two switches rather than offer controls that move nothing.
     """
-    from core import phone_layout
-
     return bool(phone_layout.is_on())
 
 
@@ -2733,7 +2712,6 @@ def apply_export_style_to_current(ctx, fig, canvas=None) -> None:
     apply_export_style_prefs(fig, prefs)
     _apply_grouping_notice(ctx, fig)
     regate_properties(ctx, fig)
-    from core import phone_layout
     fig._aw_phone_fitted = phone_layout.is_on()
     target = canvas if canvas is not None else getattr(fig, "canvas", None)
     if target is not None and hasattr(target, "mpl_connect"):
@@ -2770,17 +2748,13 @@ def _apply_grouping_notice(ctx, fig) -> None:
     of leaving a sentence that outlived its condition — the defect that moved
     this off the status bar in the first place.
     """
-    from review.core.group_by_controller import group_by_shortfall
-    from core.safe import swallow
-
     with swallow("draw the Group-by notice on a figure"):
         for text in list(getattr(fig, "texts", []) or []):
             if getattr(text, _NOTICE_TAG, False):
                 text.remove()
-        from review.data.mask_source import edit_notice
 
         # The Group-by sentence, then what the saved track-editor mask edits did to the cells (tracker row M3).
-        message = "\n".join(m for m in (group_by_shortfall(ctx), edit_notice(ctx)) if m)
+        message = "\n".join(m for m in (group_by_shortfall(ctx), mask_source.edit_notice(ctx)) if m)
         if not message:
             return
         artist = fig.text(

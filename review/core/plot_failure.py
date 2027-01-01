@@ -93,6 +93,7 @@ def _blank(canvas, sentence: str) -> None:
     (:func:`_lift_if_redrawn`), which is what any redraw that worked does, whether it clears the figure, clears an
     Axes or builds new ones.
     """
+    # heavy: would load PySide6, matplotlib, matplotlib.backends
     from review.core.plot_style import follows_theme, tokens_for
 
     fig = canvas.figure

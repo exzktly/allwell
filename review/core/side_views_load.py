@@ -26,6 +26,8 @@ import weakref
 from collections import OrderedDict
 from collections.abc import Callable
 
+from PySide6.QtWidgets import QApplication
+
 from core.worker_bridge import run_off_thread
 from review.domain import side_views as sv
 
@@ -161,8 +163,6 @@ class StackReader:
 
     def wait(self, timeout_s: float = 10.0) -> None:
         """Let the reads under way land (a read that outlives its surface reads files that are gone). For a teardown."""
-        from PySide6.QtWidgets import QApplication
-
         end = time.monotonic() + timeout_s
         while self.bridges and time.monotonic() < end:
             QApplication.processEvents()

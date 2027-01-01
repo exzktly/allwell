@@ -40,6 +40,7 @@ grows one, and the guard against that kind of drift is not to keep the list.
 from __future__ import annotations
 
 from ui import theme
+from widgets.well_plate_selector import WellPlateSelector
 
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
@@ -93,7 +94,6 @@ def section_of(plate):
 
 def rail_plates(ctx) -> list:
     """Every plate mounted in the shared slot, in mount order."""
-    from widgets.well_plate_selector import WellPlateSelector
     slot = ctx.widgets.get_or_none(SLOT_KEY)
     if slot is None:
         return []

@@ -42,8 +42,14 @@ from review.core.fold_change_scopes import (
 )
 from core.safe import swallow
 from util.timepoint import label as timepoint_label
-from review.domain.control_ref import KIND_LEGACY
+from review.domain.control_ref import ControlRef, KIND_LEGACY
 from ui import theme
+from review.domain import plot_members as _members
+from review.core.fold_change_specs import per_sample_on
+from review.core import fold_change_specs as fcs, inspector_panels
+from ui.controls.build import render_rows
+from ui.controls.binding import Binder
+from review.core.inspector_panels import short
 
 # Pixel geometry for this module's controls. Named rather than written
 # inline so the number is stated once and a reader can see what it sizes
@@ -88,8 +94,6 @@ def _all_member_entries(ctx) -> list[tuple[str, object]]:
     A8 teardown: reads typed ``ctx.state.selection`` / ``ctx.state.dataset``
     so it takes ``ctx`` and names no god-object.
     """
-    from review.domain.control_ref import ControlRef
-
     entries: list[tuple[str, object]] = []
     repset_names: set[str] = set()
     # Replicate-set names and well tokens are tracked apart. Sharing one "seen"
@@ -150,7 +154,7 @@ def controls_for_scope(ctx, scope: str):
     tokens while Line keys on four set names — so a count taken against one
     and shown on the other reports a plot that is not on screen.
     """
-    from review.domain import plot_members as _members
+    # heavy: would load numpy, pandas
     from review.domain.fold_change_pairing import build_per_member_controls
 
     plot = ctx.state.plot
@@ -170,6 +174,7 @@ def per_sample_combo_text(ctx, scope: str) -> str:
     twenty-four entries of which two name deleted groups is not complete, and
     a count taken from the mapping would call it complete.
     """
+    # heavy: would load numpy, pandas
     from review.domain.fold_change_pairing import summary_text
 
     return summary_text(controls_for_scope(ctx, scope))
@@ -192,6 +197,7 @@ def _upgrade_saved_control(ctx):
     nothing — a dataset that has not finished loading, a group that is gone —
     is left legacy, because guessing at it is what the kind exists to stop.
     """
+    # heavy: would load numpy, pandas
     from review.domain.fold_change import concrete_control
 
     saved = ctx.state.plot.fc_control
@@ -221,11 +227,10 @@ def _refresh_per_sample_row(ctx, scope: str, summary) -> None:
     not fire when a user re-selects the item already showing, so the combo
     cannot be the only way back into the editor.
     """
-    from review.core.fold_change_specs import per_sample_on
-
     on = per_sample_on(ctx)
     if summary is not None:
         if on:
+            # heavy: would load numpy, pandas
             from review.domain.fold_change_pairing import shortfall_text
             short = shortfall_text(controls_for_scope(ctx, scope))
             summary.setText(
@@ -250,6 +255,7 @@ def _sync_widgets_to_state(ctx, *, skip_scope: str = "") -> None:
         if scope.name == skip_scope:
             # The pick that started this came from that page, whose own controls already hold it.
             continue
+        # heavy: would load numpy, pandas
         from review.core.fold_change_pairing_view import (
             refresh_pairing_window,
         )
@@ -267,6 +273,7 @@ def _reset_bar_ylim_edits(ctx) -> None:
     per-panel ``axis_buckets``, which is what ``plot_style.drop_axis_limits``
     clears; log scale / font sizes / axis target are kept. Idempotent and a
     no-op when nothing is stored yet."""
+    # heavy: would load matplotlib, matplotlib.backends, numpy
     from review.core.plot_style import drop_axis_limits
 
     # getattr: written for a caller that passes no context, or a partial one.
@@ -344,6 +351,7 @@ def set_fold_change_state(
 def open_per_sample_editor(ctx, scope: str) -> None:
     """Open *scope*'s per-sample control editor (the one intent behind the Control entry, the *Per-sample control ›*
     row and the summary's *Edit…* link)."""
+    # heavy: would load numpy, pandas
     from review.core.fold_change_pairing_view import open_pairing_editor
     with swallow("open the per-sample control editor"):
         open_pairing_editor(ctx, scope)
@@ -375,9 +383,6 @@ def build_fold_change_page(ctx, parent: QWidget, layout, *, scope: str, binder) 
 
     The summary is not an input: a label built here, filled by the binder's after-refresh, whose link presses the
     same intent as the row. *binder* is the host page's own, whose store resolves the ``fc.<scope>.<field>`` paths."""
-    from review.core import fold_change_specs as fcs
-    from ui.controls.build import render_rows
-
     fc_specs = fcs.specs_for(scope)
 
     class _Inline:
@@ -431,9 +436,6 @@ def build_fold_change_page(ctx, parent: QWidget, layout, *, scope: str, binder) 
 
 
 def _fold_change_binder(ctx, scope: str, binder):
-    from review.core import fold_change_specs as fcs
-    from ui.controls.binding import Binder
-
     if binder is None:
         binder = Binder(fcs.FoldChangeStore(ctx))
     ctx.widgets.register(f"_fc_binder_{scope}", binder)
@@ -448,8 +450,7 @@ def fold_change_summary(ctx, scope: str) -> str:
     own list shows: a stored timepoint no well of this dataset has rows at reads ``earliest``, the point the calculation
     then falls back to. A control that resolves to nothing reads ``(missing)``. The Bar tab's *Then relative to*, a second
     stage on the same page, is left out: the row names the two choices every plot page shares."""
-    from review.core import fold_change_specs as fcs
-    from review.core.inspector_panels import short
+    # heavy: would load numpy, pandas
     from review.domain.fold_change import resolve_control
 
     plot = ctx.state.plot
@@ -477,8 +478,6 @@ def make_fold_change_panel(ctx, band, *, scope: str, binder=None, tooltip: str =
     The row reads :func:`fold_change_summary`. It is read again after every refresh of *binder*, which each change of
     the shared setting runs on every tab (:func:`_sync_widgets_to_state`), and after a dataset has loaded, which
     turns the setting off without going through that sync."""
-    from review.core import inspector_panels
-
     binder = _fold_change_binder(ctx, scope, binder)
 
     def build(panel, layout) -> None:

@@ -17,6 +17,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from core.safe import swallow
+
 if TYPE_CHECKING:
     from review.domain.qc_params import QCParams
 
@@ -52,6 +54,7 @@ def population_line(ctx) -> str:
     params = _params(ctx)
     if params is None:
         return ""
+    # heavy: would load numpy, pandas
     from review.domain.qc_params import dataset_size_unit, size_unit_clause
 
     unit = dataset_size_unit(ctx)
@@ -68,6 +71,7 @@ def population_line(ctx) -> str:
     others = [label for i, label in enumerate(rule.labels) if i != k]
     line = (f"Population: {rule.labels[k]} only ({rule.classes[k].range_text(rule.unit_text)}; "
             f"{', '.join(others)} and cells in neither class left out)")
+    # heavy: would load numpy, pandas
     from review.data.population_gate import unclassable_wells
 
     wells = ctx.state.selection.selected_wells or ()
@@ -83,6 +87,7 @@ def stamp_population_footer(ctx, fig) -> str:
     nothing written, while every cell counts. For the cell views outside the Plotting stack — Spatial, Multivariate —
     whose numbers follow the Population layer through the chokepoint like every other view's, so their figures say so
     the same way. The Plotting leaves get the line through ``observation_band.stamp_cells_footer`` instead."""
+    # heavy: would load PySide6, matplotlib, matplotlib.backends
     from review.core.observation_band import FOOTER_GID, write_footer
     from review.core.plot_style import tokens_for
 
@@ -99,6 +104,7 @@ def stamp_population_footer(ctx, fig) -> str:
 
 def build_population_controls(ctx, band) -> None:
     """Add the Population picker to *band*'s scope zone, hidden until :func:`refresh` shows it."""
+    # heavy: would load PySide6
     from widgets.labeled_combo import unlabelled
 
     combo = ctx.widgets.register("_plotting_population_cb", unlabelled("Population"))
@@ -123,8 +129,6 @@ def build_population_controls(ctx, band) -> None:
 def refresh(ctx, title: str | None = None) -> None:
     """Fill the picker with the rule's labels and the choice in force; show it on a leaf that draws cells while the
     rule is complete. Never raises: the band is chrome (the failure is logged)."""
-    from core.safe import swallow
-
     with swallow("show the Population picker"):
         _refresh(ctx, title)
 
@@ -138,7 +142,9 @@ def _refresh(ctx, title: str | None) -> None:
         stack = ctx.widgets.get_or_none("_plotting_notebook")
         title = stack.currentName() if stack is not None else ""
     labels = offered_labels(ctx)
+    # heavy: would load PySide6, matplotlib, matplotlib.backends
     from review.core.observation_band import effective_observations
+    # heavy: would load numpy, pandas
     from review.domain.observation import CELLS
 
     group.setVisible(bool(labels) and bool(title) and effective_observations(ctx, title) == CELLS)

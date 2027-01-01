@@ -27,6 +27,7 @@ from collections.abc import Callable, Iterable
 
 from core.safe import swallow
 from core.worker_bridge import run_off_thread
+from review.core.plot_failure import show_redraw_failed
 
 _logger = logging.getLogger("review")
 
@@ -103,7 +104,6 @@ def start(ctx, key: str, compute: Callable[[], object], *, on_done: Callable[[ob
             _logger.exception("drawing a background read's result (%s) failed", key)
             if title:
                 with swallow(f"marking the {title} plot as not drawn"):
-                    from review.core.plot_failure import show_redraw_failed
                     show_redraw_failed(ctx, (title,), exc)
 
     def failed(message: str) -> None:

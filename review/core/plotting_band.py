@@ -29,7 +29,9 @@ from PySide6.QtWidgets import QLabel
 from core.safe import swallow
 from core.weak_slot import weak_ctx_slot
 from review.core import channel_state_controller as csc
-from review.core import decoration_specs
+from review.core import decoration_specs, inspector_panels
+from review.core.group_by_controller import set_decoration_variable
+from review.core.z_note import figure_wells, measured_on_line
 from review.data.metric_labels import METRIC_KEY_TO_LABEL
 from review.domain.observation import CELLS, NANOWELLS, OBSERVATION_LABELS
 from ui import theme
@@ -86,10 +88,9 @@ class PlottingBandStore:
     def write(self, path: str, value) -> None:
         with swallow("apply the Plotting band's choice"):
             if decoration_specs.is_path(path):
-                from review.core.group_by_controller import set_decoration_variable
-
                 set_decoration_variable(self.ctx, decoration_specs.field_of(path), str(value or ""))
             elif path == "plot.observations":
+                # heavy: would load matplotlib, matplotlib.backends
                 from review.core.observation_band import set_observations
 
                 set_observations(self.ctx, str(value))
@@ -160,8 +161,6 @@ def plotting_binder(ctx) -> Binder:
 def make_mode_row(ctx, band, spec: ControlSpec, *, tooltip: str, summary):
     """A Data row whose page is the one mode switch *spec*: built for the inspector each time the row opens and deleted
     when it leaves. *summary* reads the row's value from the state. Returns the row's button."""
-    from review.core import inspector_panels
-
     binder = plotting_binder(ctx)
 
     def build(panel, layout) -> None:
@@ -185,8 +184,6 @@ def make_on_cutoff_row(ctx, band):
     cutoff from the state, and it and its page are titled what the caption says — *ON spots* for a spot count (#1385
     review row C4) — on every refresh of the band's binder. Returns the row's button."""
     import shiboken6
-
-    from review.core import inspector_panels
 
     binder = plotting_binder(ctx)
     store = binder.store
@@ -266,7 +263,6 @@ def refresh_z_line(ctx, title: str | None = None) -> None:
     label = ctx.widgets.get_or_none("_plotting_z_line")
     if label is None or not shiboken6.isValid(label):
         return
-    from review.core.z_note import figure_wells, measured_on_line
 
     text = measured_on_line(ctx, figure_wells(ctx, title))
     label.setText(text)

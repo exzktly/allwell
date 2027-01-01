@@ -12,7 +12,10 @@ nothing of it.
 
 from __future__ import annotations
 
+import weakref
+
 from core import phone_layout
+from core.safe import swallow
 
 #: Desk wording -> phone wording, applied in order.
 _PHONE_WORDING = (
@@ -37,9 +40,7 @@ def follow_phone_layout(win) -> None:
     layout turns on or off, rather than at the next refresh — which, for a
     page already showing its empty state, might be the next dataset. Holds
     *win* weakly and drops its listener once *win* is gone."""
-    import weakref
-
-    from core.safe import swallow
+    # heavy: would load PySide6
     from review.core.ui_helpers import refresh_plot_empty_states
     ref = weakref.ref(win)
 

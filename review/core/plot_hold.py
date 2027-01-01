@@ -82,6 +82,7 @@ def release_after_gating(ctx) -> bool:
     if held_for(ctx) != HOLD_GATING:
         return False
     release(ctx)
+    # heavy: would load PySide6
     from review.core.tab_controller import on_tab_change
     from review.core.ui_helpers import refresh_empty_state_pages
 

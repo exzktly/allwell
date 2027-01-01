@@ -255,6 +255,7 @@ def _place_label(ax, x: float, y: float, text: str, *, above: bool,
     # screen theme's near-white.
     ink = color is None
     if ink:
+        # heavy: would load PySide6, matplotlib, matplotlib.backends
         from review.core.plot_style import tokens_for
         color = tokens_for(ax)[1]
     off = _LABEL_OFFSET_PT if offset_pt is None else float(offset_pt)
@@ -266,6 +267,7 @@ def _place_label(ax, x: float, y: float, text: str, *, above: bool,
         annotation_clip=False,
     )
     if ink:
+        # heavy: would load PySide6, matplotlib, matplotlib.backends
         from review.core.plot_style import follows_theme
         follows_theme(label)
 

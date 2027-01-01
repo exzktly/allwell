@@ -16,6 +16,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from review.core.group_by_controller import DECORATION_CONTROLS
+from review.data.metric_labels import spread_label
 from review.domain.control_ref import ControlRef
 
 
@@ -61,8 +63,6 @@ def spread_kind_label(err_kind: str, use_sem: bool) -> str:
     that draws a 1.96×SEM interval and calls it ``SEM`` is off by that factor
     to anyone reading it, which is the whole reason this is derived at all.
     """
-    from review.data.metric_labels import spread_label
-
     if str(err_kind) == "ci95":
         return "95% CI"
     return spread_label(use_sem)
@@ -472,6 +472,5 @@ class PlotState:
         # roster, and nothing else.
         self.group_by_variable = ""
         self.group_by_hidden_values = set()
-        from review.core.group_by_controller import DECORATION_CONTROLS
         for _field, _widget, _label in DECORATION_CONTROLS:
             setattr(self, _field, "")

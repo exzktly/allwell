@@ -37,10 +37,14 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from core.safe import swallow as _swallow, swallowed
+from review.core import sample_definitions_controller as _sd, selection_controller
+from review.core.group_by_controller import DECORATION_CONTROLS, refresh_group_by_combo
 from review.core.ui_helpers import clear_notes_editors as _clear_notes_editors
 
 from review.domain.sample_variables import VariableSet
 from review.domain.state_defaults import restore_slice_defaults
+from review.persistence import _doc
+from review.persistence.provenance import record_reset
 
 
 
@@ -50,7 +54,6 @@ def _refresh_variables(ctx) -> None:
     with _swallow("refresh the Variables tab after a reset"):
         ctx.features.call("variables.refresh", ctx)
     with _swallow("refresh the Group by control after a reset"):
-        from review.core.group_by_controller import refresh_group_by_combo
         refresh_group_by_combo(ctx)
 
 _logger = logging.getLogger("review")
@@ -153,7 +156,6 @@ def _clear_sample_definitions(ctx) -> None:
     _clear_notes_editors(ctx)
 
     _save(ctx, "plot_groups")
-    from review.core import sample_definitions_controller as _sd
     try:
         _sd.autosave_forgetting_absent_labels(ctx)
     except Exception:
@@ -172,7 +174,7 @@ def _clear_gating(ctx) -> None:
     gate returns to what the pipeline actually used instead of to "no gate at
     all", which is not a state this dataset was ever in.
     """
-    from review.persistence import _doc
+    # heavy: would load numpy, pandas, tifffile
     from review.core import cell_gating_controller
 
     removed = cell_gating_controller.clear_from_pipeline_info(ctx)
@@ -242,12 +244,14 @@ def _clear_saved_cells(ctx) -> None:
 
 def _clear_ratios(ctx) -> None:
     """User-defined ratio metrics."""
+    # heavy: would load numpy, pandas, tifffile
     from review.core.channel_state_controller import set_ratio_metrics
     set_ratio_metrics(ctx, [])
 
 
 def _clear_smfish(ctx) -> None:
     """Saved smFISH per-channel thresholds (pipeline_info.json)."""
+    # heavy: would load numpy, pandas, tifffile
     from review.persistence import smfish
     smfish.clear_thresholds(ctx)
 
@@ -295,7 +299,6 @@ def _clear_sample_variables(ctx) -> None:
     # a variable that no longer exists, which is the same disagreement in a
     # place nobody would think to look.
     with _swallow("clear the Group by variable"):
-        from review.core.group_by_controller import DECORATION_CONTROLS
         ctx.state.plot.group_by_variable = ""
         ctx.state.plot.group_by_hidden_values = set()
         for field, _widget, _label in DECORATION_CONTROLS:
@@ -386,6 +389,7 @@ def reset_view(ctx) -> None:
     Table grid. Nothing here is a scientific decision, so no scope selection is
     offered — it is all or nothing.
     """
+    # heavy: would load numpy, pandas, tifffile
     from review.core import view_state_controller as view_state
     view_state.reset(ctx)
 
@@ -467,11 +471,9 @@ def clear_analysis(ctx, keys) -> list[str]:
         # scope's write has already recorded what it changed on disk, and this
         # line says why.
         with _swallow("record the reset in the provenance log"):
-            from review.persistence.provenance import record_reset
             record_reset(ctx, done)
         try:
-            from review.core.selection_controller import invalidate_stats_cache
-            invalidate_stats_cache(ctx)
+            selection_controller.invalidate_stats_cache(ctx)
         except Exception:
             swallowed()  # cache invalidation is best-effort; the reload re-reads
     return done

@@ -68,7 +68,9 @@ from core import phone_layout
 from core import app_settings as _settings
 from core.safe import swallowed
 from core.weak_slot import weak_ctx_slot
-from review.core import desk_data_band
+from review.core import (
+    desk_data_band, split_view, tab_controller, tab_controller as core_tab_controller,
+)
 from ui import theme
 from widgets.control_band import ControlBand
 from widgets.docked_panel import DockedPanel
@@ -288,8 +290,7 @@ def is_open(ctx) -> bool:
 # ── which page ───────────────────────────────────────────────────────────────
 
 def current_leaf(ctx) -> str:
-    from review.core.tab_controller import current_centre_tab
-    return current_centre_tab(ctx)
+    return core_tab_controller.current_centre_tab(ctx)
 
 
 def serve_widget(ctx, widget: QWidget | None) -> None:
@@ -301,7 +302,6 @@ def serve_widget(ctx, widget: QWidget | None) -> None:
     pushed."""
     if widget is None or not ctx.runtime.split.active:
         return
-    from review.core import split_view
     top = split_view._resolve_focused_pane(ctx, widget)
     if top:
         split_view.focus_split(ctx, top)
@@ -314,7 +314,6 @@ def _page_of(ctx, anchor: QWidget | None) -> str | None:
     if not anchor.isVisible():
         return None
     if ctx.runtime.split.active:
-        from review.core import split_view, tab_controller
         top = split_view._resolve_focused_pane(ctx, anchor)
         if top:
             return tab_controller._resolve_leaf(ctx, top)
@@ -579,6 +578,7 @@ def page_mode_changed(ctx) -> None:
     # A Data page pushed by the other mode's control goes too, wherever it is in the stack (#1385 review row G1: Back
     # from Points landed on the Cells Timepoints page in One-per-well mode, editing a plot not on screen). A page
     # pushed from a control the modes share — Points itself — stays.
+    # cycle: inspector_service -> inspector_panels -> inspector_service
     from review.core import inspector_panels
 
     def _other_mode_s(widget) -> bool:

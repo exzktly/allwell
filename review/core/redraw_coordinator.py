@@ -25,6 +25,9 @@ from __future__ import annotations
 
 from PySide6.QtCore import QObject
 
+from review.core import fold_change_scopes
+from review.core.fold_change_scopes import get_scope, redraw_scopes_after_load
+
 
 class RedrawCoordinator(QObject):
     """Subscribe the redraw-only bus signals to the scope coalescer.
@@ -44,8 +47,7 @@ class RedrawCoordinator(QObject):
 
     def _on_redraw_signal(self, _state=None) -> None:
         """A redraw-only signal fired — coalesce a redraw of the visible scope."""
-        from review.core.fold_change_scopes import redraw_scopes_or_defer
-        redraw_scopes_or_defer(self._app._ctx)
+        fold_change_scopes.redraw_scopes_or_defer(self._app._ctx)
 
     def _on_dataset_loaded(self, _state=None) -> None:
         """A dataset finished loading — redraw every plot.
@@ -60,9 +62,6 @@ class RedrawCoordinator(QObject):
         scope from being drawn twice when the line tab is the visible one.
         """
         self._app._redraw()
-        from review.core.fold_change_scopes import (
-            get_scope, redraw_scopes_after_load,
-        )
         line_scope = get_scope("line")
         redraw_scopes_after_load(
             self._app._ctx,

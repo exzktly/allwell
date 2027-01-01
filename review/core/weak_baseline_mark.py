@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from review.domain.baseline_reliability import MARK, NOTE
 from review.domain.numeric import is_number
+from ui import theme
 
 
 def marked(name: str, weak: bool) -> str:
@@ -35,7 +36,6 @@ def marked_bar_names(ax, names, items, panel: int) -> list[str]:
 def mark_point(ax, x: float, y: float, color) -> None:
     """The marker beside a drawn point, in the ink of what it belongs to."""
     ax._aw_weak_baseline = True
-    from ui import theme
 
     text = ax.annotate(MARK, (x, y), xytext=(4, 2), textcoords="offset points", ha="left", va="bottom",
                        fontsize=theme.PlotType.body, color=color, zorder=6, annotation_clip=False)
@@ -47,6 +47,7 @@ def note_weak_baselines(fig) -> None:
 
     Called once per draw, after the observations footer is written. Each panel's own record of having drawn a mark is
     spent here, so the sentence and the marks cannot disagree, and a redraw without one does not inherit it."""
+    # heavy: would load PySide6, matplotlib, matplotlib.backends
     from review.core.observation_band import FOOTER_GID, write_footer
     from review.core.plot_style import tokens_for
 

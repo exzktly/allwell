@@ -40,6 +40,8 @@ from PySide6.QtCore import QObject, Qt, QTimer
 from PySide6.QtGui import QGuiApplication
 
 from core.safe import swallow
+from review.core import plot_hold
+from review.data.image_repository import ImageRepository
 
 _logger = logging.getLogger("review")
 
@@ -65,7 +67,6 @@ def idle_minutes() -> float:
 
 def busy(ctx) -> bool:
     """True while a load or a gating pass is still filling the caches."""
-    from review.core import plot_hold
     if plot_hold.held_for(ctx):
         return True
     # getattr: a context need not carry this runtime namespace (Tracking's agent page has only ``export``).
@@ -83,6 +84,7 @@ def _drop_image_table_frames(ctx) -> int:
     """
     import numpy as np
 
+    # heavy: would load numpy, pandas, tifffile
     from review.data.volume_mask import PROJECTION_CACHE_KEY
 
     # getattr: written for a caller that passes no context, or a partial one.
@@ -106,8 +108,8 @@ def _drop_image_table_frames(ctx) -> int:
 
 def release_idle_memory(ctx) -> int:
     """Empty Review's dataset caches; return the bytes they held. See the module docstring."""
+    # heavy: would load numpy, pandas, tifffile
     from review.data import volume_mask
-    from review.data.image_repository import ImageRepository
 
     freed = 0
     wells = 0

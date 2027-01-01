@@ -5,22 +5,32 @@ from __future__ import annotations
 
 from typing import Any
 from collections.abc import Callable
+import logging
 
-from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QImage, QPixmap
+from PySide6.QtCore import QEventLoop, QSize, Qt
+from PySide6.QtGui import QAction, QImage, QPixmap
 from PySide6.QtWidgets import (
-    QApplication, QFrame, QHBoxLayout,
-    QInputDialog, QLabel, QLineEdit, QPushButton,
-    QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
+    QApplication, QFrame, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMenu, QPushButton,
+    QScrollArea, QStackedWidget, QToolButton, QVBoxLayout, QWidget,
 )
 from ui import theme
-from review.core import empty_state_copy
+from review.core import appearance_tab, empty_state_copy
 from review.core.empty_state_phone import phone_wording
 from review.core.plot_hold import HOLD_GATING
 from core.safe import swallow
 from domain.image_identity import normalize_tp
 from core.safe import swallowed
 from ui import buttons as ui_buttons
+from review.domain.dataset_name import dataset_display_name
+from widgets.empty_state import EmptyState  # local — widget module is heavy
+from widgets.page_stack import LeastOfCurrentPageStack
+from widgets.control_band import ControlBand
+from ui.buttons import button
+from review.core.plot_card_actions import (
+    copy_active_card_as_svg, save_active_card_figure, save_card_to_gallery,
+)
+from widgets.lut_cmaps import lut_cmap
+from widgets.toast import Toast
 
 
 def well_plate_tooltip_provider(ctx) -> Callable[[str], str]:
@@ -248,7 +258,6 @@ def opening_reason(folder) -> EmptyReason:
     Named after the dataset rather than the folder, by the shared rule, so an
     in/out dataset reads as itself and not as "out".
     """
-    from review.domain.dataset_name import dataset_display_name
     name = dataset_display_name(folder) or "dataset"
     return EmptyReason(empty_state_copy.OPENING_TITLE.format(name=name),
                        empty_state_copy.OPENING_HINT, busy=True)
@@ -286,8 +295,6 @@ def wrap_with_empty_state(
     registered one together — which is what keeps the wording and the moment of
     the swap identical across tabs.
     """
-    from widgets.empty_state import EmptyState  # local — widget module is heavy
-    from widgets.page_stack import LeastOfCurrentPageStack
     # A plain stack asks for the larger least size of its two pages, shown or not, so the hidden placeholder — a
     # wrapped title and hint, 206 px tall in DejaVu Sans — held a plot page shorter than it under its least.
     stack = LeastOfCurrentPageStack()
@@ -321,6 +328,7 @@ def no_selection_reason(
     empty = EmptyReason(title, hint)
 
     def _reason(ctx) -> EmptyReason | None:
+        # cycle: ui_helpers -> selection_controller -> ui_helpers
         from review.core.selection_controller import has_plottable_selection
         return None if has_plottable_selection(ctx) else empty
 
@@ -528,7 +536,6 @@ def make_style_button(ctx, parent: QWidget, figure_key: str, *,
     # One of the band's three fixed buttons (``band_fixed_actions``).
     btn.setProperty("bandRole", "style")
     btn.setProperty("sheetText", "Style")
-    from review.core import appearance_tab
     appearance_tab.register(btn, ctx, figure_key)
     btn.clicked.connect(lambda _=False, b=btn: appearance_tab.press(b))
     return btn
@@ -585,7 +592,6 @@ def plotting_band_slot(ctx, title: str, mode: str | None = None):
     built in isolation (a unit test, a one-off harness) still gets a working
     control row rather than an ``AttributeError``.
     """
-    from widgets.control_band import ControlBand
     band = ctx.widgets.get_or_none(PLOTTING_BAND_KEY)
     if band is None:
         band = ControlBand()
@@ -611,7 +617,6 @@ def clear_layout(layout) -> None:
 def _btn(parent: QWidget | None, text: str, command: Callable[[], Any] | None,
          variant: str, *, icon: str | None = None) -> QPushButton:
     """A button of one of the four kinds (``ui.buttons``), for the ``btn_*`` callers that predate it."""
-    from ui.buttons import button
     return button(text, variant, parent, on_click=command, icon=icon)
 
 
@@ -696,8 +701,6 @@ def make_action_menu_button(text: str, parent: QWidget, tooltip: str = ""):
     etc. Used to collapse a cluster of action buttons into one entry so a
     control row stays reachable when Split View narrows the pane.
     """
-    from PySide6.QtWidgets import QToolButton, QMenu
-
     btn = ui_buttons.tool_button(parent)
     btn.setText(_with_caret(text))
     btn.setPopupMode(QToolButton.InstantPopup)
@@ -718,8 +721,6 @@ def make_action_menu_button(text: str, parent: QWidget, tooltip: str = ""):
 
 def add_menu_action(menu, label: str, callback, *, tooltip: str = ""):
     """Add a simple ``QAction`` to *menu* that calls *callback* on trigger."""
-    from PySide6.QtGui import QAction
-
     action = QAction(label, menu)
     if tooltip:
         action.setToolTip(tooltip)
@@ -763,10 +764,6 @@ def build_plot_save_menu(
     as plain callables (``tests/test_guardrails.py`` holds the core→feature
     import budget at zero slack).
     """
-    from review.core.plot_card_actions import (
-        copy_active_card_as_svg, save_active_card_figure, save_card_to_gallery,
-    )
-
     button, menu = make_action_menu_button("Share ▾", band,
                                            tooltip="Save or copy this plot and its data")
     # One of the band's three fixed buttons (``band_fixed_actions``).
@@ -856,6 +853,7 @@ def apply_plot_card_decorators(ctx, card, tab_name: str, *, part: str = "") -> N
     # moved on (``figure_fit``).
     canvas = getattr(card, "canvas", None)
     if canvas is not None:
+        # heavy: would load matplotlib, matplotlib.backends, numpy
         from review.core.figure_fit import keep_ticks_apart
         keep_ticks_apart(canvas)
     extra = {"part": part} if part else {}
@@ -863,7 +861,6 @@ def apply_plot_card_decorators(ctx, card, tab_name: str, *, part: str = "") -> N
         try:
             descriptor.plot_card_decorator()(ctx, card, tab_name, **extra)
         except Exception:
-            import logging
             logging.getLogger("review").exception(
                 "plot-card decorator from %r failed", descriptor.name)
 
@@ -940,7 +937,6 @@ def make_fluor_thumb(arr, sz_w: int, sz_h: int,
     norm = (_np.clip(arr, alo, ahi) - alo) / (ahi - alo)
     if cmap:
         try:
-            from widgets.lut_cmaps import lut_cmap
             mpl_cmap = lut_cmap(cmap)
         except (KeyError, Exception):
             mpl_cmap = None
@@ -1005,7 +1001,6 @@ def lut_colormap_to_rgb(arr, lo: float | None = None,
         norm = _np.where(finite, norm, 0.0)
     if cmap_name:
         try:
-            from widgets.lut_cmaps import lut_cmap
             return (lut_cmap(cmap_name)(norm)[..., :3] * 255).astype(_np.uint8).copy()
         except Exception:
             swallowed()  # was: pass (silent except)
@@ -1100,7 +1095,6 @@ def apply_theme(ctx) -> None:
     embedded under AllWell).
     """
     try:
-        from ui import theme  # type: ignore
         theme.apply_app_stylesheet(QApplication.instance(), theme.qss())
     except Exception:
         swallowed()  # was: pass (silent except)
@@ -1116,7 +1110,6 @@ def toast(ctx, msg: str, *, kind: str = "info", msec: int = 3500, action=None) -
     """
     app = ctx.window  # transitional bridge (A3)
     try:
-        from widgets.toast import Toast
         Toast.show_message(app, msg, kind=kind, msec=msec, action=action)
     except Exception:
         swallowed()  # was: pass (silent except)
@@ -1138,8 +1131,6 @@ def _pump(*, allow_user_input: bool) -> None:
     Long operations that offer a Cancel button need their input dispatched, so
     this stays the default; the load path opts out.
     """
-    from PySide6.QtCore import QEventLoop
-
     if allow_user_input:
         QApplication.processEvents()
     else:

@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from review.core import fold_change_controls_view
 from review.domain import plot_members as _members
 from review.domain import variable_pairing as _vp
 from ui import buttons
@@ -50,6 +51,7 @@ def addressable_member_refs(ctx, scope: str) -> dict:
     say why. Those are left out here, so the rule reports them as
     ``UNADDRESSABLE`` instead.
     """
+    # heavy: would load numpy, pandas
     from review.core.fold_change_pairing_view import member_control_refs
     from review.domain.fold_change import resolve_control_wells
 
@@ -60,14 +62,12 @@ def addressable_member_refs(ctx, scope: str) -> dict:
 def run_variable_pairing(ctx, scope: str, variable_id: str, value_id: str,
                          within) -> _vp.VariablePairing:
     """Pair *scope*'s plotted members by the rule, and write the mapping."""
-    from review.core.fold_change_controls_view import set_fold_change_state
-
     pairing = _vp.pair_by_variable(
         _vset(ctx), _members.member_wells(ctx, scope),
         addressable_member_refs(ctx, scope),
         variable_id=variable_id, value_id=value_id, within=within)
     current = dict(ctx.state.plot.fc_control_map or {})
-    set_fold_change_state(ctx, control_map=_vp.apply_pairing(current, pairing),
+    fold_change_controls_view.set_fold_change_state(ctx, control_map=_vp.apply_pairing(current, pairing),
                           initiating_scope="")
     return pairing
 

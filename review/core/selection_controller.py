@@ -2,10 +2,30 @@
 
 from __future__ import annotations
 
+import json
+import logging
+from pathlib import Path
+
 from util.json_write import write_json_atomic
-from PySide6.QtCore import QObject
+from PySide6.QtCore import QCoreApplication, QObject, QThread, QTimer
+from PySide6.QtWidgets import QFileDialog, QMessageBox
 from core.safe import swallow, swallowed
 from review.persistence import group_rename
+from review.core.tab_controller import visible_centre_tabs
+from review.domain import plot_members
+from review.core.ui_helpers import refresh_empty_state_pages
+from review.domain.plot_members import (
+    plot_replicate_sets_loaded, variable_grouping_in_force, variable_replicate_sets,
+)
+from ui import theme
+from domain import selections_format, selections_format as _sel
+from domain.selections_format import _clean_wells, _unique_name as _uq, to_block
+from review.core import fold_change_scopes, inspector_panels, ui_helpers
+from review.domain.viewer_state import parse_rc
+from review.domain.selections_model import color_for_replicate_set, color_for_selection
+from review.core.group_by_controller import refresh_grouping_readouts
+from review.core.scope_registry import redraw_app_scope
+from review.core.plot_failure import show_redraw_failed
 
 # The fallback for registry-less callers (e.g. lightweight test mocks). The real
 # app resolves this from the feature registry's ``single_well_selection``
@@ -56,7 +76,6 @@ def _plate_passive_in_group_mode(ctx) -> bool:
     if not app._app_state.selection.selections and not _grouping_variable(ctx):
         return False
     try:
-        from review.core.tab_controller import visible_centre_tabs
         visible = set(visible_centre_tabs(ctx)) or {_active_tab(ctx)}
     except Exception:
         visible = {_active_tab(ctx)}
@@ -134,8 +153,6 @@ def _announce_selection(ctx) -> None:
     back to every well when nothing is picked must not make the status line claim
     those wells were selected.
     """
-    from review.domain.plot_members import plot_replicate_sets
-
     sel = ctx.state.selection
     well_paths = ctx.state.dataset.well_paths or {}
     n = len([w for w in sel.selected_wells if w in well_paths])
@@ -145,7 +162,7 @@ def _announce_selection(ctx) -> None:
     # A visible replicate set is a selection expressed a different way, and the
     # plots draw it. Saying "No wells selected" while they do is the same
     # contradiction, one level up, that this branch set out to remove.
-    n_sets = len(list(plot_replicate_sets(ctx)))
+    n_sets = len(list(plot_members.plot_replicate_sets(ctx)))
     if n_sets:
         ctx.notify.set_status(f"{n_sets} group{'s' if n_sets != 1 else ''} shown")
     else:
@@ -181,7 +198,6 @@ def apply_selection_refresh(ctx) -> None:
     the one signal that means the selection changed.
     """
     app = ctx.window  # transitional bridge (A3)
-    from review.core.ui_helpers import refresh_empty_state_pages
     refresh_empty_state_pages(app)
     _announce_selection(ctx)
     app._refresh_sidebar_map()
@@ -274,7 +290,6 @@ def _grouping_variable(ctx) -> str:
     handler below used to do — wrote state nothing read: the plate dimmed the
     group and no plot changed.
     """
-    from review.domain.plot_members import variable_grouping_in_force
     # getattr: written for a caller that passes no context, or a partial one.
     if getattr(ctx, "state", None) is None or not variable_grouping_in_force(ctx):
         return ""
@@ -283,7 +298,6 @@ def _grouping_variable(ctx) -> str:
 
 def _value_sets(ctx) -> list:
     """Every value set of the Group-by variable, hidden ones included."""
-    from review.domain.plot_members import variable_replicate_sets
     variable_id = _grouping_variable(ctx)
     return variable_replicate_sets(ctx, variable_id) if variable_id else []
 
@@ -626,9 +640,6 @@ def _mark_hidden_wells(ctx, plate, rep_mode: bool, plotted_wells: set) -> None:
     """Mark the wells of every hidden group (or hidden value of a grouping variable) with :data:`HIDDEN_GLYPH`, and
     clear the marks this put on wells that are shown again. Only the marks it set are cleared: other pages put their
     own glyphs on the plate (``plate.setWellMarker``), and they are left alone."""
-    from review.domain.plot_members import plot_replicate_sets_loaded
-    from ui import theme
-
     paths = ctx.state.dataset.well_paths or {}
     hidden = set()
     if rep_mode:
@@ -666,7 +677,6 @@ def on_sidebar_plate_well_dropped(ctx, well_id: str, token: str) -> None:
     try:
         ctx.features.call("heatmap.well_dropped", ctx, "palette", None, token)
     except Exception:
-        import logging
         logging.getLogger(__name__).exception("Heat map well drop handling failed")
 
 
@@ -691,7 +701,6 @@ def imported_selection_items(payload) -> list | None:
     if isinstance(items, list):
         return items or None
     if block.get("rep_sets") or block.get("groups"):
-        from domain import selections_format as _sel
         migrated = _sel.from_block(block)[0]
         return migrated or None
     return None
@@ -762,8 +771,6 @@ def _merge_imported(ctx, payload, *, replace: bool,
                     overlap: str) -> tuple[int, int] | None:
     """:func:`merge_imported_selections`, also counting the groups Skip left
     out because every one of their wells was already in a group."""
-    from domain.selections_format import _clean_wells, make_selection
-
     items = imported_selection_items(payload)
     if not items:
         return None
@@ -810,7 +817,7 @@ def _merge_imported(ctx, payload, *, replace: bool,
             # imported group called ``10`` was named after a dose on the plate
             # it came from, and dropping that here would relabel it as its
             # wells on every axis in this dataset.
-            new = make_selection(
+            new = selections_format.make_selection(
                 name=name, wells=wells, replicates=sel.get("replicates"),
                 source=sel.get("source") or "imported",
                 hidden=sel.get("hidden", False), sel_id=sel.get("id"),
@@ -843,8 +850,6 @@ def import_overlap(ctx, payload) -> dict[str, str]:
     In plate order of the file's own listing; empty when nothing overlaps,
     which is when Add has nothing to ask.
     """
-    from domain.selections_format import _clean_wells
-
     owner = {w: (s.get("name") or "")
              for s in ctx.state.selection.selections for w in (s.get("wells") or [])}
     out: dict[str, str] = {}
@@ -871,8 +876,6 @@ def ask_import_mode(ctx, existing: int, incoming: int) -> str | None:
     already in groups here, :func:`ask_import_overlap` asks a second question
     before anything changes. A module-level function so a test can answer it.
     """
-    from PySide6.QtWidgets import QMessageBox
-
     box = QMessageBox(ctx.window)
     box.setIcon(QMessageBox.Question)
     box.setWindowTitle("Import groups")
@@ -907,8 +910,6 @@ def ask_import_overlap(ctx, overlap: dict[str, str]) -> str | None:
     nothing from any current group. A module-level function so a test can
     answer it — a modal reached from a test blocks for ever offscreen.
     """
-    from PySide6.QtWidgets import QMessageBox
-
     by_group: dict[str, list[str]] = {}
     for well, group in overlap.items():
         by_group.setdefault(group, []).append(well)
@@ -949,9 +950,6 @@ def import_selections_from_json(ctx) -> None:
     (:func:`ask_import_overlap`) names those wells and asks whether to skip
     them or move them; cancelling either question changes nothing.
     """
-    import json
-    from PySide6.QtWidgets import QFileDialog, QMessageBox
-
     data_dir = ctx.state.dataset.data_dir
     path, _ = QFileDialog.getOpenFileName(
         ctx.window, "Import groups", str(data_dir) if data_dir else "",
@@ -992,7 +990,6 @@ def import_selections_from_json(ctx) -> None:
         groups_centre_refresh(ctx)
     except Exception:
         swallowed()  # was: pass (silent except)
-    from pathlib import Path
     if not added:
         # Nothing was built — every entry was left out, or failed (each failure
         # is in the log) — and the current groups are as they were. Saying
@@ -1018,9 +1015,6 @@ def labels_apply_affix(ctx, *, where: str) -> None:
     non-empty (rows / columns / Shift-clicked cells); otherwise the
     sidebar's plate selection is used as a fallback.
     """
-    from review.core.ui_helpers import ask_name_dialog
-    from review.domain.viewer_state import parse_rc
-
     grid = ctx.widgets.get_or_none("_lbl_grid")
     grid_sel: list[str] = []
     if grid is not None:
@@ -1044,7 +1038,7 @@ def labels_apply_affix(ctx, *, where: str) -> None:
     plural = "s" if len(selected) != 1 else ""
     prompt = (f"Text to {verb} the custom label of {len(selected)} "
               f"selected well{plural}:")
-    text = ask_name_dialog(ctx.window, title=title, prompt=prompt, default="", strip=False)
+    text = ui_helpers.ask_name_dialog(ctx.window, title=title, prompt=prompt, default="", strip=False)
     if not text:
         return
 
@@ -1101,7 +1095,6 @@ def _plate_colors(ctx, rep_mode: bool, grouping: str) -> dict[str, object]:
     otherwise each selected well's rank colour. Muted where the member is
     hidden, so the plate is the legend of what a click will toggle.
     """
-    from review.domain.selections_model import color_for_replicate_set
     app = ctx.window  # transitional bridge (A3)
     colors: dict[str, object] = {}
     if grouping:
@@ -1163,7 +1156,6 @@ def refresh_sidebar_map_now(ctx) -> None:
     # Passive (group-visibility) only when no per-well pane is on screen — must
     # stay in lock-step with the plate handlers, or the next refresh tick would
     # repaint passive and wipe the per-well selection the handler just committed.
-    from review.domain.plot_members import plot_replicate_sets
 
     rep_mode = _plate_passive_in_group_mode(ctx)
     grouping = _grouping_variable(ctx) if rep_mode else ""
@@ -1171,7 +1163,7 @@ def refresh_sidebar_map_now(ctx) -> None:
     # highlight and its counts are read off this rather than re-derived from
     # the groups' ``hidden`` flags, which is how the plate and the plots came to
     # disagree under a variable grouping: one read the flags, the other values.
-    plotted = list(plot_replicate_sets(ctx)) if rep_mode else []
+    plotted = list(plot_members.plot_replicate_sets(ctx)) if rep_mode else []
     plotted_wells = {w for r in plotted for w in r.wells
                      if w in app._app_state.dataset.well_paths}
 
@@ -1187,7 +1179,6 @@ def refresh_sidebar_map_now(ctx) -> None:
     # reads each feature's registry descriptor; outside split ``visible`` is just
     # the current leaf, so behaviour is unchanged.
     try:
-        from review.core.tab_controller import visible_centre_tabs
         visible = set(visible_centre_tabs(ctx)) or {tab_name}
     except Exception:
         visible = {tab_name}
@@ -1264,7 +1255,6 @@ def sel_export_one(ctx, sid) -> None:
     s = sel_by_id(ctx, sid)
     if s is None:
         return
-    from PySide6.QtWidgets import QFileDialog
     default_name = f"{s.get('name') or 'selection'}.json"
     path, _ = QFileDialog.getSaveFileName(
         ctx.window, "Export selection", default_name, "JSON (*.json)"
@@ -1272,7 +1262,6 @@ def sel_export_one(ctx, sid) -> None:
     if not path:
         return
     try:
-        from domain.selections_format import to_block
         block = to_block([s], current_id=s.get("id"))
         write_json_atomic(path, block)
         ctx.notify.toast(f"Exported '{s.get('name')}' to {path}.", kind="success")
@@ -1357,7 +1346,6 @@ def groups_centre_refresh(ctx) -> None:
     # The readouts count the user's groups, so adding or hiding one changes what
     # they say. Core to core: the sentence is not a feature's, because the
     # pooling decision it reports belongs to every tab at once.
-    from review.core.group_by_controller import refresh_grouping_readouts
     refresh_grouping_readouts(ctx)
 
 
@@ -1414,8 +1402,6 @@ def has_plottable_selection(ctx) -> bool:
     it answers "what should I draw?" rather than "is there anything to draw?".
     """
 
-    from review.domain.plot_members import plot_replicate_sets
-
     sel = ctx.state.selection
     well_paths = ctx.state.dataset.well_paths or {}
     # Filtered by ``well_paths``, as all four call sites are. A label the dataset does not have plots nothing, so counting
@@ -1426,7 +1412,7 @@ def has_plottable_selection(ctx) -> bool:
     # which lands after this has already decided what to show.
     if any(w in well_paths for w in sel.selected_wells):
         return True
-    return bool(list(plot_replicate_sets(ctx)))
+    return bool(list(plot_members.plot_replicate_sets(ctx)))
 
 
 def enforce_well_exclusivity(ctx) -> None:
@@ -1471,7 +1457,6 @@ def rebuild_all(ctx, *, invalidate: bool = True) -> None:
     app._groups_centre_refresh()          # Home: GROUPS panel + map
     app._refresh_sidebar_map()            # line-graph picker: rep colours
     # The band rows that name a group (*Fold change*'s control): a rename or a delete changes what they read.
-    from review.core import inspector_panels
     inspector_panels.refresh_all(ctx)
     # Only redraw plots that are actually on screen. An off-screen plot is fully
     # re-rendered from current state by its on_activate hook the moment the user
@@ -1488,14 +1473,12 @@ def rebuild_all(ctx, *, invalidate: bool = True) -> None:
     # to implement by hand. Named tabs are how Response Curves came to be left
     # out: editing a replicate group while it was on screen left the curves
     # drawn from the previous groups, and nothing about the page said so.
-    from review.core.scope_registry import redraw_app_scope
-    from review.core.fold_change_scopes import redraw_scopes_or_defer
 
     if any(app._is_tab_visible(_n) for _n in ("Line Graphs", "Distribution", "Heat Map")):
         app._redraw()
-        redraw_scopes_or_defer(ctx, skip=redraw_app_scope)
+        fold_change_scopes.redraw_scopes_or_defer(ctx, skip=redraw_app_scope)
     else:
-        redraw_scopes_or_defer(ctx)
+        fold_change_scopes.redraw_scopes_or_defer(ctx)
     # Scatter is still named, because it is the one Plotting leaf with no
     # registered fold-change scope — so no coalescer fan-out reaches it and
     # every caller that wants it repainted has to say so. That exemption is
@@ -1506,7 +1489,6 @@ def rebuild_all(ctx, *, invalidate: bool = True) -> None:
             ctx.features.redraw(ctx, "Scatter Plot")
         except Exception as exc:
             __import__("logging").getLogger("review.runtime_app").exception("Scatter redraw failed")
-            from review.core.plot_failure import show_redraw_failed
             show_redraw_failed(ctx, ("Scatter Plot",), exc)
     # Group edits change which wells the plots draw from, and several per-well
     # features follow the same active set (rep_sets_active): the Cell Browser
@@ -1556,11 +1538,10 @@ def sel_add(ctx, name=None, wells=None, replicates=None, source="user",
     ``replicate_display_label`` would otherwise read as an auto-generated name
     and redraw on every axis as ``A01,A02``.
     """
-    from domain.selections_format import make_selection
     sel_state = ctx.state.selection
     used_names = {s.get("name") for s in sel_state.selections}
     used_ids = {s.get("id") for s in sel_state.selections}
-    sel = make_selection(name=name, wells=wells, replicates=replicates,
+    sel = selections_format.make_selection(name=name, wells=wells, replicates=replicates,
                          source=source, used_names=used_names, used_ids=used_ids,
                          name_is_verbatim=name_is_verbatim, color=color,
                          fallback_color_idx=len(sel_state.selections))
@@ -1589,7 +1570,6 @@ def sel_set_hidden(ctx, sid, hidden, *, light=False) -> None:
 
 
 def sel_set_composition(ctx, sid, wells=None, replicates=None) -> None:
-    from domain.selections_format import _clean_wells
     s = sel_by_id(ctx, sid)
     if s is None:
         return
@@ -1606,8 +1586,6 @@ def sel_set_composition(ctx, sid, wells=None, replicates=None) -> None:
 
 def _require_interface_thread() -> None:
     """Raise when this is not the thread the widgets belong to: Qt allows them to be changed from no other."""
-    from PySide6.QtCore import QCoreApplication, QThread
-
     app = QCoreApplication.instance()
     if app is not None and QThread.currentThread() != app.thread():
         raise RuntimeError(
@@ -1640,10 +1618,11 @@ def note_group_visibility_changed(ctx) -> None:
     and a visibility toggle does not change which cells are included.
     """
     _require_interface_thread()
+    # heavy: would load matplotlib, matplotlib.backends, numpy
     from review.core.plot_toggles import refresh_fov_btn_state
     refresh_fov_btn_state(ctx)
     # The Plotting band's Z line counts the wells the figure draws, and a hidden group is not drawn.
-    from core.safe import swallow
+    # heavy: would load numpy, pandas, tifffile
     from review.core.plotting_band import refresh_z_line
     with swallow("refresh the Plotting band's Z line after a group was shown or hidden"):
         refresh_z_line(ctx)
@@ -1747,7 +1726,6 @@ def sel_clear_all(ctx) -> None:
 
 
 def rep_clear_all(ctx) -> None:
-    from PySide6.QtWidgets import QMessageBox
     sel_state = ctx.state.selection
     if not sel_state.selections:
         return
@@ -1762,7 +1740,6 @@ def rep_clear_all(ctx) -> None:
 
 
 def sel_rename(ctx, sid, name) -> None:
-    from domain.selections_format import _unique_name as _uq
     s = sel_by_id(ctx, sid)
     if s is None:
         return
@@ -1797,6 +1774,7 @@ def _upgrade_fc_controls(ctx) -> None:
     longer names, every bar NaN, and the loss written to disk on the next save
     with nothing on screen saying it happened.
     """
+    # heavy: would load numpy, pandas
     from review.domain.fold_change import concrete_control
 
     def _keep(ref):
@@ -1883,7 +1861,6 @@ def sel_color(ctx, s) -> str:
 
     A8 teardown: takes ``ctx`` for uniformity with the colour graph; delegates
     to the pure domain resolver (no god-object)."""
-    from review.domain.selections_model import color_for_selection
     return color_for_selection(s)
 
 
@@ -1898,7 +1875,6 @@ PLATE_CLICK_DEBOUNCE_MS = 500
 def _plate_click_timer(ctx):
     """The window's click-debounce timer, made on first use."""
     import shiboken6
-    from PySide6.QtCore import QTimer
 
     timer = ctx.widgets.get_or_none("_plate_click_timer")
     if timer is not None and shiboken6.isValid(timer):

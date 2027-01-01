@@ -13,8 +13,10 @@ from collections.abc import Callable, Iterable
 
 import shiboken6
 from PySide6.QtWidgets import QWidget
+from PySide6.QtCore import QTimer
 
 from review.core import inspector_service
+from widgets.colour_page import ColourPage
 from widgets.multi_select import MultiSelect
 
 #: What a picker and its button carry, as attributes on the widgets
@@ -97,8 +99,6 @@ def _flush(picker: MultiSelect) -> None:
 
 
 def _settled(ctx, picker: MultiSelect, on_change: Callable[[list], None], settle_ms: int):
-    from PySide6.QtCore import QTimer
-
     old = getattr(picker, _SETTLE, None)
     if old is not None:
         old[0].stop()
@@ -142,8 +142,6 @@ def open_colour(ctx, anchor: QWidget, *, key: str, title: str, color,
     custom picker, a hex value. Pressing *anchor* again while its page is on
     show leaves the page (and ``None`` is returned). One page per anchor,
     re-seeded on every open."""
-    from widgets.colour_page import ColourPage
-
     if anchor is None:
         return None
     mine = getattr(anchor, _COLOURS, None)

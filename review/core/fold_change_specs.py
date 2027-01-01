@@ -77,6 +77,7 @@ def control_options(ctx, scope: str) -> list[Option]:
     per-sample mode is on), a rule, then every replicate set and well. A stored control that matches nothing on offer
     is **not** dropped back to *No control*: it stays on offer, under a label saying so, because silently resetting
     the choice left the panel claiming no control while the plot went on dividing by one."""
+    # heavy: would load PySide6
     from review.core import fold_change_controls_view as view
 
     entries = view._all_member_entries(ctx)
@@ -96,6 +97,7 @@ def control_options(ctx, scope: str) -> list[Option]:
 def control_value(ctx):
     """The Control choice's value: the per-sample marker in per-sample mode, else the stored reference (``None`` for
     *No control*). Matched on the reference, never on the text, which carries a display-only suffix."""
+    # heavy: would load PySide6
     from review.core import fold_change_controls_view as view
 
     saved = view._upgrade_saved_control(ctx)
@@ -106,6 +108,7 @@ def control_value(ctx):
 
 def baseline_options(ctx) -> list[Option]:
     """*No baseline*, *earliest*, then one entry per measured timepoint formatted as the Bar tab's picker is."""
+    # heavy: would load PySide6
     from review.core import fold_change_controls_view as view
 
     return [Option(BASELINE_OFF, view._NO_BASELINE_LABEL), Option(BASELINE_EARLIEST, view._EARLIEST_LABEL),
@@ -115,7 +118,9 @@ def baseline_options(ctx) -> list[Option]:
 def baseline_value(ctx) -> str:
     """Off, a timepoint on offer, or *earliest* (each member's own first finite point). The stored timepoint is read as
     the number the calculation reads, so ``"24.0"`` in a saved view is the list's ``"24"``."""
+    # heavy: would load PySide6
     from review.core import fold_change_controls_view as view
+    # heavy: would load numpy, pandas
     from review.domain.fold_change import parse_baseline_tp
 
     if not bool(ctx.state.plot.fc_vs_t0_on):
@@ -128,6 +133,7 @@ def baseline_value(ctx) -> str:
 def press_pairs(ctx, scope: str) -> None:
     """The *Per-sample control ›* row: turn per-sample mode on and open its page, or, already in it, open the page
     (choosing an entry already chosen changes nothing, so the choice alone could not be the way back in)."""
+    # heavy: would load PySide6
     from review.core import fold_change_controls_view as view
 
     if control_value(ctx) is view.PER_SAMPLE:
@@ -185,6 +191,7 @@ def read(ctx, path: str) -> Any:
 def write(ctx, path: str, value) -> None:
     """Set ``fc.<scope>.<field>`` through the one entry point for fold-change changes, which redraws and refreshes
     every other page's controls."""
+    # heavy: would load PySide6
     from review.core.fold_change_controls_view import set_fold_change_state
 
     _fc, scope, name = path.split(".")
@@ -201,6 +208,7 @@ def write(ctx, path: str, value) -> None:
 def _write_control(ctx, scope: str, ref) -> None:
     """A Control chosen: the per-sample entry turns per-sample mode on and then opens its page; *No control* clears the
     control; any other entry is the reference itself, never its text."""
+    # heavy: would load PySide6
     from review.core import fold_change_controls_view as view
 
     if ref is view.PER_SAMPLE:
@@ -215,6 +223,7 @@ def _write_control(ctx, scope: str, ref) -> None:
 
 
 def _write_baseline(ctx, scope: str, value: str) -> None:
+    # heavy: would load PySide6
     from review.core.fold_change_controls_view import set_fold_change_state
 
     if value == BASELINE_OFF:

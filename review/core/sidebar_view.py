@@ -18,6 +18,13 @@ from review.core.selection_controller import on_sidebar_plate_well_activated
 from review.core.selection_controller import on_sidebar_plate_well_dropped
 from review.core.saved_selections import build_plot_groups_drawer
 from review.core.saved_selections import refresh_plot_groups_sidebar
+from review.domain.plate_layout import PLATE_COLS as _PLATE_COLS, PLATE_ROWS as _PLATE_ROWS
+from review.core.rail_plate import mount_rail_plate
+from widgets.plate_geometry import apply_plate_geometry, PLATE_ALIGNMENT
+from widgets.well_plate_selector import WellPlateSelector
+from review.core.ui_helpers import well_plate_tooltip_provider
+from review.core import selection_controller
+from widgets.selection_footer import SelectionFooter
 
 
 def build_sidebar(win, parent: QWidget) -> None:
@@ -29,11 +36,6 @@ def build_sidebar(win, parent: QWidget) -> None:
       - the group-mode hint
       - the Saved selections drawer
     """
-    from review.domain.plate_layout import PLATE_ROWS as _PLATE_ROWS, PLATE_COLS as _PLATE_COLS
-    from review.core.rail_plate import mount_rail_plate
-    from widgets.plate_geometry import PLATE_ALIGNMENT, apply_plate_geometry
-    from widgets.well_plate_selector import WellPlateSelector
-
     # Ensure parent has a vertical layout
     layout = parent.layout()
     if layout is None:
@@ -79,7 +81,6 @@ def build_sidebar(win, parent: QWidget) -> None:
     # Hover tooltip surfaces the user's Sample-Definitions label when set,
     # alongside the well id, so the rail plate doubles as a quick label
     # readout — useful on tabs where the sidebar doesn't show the labels.
-    from review.core.ui_helpers import well_plate_tooltip_provider
     plate.setWellTooltipProvider(well_plate_tooltip_provider(win._ctx))
 
     # The selection footer: the count, then **All** and **None** — the same
@@ -89,16 +90,13 @@ def build_sidebar(win, parent: QWidget) -> None:
     # writes the count to: "3 wells selected" when the plate selects wells,
     # "2/3 sets visible" when it shows groups, where All and None show and hide
     # every set instead.
-    from review.core.selection_controller import select_all as _select_all
-    from review.core.selection_controller import select_none as _select_none
-    from widgets.selection_footer import SelectionFooter
     footer = SelectionFooter(
         parent,
         all_tooltip="Select every loaded well — or, where the plate shows groups, show every group.",
         none_tooltip="Clear the selection — or, where the plate shows groups, hide every group.",
     )
-    footer.selectAllRequested.connect(lambda: _select_all(win._ctx))
-    footer.selectNoneRequested.connect(lambda: _select_none(win._ctx))
+    footer.selectAllRequested.connect(lambda: selection_controller.select_all(win._ctx))
+    footer.selectNoneRequested.connect(lambda: selection_controller.select_none(win._ctx))
     win._ctx.widgets.register("_sel_count_lbl", footer)
     layout.addWidget(footer)
 

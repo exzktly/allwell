@@ -41,7 +41,7 @@ from PySide6.QtWidgets import (
 from ui import theme
 from core.safe import swallow
 from widgets import menu_exec
-from review.domain import plot_members as _members
+from review.domain import fold_change, plot_members, plot_members as _members
 from review.domain.control_ref import ControlRef
 from review.domain.fold_change_pairing import (
     CONTROL_FIRST,
@@ -52,6 +52,10 @@ from review.domain.fold_change_pairing import (
 )
 from ui import buttons
 from ui.text_roles import NOT_SET
+from review.domain.selections_model import color_for_replicate_set, color_for_well
+from review.core import fold_change_controls_view, inspector_service
+from review.core.fold_change_variable_pairing_view import build_variable_pairing_row
+from review.core.fold_change_controls_view import _all_member_entries, controls_for_scope
 
 #: Combo text for "this member has no control".
 #: A member with no control of its own: the control combo's own words (``fold_change_controls_view``).
@@ -144,11 +148,8 @@ def member_color(ctx, scope: str, member: str) -> str:
     every group — so every row's chip came out identical, and identical to no
     bar on the plate. The row is meant to be findable in the figure.
     """
-    from review.domain.plot_members import plot_replicate_sets
-    from review.domain.selections_model import color_for_replicate_set, color_for_well
-
     if _members._keys_are_replicate_sets(ctx, scope):
-        for rset in plot_replicate_sets(ctx):
+        for rset in plot_members.plot_replicate_sets(ctx):
             if rset.name == member:
                 return color_for_replicate_set(rset, ctx.state.selection.selections)
     return color_for_well(member)
@@ -165,8 +166,6 @@ PAGE_TITLE = "Per-sample control"
 def open_pairing_editor(ctx, scope: str) -> QWidget | None:
     """Show (building on first use) the editor for *scope* as a full-height
     page of the inspector, on top of whatever page asked for it."""
-    from review.core import inspector_service
-
     win = ctx.widgets.get_or_none(_window_attr(scope))
     if win is None:
         win = build_pairing_window(ctx, scope)
@@ -218,9 +217,6 @@ def build_pairing_window(ctx, scope: str) -> QWidget | None:
     unused_label.setWordWrap(True)
     root.addWidget(unused_label)
 
-    from review.core.fold_change_variable_pairing_view import (
-        build_variable_pairing_row,
-    )
     variable_row = build_variable_pairing_row(ctx, scope, win)
     root.addWidget(variable_row)
 
@@ -243,8 +239,7 @@ def build_pairing_window(ctx, scope: str) -> QWidget | None:
         # ``refresh_pairing_window``, which calls this window's own
         # ``_aw_populate``. The explicit call here rebuilt the whole table a
         # second time on every single-combo edit.
-        from review.core.fold_change_controls_view import set_fold_change_state
-        set_fold_change_state(ctx, control_map=mapping, initiating_scope="")
+        fold_change_controls_view.set_fold_change_state(ctx, control_map=mapping, initiating_scope="")
 
     def _current_map() -> dict:
         return dict(ctx.state.plot.fc_control_map or {})
@@ -349,13 +344,11 @@ def _controls(ctx, scope: str):
     entry unused. The tab's combo builds it from ``controls_for_scope``, which
     is this same call; sharing it is what keeps the two surfaces from drifting.
     """
-    from review.core.fold_change_controls_view import controls_for_scope
     return controls_for_scope(ctx, scope)
 
 
 def _control_choices(ctx) -> list[tuple[str, object]]:
     """``(text, ref)`` for a row combo — the same entries the tab's combo has."""
-    from review.core.fold_change_controls_view import _all_member_entries
     return [(NO_CONTROL_LABEL, None), *_all_member_entries(ctx)]
 
 
@@ -378,8 +371,7 @@ def _fill_row(ctx, scope: str, table: QTableWidget, r: int, row: dict,
     # labelled "(missing)" and pushed to the end of the list. The single
     # control is upgraded the same way when its own combo populates.
     if saved is not None:
-        from review.domain.fold_change import concrete_control
-        concrete = concrete_control(ctx, saved)
+        concrete = fold_change.concrete_control(ctx, saved)
         if concrete is not None:
             saved = concrete
     # A retained assignment whose control no longer resolves keeps its slot,

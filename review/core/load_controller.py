@@ -24,6 +24,7 @@ from review.core.channel_state_controller import recalculate_threshold, refresh_
 from review.core.selection_controller import refresh_inclusion_controls
 from review.core.ui_helpers import (
     clear_notes_editors as _clear_notes_editors,
+    refresh_empty_state_pages,
     refresh_plot_empty_states,
     show_progress as _show_progress,
     step_progress as _step_progress,
@@ -38,10 +39,24 @@ from review.domain.dataset_name import dataset_display_name
 from review.domain.gating_state import CUTOFF_BANKS
 from review.domain.viewer_state import mistyped_blocks, pipeline_info_is_unreadable
 from review.persistence import _doc, keep_copy
-from review.core import view_failed_load as failed_load
+from review.core import idle_memory, plot_hold, view_failed_load as failed_load
 from review.domain.state_defaults import restore_slice_defaults
 from review.persistence.cell_gating import unusable_entries
 from review.core.view_state_controller import default_replicate_unit, say_gaps
+from review.data.dataset_layout import resolve as resolve_layout
+from review.data.image_discovery import make_default_fov_tp_extractor
+from util import zip_append
+from core import app_settings as core_app_settings
+from review.core.recent_datasets import record_open
+from review.data.parquet_cache import prune
+from review.core.split_view import exit_split, sync_split_toggle_button
+from review.core.load_progress import LoadProgress
+from review.data import data_loading
+from review.data.image_repository import ImageRepository
+from review.data.saved_cells_gate import apply_saved_cells_gate_to_cache
+from review.core.group_by_controller import refresh_group_by_combo
+from review.core.app_shell_view import refresh_dataset_button
+from review.core.tab_controller import on_tab_change
 
 
 # ── "Opening dataset…" responsiveness guard ─────────────────────────────────
@@ -136,7 +151,6 @@ def _announce_opening(ctx, folder: Path):
     that returns early (no CSVs) or raises puts each page back on whatever
     its own state now calls for rather than leaving it "opening" for good.
     """
-    from review.core.ui_helpers import refresh_empty_state_pages
     dataset = getattr(getattr(ctx, "state", None), "dataset", None)
     if dataset is None or dataset.opening is not None:
         yield
@@ -159,7 +173,6 @@ def _record_open(dataset, incoming: Path | None = None) -> None:
     and after it the one that is open, which for a load that found nothing is still the old one."""
     if dataset.window_record is None:
         return
-    from review.data.dataset_layout import resolve as resolve_layout
 
     dataset.window_record.holds(dataset.data_dir, resolve_layout(incoming).out_dir if incoming is not None else None)
 
@@ -176,7 +189,6 @@ def _resolve_fov_tp_extractor(extractor, pipeline_info: dict) -> Callable | None
         sep = str(pipeline_info.get("separator", "")).strip()
     if not sep:
         return None
-    from review.data.image_discovery import make_default_fov_tp_extractor
     return make_default_fov_tp_extractor(sep)
 
 
@@ -196,8 +208,6 @@ def _load_path_announced(ctx, app, path: Path) -> None:
     # Visible "Opening dataset…" guard so a slow-network open never looks frozen.
     _make_opening_dialog(ctx, "Opening dataset…")
     try:
-        from review.data.dataset_layout import resolve as resolve_layout
-
         layout = resolve_layout(path)
         in_dir, out_dir = layout.in_dir, layout.out_dir
         if layout.opened_root:
@@ -243,17 +253,13 @@ def _recover_in_place_append(path: Path) -> None:
     still rewriting. The Concatenate page's own undo, which a user starts by
     hand and may repeat, does run on a worker.
     """
-    from util.zip_append import recover
-
-    from review.data.dataset_layout import resolve as resolve_layout
-
     # An ``in/`` with no ``out/`` beside it is still an input folder an append may have been writing.
     in_dir = resolve_layout(path).in_dir or (path / "in" if (path / "in").is_dir() else None)
     if in_dir is None:
         return
     logger = logging.getLogger("review")
     with swallow(f"undoing an unfinished in-place append in {in_dir}", level=logging.WARNING):
-        result = recover(in_dir)
+        result = zip_append.recover(in_dir)
         for line in result.lines:
             logger.warning("Recovery (%s): %s", path.name, line)
         if result.blocked:
@@ -284,8 +290,6 @@ def _remember_if_it_loaded(ctx, path: Path) -> None:
     dataset = ctx.state.dataset
     if not dataset.well_paths:
         return
-    from core.app_settings import app_settings
-    from review.core.recent_datasets import record_open
 
     loaded = dataset.data_dir or path
     # ``app_settings()`` and not ``ctx.window._qsettings()``: ``ctx.window`` is
@@ -293,7 +297,7 @@ def _remember_if_it_loaded(ctx, path: Path) -> None:
     # contains it, with no forwarding — so that spelling read as absent in the
     # shipped app and this list never wrote a thing.
     try:
-        record_open(app_settings(), path, dataset_display_name(loaded),
+        record_open(core_app_settings.app_settings(), path, dataset_display_name(loaded),
                     time.time())
     except Exception:
         # Loud, because the two ways this can fail — an unreachable settings
@@ -318,7 +322,6 @@ def _prune_frame_cache(ctx, path: Path) -> None:
     for a folder that yielded no wells, which has nothing to do with whether
     this dataset has stale cache files.
     """
-    from review.data.parquet_cache import prune
     prune(Path(ctx.state.dataset.data_dir or path))
 
 
@@ -624,7 +627,6 @@ def load_directory(ctx, d: Path, label=None) -> None:
     is emitted, or handed to the Cell Gating pass the load started, and lifted
     here in any case if the load ends some other way (an early return, a raise).
     """
-    from review.core import plot_hold
     # Who asked, on disk before anything is read: a Windows session crashed just after a 38-well load that nobody at
     # the window had started, and the log named the wells it read but not what opened the dataset.
     boot_diag.boot(f"dataset load: opening {d} (asked by {boot_diag.caller_chain(skip_files=(Path(__file__).name, 'runtime_app.py', 'lazy.py'))})")
@@ -686,9 +688,6 @@ def _load_directory_held(ctx, d: Path, label=None) -> None:
     # Guarded so the feature stays one-line removable (``_split_active`` is never
     # set when split_view isn't installed).
     if ctx.runtime.split.active:
-        from review.core.split_view import (
-            exit_split, sync_split_toggle_button,
-        )
         exit_split(ctx)
         sync_split_toggle_button(ctx, False)
     # An export running on its worker thread stops, and has reported, before any of the outgoing dataset's state is
@@ -720,7 +719,6 @@ def _load_directory_held(ctx, d: Path, label=None) -> None:
         # From here the load reads wells for its own purposes, not one per CSV, so
         # the CSV count is finished while much of the work is still ahead. Each
         # phase names itself, and counts the wells it reads from disk.
-        from review.core.load_progress import LoadProgress
         # Everything the load has to say in a toast goes in one: two would cover each other.
         with ctx.notify.one_toast():
             with LoadProgress(ctx, n) as progress:
@@ -795,8 +793,7 @@ def _clear_the_last_dataset(ctx, app) -> None:
     # per redraw, and a set never cleared makes the *second* dataset a session
     # opens the silent one — which is the one whose empty plots are harder to
     # explain, because the first dataset's warning has scrolled away.
-    from review.data.data_loading import reset_missing_area_warnings
-    reset_missing_area_warnings()
+    data_loading.reset_missing_area_warnings()
     # Drop every Image Table cache that describes the previous dataset — decoded
     # images, last render, prefetch markers, the hover readout's MFI index, the
     # pooled Auto LUT — through the slice's own list, so a cache added to it
@@ -827,7 +824,6 @@ def _clear_the_last_dataset(ctx, app) -> None:
     # decoded-array LRU, whose pixels belong to the previous dataset. One call
     # for both, so neither can be dropped without the other.
     try:
-        from review.data.image_repository import ImageRepository
         ImageRepository.invalidate()
     except Exception:
         swallowed()  # was: pass (silent except)
@@ -979,7 +975,6 @@ def _load_curation_layers(ctx, app) -> list[_Gap]:
     # Saved cells, and the set excluded from analysis, before any row is read.
     with _saved_layer("saved cells", unread):
         _read_layer(ctx, app._persistence, "cell_sets", "saved cells", unread)
-        from review.data.saved_cells_gate import apply_saved_cells_gate_to_cache
         apply_saved_cells_gate_to_cache(ctx)
     # Fields excluded by hand from QC triage are curation too, and are hydrated with it for the same reason: before any
     # controller reads a row. The projector re-runs on every frame ``get_rows`` loads later.
@@ -1088,7 +1083,6 @@ def _restore_loaded_dataset(ctx, app, d: Path, label, progress, left: str) -> tu
     # once at startup and a stale combo would offer the previous plate's
     # variables against this plate's wells.
     with swallow("refresh the Group by control for the new dataset"):
-        from review.core.group_by_controller import refresh_group_by_combo
         refresh_group_by_combo(ctx)
     # And the tab itself. Replacing the state is only half of it: the plate
     # keeps the previous dataset's colours, rings and sentence until something
@@ -1138,7 +1132,6 @@ def _restore_loaded_dataset(ctx, app, d: Path, label, progress, left: str) -> tu
             swallowed()  # was: pass (silent except)
     display = label or str(d)
     app._dir_label.setText(display)
-    from review.core.app_shell_view import refresh_dataset_button
     refresh_dataset_button(app)
     progress.phase("Restoring channels and gates")
     recalculate_threshold(ctx)
@@ -1196,12 +1189,12 @@ def _restore_loaded_dataset(ctx, app, d: Path, label, progress, left: str) -> tu
     # never breaks the (critical) load path.
     progress.phase("Refreshing the current tab")
     try:
-        from review.core.tab_controller import on_tab_change
         on_tab_change(ctx)
     except Exception:
         logging.getLogger("review").exception(
             "post-load active-tab refresh failed")
     # Whether the Plotting band offers Observations: Cells | Nanowells depends on the dataset just loaded.
+    # heavy: would load matplotlib, matplotlib.backends
     from review.core.observation_band import refresh_current
     refresh_current(ctx)
     return display, gating_started, gaps
@@ -1215,11 +1208,9 @@ def _hand_plots_to_gating_or_release(ctx, app, gating_started: bool) -> None:
     delivers queued signals, so a short pass can already have finished — and a
     hold handed to a pass that has ended would never be lifted.
     """
-    from review.core import plot_hold
     worker = getattr(getattr(getattr(ctx, "runtime", None), "cell_gating", None), "worker", None)
     if gating_started and worker is not None and worker.isRunning():
         plot_hold.hold(ctx, plot_hold.HOLD_GATING)
-        from review.core.ui_helpers import refresh_empty_state_pages
         refresh_empty_state_pages(app)
     else:
         plot_hold.release(ctx)
@@ -1242,7 +1233,6 @@ def _say_loaded(ctx, app, n: int, display: str, gating_started: bool) -> str:
     _report_unfinished_dataset(ctx)
     # The caches this load filled are given back if the app then sits in the
     # background (review/core/idle_memory.py).
-    from review.core import idle_memory
     idle_memory.install(ctx)
     return line
 

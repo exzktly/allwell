@@ -43,12 +43,14 @@ from PySide6.QtGui import QKeySequence, QShortcut, QWheelEvent
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QWidget
 
 from pipeline.zstack import plane_number
+from review.data.frame_load import field_chip
 from review.domain.z_view import NO_MEASURED_IMAGE, ZView  # noqa: F401  (re-exported: why *As measured* is not a choice of *Show* for a whole volume)
 from ui import text_roles, theme
 from ui.controls import spec as control_spec
 from ui.controls.binding import Binder, MappingStore
 from ui.controls.build import build_control
 from widgets import form_registry, touch_glyph
+from widgets.labeled_combo import unlabelled
 from widgets.step_scrubber import WHEEL_NOTCH, StepScrubber, WheelStepper
 
 _logger = logging.getLogger("review")
@@ -83,8 +85,6 @@ def update_chip(chip, ctx, frame, *, well: str | None = None, stage: str | None 
     block uses as its total). *stage* is the Stage's name when the viewer is not on its default (``Raw``). A dataset with no Z
     handling has no chip, so a 2-D dataset draws nothing. A block the decode door refuses (a ``plane`` run with no
     ``plane_index``, a whole-volume run) gives no chip and a logged reason, as the frame gives none."""
-    from review.data.frame_load import field_chip
-
     text = field_chip(ctx, ctx.state.image_view.z_view, well=well or "", stage=stage, frame=frame)
     chip.setText(text)
     chip.setVisible(bool(text))
@@ -102,8 +102,6 @@ def add_phone_show(ctx, band, bar: "ZBar", *, key: str, shared: bool = True):
     registered under *key*; the page runs :func:`sync_phone_show` when the bar's state changes, and the form's apply does. A page built
     while the phone layout is already on has the item put in its phone form when it is registered (``adapt_on_register``): the shell
     otherwise adapts a declared widget on its first Show only, and this item is hidden until the bar is shown."""
-    from widgets.labeled_combo import unlabelled
-
     box = unlabelled("Show")
     for text, _kind in SHOW_OPTIONS:
         box.addItem(text)

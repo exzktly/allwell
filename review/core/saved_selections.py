@@ -23,10 +23,13 @@ from PySide6.QtWidgets import (
 from core.safe import swallowed
 from domain.plot_groups import make_plot_group
 from review.core.selection_controller import rebuild_all
-from review.core.selection_controller import set_selected_wells
+from review.core.selection_controller import _plate_passive_in_group_mode, set_selected_wells
+from review.domain import plot_members
+from review.domain.plot_members import variable_grouping_in_force
 from review.domain.viewer_state import parse_rc
 from ui import theme
 from ui import buttons
+from widgets.collapsible_section import CollapsibleSection
 
 _logger = logging.getLogger("review")
 
@@ -59,8 +62,6 @@ def build_plot_groups_drawer(ctx, parent, *, include_add_controls: bool = True,
     feature's sidebar keeps its wells in, so the knowledge travels in from the
     caller rather than being branched on here.
     """
-    from widgets.collapsible_section import CollapsibleSection
-
     section = CollapsibleSection("Saved selections", parent, expanded=False)
     # Renamed, so the collapsible section's own frame rule (``#CollapsibleSection``: the card fill, border and radius)
     # does not reach it, and the drawer has always sat flat in the rail without one. Left so on purpose
@@ -152,11 +153,9 @@ def _group_visibility_mode(ctx) -> bool:
     Falls back to "replicate sets exist" when the shell isn't reachable — the
     lightweight ``ctx`` used by headless callers and unit tests has no window.
     """
-    from review.domain.plot_members import variable_grouping_in_force
     if not ctx.state.selection.selections and not variable_grouping_in_force(ctx):
         return False
     try:
-        from review.core.selection_controller import _plate_passive_in_group_mode
         return bool(_plate_passive_in_group_mode(ctx))
     except Exception:
         _logger.debug(
@@ -193,9 +192,8 @@ def _wells_for_new_plot_group(ctx) -> list[str]:
         # groups and solo wells, or the visible values under a variable
         # grouping. Re-deriving it from the groups' ``hidden`` flags captured
         # the user's groups while the plots showed doses.
-        from review.domain.plot_members import plot_replicate_sets
         loaded = ctx.state.dataset.well_paths
-        raw = {w for r in plot_replicate_sets(ctx) for w in r.wells if w in loaded}
+        raw = {w for r in plot_members.plot_replicate_sets(ctx) for w in r.wells if w in loaded}
     else:
         raw = set(sel.selected_wells or set())
     return sorted(raw, key=parse_rc)

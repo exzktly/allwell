@@ -25,6 +25,7 @@ import numpy as np
 
 from core.weak_slot import connect_for_window_life
 from review.core.cell_focus import focus_cell, focused_cell, same_frame
+from ui import theme
 
 #: Attribute an axes carries its :class:`PlottedCells` on.
 CELLS_ATTR = "_aw_plotted_cells"
@@ -92,7 +93,6 @@ def clear_rings(ax) -> None:
 
 
 def draw_ring(ax, x: float, y: float) -> None:
-    from ui import theme
     (ring,) = ax.plot([x], [y], marker="o", markersize=14, markerfacecolor="none",
                       markeredgecolor=theme.Colors.focused_cell, markeredgewidth=2.0,
                       linestyle="none", gid=RING_GID, zorder=10)
@@ -114,8 +114,6 @@ def focused_indices(ctx, cells: PlottedCells) -> np.ndarray:
 
 def ring_focused(ctx, fig) -> int:
     """Re-ring the focused cell on every cell-carrying axes of *fig*; return rings drawn."""
-    from ui import theme
-
     drawn = 0
     cell = focused_cell(ctx)
     for ax in list(getattr(fig, "axes", ())):

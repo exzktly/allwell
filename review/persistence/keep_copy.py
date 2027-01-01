@@ -323,15 +323,15 @@ def _before_replacing_blocks(ctx, path: Path, new: dict, absent: object) -> None
     ds = ctx.state.dataset
     for block, value in new.items():
         wrote_block(ds, block, None if value is absent else value)
-    owed = {}
     try:
         owed = _blocks_to_keep(ds, path, new)
         if not owed:
             return
         alt = _keep(ds, path)
     except OSError as exc:
-        raise OSError(f"{path.name} was not all read when this dataset was opened, and no copy of it could be made: "
-                      f"{exc}") from exc
+        noted = [ds.unread[_BLOCK + block] for block in new if _BLOCK + block in ds.unread]
+        raise OSError(f"{_what(path, [note.name for note in noted])} {noted[0].why.format(dataset='this dataset')}, "
+                      f"and no copy of it could be made: {exc}") from exc
     say_kept(ctx, _what(path, [noted.name for noted in owed.values()]), next(iter(owed.values())).why, alt.name)
 
 

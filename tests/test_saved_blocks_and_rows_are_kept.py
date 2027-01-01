@@ -8,6 +8,8 @@ and real files.
 from __future__ import annotations
 
 import json
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -15,7 +17,8 @@ pytest.importorskip("PySide6")
 
 from review.core import cell_gating_controller, load_controller, sample_definitions_controller  # noqa: E402
 from review.core.persistence_domains import build_persistence_registry  # noqa: E402
-from review.persistence import _doc  # noqa: E402
+from review.persistence import _doc, recipe  # noqa: E402
+from review.persistence.checked_update import replace_blocks  # noqa: E402
 from tests.fixtures.mini_dataset import build_mini_dataset  # noqa: E402
 from tests.test_a_damaged_curation_file_is_kept import _copies  # noqa: E402
 from tests.test_a_dataset_load_that_fails_part_way import build_shell  # noqa: E402
@@ -276,3 +279,78 @@ def test_one_unusable_gate_value_alone_keeps_the_file(shell, tmp_path):
     _edit_gates(ctx, window)
 
     assert _copies(x) == [COPY] and (x / COPY).read_bytes() == content
+
+
+def _agent(ctx):
+    replace_blocks(ctx, _info_path(ctx), {"sample_definitions": _definitions(_selection("NEW_GROUP", "A02"))}, {})
+
+
+def _explicit_save(ctx):
+    sample_definitions_controller.save_to_pipeline_info(ctx)
+
+
+def _reset(ctx):
+    cell_gating_controller.clear_from_pipeline_info(ctx)
+
+
+def _copy_setup(ctx):
+    source = SimpleNamespace(blocks={("pipeline_info.json", "sample_definitions"):
+                                     _definitions(_selection("NEW_GROUP", "A02"))}, label="other")
+    recipe._apply_scope(ctx, SimpleNamespace(blocks=[("pipeline_info.json", "sample_definitions")]), source, [])
+
+
+def _info_path(ctx):
+    return Path(ctx.state.dataset.data_dir) / INFO
+
+
+OTHER_WRITERS = {"the agent": _agent, "Save": _explicit_save, "a gating reset": _reset, "a setup copy": _copy_setup}
+
+
+def _refuse_copies(monkeypatch):
+    def _refuse(_p):
+        raise OSError("disk full")
+
+    monkeypatch.setattr("review.persistence.keep_copy.keep_copy", _refuse)
+
+
+@pytest.mark.parametrize("writer", sorted(OTHER_WRITERS))
+def test_every_other_writer_of_a_block_keeps_the_file_first(shell, tmp_path, monkeypatch, writer):
+    ctx, _window, _said = shell
+    x = _dataset(tmp_path, "x", GOOD_BLOCKS)
+    content = (x / INFO).read_bytes()
+    _fail_the_load(ctx, monkeypatch, x)
+
+    OTHER_WRITERS[writer](ctx)
+
+    assert _copies(x) == [COPY] and (x / COPY).read_bytes() == content
+    assert (x / INFO).read_bytes() != content
+
+
+@pytest.mark.parametrize("writer", sorted(OTHER_WRITERS))
+def test_every_other_writer_leaves_the_file_when_no_copy_can_be_made(shell, tmp_path, monkeypatch, writer):
+    ctx, _window, said = shell
+    x = _dataset(tmp_path, "x", GOOD_BLOCKS)
+    content = (x / INFO).read_bytes()
+    _fail_the_load(ctx, monkeypatch, x)
+    _refuse_copies(monkeypatch)
+
+    try:
+        OTHER_WRITERS[writer](ctx)
+    except OSError as exc:
+        said.append(str(exc))
+
+    assert (x / INFO).read_bytes() == content and _copies(x) == []
+    assert any("disk full" in line or "was left as it is" in line for line in said), said[-3:]
+
+
+def test_the_agent_s_refusal_names_the_block_and_why(shell, tmp_path, monkeypatch):
+    ctx, _window, _said = shell
+    x = _dataset(tmp_path, "x", GOOD_BLOCKS)
+    _fail_the_load(ctx, monkeypatch, x)
+    _refuse_copies(monkeypatch)
+
+    with pytest.raises(OSError) as refused:
+        _agent(ctx)
+
+    assert str(refused.value) == ("pipeline_info.json (sample definitions) was not read, because this dataset did not "
+                                  "finish loading, and no copy of it could be made: disk full")

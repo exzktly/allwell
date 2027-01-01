@@ -24,7 +24,7 @@ import copy
 import logging
 import os
 import tempfile
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 from PySide6.QtWidgets import QMessageBox, QScrollArea
@@ -33,6 +33,7 @@ from core.process import write_owner
 from review.features.batch_export._destinations import DestinationSpool  # noqa: F401 — the type of ``_spool``
 from review.domain import thread_scoped
 from review.data.population_store import RunPopulationStore
+from review.features.batch_export._run_settings import copy_run_settings, run_settings_shown
 from review.features.batch_export._run import EndedRun, ExportRun, RunOutcome
 from review.features.batch_export.service import commit_staged_export, discard_staging, new_staging_dir
 from ui import text_roles
@@ -64,6 +65,12 @@ CANCELLED_DATASET = ("Cancelled after {figures} figure(s) drawn: the open datase
                      "and no figure of one dataset was filed under the other.")
 PREPARING = "Preparing the export…"
 FAILED = "Export failed: {why}. Nothing was written. See the log."
+
+
+@contextmanager
+def _both(first, second):
+    with first, second:
+        yield
 
 
 def _summarise_notes(notes) -> str:
@@ -155,6 +162,10 @@ class BatchRunMixin:
         # The style every figure of the run is drawn with, read once here: the Style preset is locked for the run, but
         # the source plot's Properties are not, and a figure drawn after an edit there would differ from the ones before.
         self._run_style = copy.deepcopy(self._batch_style())
+        # Everything else a figure is drawn from, read once here too: the shared state, and this panel's Control row.
+        self._run_settings_held = copy_run_settings(self._ctx)
+        self._run_control = self._control_setting()
+        self._run_unresolved: dict[str, str] = {}
         # Locked at once, before any worker exists: the Write to row, Export, and Cancel's own enabling follow it.
         _output.set_destination_row_enabled(self, False)
         self._prog_bar.setVisible(True)
@@ -188,11 +199,14 @@ class BatchRunMixin:
         the window while the run draws (QC, crop, a gate) can never be followed by the store of an answer the worker
         read before it (``review.core.stats_cache_state``). A state whose ``stats_cache`` is ``None``, or a store
         that cannot be scoped to a thread, has nothing to isolate.
+
+        The settings the run was started with are shown to it here too (``_run_settings``).
         """
         store = self._ctx.state.stats_cache
-        if store is None or not thread_scoped.supports(store):
-            return nullcontext()
-        return thread_scoped.scoped(store, cache={}, populations=RunPopulationStore(store.populations))
+        stores = nullcontext()
+        if store is not None and thread_scoped.supports(store):
+            stores = thread_scoped.scoped(store, cache={}, populations=RunPopulationStore(store.populations))
+        return _both(run_settings_shown(self._run_settings_held), stores)
 
     def _begin_run(self, n_jobs: int) -> Path | None:
         """The run's start, on the GUI thread (the worker asks for it): everything that reads a widget.
@@ -333,6 +347,8 @@ class BatchRunMixin:
                                   figures)
             self._run_dests = None
             self._run_style = None
+            self._run_settings_held = None
+            self._run_control = None
             self._run_ctl = None
             self._export_run = None
             runtime = self._ctx.runtime.batch_export
@@ -379,10 +395,12 @@ class BatchRunMixin:
         # failure ones: a run that ended in errors still wrote whatever the destinations managed, and a deck two
         # slides short of the groups it names is exactly the shortfall a user cannot see from the deck.
         dest_note = spool.summary()
-        dest_short = " · ".join(part for part in (spool.shortfall(), _summarise_notes(run_notes)) if part)
+        unresolved = len(self._run_unresolved)
+        control_note = f" · control not found for {unresolved} group(s)" if unresolved else ""
+        dest_short = " · ".join(part for part in (spool.shortfall(), _summarise_notes([*run_notes, *self._run_unresolved.values()])) if part)
         if errors:
             note = (f" · {len(skipped)} with no data" if skipped else "")
-            self._prog_lbl.setText(f"Done with {len(errors)} error(s){note}. See log.")
+            self._prog_lbl.setText(f"Done with {len(errors)} error(s){note}{control_note}. See log.")
             text_roles.set_role(self._prog_lbl, text_roles.BODY, tone=text_roles.FAILURE)
             for err in errors:
                 _logger.error("Batch export error: %s", err)
@@ -396,11 +414,12 @@ class BatchRunMixin:
         tail = f" · {tail}" if tail else ""
         if skipped:
             done = n_jobs - len(skipped)
-            self._prog_lbl.setText(f"Exported {done} group(s){where.short} · {len(skipped)} with no data")
+            self._prog_lbl.setText(
+                f"Exported {done} group(s){where.short} · {len(skipped)} with no data{control_note}")
             text_roles.set_role(self._prog_lbl, text_roles.BODY)
             self._ctx.notify.set_status(
                 f"{self._status_text}{where.long} · {len(skipped)} group(s) had no data{tail}")
             return
-        self._prog_lbl.setText(f"{self._success_text}{where.short}")
+        self._prog_lbl.setText(f"{self._success_text}{where.short}{control_note}")
         text_roles.set_role(self._prog_lbl, text_roles.BODY)
         self._ctx.notify.set_status(f"{self._status_text}{where.long}{tail}")

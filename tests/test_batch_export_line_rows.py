@@ -52,7 +52,7 @@ def _request(**changes):
 
 def _job_panel(saved=None, cells=None):
     return SimpleNamespace(
-        _out_path=lambda folder, name: folder / name,
+        _out_path=lambda folder, name: folder / name, _note_unresolved_control=lambda grp: None,
         _app_group_scope=lambda grp: nullcontext(), _app_val_col_scope=lambda col: nullcontext(),
         _render_group_figure=lambda *a, **k: object(),
         _save_figure=lambda fig, path, fmt, **k: saved.append(path.name),

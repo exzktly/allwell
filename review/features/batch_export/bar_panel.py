@@ -294,6 +294,7 @@ class BarBatchExportPanel(BatchExportPanel):
 
         def _run_job(job, write_dir) -> str | None:
             grp, tp_strs = job
+            self._note_unresolved_control_for(grp)
             safe_grp = re.sub(r"[^A-Za-z0-9_\-]", "_", grp.name)
             try:
                 target_ts = [float(s) for s in tp_strs]
@@ -749,6 +750,11 @@ class BarBatchExportPanel(BatchExportPanel):
 
         idx = fig.axes.index(ax_mean) + 1 if ax_mean in fig.axes else 1
         return y_axis_is_log(self._figure_style(), idx)
+
+    def _note_unresolved_control_for(self, grp: BarGroup) -> None:
+        """The bar figure's job has no group scope of its own around it; the check needs one."""
+        with self._app_group_scope(grp):
+            self._note_unresolved_control(grp)
 
     def _display_choice(self) -> tuple[str, float, int]:
         """The mean panel's display as the panel's controls set it: ``(mode, violin bandwidth, histogram bins)``, the

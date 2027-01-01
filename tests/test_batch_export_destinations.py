@@ -331,6 +331,7 @@ class _ParamScopeStub:
     _capture_group_params = LineBatchExportPanel._capture_group_params
     _mode_key = LineBatchExportPanel._mode_key
     _SOURCE_TAB = "Line Graphs"
+    _run_control = None   # outside a run
 
     def __init__(self, live_selections):
         self._fc_control = None
@@ -804,6 +805,10 @@ class _RunStub(BatchRunMixin):
     _SOURCE_TAB = "Line Graphs"
     _mode_key = LineBatchExportPanel._mode_key
 
+    def _control_setting(self):
+        """No fold change: these tests are about destinations."""
+        return None
+
     def __init__(self, data_dir, *, to_gallery=False, to_deck=False,
                  to_files=True):
         from PySide6.QtWidgets import QLabel, QProgressBar, QPushButton
@@ -822,10 +827,11 @@ class _RunStub(BatchRunMixin):
         self._panel_rows = {}
         self._axes = None
         self._ctx = SimpleNamespace(
-            state=SimpleNamespace(dataset=DatasetState(data_dir=data_dir), stats_cache=None),
+            state=SimpleNamespace(dataset=DatasetState(data_dir=data_dir), stats_cache=None, plot=None, selection=None,
+                                  channel=None, cell_gating=None, cell_sets=None, scatter=None),
             notify=SimpleNamespace(set_status=self.statuses.append),
             runtime=SimpleNamespace(batch_export=SimpleNamespace(
-                active_run=None, stop_run=None)),
+                active_run=None, stop_run=None), scatter=None),
         )
         self._export_run = self._run_ctl = None
 

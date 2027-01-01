@@ -669,6 +669,7 @@ class _RowsStub:
     _app_group_scope = LineBatchExportPanel._app_group_scope
     _app_val_col_scope = LineBatchExportPanel._app_val_col_scope
     _fold_change_control_refs = LineBatchExportPanel._fold_change_control_refs
+    _run_control = None   # outside a run
     _CELL_SCOPE = "review.features.lineplot.cell_scope_compute"
     _CELL_SCOPE_FN = "cell_scope"
 

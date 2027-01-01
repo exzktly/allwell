@@ -85,7 +85,7 @@ def _panel(ctx, control=None, control_map=None):
     for itself would go on passing while the two modes disagreed.
     """
     stub = types.SimpleNamespace(
-        _ctx=ctx, _fc_control=control, _fc_control_map=control_map or {})
+        _ctx=ctx, _fc_control=control, _fc_control_map=control_map or {}, _run_control=None)
     for name in ("_fold_change_control_refs",):
         setattr(stub, name,
                 types.MethodType(getattr(LineBatchExportPanel, name), stub))

@@ -121,11 +121,14 @@ def test_the_channel_and_the_column_are_read_together(qapp):
 
 
 _LIVE_READS = {"_export_val_col_for", "_selected_export_metric_key", "_selected_export_channel",
-               "_selected_metric_label", "read_export_column"}
-#: The panel's Channel / Property pairs, which a run's worker may not look at either.
-_LIVE_STATE = {"_picks"}
-#: What every mode's job runs through beside its own panel's module.
-_SHARED = ("_run.py", "base_panel.py")
+               "_selected_metric_label", "read_export_column", "_fc_state", "_control_setting"}
+#: The panel's own controls and options, which a run's worker may not look at either.
+_LIVE_STATE = {"_picks", "_scat", "_bar", "_resp", "_fc_control", "_fc_control_map", "_fc_control_mode",
+               "_fc_control_render", "_fc_vs_control_on", "_fc_vs_t0_on"}
+#: What a Qt control is asked for its value with.
+_WIDGET_READS = {"currentText", "currentData", "currentIndex", "isChecked"}
+#: The one function that may name the panel's controls from a job: it reads them only outside a run.
+_OUTSIDE_A_RUN_ONLY = {"fold_change_control_refs"}
 
 
 def _functions(tree) -> dict:
@@ -137,14 +140,29 @@ def _functions(tree) -> dict:
     return found
 
 
-def _called(fn):
-    """The names *fn* calls, as ``name(…)`` or ``anything.name(…)``."""
+def _named(fn):
+    """The names *fn* reads, called or not: ``name``, ``anything.name`` and ``getattr(anything, "name")``. A method
+    handed on as a callback, put in a ``partial`` or bound to a local name is followed like a call."""
     for node in ast.walk(fn):
-        if isinstance(node, ast.Call):
-            if isinstance(node.func, ast.Name):
-                yield node.func.id
-            elif isinstance(node.func, ast.Attribute):
-                yield node.func.attr
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+            yield node.id
+        elif isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Load):
+            yield node.attr
+        elif (isinstance(node, ast.Call) and getattr(node.func, "id", "") == "getattr" and len(node.args) > 1
+              and isinstance(node.args[1], ast.Constant)):
+            yield node.args[1].value
+
+
+def _aliases(tree) -> dict:
+    """``name -> the function it is bound to`` for each class attribute of *tree* that is another name's function."""
+    found: dict = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ClassDef):
+            for line in node.body:
+                if isinstance(line, ast.Assign) and isinstance(line.value, (ast.Name, ast.Attribute)):
+                    bound = line.value.id if isinstance(line.value, ast.Name) else line.value.attr
+                    found.update({target.id: bound for target in line.targets if isinstance(target, ast.Name)})
+    return found
 
 
 def _run_job_names(tree) -> list[str]:
@@ -164,7 +182,9 @@ def _live_reads_of_a_job(panel: str, trees: dict) -> tuple[set[str], list[str]]:
     a module function a job hands the panel to are all read, however they are named.
     """
     defined: dict = {}
-    for name in (panel, *_SHARED):
+    aliases: dict = {}
+    for name in (panel, *sorted(n for n in trees if n != panel and not _is_mode_panel(n))):
+        aliases.update(_aliases(trees[name]))
         for fn_name, nodes in _functions(trees[name]).items():
             defined.setdefault(fn_name, []).extend((name, node) for node in nodes)
     todo = _run_job_names(trees[panel])
@@ -173,27 +193,49 @@ def _live_reads_of_a_job(panel: str, trees: dict) -> tuple[set[str], list[str]]:
     offenders: list[str] = []
     while todo:
         fn_name = todo.pop()
+        if fn_name in aliases and aliases[fn_name] != fn_name:
+            todo.append(aliases[fn_name])
         if fn_name in reached or fn_name not in defined or fn_name in _LIVE_READS:
             continue
         reached.add(fn_name)
         for file, fn in defined[fn_name]:
-            todo.extend(_called(fn))
+            todo.extend(_named(fn))
             for node in ast.walk(fn):
-                if isinstance(node, ast.Call) and getattr(node.func, "attr", getattr(node.func, "id", "")) in _LIVE_READS:
-                    offenders.append(f"{file}:{node.lineno} {fn_name} calls {getattr(node.func, 'attr', None) or node.func.id}")
-                elif isinstance(node, ast.Attribute) and node.attr in _LIVE_STATE:
-                    offenders.append(f"{file}:{node.lineno} {fn_name} reads {node.attr}")
+                offence = _live_read(node)
+                if offence and fn_name not in _OUTSIDE_A_RUN_ONLY:
+                    offenders.append(f"{file}:{node.lineno} {fn_name} {offence}")
     return reached, sorted(set(offenders))
+
+
+def _is_mode_panel(name: str) -> bool:
+    return name.endswith("_panel.py") and name != "base_panel.py"
+
+
+def _live_read(node) -> str:
+    """What *node* reads off the panel as it is now, in the guard's words; ``""`` when it reads nothing."""
+    if isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Load):
+        if node.attr in _LIVE_READS:
+            return f"names {node.attr}"
+        if node.attr in _LIVE_STATE:
+            return f"reads {node.attr}"
+        if node.attr in _WIDGET_READS:
+            return f"asks a control for {node.attr}"
+    elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id in _LIVE_READS:
+        return f"names {node.id}"
+    elif (isinstance(node, ast.Call) and getattr(node.func, "id", "") == "getattr" and len(node.args) > 1
+          and isinstance(node.args[1], ast.Constant) and node.args[1].value in _LIVE_STATE | _LIVE_READS):
+        return f"reads {node.args[1].value}"
+    return ""
 
 
 def test_nothing_a_job_runs_reads_a_live_channel_menu():
     """A guard on the shape, not on one instance of it: whatever a run writes or titles takes what the run was started
     with, in the job and in everything the job calls."""
     folder = Path("review/features/batch_export")
-    trees = {p.name: parse_source(p) for p in [*folder.glob("*_panel.py"), folder / "_run.py"]}
+    trees = {p.name: parse_source(p) for p in folder.glob("*.py")}
     offenders, reached = [], {}
     for name in sorted(trees):
-        if name in _SHARED or not _run_job_names(trees[name]):
+        if not _is_mode_panel(name) or not _run_job_names(trees[name]):
             continue
         reached[name], found = _live_reads_of_a_job(name, trees)
         offenders += found
@@ -205,20 +247,37 @@ def test_nothing_a_job_runs_reads_a_live_channel_menu():
     assert {"_render_group_figure", "_figure_title"} <= reached["response_panel.py"]
     assert {"_run_scatter_cells_job", "_render_scatter_cells_figure", "_write_cell_rows_for"} <= reached["scatter_panel.py"]
     assert offenders == [], (
-        "a job reads the panel's Channel / Property menus, which stay live while it runs; pass it what the run was "
+        "a job reads the panel's controls, which stay live while it runs; pass it what the run was "
         "started with:\n  " + "\n  ".join(offenders))
 
 
+def _job_that(body: str) -> str:
+    return f"def _go(panel):\n    def _one(grp, d):\n        {body}\n    panel._run_batch_jobs(run_job_fn=_one)\n"
+
+
 @pytest.mark.parametrize("job, named", [
-    ("def _render(panel):\n    panel._selected_export_channel()\n"
-     "def _go(panel):\n    def _one(grp, d):\n        panel._render()\n    panel._run_batch_jobs(run_job_fn=_one)\n",
-     ["x_panel.py:2 _render calls _selected_export_channel"]),
-    ("def _go(panel):\n    def _one(grp, d):\n        export_group(panel)\n    panel._run_batch_jobs(run_job_fn=_one)\n",
-     ["_run.py:2 export_group reads _picks"]),
-], ids=["a read in a renderer", "a job that only calls a module function"])
-def test_the_live_read_guard_follows_what_a_job_calls(job, named):
+    ("def _render(panel):\n    panel._selected_export_channel()\n" + _job_that("panel._render()"),
+     ["x_panel.py:2 _render names _selected_export_channel"]),
+    (_job_that("export_group(panel)"), ["_run.py:2 export_group reads _picks"]),
+    ("def _render(panel):\n    panel._scat\n" + _job_that("draw(panel._render)"), ["x_panel.py:2 _render reads _scat"]),
+    ("def _render(panel):\n    panel._bar\n" + _job_that("partial(panel._render, grp)"),
+     ["x_panel.py:2 _render reads _bar"]),
+    ("def _render(panel):\n    panel._resp\n" + _job_that("later = panel._render"),
+     ["x_panel.py:2 _render reads _resp"]),
+    (_job_that("read = panel._selected_metric_label"), ["x_panel.py:3 _one names _selected_metric_label"]),
+    (_job_that("helper(panel)"), ["_other.py:2 helper reads _fc_control"]),
+    (_job_that("getattr(panel, '_picks')"), ["x_panel.py:3 _one reads _picks"]),
+    ("def _render(panel):\n    panel._tps\n    panel._picks\n" + _job_that("getattr(panel, '_render')()"),
+     ["x_panel.py:3 _render reads _picks"]),
+    ("class P:\n    _draw = helpers.helper\n" + _job_that("panel._draw()"), ["_other.py:2 helper reads _fc_control"]),
+    (_job_that("panel._sc_cells_x_cb.currentText()"), ["x_panel.py:3 _one asks a control for currentText"]),
+], ids=["a read in a renderer", "a job that only calls a module function", "a callback", "a partial",
+        "a bound method", "a bound reader", "another module of the package", "getattr", "a method by getattr",
+        "a method bound in a class body", "a combo's text"])
+def test_the_live_read_guard_follows_what_a_job_names(job, named):
     trees = {"x_panel.py": ast.parse(job), "base_panel.py": ast.parse(""),
-             "_run.py": ast.parse("def export_group(panel):\n    return panel._picks['a']\n")}
+             "_run.py": ast.parse("def export_group(panel):\n    return panel._picks['a']\n"),
+             "_other.py": ast.parse("def helper(panel):\n    return panel._fc_control\n")}
     assert _live_reads_of_a_job("x_panel.py", trees)[1] == named
 
 
@@ -268,10 +327,10 @@ def test_the_multi_tp_scatter_aggregate_draws_each_point_in_its_timepoint_colour
         _sc_agg_x_cb = _sc_agg_metric_x_cb = None
         _sc_agg_y_cb = _sc_agg_metric_y_cb = None
 
-        def _agg_axis_labels(self, _x, _y):
+        def _agg_axis_labels(self, _x, _y, _opts):
             return ("x", "y")
 
-        def _apply_agg_log_scale(self, _ax):
+        def _apply_agg_log_scale(self, _ax, _opts):
             pass
 
         @contextmanager

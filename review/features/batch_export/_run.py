@@ -618,6 +618,7 @@ def export_line_group(panel, request: LineRequest, grp, write_dir: Path, used_st
     # well stays byte-for-byte identical to its on-tab per-well export. The scope makes a replicate-set fold-change
     # control resolvable; ``_app_val_col_scope`` because the rep-set stat reads ``active_val_col``.
     with panel._app_group_scope(grp), panel._app_val_col_scope(request.val_col):
+        panel._note_unresolved_control(grp)
         try:
             rows_out = _write_line_csv(panel, request, grp, csv_path)
         except OSError as exc:

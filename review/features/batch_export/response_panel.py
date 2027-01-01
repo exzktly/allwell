@@ -46,6 +46,7 @@ from review.core.lazy import lazy as _lazy
 from review.core.threshold_note import cut_applies
 from review.domain.baseline_reliability import unreliable_cell
 from widgets.form_grid import FormGrid
+from review.domain.fold_change_state import FoldChangeState
 from review.features.batch_export._page import AttrRegistry, FormRows
 from review.features.batch_export import _modes
 from review.features.batch_export._page import form_row
@@ -146,6 +147,14 @@ class ResponseBatchExportPanel(BatchExportPanel):
 
     def _mode_key(self) -> str:
         return "response"
+
+    def _control_setting(self):
+        """The Response mode's control is the Response Curves tab's own."""
+        plot = self._ctx.state.plot
+        return FoldChangeState(
+            vs_control_on=bool(plot.fc_vs_control_on), control=plot.fc_control,
+            control_mode=str(plot.fc_control_mode or "single"),
+            control_map=tuple(sorted((plot.fc_control_map or {}).items())))
 
     def _fold_change_control_refs(self) -> list:
         """The **live** shared controls, not this panel's construction snapshot.
@@ -429,6 +438,7 @@ class ResponseBatchExportPanel(BatchExportPanel):
             # ``plot_members.response_members`` and its fold-change control
             # resolves against the same list.
             with self._app_group_scope(grp), self._app_val_col_scope(val_col):
+                self._note_unresolved_control(grp)
                 try:
                     data = _collect_response(
                         self._ctx, variable_id, timepoints,

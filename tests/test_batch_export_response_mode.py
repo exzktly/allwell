@@ -115,6 +115,7 @@ def _channel_row_stub(cls):
         _selected_export_metric_key = cls._selected_export_metric_key
         _all_export_channels = cls._all_export_channels
         _fold_change_control_refs = cls._fold_change_control_refs
+        _run_control = None   # outside a run
         _CHANNEL_COMBO_ATTRS = cls._CHANNEL_COMBO_ATTRS
         _groups_for_export = cls._groups_for_export
         _draws_fraction = getattr(cls, "_draws_fraction", None)

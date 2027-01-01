@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import csv
 import io
+from pathlib import Path
 
 import pytest
 
@@ -149,14 +150,47 @@ def test_the_per_cell_file_of_an_aggregate_export_is_cut_on_the_export_s_x(qtbot
     assert page is None or ctx.state.scatter.agg_ch_x == "MCHERRY", "the export moved the page's axis"
 
 
-@pytest.mark.parametrize("shape", ["bars", "violins"])
+def test_the_per_cell_file_of_an_aggregate_export_is_cut_on_the_export_s_property(qtbot, shell, tmp_path, monkeypatch):
+    """The export's X Property is Total Intensity while the Scatter page's is Mean: the file takes the export's."""
+    from review.features.batch_export import ScatterBatchExportPanel
+
+    build = ScatterBatchExportPanel.__init__
+
+    def total_on_x(self, *args, **kwargs):
+        build(self, *args, **kwargs)
+        self._picks[self._axis_attrs[0]].metric = "Total Intensity"
+
+    monkeypatch.setattr(ScatterBatchExportPanel, "__init__", total_on_x)
+    # A total of its own, twice each cell's mean, so the two Properties give different numbers.
+    from tests._minimal_shell import load_dataset
+
+    data_dir = Path(shell.state.dataset.data_dir)
+    for table in data_dir.glob("*.csv"):
+        rows = list(csv.DictReader(table.open()))
+        if rows and GFP in rows[0]:
+            for row in rows:
+                row["gfp_total_intensity"] = str(float(row[GFP]) * 2)
+            with table.open("w", newline="") as handle:
+                writer = csv.DictWriter(handle, rows[0].keys())
+                writer.writeheader()
+                writer.writerows(rows)
+    load_dataset(shell, data_dir)
+    out = tmp_path / "out"
+    panel = _run(qtbot, shell, "aggregate", out, split_tp=True)
+
+    assert list(out.glob("*_cells.csv")), panel._prog_lbl.text()
+    notes, _rows = _read(_cells_file(out))
+    assert _note(notes, "x axis") == ["# x axis: aggregated from gfp_total_intensity"]
+
+
+@pytest.mark.parametrize("shape", ["bars", "violins", "beeswarm", "histogram"])
 def test_the_bar_per_cell_file_says_what_the_run_drew_not_what_the_bar_tab_shows(qtbot, shell, tmp_path, shape):
     from tests.test_batch_export_modes_run_off_the_gui_thread import _bar
 
     ctx = shell
     panel = _bar(ctx)
     qtbot.addWidget(panel)
-    panel._bar.display = "violin" if shape == "violins" else "bar"
+    panel._bar.display = {"bars": "bar", "violins": "violin"}.get(shape, shape)
     ctx.state.bar.violin = shape == "bars"            # the tab shows the other
     panel._cell_rows_cb.setChecked(True)
     panel._groups = [BarGroup("One", members=[], solo_wells=["A01"])]
@@ -167,4 +201,4 @@ def test_the_bar_per_cell_file_says_what_the_run_drew_not_what_the_bar_tab_shows
 
     (cells,) = (tmp_path / "out").glob("*_cells.csv")
     (said,) = [line for line in _read(cells)[0] if line.startswith("# overlay:")]
-    assert ("overlay is drawing them" in said) is (shape == "violins"), said
+    assert ("overlay is drawing them" in said) is (shape != "bars"), said

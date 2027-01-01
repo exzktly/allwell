@@ -122,7 +122,8 @@ def test_batch_export_says_the_same_over_several_timepoints(ctx, tmp_path, monke
     panel._scat.color_tp = True
     monkeypatch.setattr(panel, "_save_figure", lambda fig, *_a, title="", **_k: figures.update({title: _texts(fig)}))
     group, csv = BarGroup("G", members=[], solo_wells=["A01", "B02"]), tmp_path / "agg.csv"
-    axes = ScatterAxes(mode="cells", col_x=COLS[0], col_y=COLS[1], ch_x_base="gfp", ch_y_base="mcherry")
+    axes = ScatterAxes(mode="cells", col_x=COLS[0], col_y=COLS[1], ch_x_base="gfp", ch_y_base="mcherry",
+                       figure_options=panel._scat)
     assert panel._run_scatter_cells_multi_tp_job(group, [24.0, 48.0], None, tmp_path / "a", "png", axes) is None
     stat = [f"Mean Fluorescence {c} (Mean Intensity)" for c in ("GFP", "MCHERRY")]
     axes = ScatterAxes(mode="aggregate", stat_x=stat[0], stat_y=stat[1])

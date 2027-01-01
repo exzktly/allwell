@@ -14,11 +14,12 @@ Qt-free: imports only stdlib.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 
 from review.core.group_by_controller import DECORATION_CONTROLS
 from review.data.metric_labels import spread_label
 from review.domain.control_ref import ControlRef
+from review.domain.thread_scoped import ThreadScoped
 
 
 def error_bar_settings(ctx) -> tuple[str, float, bool]:
@@ -77,7 +78,7 @@ def default_legend() -> dict[str, bool]:
 
 
 @dataclass
-class PlotState:
+class PlotState(ThreadScoped):
     """Cross-tab plot options + fold-change normalization state.
 
     The fold-change fields are read by the collection pipeline
@@ -474,3 +475,7 @@ class PlotState:
         self.group_by_hidden_values = set()
         for _field, _widget, _label in DECORATION_CONTROLS:
             setattr(self, _field, "")
+
+
+#: Every field: an export run draws with the values it was started with.
+PlotState.THREAD_SCOPED = frozenset(f.name for f in fields(PlotState))

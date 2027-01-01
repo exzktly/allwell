@@ -262,7 +262,7 @@ def test_the_scatter_display_rows_write_the_options_a_job_reads(qtbot):
     agg = _scatter(qtbot, "aggregate")
     assert not hasattr(agg, "_sc_density_cb") and not agg._scat.agg_xlog
     agg._sc_agg_xlog_cb.setChecked(True)
-    assert agg._scat.agg_xlog and agg._agg_axis_labels("a", "b")[0] != "a"
+    assert agg._scat.agg_xlog and agg._agg_axis_labels("a", "b", agg._scat)[0] != "a"
 
 
 def _response(qtbot, variables):

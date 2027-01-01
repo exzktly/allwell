@@ -15,7 +15,7 @@ Qt-free: imports only stdlib.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 
 from review.domain.thread_scoped import ThreadScoped
 
@@ -37,10 +37,6 @@ class ScatterState(ThreadScoped):
     ``layout`` — the per-cell scatter's Layout, as its list names it
     (``controls.LAYOUTS``): every group on one axis, or one axis per group.
     """
-
-    #: Batch Export's scatter figure sets these two for the length of one draw, on its worker thread; there they show
-    #: the figure's, and the Scatter page keeps seeing its own (``review.domain.thread_scoped``).
-    THREAD_SCOPED = frozenset({"gates_hidden", "color_by_tp"})
 
     mode: str = "cells"
     # What the axis pickers choose (``controls.py``), as the Channel and Property lists label them; ``""`` is "the page's
@@ -65,3 +61,8 @@ class ScatterState(ThreadScoped):
     apply_gates_to_points: bool = False
     cut_status_posted: bool = False
     layout: str = "Overlay"
+
+
+#: What an export run draws with as it was started, and what its scatter figure sets for the length of one draw:
+#: every field but the status notice, which the window's own redraws post and take down.
+ScatterState.THREAD_SCOPED = frozenset(f.name for f in fields(ScatterState)) - {"cut_status_posted"}

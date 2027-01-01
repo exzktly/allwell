@@ -778,7 +778,8 @@ def test_batch_scatter_cells_honors_display_options(ctx, tmp_path, monkeypatch):
                                     well_colors=["#888", "#aaa", "#ccc"])
         panel._render_scatter_cells_figure(
             data, col_x=col_x, col_y=col_y, tps_list=[0.0],
-            title="t", fig_path=tmp_path / "x.png", fmt="png", group=grp)
+            title="t", fig_path=tmp_path / "x.png", fmt="png", group=grp,
+            opts=panel._snapshot_scatter_axes().figure_options)
 
     fig = captured["fig"]
     # Separate axes → one panel per group (RepA + B01).

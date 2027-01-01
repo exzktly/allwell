@@ -10,7 +10,7 @@ Qt-free: imports only stdlib and ``ratio_models``.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 
 from review.domain.thread_scoped import ThreadScoped
 from review.domain.metric_registry import channel_supports_metric
@@ -32,10 +32,6 @@ class ChannelState(ThreadScoped):
     are the only place that derivation is performed — call them rather than
     assigning the fields piecemeal.
     """
-
-    #: Batch Export draws a figure of one column on its worker thread; there ``active_val_col`` shows that column and
-    #: the window's thread keeps seeing the one the user chose (``review.domain.thread_scoped``).
-    THREAD_SCOPED = frozenset({"active_val_col"})
 
     fluor_channels: list[str] = field(default_factory=list)
     review_image_channels: list[str] = field(default_factory=list)
@@ -135,3 +131,6 @@ class ChannelState(ThreadScoped):
         self.ratio_metrics = list(ratios)
         self.ratio_index = build_ratio_index(self.ratio_metrics)
 
+
+#: Every field: an export run draws with the values it was started with.
+ChannelState.THREAD_SCOPED = frozenset(f.name for f in fields(ChannelState))

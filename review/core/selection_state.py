@@ -17,7 +17,7 @@ Qt-free: imports only stdlib and ``selections_format``.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 
 from review.domain.thread_scoped import ThreadScoped
 from review.domain.sample_variables import VariableSet
@@ -36,10 +36,6 @@ class SelectionState(ThreadScoped):
     list (schema in ``selections_format``); ``active_solo_wells`` are plotting-tab
     one-off wells drawn alongside the visible groups.
     """
-
-    #: Batch Export reads a figure's group through these three (``review.domain.thread_scoped``): on its worker thread they
-    #: show the group being drawn, and the window's thread keeps seeing the user's own.
-    THREAD_SCOPED = frozenset({"selections", "current_selection_id", "selected_wells"})
 
     selected_wells: set[str] = field(default_factory=set)
     last_sel: str | None = None
@@ -141,3 +137,7 @@ class SelectionState(ThreadScoped):
             deselected = next(iter(removed))
             self.last_sel = deselected if current else None
         self.prev_sel = current
+
+
+#: Every field: an export run draws with the values it was started with.
+SelectionState.THREAD_SCOPED = frozenset(f.name for f in fields(SelectionState))

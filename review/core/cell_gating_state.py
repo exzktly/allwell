@@ -31,11 +31,13 @@ Qt-free: stdlib only.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
+
+from review.domain.thread_scoped import ThreadScoped
 
 
 @dataclass
-class CellGatingState:
+class CellGatingState(ThreadScoped):
     """Per-channel gating values + scatter-gate config keyed by Cell Gating row.
 
     ``fluor_gates`` — FluorGating inclusion thresholds (0.0 = gate off).
@@ -128,3 +130,7 @@ class CellGatingState:
     #: saved plot whose record says so (``core/cell_gating_controller.restore_gating_block``), which is an agent's of the time
     #: when it drew without the starting value.
     starting_cutoffs: bool = True
+
+
+#: Every field: an export run draws with the values it was started with.
+CellGatingState.THREAD_SCOPED = frozenset(f.name for f in fields(CellGatingState))

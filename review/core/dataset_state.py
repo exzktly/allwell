@@ -24,6 +24,7 @@ from review.data.data_loading import parse_timepoint_hours
 from review.data.row_cache import RowCache
 from review.data.well_summary import WellSummary, well_summaries
 from review.data.image_resolver import normalize_numeric_token
+from review.domain.thread_scoped import ThreadScoped
 
 # Local alias for the shared numeric-token normaliser: a raw FOV token collapses
 # to ``%g`` form so ``1``, ``01`` and ``1.0`` index the same field of view.
@@ -31,7 +32,7 @@ _norm_fov = normalize_numeric_token
 
 
 @dataclass
-class DatasetState:
+class DatasetState(ThreadScoped):
     """The currently-open dataset.
 
     ``cache`` maps well token → measurement ``DataFrame``; ``well_paths`` maps
@@ -39,6 +40,10 @@ class DatasetState:
     are derived from ``cache`` + ``pipeline_info`` and kept canonical by the
     rebuild methods so every tab's timepoint / FOV menu agrees.
     """
+
+    #: What an export run keeps as it was started: the names its figures print. The rest is the loaded dataset, and a
+    #: load stops the run.
+    THREAD_SCOPED = frozenset({"well_labels"})
 
     data_dir: Path | None = None
     in_dir: Path | None = None

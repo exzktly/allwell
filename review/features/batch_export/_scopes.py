@@ -6,12 +6,16 @@ stay on the panel as one-line methods, so a test or a subclass can replace the a
 
 from __future__ import annotations
 
+import logging
 from contextlib import contextmanager
 from review.features.batch_export._common import (
     BarGroup,
 )
 from review.domain import thread_scoped
 from review.domain.control_ref import KIND_SET
+from review.domain.fold_change import resolve_control
+
+_logger = logging.getLogger(__name__)
 
 
 @contextmanager
@@ -153,3 +157,44 @@ def control_selections(panel, live_selections, used_names: set,
             fallback_color_idx=color_idx + i,
         ))
     return out
+
+
+def note_unresolved_control(panel, grp) -> None:
+    """Record that *grp*'s control names no loaded well, in the Per-sample control table's words. Called by a run's job
+    inside the group's scope, where a replicate set the control names can be found."""
+    state = panel._run_control
+    if state is None or not state.vs_control_on:
+        return
+    refs = [state.control]
+    if state.control_mode == "per_sample":
+        control_map = dict(state.control_map)
+        keys = [*(m.name for m in grp.members), *(w for m in grp.members for w in m.wells), *grp.solo_wells]
+        refs = [control_map.get(key) for key in keys]
+    missing = sorted({ref.name for ref in refs if ref is not None and not resolve_control(panel._ctx, ref)[0]})
+    if missing:
+        # Not ``_note_shortfall``: the figure is made, and an agent's run takes each note for one that was not.
+        note = f"{grp.name}: control not found ({', '.join(missing)})"
+        _logger.warning("Batch export: %s", note)
+        panel._run_unresolved[grp.name] = note
+
+
+def fold_change_control_refs(self) -> list:
+    """The control references this mode's export will actually normalise by.
+
+    This panel's own, seeded from the plot tab at construction and never
+    written back, because a batch job must not follow the live figure — and
+    the panel's Control combo is what edits it.
+
+    A mode with **no** fold-change controls of its own overrides this. Its
+    collector reads the shared state live, so this snapshot is not what its
+    export normalises by: taken at construction, a control the user set on
+    the plotting band *after* opening the mode would be missing from the
+    list, its replicate set would never be carried into the group scope,
+    and ``resolve_control_wells`` — which scans exactly that scope — would
+    find nothing. The figure then comes out empty under a y axis reading
+    "÷ DMSO", while the plotting tab draws the same group correctly.
+    """
+    state = self._run_control
+    if state is None:
+        return [self._fc_control, *(self._fc_control_map or {}).values()]
+    return [state.control, *dict(state.control_map).values()]

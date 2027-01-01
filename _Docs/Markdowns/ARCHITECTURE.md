@@ -3152,6 +3152,7 @@ review/
 │   │                 _output.py (destinations ticked, run summary, Output head),
 │   │                 _fold_change_row.py (fold change controls and timepoint list),
 │   │                 _scopes.py (the app state a group's collect borrows),
+│   │                 _run_settings.py (the shared settings a run holds from its start),
 │   │                 _rows_compute.py (Qt-free CSV rows of the line export),
 │   │                 _modes.py (each mode's name and order),
 │   │                 _cell_rows.py (the raw rows behind a figure)
@@ -7443,6 +7444,26 @@ a run is `_run_mixin.BatchRunMixin`, which `BatchExportPanel` inherits.
   group editors and Home edit those in place), and the Nanowells page's
   distribution style, beeswarm spacing and Cell Gating size classes (in the
   run's `_run_settings`).
+* **The shared settings are the run's too.** `_run_batch_jobs` copies them on
+  the GUI thread (`_run_settings.copy_run_settings`: `PlotState` — SEM/SD,
+  per-FOV replicates, fold change, time correction — the selections and sample
+  variables, the channel state, Cell Gating's cutoffs, floors and scatter
+  gates, the saved cell sets, the Scatter page's toggles, the well labels, and
+  whether a gate was being drawn or dragged), and `_run_stores` shows that copy
+  to the worker alone for the whole run (`_run_settings.run_settings_shown`).
+  The collectors and renderers read `ctx.state` as ever and see the values the
+  run started with, while the window reads and writes its own. Each of those
+  classes lists every field in `THREAD_SCOPED` (`DatasetState` only
+  `well_labels`, `ScatterState` every field but its status notice), so a new
+  setting is held by being declared. This panel's own Control row is held as
+  `_run_control`, and the scatter's display options travel in
+  `ScatterAxes.figure_options`. The per-cell tables are not copied: a pass that
+  rewrites their verdict columns during a run is read as it stands, and a
+  dataset load cancels the run.
+* **A control that names no loaded well is said.** The line, bar and response
+  jobs ask `_scopes.note_unresolved_control` inside the group's scope. Each
+  such group is named on the status line beside the run's notes (`<group>: control not found
+  (<name>)`), and the run's closing message counts them.
 * **Nothing a job runs reads the Channel, Property or axis menus.** The line,
   bar and response modes read their row once (`_run.read_export_column` →
   `ExportColumn`) and hand it to the renderers, which take their titles, axis
@@ -7451,7 +7472,9 @@ a run is `_run_mixin.BatchRunMixin`, which `BatchExportPanel` inherits.
   what the mode's scope needs beyond the column and the hours as `run_scope`
   (`ScatterAxes.scope_kwargs`, the bar mode's per-cell display), so it never
   falls back to the source tab's axes or display, built or not
-  (`tests/test_batch_export_run_snapshot.py` follows every call a job makes).
+  (`tests/test_batch_export_run_snapshot.py` follows every function a job
+  names, called or handed on, through the package's modules, and fails on a
+  read of the panel's menus, options or Control row, or of a Qt control).
 * **The shared state a figure's draw swaps is the worker's alone.** The plot
   collectors the export reuses read `selection.selections`,
   `selection.selected_wells`, `channel.active_val_col` and the Scatter page's
@@ -7847,10 +7870,11 @@ That difference reaches one more place than the controls.
 `_scopes.control_selections` carries the replicate set a fold-change control names
 *into* the group scope, hidden, so a control belonging to another export group
 still resolves — and which controls those are comes from
-`_fold_change_control_refs`. The base class answers from its construction-time
-snapshot, which is right for a mode whose own Control combo edits it. Response
-overrides it to read the **live** shared state, because that is what its
-collector reads: from the snapshot, a control the user set on the plotting band
+`_fold_change_control_refs`. The base class answers from this panel's Control
+row (as the run was started, inside a run), which is right for a mode whose own
+Control combo edits it. Response overrides it to read the shared state, because
+that is what its collector reads (inside a run, the run's copy): from the panel's
+construction-time values, a control the user set on the plotting band
 *after* opening the mode would be absent from the scope,
 `resolve_control_wells` — which scans exactly that scope — would resolve it to
 no wells, and every point would drop out of a figure whose y axis still read
@@ -10605,7 +10629,7 @@ owning its own invariants (behaviour lives *in* the type, not just data):
 | Object | Owned by | Lives in |
 |--------|----------|----------|
 | `ChannelState` | active channel / metric / ratio catalogue / threshold range — `set_active_channel` keeps `active_val_col` consistent | `core/channel_state.py` |
-| `SelectionState` | plate selection + the saved-selections ("v2") model; composes `domain/selections_format.py`, the shared half. Its `selections`, `current_selection_id` and `selected_wells` can be shown differently to one thread (`domain/thread_scoped.py`), which is how a batch export on its worker draws a group without the window seeing it | `core/selection_state.py` |
+| `SelectionState` | plate selection + the saved-selections ("v2") model; composes `domain/selections_format.py`, the shared half. Every field can be shown differently to one thread (`domain/thread_scoped.py`), which is how a batch export on its worker draws with the run's values and one group's selections without the window seeing either | `core/selection_state.py` |
 | `DatasetState` | data dir, well paths, the row cache (a `data/row_cache.RowCache`, bounded by a memory budget, so iterating it yields the wells held rather than the plate), `summaries` (a `data/well_summary.WellSummary` per opened well, which the timepoint / FOV lists are rebuilt from), `rows_version` (a monotonic tick over the row cache's *contents*, bumped through `note_rows_changed` by every path that changes what a cached frame holds — a projected verdict column, a gating rewrite, a curation override, a frame replaced after a write-back, and `begin_load`, because two plates can carry the same well tokens and the memos are keyed on the token; it ticks on change and never on a fresh insert, since bumping per well during a cold load would write each entry under a key the next well's load immediately invalidated), `released_wells` (the wells a failed size-class rewrite dropped from the row cache, left by a worker for the window's thread to report through `notifications.report_released_wells`, and taken — so cleared — by `take_released_wells`), canonical timepoint / FOV lists, `pipeline_info`, `acquisition_record` / `acquisition_record_why` (the folder's `in/acquisition.json`, read once by `begin_load`, so a page that reports it, such as Home's *Measured on* row and the plot note's line, opens no file), and the crop: the rectangle (`crop_region`) plus the frames it filters (`crop_scope_wells` / `_fovs` / `_tps`, where `None` means *every* value of that field and an empty set means none). The scope is persisted with the region and cleared on a dataset swap — it names one plate's wells, and carrying it into the next either quietly filters nothing or filters the wrong thing | `core/dataset_state.py` |
 | `PlotState` | SEM/SD, per-FOV, legend, draw order, fold-change normalization, the bar **significance-bracket** toggle (`show_significance`, N7), the Bar plot's **Bars** geometry (`bar_width`, 0.0 = automatic, and `bar_group_spacing`, read through `barplot.collect.bar_geometry_settings`), the beeswarm **Point spacing** (`swarm_spacing`, 0.0 = Auto, read by `barplot._per_cell_draw.swarm_pitch` and `nanowell.controller.swarm_spacing_of`), and the shared **focus timepoint** (`focus_timepoint`, N5 — the one cross-tab timepoint the Heat Map / Distribution combos read/write, synced via `core/timepoint_sync.py`), and the **time-axis label correction** (`time_scale`, 1.0 = off, and `time_offset`, 0.0 = off — see `core/plot_style.py` above, and read together through `time_rescale.rescale_for`), and the three plot **colour modes** (`bar_color_mode` and `line_color_mode`, each `"plate"` or `"grey"`, and `response_color_mode`, `"series"` or `"grey"` — resolved through `domain/bar_colors.py`, `domain/line_colors.py` and `domain/response_colors.py`. Three fields rather than one because grey means something different on each tab, and one shared field would have made picking a mode on any of them change all three; the Response default is not spelled `"plate"` because that figure's coloured mode is not a plate colour), and the **value-label overlay** (`show_value_labels`, off by default, and `value_label_format`, empty = a format chosen per value — see `core/plot_annotations.py` above), and what each significance bracket says (`significance_label_mode`, `"stars"` by default — see `domain/significance.py` above). Beside the dataclass, **`error_bar_settings(ctx)` is the one reading of the Properties → Statistics error controls** — `(err_kind, ci_scale, draw_err)` from `bar_err_kind` and `bar_show_mode` — with `spread_kind_label` for what a `±` drawn under it is called. It lives here rather than beside the bars because the panel is app-wide and offers **four** kinds while `use_sem` records two: a surface reading the boolean alone renders `ci95` as a plain SEM and `none` as a SEM too, so it draws a different interval from the bar beside it and labels it wrongly. `barplot/collect.bar_err_settings` is the Bar tab's name for it and holds no logic; the Heat Map's per-cell `±` asks it directly | `core/plot_state.py` |
 | `StatsState` | Statistics-tab comparison groups + the structured **pairwise** results (`pairwise`, N7 — fed to the Bar plot's significance brackets). **The store is keyed by run context, not a single list.** `runs` maps `(val_col, target_t, stat)` to that configuration's records, so several comparisons coexist and each figure looks up its own; `pairwise` is a derived view of the most recent run, kept for the saved-plot capture and for callers that want exactly one. Those three fields are what decide whether a stored run describes the bars in front of you — the column they are drawn from, the timepoint they are drawn at, and which panel the statistic belongs on — so two runs differing only in statistic are a Mean comparison and a Fraction comparison of the same bars, and both are drawn. A record carrying a `val_col` but no `target_t` keys with `None` in the timepoint slot rather than becoming contextless: that is how older records behaved before the store existed (checked against the channel, not against the time), and treating them as matching anything drew a CY5 comparison over GFP bars. The timepoint half of the lookup goes through `domain.tp_match.tp_close` like every other timepoint comparison in the app, so a fractional timepoint that a combo rounded on its way through the widget still matches the run that was stored for it. `invalidate_stats_run` is now a documented no-op. With one stored run it had to clear — a comparison that no longer matched the tab's selectors was one nobody could account for, an empty results panel beside a plot still carrying its asterisks. Keyed, a run under GFP/t=24/mean stays a true comparison of GFP at t=24 however the tab's selectors move, and clearing would make the feature impossible: running a *second* comparison requires changing a selector, so a handler that emptied the store on every change would delete the first run on the way to the second. The results *text* still clears, which is `stats_on_test_change`'s job — that panel shows one run, and the run it shows is the one the current configuration produced. `stats_update_tp_menu` is the counterpart rule: it repopulates the Timepoint combo through `set_combo_values`, which blocks signals and keeps the user's selection when the new list still holds it, and falls back to the earliest entry only when it does not. An unconditional reset there ran on every channel switch and every arrival at the tab, silently moving the tested timepoint and leaving the next run's brackets gated out. The fallback deliberately does *not* suppress its change signal: when the previous timepoint is genuinely gone the tested timepoint really has moved, so letting `stats_on_test_change` clear the run is the right outcome. The group-statistics result cache lives in core (`AppState.stats_cache`), not here. | `features/stats/state.py` |

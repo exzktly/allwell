@@ -15,11 +15,13 @@ Qt-free: imports only stdlib (state-package import contract, ARCHITECTURE §5.9)
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
+
+from review.domain.thread_scoped import ThreadScoped
 
 
 @dataclass
-class CellSetsState:
+class CellSetsState(ThreadScoped):
     sets: list = field(default_factory=list)
     #: Per set name: ``{well: n_cells}`` for the wells re-segmented since it
     #: was saved (fingerprint changed or unreadable). Computed at load.
@@ -37,3 +39,7 @@ class CellSetsState:
     #: Saved Cells page can say every place a set is in force, and so a rename
     #: or delete follows it the same way (``cell_sets.in_force``).
     browsing: str | None = None
+
+
+#: Every field: an export run draws with the values it was started with.
+CellSetsState.THREAD_SCOPED = frozenset(f.name for f in fields(CellSetsState))

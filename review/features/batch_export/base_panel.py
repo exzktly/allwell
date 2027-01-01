@@ -249,6 +249,10 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
         #: through, or ``None`` between runs. See ``_run_mixin``.
         self._export_run = None
         self._run_ctl = None
+        #: The run's settings and Control row as it started, and the groups whose control it could not find.
+        self._run_settings_held: list | None = None
+        self._run_control = None
+        self._run_unresolved: dict[str, str] = {}
         #: The folder this run commits to, the dataset it was started on, and the sentences it reports on success.
         self._run_out_dir: Path | None = None
         self._run_dataset = None
@@ -542,23 +546,12 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
     def _app_group_scope(self, grp: BarGroup):
         return _scopes.app_group_scope(self, grp)
 
-    def _fold_change_control_refs(self) -> list:
-        """The control references this mode's export will actually normalise by.
+    _fold_change_control_refs = _scopes.fold_change_control_refs
 
-        This panel's own, seeded from the plot tab at construction and never
-        written back, because a batch job must not follow the live figure — and
-        the panel's Control combo is what edits it.
+    def _control_setting(self):
+        return self._fc_state()   # as this panel's figures take it; a run holds it from its start
 
-        A mode with **no** fold-change controls of its own overrides this. Its
-        collector reads the shared state live, so this snapshot is not what its
-        export normalises by: taken at construction, a control the user set on
-        the plotting band *after* opening the mode would be missing from the
-        list, its replicate set would never be carried into the group scope,
-        and ``resolve_control_wells`` — which scans exactly that scope — would
-        find nothing. The figure then comes out empty under a y axis reading
-        "÷ DMSO", while the plotting tab draws the same group correctly.
-        """
-        return [self._fc_control, *(self._fc_control_map or {}).values()]
+    _note_unresolved_control = _scopes.note_unresolved_control
 
     def _export_val_col_for(self, channel_attr: str) -> str:
         """Resolve the (Channel, Property) pair to a CSV column / ratio key.

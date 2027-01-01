@@ -5,7 +5,7 @@ from __future__ import annotations
 import csv
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from ui import theme
@@ -109,6 +109,8 @@ class ScatterAxes:
     #: aggregate mode — the X axis's Channel entry and metric key, which the per-cell file's scope takes.
     entry_x: str = ""
     metric_x: str = ""
+    #: The figures' display options (log axes, density, colour by time, overlay rows, layout), copied from the panel.
+    figure_options: ScatterOptions = field(default_factory=lambda: ScatterOptions(agg_xlog=False, agg_ylog=False))
 
     def scope_kwargs(self) -> dict:
         """What the Scatter scope of this mode takes from the run in place of the Scatter tab's combos. The cells
@@ -387,6 +389,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
         if self._scatter_mode == "cells":
             return ScatterAxes(
                 mode="cells",
+                figure_options=replace(self._scat),
                 col_x=self._scatter_axis_col(x_attr),
                 col_y=self._scatter_axis_col(y_attr),
                 ch_x_base=self._picks[x_attr].channel.split(" ")[0],
@@ -394,6 +397,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
             )
         return ScatterAxes(
             mode="aggregate",
+            figure_options=replace(self._scat),
             stat_x=self._scatter_axis_stat(x_attr),
             stat_y=self._scatter_axis_stat(y_attr),
             entry_x=self._picks[x_attr].channel,
@@ -569,7 +573,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
                     scatter_data, col_x=col_x, col_y=col_y, tps_list=[tp_h],
                     title=(f"{grp.name} \u2014 Scatter Cells "
                            f"({self._tp_figure_label(tp_h)})"),
-                    fig_path=fig_path, fmt=fmt, group=grp,
+                    fig_path=fig_path, fmt=fmt, group=grp, opts=axes.figure_options,
                 )
         except Exception as exc:
             return f"{grp.name} scatter-cells figure: {exc}"
@@ -577,7 +581,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
 
     def _render_scatter_cells_figure(
         self, scatter_data, *, col_x: str, col_y: str, tps_list, title: str,
-        fig_path: Path | None, fmt: str, group: BarGroup | None,
+        fig_path: Path | None, fmt: str, group: BarGroup | None, opts: ScatterOptions,
     ) -> None:
         """Render a per-cell scatter figure by reusing the tab's own
         ``render_scatter_points`` (+ ``draw_gates``), honouring the panel's
@@ -585,7 +589,6 @@ class ScatterBatchExportPanel(BatchExportPanel):
         options. One axis for Overlay, one axis per group for Separate axes
         (also forced by Color by time). Must run inside ``_app_group_scope`` so
         the gate/geometry lookups see the group's selections."""
-        opts = self._scat
         density_on, x_log, y_log = opts.density, opts.xlog, opts.ylog
         color_by_tp, show_gates = opts.color_tp, opts.gates
         separate = opts.layout == "separate"
@@ -644,20 +647,20 @@ class ScatterBatchExportPanel(BatchExportPanel):
                 ax.set_title(title, color=theme.CPub.text)
             self._save_figure(fig, fig_path, fmt, group=group, title=title)
 
-    def _apply_agg_log_scale(self, ax) -> None:
+    def _apply_agg_log_scale(self, ax, opts: ScatterOptions) -> None:
         """Apply the aggregate panel's X/Y log toggles to *ax* (log10(v+1),
         the same transform the on-tab scatter uses)."""
-        if self._scat.agg_xlog:
+        if opts.agg_xlog:
             ax._aw_force_xlog = True
             ax._aw_log_plus1 = True
             apply_axis_log_scale(ax, "x", True)
-        if self._scat.agg_ylog:
+        if opts.agg_ylog:
             ax._aw_force_ylog = True
             ax._aw_log_plus1 = True
             apply_axis_log_scale(ax, "y", True)
 
-    def _agg_axis_labels(self, stat_x: str, stat_y: str) -> tuple[str, str]:
-        x_on, y_on = self._scat.agg_xlog, self._scat.agg_ylog
+    def _agg_axis_labels(self, stat_x: str, stat_y: str, opts: ScatterOptions) -> tuple[str, str]:
+        x_on, y_on = opts.agg_xlog, opts.agg_ylog
         return stat_x + _log1p_axis_suffix(x_on), stat_y + _log1p_axis_suffix(y_on)
 
     def _run_scatter_agg_job(
@@ -735,12 +738,12 @@ class ScatterBatchExportPanel(BatchExportPanel):
                         color=data["color"], marker=data.get("marker", "o"),
                         linestyle="none", capsize=5, alpha=0.75,
                     )
-                self._apply_agg_log_scale(ax)
+                self._apply_agg_log_scale(ax, axes.figure_options)
                 # The exported figure carries the same overlay as the tab it
                 # was set on — after the log scale, since the headroom the
                 # labels need is measured against the limits in force.
                 _annotate_agg_points(_labels, ax, scatter_data)
-            _xl, _yl = self._agg_axis_labels(stat_x, stat_y)
+            _xl, _yl = self._agg_axis_labels(stat_x, stat_y, axes.figure_options)
             self._export_scatter_figure(
                 _draw,
                 xlabel=_xl, ylabel=_yl,
@@ -824,7 +827,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
                 self._render_scatter_cells_figure(
                     fig_data, col_x=col_x, col_y=col_y, tps_list=sorted(timepoints),
                     title=f"{grp.name} \u2014 Scatter Cells (all selected tps{self._tps_note()})",
-                    fig_path=fig_path, fmt=fmt, group=grp,
+                    fig_path=fig_path, fmt=fmt, group=grp, opts=axes.figure_options,
                 )
         except Exception as exc:
             return f"{grp.name} scatter-cells figure: {exc}"
@@ -915,9 +918,9 @@ class ScatterBatchExportPanel(BatchExportPanel):
                         marker=data.get("marker", "o"),
                         linestyle="none", capsize=5, alpha=0.75,
                     )
-                self._apply_agg_log_scale(ax)
+                self._apply_agg_log_scale(ax, axes.figure_options)
                 _annotate_agg_points(_labels, ax, scatter_data)
-            _xl, _yl = self._agg_axis_labels(stat_x, stat_y)
+            _xl, _yl = self._agg_axis_labels(stat_x, stat_y, axes.figure_options)
             self._export_scatter_figure(
                 _draw,
                 xlabel=_xl, ylabel=_yl,

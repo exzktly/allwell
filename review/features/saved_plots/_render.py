@@ -26,7 +26,7 @@ from ._pages import unreadable
 from .controller import (
     absent_wells_sentence, render_service_for, unrecorded_observations_sentence,
     _card_for_tab, _gating_recompute_now, _reapply_target_tab,
-    _redraw_keeps_the_scope, gallery_order, restore_saved_plot,
+    _redraw_keeps_the_scope, gallery_order, restore_saved_plot, unusable_gating_sentence,
 )
 from .state import get_store
 
@@ -39,7 +39,8 @@ class RenderedPlot:
 
     ``note`` is set on a drawn plot that may not be the one saved — it names
     wells this dataset does not have, so the figure shows only those that are,
-    and says when the record does not state whether it showed cells or nanowells.
+    says when the record does not state whether it showed cells or nanowells,
+    and names what of its gates and cutoffs cannot be used.
     """
 
     png: bytes = b""
@@ -108,4 +109,4 @@ def render_saved_plot(ctx, rec) -> RenderedPlot:
     if bad := unreadable(png):
         return RenderedPlot(reason=bad)
     return RenderedPlot(png=png, svg=svg or b"", note=" ".join(filter(None, (
-        absent_wells_sentence(ctx, rec), unrecorded_observations_sentence(ctx, rec)))))
+        absent_wells_sentence(ctx, rec), unrecorded_observations_sentence(ctx, rec), unusable_gating_sentence(rec)))))

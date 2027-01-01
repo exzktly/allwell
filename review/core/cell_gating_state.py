@@ -113,12 +113,12 @@ class CellGatingState:
     #: refused because the sidecar changed under Review; re-posted by the pass's finish / failure handlers until the
     #: next save that lands, or a dataset reset, clears it.
     notice_after_pass: str | None = None
-    #: What the load that started the running pass had to report (the line it left on the status bar), for the pass to say
-    #: when it ends: its own status lines replace the load's. Posted once, by that pass or by the one that cancelled it;
-    #: cleared by a dataset reset.
+    #: A line the status bar held when the running pass was started (what its load had to report, or what a saved plot's
+    #: restore said of gates it left out), for the pass to say when it ends: its own status lines replace it. Posted
+    #: once, by that pass or by the one that cancelled it; cleared by a dataset reset.
     load_notice: str | None = None
-    #: The load's pass has not ended yet, so the load's last line is still one it will replace.
-    load_pass_pending: bool = False
+    #: A pass has been started and has not ended, so a line on the status bar now is one it will replace.
+    pass_pending: bool = False
     #: Whether an intensity channel with no stored ON cutoff is cut at its starting value
     #: (``gating_state.default_thresh_frac_on``). ``False`` cuts it nowhere: every included cell counts toward its mean and
     #: its fraction and events are undefined. Never in the sidecar. Set for the replay of a

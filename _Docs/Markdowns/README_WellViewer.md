@@ -10843,6 +10843,9 @@ rather than a single panel.
   - **It does not take the dataset's own drawn gates away.** The figure is drawn with the scatter gates it was saved with, and with no
     others. Gates of the dataset that the plot did not have are kept with the dataset: the next change you make to the gating puts them back
     in the list, used by nothing, and the status line names them. One that has the name of another gate gets a number after it.
+  - **A gate or cutoff in the saved plot that cannot be used is named.** The others are restored, and the status line says what was
+    not read from the saved plot, such as *scatter gates: 1 of 2 gates unreadable*. A report that redraws the plot says it under the
+    figure.
   - A saved **Image Table** grid comes back as its settings: wells, timepoints,
     channels, LUTs, layout and scope, all filled back into the shelf. The
     pictures are not re-read from disk — that tab draws when you press

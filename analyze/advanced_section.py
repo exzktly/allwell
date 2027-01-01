@@ -105,11 +105,6 @@ class AnalyzeAdvancedSectionMixin:
         (self._scratch_browse_btn,) = render_actions([adv.SCRATCH_BROWSE], self._form_binder)
         pl.addWidget(self._scratch_browse_btn)
         sec.layout().addWidget(pick)
-        # Typing / browsing pins the value; blank means the pipeline default.
-        self._scratch_edit.textEdited.connect(self._on_scratch_edited)
-
-    def _on_scratch_edited(self, _text: str = "") -> None:
-        self._form_shared.scratch_user_set = True
 
     def _browse_scratch(self) -> None:
         d = QFileDialog.getExistingDirectory(
@@ -118,4 +113,3 @@ class AnalyzeAdvancedSectionMixin:
         )
         if d:
             self._scratch_edit.setText(d)
-            self._form_shared.scratch_user_set = True

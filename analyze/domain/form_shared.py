@@ -17,8 +17,6 @@ class FormShared:
     resume_shown_dir: str = ""
     #: ``(input field's text, note)`` while the input shows the output of a queued job not yet written.
     pending_input: tuple[str, str] | None = None
-    #: The scratch folder was typed, browsed to or restored, rather than left to the pipeline.
-    scratch_user_set: bool = False
     #: The focus cut the form holds and the Z setting (``pipeline.zstack_record.z_setting``) it is for, as
     #: ``(text, setting)``: typed, restored from a dataset or a job, or remembered from the last session. The box shows
     #: it only while the Z card reads that setting (a cut is on the focus scale of the pixels it was measured on).

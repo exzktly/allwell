@@ -744,7 +744,7 @@ def test_a_picture_after_a_first_page_marked_as_a_smaller_copy_is_counted(tmp_pa
 
     with tifffile.TiffWriter(tmp_path / "one.tif") as tif:
         tif.write(SAME, photometric="minisblack", subfiletype=1, metadata=None)
-        tif.write(OTHER, photometric="minisblack", metadata=None, description="another")
+        tif.write(OTHER[:3, :3], photometric="minisblack", metadata=None)       # another size, so another series
     with tifffile.TiffFile(tmp_path / "one.tif") as tif:
         assert len(tif.pages) == 2 and tif.pages[0].is_reduced
     assert pictures_in(tmp_path / "one.tif") == 2

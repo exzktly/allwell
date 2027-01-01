@@ -263,7 +263,7 @@ def test_what_the_nanowell_requests_withhold_or_set_by_a_field_is_a_control_of_t
 
 def test_what_the_tracking_requests_withhold_or_set_by_a_field_is_a_control_of_the_page():
     if not find_spec("review.features.tracking"):
-        pytest.skip("the Tracking feature is not in this tree")
+        pytest.skip("the Tracking feature is not in this build")
     from review.features.tracking import _agent_page as asked
     from review.features.tracking import controls
 

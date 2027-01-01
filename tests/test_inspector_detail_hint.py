@@ -532,9 +532,14 @@ def _tracking(qtbot, tmp_path, monkeypatch, view):
     return ctx, st
 
 
+def _no_tracking_case(*names):
+    """The one case of a parametrised Tracking test in a build without the feature: skipped, and saying why."""
+    return pytest.param(*[None] * len(names), marks=pytest.mark.skip(reason="the Tracking feature is not in this build"))
+
+
 @pytest.mark.parametrize("view, setting", [
     ("traces", {"show_tracks": False}), ("traces", {"min_steps": 1000}), ("motility", {"min_steps": 1000}),
-    ("divisions", {}), ("table", {"table_search": "zzz"})] if in_this_build() else [])
+    ("divisions", {}), ("table", {"table_search": "zzz"})] if in_this_build() else [_no_tracking_case("view", "setting")])
 def test_tracking_offers_no_hint_over_a_view_with_nothing_to_click(qtbot, tmp_path, monkeypatch, view, setting):
     """Divisions as it opens: the fixture's well has two divisions, but its one cycle is shorter than the page counts."""
     from review.features.tracking import controller
@@ -558,7 +563,8 @@ def test_tracking_offers_no_hint_over_a_view_with_nothing_to_click(qtbot, tmp_pa
     assert controller.tracking_empty_reason(ctx).busy and _detail(ctx) == TRACKING_TEXT
 
 
-@pytest.mark.parametrize("view", ["traces", "cells", "lineage", "divisions", "motility", "table"] if in_this_build() else [])
+@pytest.mark.parametrize("view", ["traces", "cells", "lineage", "divisions", "motility", "table"]
+                         if in_this_build() else [_no_tracking_case("view")])
 def test_a_click_on_each_tracking_view_that_offers_the_hint_fills_detail(qtbot, tmp_path, monkeypatch, view):
     from review.features.tracking import controller
 

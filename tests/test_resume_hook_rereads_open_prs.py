@@ -50,7 +50,8 @@ def test_the_hook_prints_every_step_and_names_the_branch():
     out = result.stdout
     assert f"this branch is '{branch}'" in out
     for step in ("ReadNotifications", "subscribe_pr_activity", "get_check_runs", "mergeable_state",
-                 "git merge-tree --write-tree HEAD origin/main", "send_later"):
+                 "git merge-tree --write-tree HEAD origin/main", "send_later", "one after another", "Monitor tool",
+                 "the number of agents the user allowed"):
         assert step in out, f"the resume hook no longer mentions {step!r}:\n{out}"
 
 

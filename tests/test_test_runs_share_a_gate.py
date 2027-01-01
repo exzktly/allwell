@@ -145,17 +145,19 @@ def standin(tmp_path):
     return root
 
 
-def _start_whole(root: Path, *args: str, workers: str | None = None, free_mb: int = 64_000,
+def _start_whole(root: Path, *args: str, workers: str | None = None, why: str | None = None, free_mb: int = 64_000,
                  wait_for: Path | None = None) -> subprocess.Popen:
     tmp_path = root.parent
     env = {k: v for k, v in os.environ.items()
            if k not in ("PYTEST_CURRENT_TEST", "ALLWELL_TEST_GATE_HELD", "ALLWELL_TEST_GATE", "ALLWELL_TEST_WORKERS",
-                        "ALLWELL_TEST_GATE_MIN_MB", "ALLWELL_SHARD", "ALLWELL_TEST_REPORT", "ALLWELL_TEST_RESULTS")}
+                        "ALLWELL_TEST_WORKERS_WHY", "ALLWELL_TEST_GATE_MIN_MB", "ALLWELL_SHARD", "ALLWELL_TEST_REPORT", "ALLWELL_TEST_RESULTS")}
     env.update(ALLWELL_TEST_GATE_DIR=str(tmp_path / "gate"), ALLWELL_TEST_TEMP_ROOT=str(tmp_path / "bt"),
                ALLWELL_TEST_RESULTS_DIR=str(tmp_path / "results"), ALLWELL_FULL_LANE="1", FAKE_FREE_MB=str(free_mb),
                PATH=os.pathsep.join([str(tmp_path / "bin"), str(Path(sys.executable).parent), env.get("PATH", "")]))
     if workers is not None:
         env["ALLWELL_TEST_WORKERS"] = workers
+    if why is not None:
+        env["ALLWELL_TEST_WORKERS_WHY"] = why
     if wait_for is not None:
         env["WAIT_FOR"] = str(wait_for)
     return subprocess.Popen(["bash", "scripts/test.sh", *args, "-v"], cwd=root, env=env, stdout=subprocess.PIPE,
@@ -218,15 +220,35 @@ def test_a_heavy_run_waits_rather_than_run_on_one_slot(standin):
             "worker for each") in err, err
 
 
-def test_a_worker_count_set_by_hand_wins_over_the_free_slots(standin):
-    workers, err = _ran(_start_whole(standin, workers="2"))
+@pytest.mark.parametrize("spelled, count", [(None, "2"), (None, "0"), (["-n", "3"], None), (["-n3"], None),
+                                            (["--numprocesses=3"], None)])
+def test_a_heavy_run_ignores_a_worker_count_set_by_hand_and_says_so(standin, spelled, count):
+    workers, err = _ran(_start_whole(standin, *(spelled or []), workers=count))
+    assert workers == "4 workers" and "test slots taken (4 of 4; heavy run, 4 worker(s))" in err, (workers, err)
+    assert f"ignoring the worker count set by hand ({count or 3}): a heavy run takes every free slot" in err, err
+
+
+def test_an_overruled_count_follows_the_slots_that_are_free(standin):
+    with _holding(standin.parent / "gate", "slot2"):
+        workers, err = _ran(_start_whole(standin, "-n", "1"))
+    assert workers == "3 workers" and "test slots taken (3 of 4; heavy run, 3 worker(s))" in err, (workers, err)
+
+
+def test_a_reason_keeps_the_worker_count_set_by_hand(standin):
+    workers, err = _ran(_start_whole(standin, workers="2", why="the container is short of memory"))
     assert workers == "2 workers" and "test slots taken (2 of 4; heavy run, 2 worker(s))" in err, (workers, err)
+    assert "2 worker(s), as set by hand: the container is short of memory" in err, err
+
+
+def test_a_light_run_keeps_its_worker_count(standin):
+    workers, err = _ran(_start_whole(standin, "tests/test_one.py", workers="2"))
+    assert workers == "2 workers" and "ignoring" not in err, (workers, err)
 
 
 @pytest.mark.parametrize("spelled", [["-n", "3"], ["-n3"], ["--numprocesses=3"], None])
-def test_a_heavy_run_with_a_count_of_its_own_waits_for_that_many_slots(standin, spelled):
+def test_a_heavy_run_with_a_reason_for_its_count_waits_for_that_many_slots(standin, spelled):
     with _holding(standin.parent / "gate", "slot1", "slot2"):
-        proc = _start_whole(standin, *(spelled or []), workers=None if spelled else "3")
+        proc = _start_whole(standin, *(spelled or []), workers=None if spelled else "3", why="a test")
         said = next(line for line in proc.stderr if "waiting" in line or "slots taken" in line)
     assert said == ("scripts/test.sh: waiting (heavy run): 2 of 4 slots free, and it needs 3. It will get 3 slot(s)\n")
     workers, err = _ran(proc)
@@ -236,10 +258,10 @@ def test_a_heavy_run_with_a_count_of_its_own_waits_for_that_many_slots(standin, 
 def test_two_heavy_runs_queue_and_a_light_one_runs_beside_them(standin):
     gate, go = standin.parent / "gate", standin.parent / "go"
     # One worker each, so three slots stay free and only the turn can hold the second one back.
-    first = _start_whole(standin, workers="1", wait_for=go)
+    first = _start_whole(standin, workers="1", why="a test", wait_for=go)
     try:
         assert _until(lambda: _locked(gate / "slot1")), "the first heavy run never took its slot"
-        second = _start_whole(standin, workers="1")
+        second = _start_whole(standin, workers="1", why="a test")
         with _holding(gate, "slot2", "slot3", "slot4"):          # every slot taken: the light run has the spare
             workers, err = _ran(_start_whole(standin, "tests/test_one.py"))
         assert workers == "1 worker", workers
@@ -283,18 +305,18 @@ def test_the_size_of_a_run_is_what_it_runs(tmp_path):
         return run_estimate.size(lane, files, list(rest), tmp_path)
 
     files = [f"tests/test_{i}.py" for i in range(10)]
-    assert [size(lane, None) for lane in ("fast", "no-ui", "remote")] == ["heavy", "heavy", "ordinary"]
+    assert [size(lane, None) for lane in ("fast", "no-ui", "remote", "gl")] == ["heavy"] * 4
     assert size("fast", None, "--collect-only") == size("fast", None, "-k", "x") == size("fast", None, "-kx") == "ordinary"
     assert [size("files", files[:n]) for n in (1, 3, 4)] == ["light", "light", "ordinary"]
     assert size("files", [f"{files[0]}::test_{i}" for i in range(9)]) == "light"
     assert size("files", ["tests/"]) == "heavy"
+    # What a change reaches of a lane is a lane too, past three files: 10 files here, which are ordinary when named.
+    assert [size("nanowell", files), size("remote", files[:3]), size("files", files)] == ["heavy", "light", "ordinary"]
     # With nothing recorded, 13 tests a file: 384 files are 4,992 and 385 are 5,005.
     many = [f"tests/test_{i}.py" for i in range(385)]
-    assert [size("fast", many[:384]), size("fast", many)] == ["ordinary", "heavy"]
+    assert [size("files", many[:384]), size("files", many)] == ["ordinary", "heavy"]
     _collected(tmp_path, "fast", {f: 500 for f in files} | {"tests/test_big.py": 1})
-    assert [size("fast", files), size("fast", [*files, "tests/test_big.py"])] == ["ordinary", "heavy"]
-    _collected(tmp_path, "remote", {"tests/test_r.py": 5001})
-    assert [size("remote", None), size("gl", None)] == ["heavy", "ordinary"]
+    assert [size("files", files), size("files", [*files, "tests/test_big.py"])] == ["ordinary", "heavy"]
 
 
 def test_a_size_that_cannot_be_worked_out_is_ordinary(tmp_path):

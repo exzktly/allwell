@@ -250,7 +250,8 @@ def test_a_run_in_a_cloud_session_says_at_its_top_how_to_keep_it_alive(tmp_path)
 
     proc = _run_pytest(tmp_path, tmp_path / "out" / "a", cloud=True, stderr=subprocess.PIPE)
     _, err = proc.communicate(timeout=120)
-    assert CLOUD_REMINDER in err
+    assert CLOUD_REMINDER.format(lane="fast") in err, err
+    assert "lane_status.py --watch --every 25 --lane fast'" in err
     proc = _run_pytest(tmp_path, tmp_path / "out" / "b", stderr=subprocess.PIPE)
     _, err = proc.communicate(timeout=120)
-    assert CLOUD_REMINDER not in err
+    assert "cloud session" not in err

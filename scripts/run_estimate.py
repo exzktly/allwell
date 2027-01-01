@@ -14,8 +14,9 @@ every outcome is a line on stderr and exit status 0.
     python scripts/run_estimate.py --size --lane fast [--files-from LIST] [-- <pytest arguments>]
 
 prints the run's size on stdout instead, which decides how the container-wide gate in ``scripts/test.sh`` treats it:
-``heavy`` (the whole fast lane, or more than ``HEAVY_TESTS`` tests: it queues behind other heavy runs and then takes
-every free slot), ``light`` (at most ``LIGHT_FILES`` test files: one slot) or ``ordinary`` (one slot per worker).
+``heavy`` (any lane, whole or narrowed to what a change reaches, or more than ``HEAVY_TESTS`` tests: it queues behind
+other heavy runs and then takes every free slot), ``light`` (at most ``LIGHT_FILES`` test files: one slot) or
+``ordinary`` (one slot per worker).
 """
 from __future__ import annotations
 
@@ -128,13 +129,9 @@ def size(lane: str, files: list[str] | None, rest: list[str], directory: Path) -
         return "light"
     if any(a in ("--collect-only", "--co") or a.startswith("-k") for a in rest):
         return "ordinary"         # it runs a part of what it collects, and how large a part nothing here can say
-    if files is None or any(Path(f).is_dir() for f in files):
-        if lane in ("fast", "no-ui", "files"):
-            return "heavy"
-        tests = max((read_ends(path)[1] or 0 for _when, name, path in records(directory)[:_RUNS_SCANNED]
-                     if name == lane), default=0)
-    else:
-        tests = tests_in(files, records(directory)) or len(files) * _TESTS_PER_FILE
+    if lane != "files" or files is None or any(Path(f).is_dir() for f in files):
+        return "heavy"            # two lanes side by side each take longer than one after the other
+    tests = tests_in(files, records(directory)) or len(files) * _TESTS_PER_FILE
     return "heavy" if tests > HEAVY_TESTS else "ordinary"
 
 

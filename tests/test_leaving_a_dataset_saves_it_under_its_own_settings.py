@@ -63,6 +63,7 @@ def test_a_cut_set_just_before_another_dataset_is_opened_is_stamped_with_its_own
     load_controller.load_path(ctx, y)
 
     assert ctx.state.dataset.pipeline_info["z"]["handling"] == "middle"
+    assert set(ctx.state.channel.smfish_channels) == {"middledots"}
     assert (_section(x)["focus_min"], _section(x)[FOCUS_CUT_STAMP_KEY]["handling"]) == (0.09, "max")
     load_controller.load_path(ctx, x)
     assert (ctx.state.qc.params.focus_min, ctx.state.qc.focus_cut_reset_from) == (0.09, None)

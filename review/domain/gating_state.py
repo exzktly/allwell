@@ -347,7 +347,7 @@ def _with_z_provenance(block: dict[str, Any], existing: dict[str, Any]) -> dict[
 
 def save_gating_to_pipeline_info(
     out_dir: Path,
-    gating_block: dict[str, Any],
+    gating_block: dict[str, Any], record: set[str] | None = None,
 ) -> Path | None:
     """Merge ``gating_block`` into the pipeline_info.json sidecar.
 
@@ -378,7 +378,7 @@ def save_gating_to_pipeline_info(
     # running in — so a plain read-then-write here could put back a copy that
     # predates ``fluor_tokens`` / ``available_timepoints`` being updated, and
     # the gating write would silently revert them.
-    if not update_json_atomic(info_path, _merge_block):
+    if not update_json_atomic(info_path, _merge_block, record=record):
         return None
     return info_path
 

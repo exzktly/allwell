@@ -519,7 +519,8 @@ class NanowellState:
         lost = [] if lost is None else lost
         lost.extend(_refused(config))
         view = config.get("view")
-        self.view = _RENAMED_VIEWS.get(view, view) if _RENAMED_VIEWS.get(view, view) in VIEWS else fresh.view
+        view = _RENAMED_VIEWS.get(view, view) if isinstance(view, str) else fresh.view
+        self.view = view if view in VIEWS else fresh.view
         # A rule, or a named timepoint (``series_compute.baseline_at``) — kept even when this dataset has no such
         # timepoint, so the choice survives a restore made before the data is read; the figure then says why.
         self.baseline = config.get("baseline") if is_baseline(config.get("baseline")) else fresh.baseline

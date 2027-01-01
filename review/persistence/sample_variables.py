@@ -68,6 +68,7 @@ def save_to_data_dir(ctx) -> None:
     if not keep_copy.may_replace_block(ctx, dataset.data_dir, BLOCK_KEY):
         return
     keep_copy.wrote_block(dataset, BLOCK_KEY, block)
+    record = keep_copy.record_of(dataset)
 
     def _mutate(existing: dict) -> dict:
         # Runs against the bytes this attempt actually read, and may run again
@@ -92,7 +93,7 @@ def save_to_data_dir(ctx) -> None:
         # a debounced autosave, which is exactly the case
         # ``update_json_atomic``'s own docstring names for it.
         if not _io.update_json_atomic(path, _mutate, create_missing=True,
-                                  durable=False):
+                                  durable=False, record=record):
             return False, (
                 f"{path.name} is missing or could not be updated")
         return True, ""

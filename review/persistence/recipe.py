@@ -211,11 +211,13 @@ def _apply_scope(ctx, scope, source: DatasetBlocks, written: list[str]) -> int:
                 existing[_k] = _v
                 return existing
 
+            record = None
             if key in SAVED_BLOCKS:
                 if not keep_copy.may_replace_block(ctx, data_dir, key):
                     raise OSError(f"{info_path.name} was left as it is")
                 keep_copy.wrote_block(ctx.state.dataset, key, value)
-            if not _io.update_json_atomic(info_path, _set):
+                record = keep_copy.record_of(ctx.state.dataset)
+            if not _io.update_json_atomic(info_path, _set, record=record):
                 raise OSError(f"{info_path.name} is missing or could not be updated")
             written.append(key)
             continue

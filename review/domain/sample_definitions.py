@@ -119,6 +119,7 @@ def save_to_pipeline_info(
     sample_definitions: dict[str, Any],
     *,
     deferrable: bool = False,
+    record: set[str] | None = None,
 ) -> Path:
     """Merge ``sample_definitions`` into the pipeline_info.json sidecar.
 
@@ -196,7 +197,7 @@ def save_to_pipeline_info(
         # writer thread, long after this function has returned. Keeping them
         # inside the callable is what lets the whole thing move without the
         # v1→v2 backup's abort quietly becoming a no-op.
-        wrote = update_json_atomic(info_path, _mutate, durable=False)
+        wrote = update_json_atomic(info_path, _mutate, durable=False, record=record)
         if backup_failure:
             return False, (
                 f"couldn't write a pre-upgrade backup of {info_path.name} "

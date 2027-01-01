@@ -69,7 +69,8 @@ def save_to_pipeline_info(ctx) -> bool:
     if not keep_copy.may_replace_block(ctx, state.dataset.data_dir, CELL_GATING_KEY):
         state.cell_gating.unsaved = True
         return False
-    written = save_gating_to_pipeline_info(state.dataset.data_dir, live_block(ctx))
+    written = save_gating_to_pipeline_info(state.dataset.data_dir, live_block(ctx),
+                                           record=keep_copy.record_of(state.dataset))
     if written is None and (state.cell_gating.sidecar_present or pipeline_info_available(state.dataset.data_dir)):
         state.cell_gating.unsaved = True
         state.cell_gating.notice_after_pass = say_not_saved(

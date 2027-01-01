@@ -131,7 +131,7 @@ def autosave_to_pipeline_info(ctx, *, keep_absent_labels: bool = True) -> None:
         if not keep_copy.may_replace_block(ctx, ds.data_dir, SAMPLE_DEFINITIONS_KEY):
             return
         keep_copy.wrote_block(ds, SAMPLE_DEFINITIONS_KEY, block)
-        _write_block(ds.data_dir, block, deferrable=True)
+        _write_block(ds.data_dir, block, deferrable=True, record=keep_copy.record_of(ds))
     except Exception:
         # Autosave is best-effort and runs off a debounce timer with no user
         # dialog, so any failure (disk error *or* a malformed-selection build
@@ -182,7 +182,7 @@ def save_to_pipeline_info(ctx) -> None:
         return
     keep_copy.wrote_block(ds, SAMPLE_DEFINITIONS_KEY, block)
     try:
-        info_path = _write_block(ds.data_dir, block)
+        info_path = _write_block(ds.data_dir, block, record=keep_copy.record_of(ds))
     except FileNotFoundError as exc:
         QMessageBox.warning(app, "pipeline_info.json missing", str(exc))
         return

@@ -1,27 +1,16 @@
-"""ColorSwatchRow — a curated row of tappable colour swatches (+ recents + a
-"Custom" tile that asks for the full colour picker).
+"""ColorSwatchRow — a curated row of tappable colour swatches.
 
-The mockup never opens a free-form colour dialog by default; you pick from a
-small constrained set. The selected swatch gets a 2-px accent ring drawn
-outside its fill. When ``allow_custom`` is on, the row also shows:
+You pick from a small constrained set. The selected swatch gets a 2-px accent
+ring drawn outside its fill. A free-form colour is picked on the colour page
+(``widgets.colour_page``), which holds one of these rows over its custom picker.
 
-* a small group of *recent* custom colours (≤ ``max_recents``), and
-* a conic-gradient **"Custom"** tile at the very end — clicking it emits
-  ``customRequested``, and the caller shows a custom picker as a page (the
-  row opens nothing over the page itself), anchored at the
-  tile; the committed colour becomes the current selection and is prepended to
-  the recents list.
-
-``colorPicked(QColor)`` fires whether the colour came from a curated swatch, a
-recent, or the picker (live + on commit).
+``colorPicked(QColor)`` fires when a swatch is pressed.
 
 API
 ---
-* ``ColorSwatchRow(colors=None, parent=None, *, allow_custom=False, recents=None, max_recents=8)``
+* ``ColorSwatchRow(colors=None, parent=None)``
 * ``setColors(iterable)`` / ``colors()``
 * ``currentColor()`` / ``setCurrentColor(c)`` / ``currentIndex()`` / ``setCurrentIndex(i)``
-* ``setAllowCustom(bool)`` / ``allowCustom()``
-* ``setRecents(iterable)`` / ``recents()`` / ``addRecent(c)``
 * ``colorPicked(QColor)``
 """
 
@@ -34,23 +23,17 @@ _ROOT = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
 if _ROOT not in _sys.path:
     _sys.path.insert(0, _ROOT)
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import (
-    QColor, QConicalGradient, QPainter, QPainterPath, QPen,
-)
+from PySide6.QtCore import QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from ui import theme
-from widgets._support import with_alpha
 
 
 class ColorSwatchRow(QWidget):
     colorPicked = Signal(QColor)
-    #: The Custom tile was pressed: show a custom picker.
-    customRequested = Signal()
 
-    def __init__(self, colors=None, parent=None, *, allow_custom: bool = False,
-                 recents=None, max_recents: int = 8) -> None:
+    def __init__(self, colors=None, parent=None) -> None:
         super().__init__(parent)
         self.setObjectName("ColorSwatchRow")
         self.setAttribute(Qt.WA_StyledBackground, True)
@@ -58,12 +41,8 @@ class ColorSwatchRow(QWidget):
         self.setCursor(Qt.PointingHandCursor)
         self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         self._colors = [QColor(c) for c in (colors or theme.Colors.trace) if QColor(c).isValid()]
-        self._max_recents = max(1, int(max_recents))
-        self._recents: list[QColor] = [QColor(c) for c in (recents or []) if QColor(c).isValid()][:self._max_recents]
-        self._allow_custom = bool(allow_custom)
         self._current = QColor(self._colors[0]) if self._colors else QColor()
-        self._hover = -1            # index into self._tiles()
-
+        self._hover = -1            # index into self._colors
 
     # ── API ──────────────────────────────────────────────────────────────
     def setColors(self, colors) -> None:
@@ -75,33 +54,6 @@ class ColorSwatchRow(QWidget):
 
     def colors(self) -> list[QColor]:
         return list(self._colors)
-
-    def setAllowCustom(self, on: bool) -> None:
-        on = bool(on)
-        if on != self._allow_custom:
-            self._allow_custom = on
-            self.updateGeometry()
-            self.update()
-
-    def allowCustom(self) -> bool:
-        return self._allow_custom
-
-    def setRecents(self, recents) -> None:
-        self._recents = [QColor(c) for c in recents if QColor(c).isValid()][:self._max_recents]
-        self.updateGeometry()
-        self.update()
-
-    def recents(self) -> list[QColor]:
-        return list(self._recents)
-
-    def addRecent(self, color) -> None:
-        c = QColor(color)
-        if not c.isValid():
-            return
-        self._recents = [c] + [r for r in self._recents if r.rgb() != c.rgb()]
-        self._recents = self._recents[:self._max_recents]
-        self.updateGeometry()
-        self.update()
 
     def currentColor(self) -> QColor:
         return QColor(self._current)
@@ -122,17 +74,8 @@ class ColorSwatchRow(QWidget):
         if 0 <= index < len(self._colors):
             self.setCurrentColor(self._colors[index])
 
-    # ── tile model ───────────────────────────────────────────────────────
-    def _tiles(self):
-        """(kind, payload) list — kind in {"curated", "recent", "custom"}."""
-        tiles = [("curated", c) for c in self._colors]
-        if self._allow_custom:
-            tiles += [("recent", c) for c in self._recents]
-            tiles.append(("custom", None))
-        return tiles
-
     def _color_present(self, c: QColor) -> bool:
-        return any(t[1] is not None and t[1].rgb() == c.rgb() for t in self._tiles())
+        return any(swatch.rgb() == c.rgb() for swatch in self._colors)
 
     # ── geometry ─────────────────────────────────────────────────────────
     def _swatch(self) -> int:
@@ -146,19 +89,8 @@ class ColorSwatchRow(QWidget):
 
     def _tile_rects(self) -> list[QRectF]:
         s, g, r = self._swatch(), self._gap(), self._ring()
-        rects: list[QRectF] = []
-        x = float(r)
         y = (self.height() - s) / 2.0
-        prev_kind = None
-        for kind, _payload in self._tiles():
-            if prev_kind is not None:
-                x += g
-                if kind != prev_kind:
-                    x += g          # extra gap between groups
-            rects.append(QRectF(x, y, s, s))
-            x += s
-            prev_kind = kind
-        return rects
+        return [QRectF(float(r + i * (s + g)), y, s, s) for i in range(len(self._colors))]
 
     def sizeHint(self) -> QSize:
         s, r = self._swatch(), self._ring()
@@ -182,18 +114,10 @@ class ColorSwatchRow(QWidget):
         i = self._index_at(event.position().x(), event.position().y())
         if i < 0:
             return
-        kind, payload = self._tiles()[i]
-        if kind == "custom":
-            # The row opens nothing over the page: whoever shows it shows the
-            # custom picker as a page (``widgets.colour_page``) on this signal.
-            self.customRequested.emit()
-            return
-        c = QColor(payload)
-        changed = c.rgb() != self._current.rgb()
+        c = QColor(self._colors[i])
         self._current = c
         self.update()
         self.colorPicked.emit(QColor(c))
-        _ = changed
 
     def mouseMoveEvent(self, event) -> None:
         i = self._index_at(event.position().x(), event.position().y())
@@ -206,64 +130,17 @@ class ColorSwatchRow(QWidget):
             self._hover = -1
             self.update()
 
-    # ── a colour from elsewhere ──────────────────────────────────────────
-    # The Custom tile asks for a picker (``customRequested``); the caller shows
-    # one as a page. A colour chosen there comes back through these two.
-    def _on_picker_live(self, color: QColor) -> None:
-        self._current = QColor(color)
-        self.update()
-        self.colorPicked.emit(QColor(color))
-
-    def _on_picker_committed(self, color: QColor) -> None:
-        self.addRecent(color)
-        self._current = QColor(color)
-        self.update()
-        self.colorPicked.emit(QColor(color))
-
-    # ── painting ─────────────────────────────────────────────────────────
-    def _paint_custom_tile(self, p: QPainter, rect: QRectF) -> None:
-        c = theme.Colors
-        radius = theme.Radii.xs
-        path = QPainterPath()
-        path.addRoundedRect(rect, radius, radius)
-        p.save()
-        p.setClipPath(path)
-        grad = QConicalGradient(rect.center(), 90.0)
-        for i in range(7):
-            t = i / 6.0
-            grad.setColorAt(min(0.999, t), QColor.fromHsvF((i % 6) / 6.0, 0.75, 0.95))
-        p.fillRect(rect, grad)
-        p.restore()
-        p.setPen(QPen(QColor(c.hairline), 1.0))
-        p.setBrush(Qt.NoBrush)
-        p.drawRoundedRect(rect, radius, radius)
-        # a small white "+" on a dark disc in the centre
-        d = rect.width() * 0.46
-        disc = QRectF(rect.center().x() - d / 2, rect.center().y() - d / 2, d, d)
-        p.setBrush(with_alpha(theme.Colors.ink_dark, 130 / 255))
-        p.setPen(Qt.NoPen)
-        p.drawEllipse(disc)
-        p.setPen(QPen(QColor(theme.Colors.ink_light), max(1.0, d * 0.12)))
-        cx, cy, arm = rect.center().x(), rect.center().y(), d * 0.26
-        p.drawLine(QPointF(cx - arm, cy), QPointF(cx + arm, cy))
-        p.drawLine(QPointF(cx, cy - arm), QPointF(cx, cy + arm))
-
     def paintEvent(self, _event) -> None:
         c = theme.Colors
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing, True)
         radius = theme.Radii.xs
         rects = self._tile_rects()
-        tiles = self._tiles()
-        for i, ((kind, payload), rect) in enumerate(zip(tiles, rects)):
-            if kind == "custom":
-                self._paint_custom_tile(p, rect)
-            else:
-                p.setPen(QPen(QColor(c.hairline), 1.0))
-                p.setBrush(QColor(payload))
-                p.drawRoundedRect(rect, radius, radius)
-            is_current = payload is not None and payload.rgb() == self._current.rgb()
-            if is_current:
+        for i, (colour, rect) in enumerate(zip(self._colors, rects)):
+            p.setPen(QPen(QColor(c.hairline), 1.0))
+            p.setBrush(QColor(colour))
+            p.drawRoundedRect(rect, radius, radius)
+            if colour.rgb() == self._current.rgb():
                 p.setBrush(Qt.NoBrush)
                 ring = self._ring()
                 p.setPen(QPen(QColor(c.accent), ring))
@@ -298,18 +175,13 @@ if __name__ == "__main__":
     form = QFormLayout()
     form.setSpacing(theme.Spacing.md)
     traces = ColorSwatchRow()
-    custom = ColorSwatchRow(allow_custom=True,
-                            recents=["#9B59B6", "#1ABC9C", "#E67E22"])
-    custom.setCurrentColor("#9B59B6")
     form.addRow("Trace color:", traces)
-    form.addRow("Trace + custom:", custom)
     lay.addLayout(form)
 
     echo = QLabel("(pick a swatch)")
     echo.setProperty("textRole", "label")
     lay.addWidget(echo)
     traces.colorPicked.connect(lambda c: echo.setText(f"trace → {c.name()}"))
-    custom.colorPicked.connect(lambda c: echo.setText(f"custom → {c.name()}"))
     lay.addStretch(1)
 
     root.resize(420, 220)

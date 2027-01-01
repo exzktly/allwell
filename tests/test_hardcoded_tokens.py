@@ -67,7 +67,6 @@ COLOUR_ALLOWLIST = {
     "review/features/image_browser/image_table/builder_view.py":
         "cmap swatch colours, keyed by the matplotlib colormap they preview",
     "widgets/color_picker_popover.py": "__main__ demo block",
-    "widgets/color_swatch_row.py": "__main__ demo block",
     "widgets/gradient_strip.py": "__main__ demo block",
     "widgets/saved_selections_list.py":
         "the colour a saved selection gets when its record holds none (#5B9BF8, the first rank colour): data "

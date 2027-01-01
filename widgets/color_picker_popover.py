@@ -1,9 +1,10 @@
 """ColorPickerPopover (+ SvSquare, HueStrip) — a free-form colour picker in a
 popover.
 
-The "Custom" escape hatch behind `ColorSwatchRow`: a saturation/value
-square + a hue strip + a `#RRGGBB` hex field + an alpha field + a "recents"
-row (≤8 swatches, reusing `ColorSwatchRow`), all hosted in a `Popover`.
+A saturation/value square + a hue strip + a `#RRGGBB` hex field + an alpha
+field + a "recents" row (≤8 swatches, reusing `ColorSwatchRow`), all hosted in a
+`Popover`. Its `SvSquare` and `HueStrip` are what `widgets.colour_page` is built
+from.
 
 API
 ---

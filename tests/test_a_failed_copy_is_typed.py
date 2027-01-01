@@ -126,3 +126,26 @@ def test_a_plot_tab_s_copy_as_svg_entry_shows_the_sentence(monkeypatch, qtbot, c
     entry.trigger()
 
     assert said == [sentence]
+
+
+@pytest.mark.parametrize("pasteboard_takes_it, sentence", [
+    (True, "Copied as vector (PDF/SVG) — paste into Illustrator."),
+    (False, "Copied as raster — native vector clipboard unavailable "
+            "(install pyobjc-framework-Cocoa for vector paste)."),
+])
+def test_both_macos_copies_that_work_say_they_did(monkeypatch, qapp, pasteboard_takes_it, sentence):
+    handed = []
+
+    def pasteboard(pdf_bytes, svg_bytes, png_bytes):
+        handed.append((pdf_bytes[:4], b"<svg" in svg_bytes, png_bytes[:4]))
+        return pasteboard_takes_it
+
+    monkeypatch.setattr(fc.sys, "platform", "darwin")
+    monkeypatch.setattr(fc, "_macos_pasteboard_write", pasteboard)
+    fig = Figure(figsize=(3, 2))
+    fig.add_subplot(1, 1, 1).plot([0, 1], [0, 1])
+
+    said = fc.copy_figure_to_clipboard(fig)
+
+    assert said == Outcome(True, sentence)
+    assert handed == [(b"%PDF", True, b"\x89PNG")]

@@ -25,7 +25,7 @@ from review.features.batch_export import _modes
 from review.features.batch_export._common import BarGroup, apply_ax_style
 from review.features.batch_export._line_series_runner import collect_line_series_for_group
 from review.features.batch_export._panels import Panel
-from review.features.batch_export._run import export_line_group, read_line_request
+from review.features.batch_export._run import ExportColumn, export_line_group, read_line_request
 from review.features.batch_export.base_panel import BatchExportPanel
 from ui import theme
 from widgets.form_grid import FormGrid
@@ -114,8 +114,8 @@ class LineBatchExportPanel(BatchExportPanel):
     def _render_group_figure(
         self, grp: BarGroup, threshold: float, use_sem: bool, band_lbl: str,
         *,
+        column: ExportColumn,
         fc_state=None,
-        val_col: str | None = None,
     ):
         """Render the batch line figure for *grp*, reusing the Line-Graphs tab's
         own renderer (``render_line_series``) so the figure is the SAME
@@ -130,7 +130,7 @@ class LineBatchExportPanel(BatchExportPanel):
         fc_vs_ctrl = _panel_fc.vs_control_on
         fc_vs_t0 = _panel_fc.vs_t0_on
         fc_active = _panel_fc.active
-        _val_col = val_col if val_col is not None else self._export_val_col_for("_line_channel_cb")
+        _val_col = column.val_col
 
         # Four stacked panels — identical to the tab (lineplot/tab_view.py).
         spec = _axes_block.axes_spec(self)
@@ -150,9 +150,9 @@ class LineBatchExportPanel(BatchExportPanel):
 
         legend_kw = dict(fontsize=theme.PlotType.caption, framealpha=0.0, facecolor="none",
                          edgecolor=theme.CPub.spine, labelcolor=theme.CPub.text)
-        _ch_key = self._selected_export_channel() or self._ctx.state.channel.active_channel
+        _ch_key = column.channel
         _ch = _ch_key.upper()
-        _metric_key = self._selected_export_metric_key("_line_channel_cb")
+        _metric_key = column.metric
         _metric_label = METRIC_KEY_TO_LABEL.get(_metric_key, "Mean Intensity")
         _thr_q = threshold_qualifier(cut_applies(self._ctx, _val_col, channel=self._resolved_channel_key(_ch_key)))
         _fov_active = bool(self._ctx.state.plot.use_fov_replicates)
@@ -173,7 +173,7 @@ class LineBatchExportPanel(BatchExportPanel):
         def _fc_words(fallback=None, count=True) -> str:
             return _fc.fold_change_suffix(
                 fc_vs_ctrl, fc_vs_t0,
-                self._fc_control.display_name if self._fc_control is not None else "",
+                _panel_fc.control.display_name if _panel_fc.control is not None else "",
                 op_ctrl=_fc.parse_fc_op_ctrl(self._ctx), op_t0=_fc.parse_fc_op_t0(self._ctx),
                 baseline_label=_fc.baseline_words(self._ctx, fallback, count=count), controls=_fc_controls,
             ) if fc_active else ""

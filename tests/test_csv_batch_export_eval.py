@@ -51,6 +51,7 @@ from unittest import mock
 import pytest
 
 from tests.fixtures.mini_dataset import build_mini_dataset
+from review.features.batch_export._run import read_export_column
 
 # The whole module builds the full Qt app → belongs in the slow lane, exactly
 # like the ``viewer_app``-based integration tests (conftest auto-marks those;
@@ -447,7 +448,7 @@ def test_batch_line_figure_has_four_panels_incl_n_above(ctx):
     panel = LineBatchExportPanel(ctx, None, use_sidebar_groups=False)
     grp = _make_mixed_group("Cond1")
     with panel._app_group_scope(grp), panel._app_val_col_scope("gfp_mean_intensity"):
-        fig = panel._render_group_figure(grp, 50.0, True, "SEM")
+        fig = panel._render_group_figure(grp, 50.0, True, "SEM", column=read_export_column(panel, "_line_channel_cb"))
     assert len(fig.axes) == 4, [ax.get_ylabel() for ax in fig.axes]
     # Panel order matches the tab: mean / fraction / N(above) / CDF.
     assert fig.axes[2].get_ylabel().startswith("N(above)")

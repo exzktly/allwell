@@ -14,6 +14,8 @@ import pytest
 pytest.importorskip("PySide6")
 
 from review.core.threshold_note import ON_CUT_NOT_SET_NOTE  # noqa: E402
+from dataclasses import replace
+from review.features.batch_export._run import read_export_column
 
 FOOTER = "Observations: cells · pooled from 3–4 occupied nanowells per well"
 
@@ -51,7 +53,7 @@ def _line_figure(ctx, channel):
     panel = LineBatchExportPanel(ctx, None, use_sidebar_groups=False)
     grp = _group()
     with panel._app_group_scope(grp), panel._app_val_col_scope(f"{channel}_mean_intensity"):
-        return panel._render_group_figure(grp, 0.0, True, "SEM", val_col=f"{channel}_mean_intensity")
+        return panel._render_group_figure(grp, 0.0, True, "SEM", column=replace(read_export_column(panel, "_line_channel_cb"), val_col=f"{channel}_mean_intensity"))
 
 
 def _bar_figure(ctx, channel):
@@ -76,7 +78,7 @@ def _bar_figure(ctx, channel):
     panel._export_val_col_for = lambda _cb: f"{channel}_mean_intensity"     # the panel's channel picker
     grp = _group()
     with panel._app_group_scope(grp), panel._app_val_col_scope(f"{channel}_mean_intensity"):
-        return panel._render_bar_group_figure(grp, 24.0, "24.0", 0.0, True, "SEM")
+        return panel._render_bar_group_figure(grp, 24.0, "24.0", 0.0, True, "SEM", column=read_export_column(panel, "_bar_channel_cb"))
 
 
 @pytest.mark.parametrize("figure", [_line_figure, _bar_figure], ids=["line", "bar"])
@@ -108,5 +110,5 @@ def test_a_standard_plate_s_exported_figure_carries_no_footer(qtbot, mini_datase
     wells = sorted(ctx.state.dataset.well_paths)[:2]
     grp = BarGroup("G", members=[], solo_wells=wells)
     with panel._app_group_scope(grp), panel._app_val_col_scope("gfp_mean_intensity"):
-        fig = panel._render_group_figure(grp, 50.0, True, "SEM", val_col="gfp_mean_intensity")
+        fig = panel._render_group_figure(grp, 50.0, True, "SEM", column=replace(read_export_column(panel, "_line_channel_cb"), val_col="gfp_mean_intensity"))
     assert _footers(fig) == []

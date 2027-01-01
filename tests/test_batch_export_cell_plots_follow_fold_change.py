@@ -17,6 +17,7 @@ from review.features.barplot.controller import ordered_bar_keys
 from review.features.barplot.controller import redraw_bars
 from tests._minimal_shell import build_page
 from tests.test_the_older_fold_change_faults import CUT, _plate, _values
+from review.features.batch_export._run import read_export_column
 
 CTL, SET, SOLO = ["A01", "B02"], ["A02"], ["B01"]
 
@@ -74,7 +75,7 @@ def _exported(ctx, monkeypatch, group, shape: str):
     with panel._app_val_col_scope("gfp_mean_intensity"):
         figure = panel._render_bar_group_figure(
             group, [48.0], ["48"], CUT, ctx.state.plot.use_sem, "SEM", fc_state=panel._fc_state(),
-            display_mode=shape, violin_bw=ctx.state.bar.violin_smooth / 100.0)
+            display_mode=shape, violin_bw=ctx.state.bar.violin_smooth / 100.0, column=read_export_column(panel, "_bar_channel_cb"))
     ax = figure.axes[0]
     return _marks(ax), " ".join(ax.get_title().split()), " ".join(ax.get_ylabel().split())
 
@@ -189,7 +190,7 @@ def test_a_well_takes_its_sets_control_and_a_hidden_one_leaves_the_export(qtbot,
     with panel._app_val_col_scope("gfp_mean_intensity"):
         figure = panel._render_bar_group_figure(
             group, [48.0], ["48"], CUT, ctx.state.plot.use_sem, "SEM", fc_state=panel._fc_state(),
-            display_mode="beeswarm", violin_bw=1.0, pool_replicates=pooled)
+            display_mode="beeswarm", violin_bw=1.0, pool_replicates=pooled, column=read_export_column(panel, "_bar_channel_cb"))
     assert _marks(figure.axes[0]) == _drawn_on_the_tab(ctx)[0] != []
 
 
@@ -247,7 +248,7 @@ def test_the_columns_left_keep_their_own_names_and_inks(qtbot, tmp_path, monkeyp
     group = BarGroup("g", members=[ReplicateSet("ctl", CTL), ReplicateSet("set", SET), ReplicateSet("solo", SOLO)])
     with panel._app_val_col_scope("gfp_mean_intensity"):
         figure = panel._render_bar_group_figure(
-            group, [48.0], ["48"], CUT, True, "SEM", fc_state=panel._fc_state(), display_mode="beeswarm", violin_bw=1.0)
+            group, [48.0], ["48"], CUT, True, "SEM", fc_state=panel._fc_state(), display_mode="beeswarm", violin_bw=1.0, column=read_export_column(panel, "_bar_channel_cb"))
     ax = figure.axes[0]
     assert [t.get_text() for t in figure.axes[1].get_xticklabels()] == ["set", "solo"]
     inks = [to_hex(c.get_facecolors()[0]) for c in ax.collections if len(c.get_offsets()) > 1]

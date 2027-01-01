@@ -27,6 +27,8 @@ from review.features.response.controller import redraw_response
 from tests import test_fold_change_order_and_hidden_controls_reach_every_plot as pages
 from tests._minimal_shell import load_dataset, minimal_shell
 from tests.fixtures.mini_dataset import build_mini_dataset
+from dataclasses import replace
+from review.features.batch_export._run import read_export_column
 
 TABS = list(pages.SCOPE)
 TITLE_AX = {"Bar Plots": "_ax_bar_mean", "Line Graphs": "_line_ax_mean", "Response Curves": "_response_ax"}
@@ -349,7 +351,7 @@ def _batch_line(ctx, grp):
 
     panel = LineBatchExportPanel(ctx, None, use_sidebar_groups=False)
     with panel._app_group_scope(grp), panel._app_val_col_scope("gfp_mean_intensity"):
-        return panel._render_group_figure(grp, 0.0, True, "SEM", val_col="gfp_mean_intensity",
+        return panel._render_group_figure(grp, 0.0, True, "SEM", column=replace(read_export_column(panel, "_line_channel_cb"), val_col="gfp_mean_intensity"),
                                           fc_state=panel._fc_state())
 
 
@@ -382,7 +384,7 @@ def test_each_exported_line_panel_counts_what_it_draws(qtbot, tmp_path):
 
     panel = LineBatchExportPanel(ctx, None, use_sidebar_groups=False)
     with panel._app_group_scope(grp), panel._app_val_col_scope("gfp_mean_intensity"):
-        fig = panel._render_group_figure(grp, 50.0, True, "SEM", val_col="gfp_mean_intensity", fc_state=panel._fc_state())
+        fig = panel._render_group_figure(grp, 50.0, True, "SEM", column=replace(read_export_column(panel, "_line_channel_cb"), val_col="gfp_mean_intensity"), fc_state=panel._fc_state())
     for ax, words in zip(fig.axes, ("2 of 3", "1 of 2", "1 of 2")):
         assert _says(ax.get_title(), f"vs 24 h; first timepoint for {words} (ratio)"), ax.get_title()
 
@@ -432,7 +434,7 @@ def test_the_exported_bar_figure_takes_the_chosen_baseline_and_counts_who_cannot
     panel = BarBatchExportPanel(ctx, None, use_sidebar_groups=False)
     panel._export_val_col_for = lambda _cb: "gfp_mean_intensity"
     with panel._app_group_scope(grp), panel._app_val_col_scope("gfp_mean_intensity"):
-        fig = panel._render_bar_group_figure(grp, 48.0, "48.0", 0.0, True, "SEM", fc_state=panel._fc_state())
+        fig = panel._render_bar_group_figure(grp, 48.0, "48.0", 0.0, True, "SEM", fc_state=panel._fc_state(), column=read_export_column(panel, "_bar_channel_cb"))
     heights = [p.get_height() for p in fig.axes[0].patches]
     assert heights == pytest.approx([48.0, 96.0])     # 48 h less 24 h (2 per hour), and B01 less 0 h
     for ax in fig.axes[:3]:
@@ -465,6 +467,6 @@ def test_the_exported_bar_figure_names_the_control_s_operation(qtbot, tmp_path):
     panel = BarBatchExportPanel(ctx, None, use_sidebar_groups=False)
     panel._export_val_col_for = lambda _cb: "gfp_mean_intensity"
     with panel._app_group_scope(grp), panel._app_val_col_scope("gfp_mean_intensity"):
-        fig = panel._render_bar_group_figure(grp, 48.0, "48.0", 0.0, True, "SEM", fc_state=panel._fc_state())
+        fig = panel._render_bar_group_figure(grp, 48.0, "48.0", 0.0, True, "SEM", fc_state=panel._fc_state(), column=read_export_column(panel, "_bar_channel_cb"))
     title = " ".join(fig.axes[0].get_title().split())
     assert "vs A01 (subtraction), vs 24 h; first timepoint for 1 of 2 (subtraction)" in title, title

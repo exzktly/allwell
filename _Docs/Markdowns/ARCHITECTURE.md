@@ -7443,10 +7443,15 @@ a run is `_run_mixin.BatchRunMixin`, which `BatchExportPanel` inherits.
   group editors and Home edit those in place), and the Nanowells page's
   distribution style, beeswarm spacing and Cell Gating size classes (in the
   run's `_run_settings`).
-* **The per-cell file is cut on what the run drew.** `_write_cell_rows_for`
-  takes what the mode's scope needs beyond the column and the hours as
-  `run_scope` (`ScatterAxes.scope_kwargs`, the bar mode's per-cell display), so
-  it never falls back to the source tab's axes or display, built or not.
+* **Nothing a job runs reads the Channel, Property or axis menus.** The line,
+  bar and response modes read their row once (`_run.read_export_column` →
+  `ExportColumn`) and hand it to the renderers, which take their titles, axis
+  labels and column from it; the scatter modes do the same with `ScatterAxes`.
+  The per-cell file is cut on the same values: `_write_cell_rows_for` takes
+  what the mode's scope needs beyond the column and the hours as `run_scope`
+  (`ScatterAxes.scope_kwargs`, the bar mode's per-cell display), so it never
+  falls back to the source tab's axes or display, built or not
+  (`tests/test_batch_export_run_snapshot.py` follows every call a job makes).
 * **The shared state a figure's draw swaps is the worker's alone.** The plot
   collectors the export reuses read `selection.selections`,
   `selection.selected_wells`, `channel.active_val_col` and the Scatter page's

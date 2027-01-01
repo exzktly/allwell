@@ -31400,8 +31400,8 @@ ReviewApp._load_path(path)        ← runtime_app.py
         ▼
 load_controller.load_path(app, path)  ← review/core/load_controller.py
         ├── detect in/out layout
-        ├── app._read_pipeline_info(out_dir)  ← schema, fluor tokens, smFISH tokens
-        ├── app._fov_tp_extractor ← make_schema_extractor(sep, fov_idx, tp_idx)
+        ├── app._read_pipeline_info(out_dir)  ← schema, fluor tokens, smFISH tokens,
+        │   held aside (`_Incoming`) until the open dataset has been saved
         └── load_directory(app, dir)
               ├── exit Split View if active (§5.10) — restore the single
               │   notebook before view-state restore + redraw touch it
@@ -31428,6 +31428,15 @@ way `load_path` decides the layout when opening the folder, so a genuinely flat
 dataset whose own top-level folder happens to be called `out` keeps its own
 name. Three sites derived this independently and only the dataset button
 climbed; `tests/test_dataset_name_is_derived_once.py` holds the rest at one.
+
+**The dataset being left is saved under its own run's facts.** `load_path` reads
+the new folder's `pipeline_info.json` but does not put it into the state: it hands
+it to `load_directory` as `incoming`, which takes it on (`_take_on`: `in_dir`,
+`pipeline_info`, the field/timepoint extractor and the smFISH channels) only after
+`_save_the_outgoing_dataset`, and only for a folder that holds wells. The save
+still waiting out its 500 ms delay reads these (the focus cut is stamped with the
+run's Z setting), so taking them on earlier would falsify the dataset being left,
+and a folder with no wells would leave the open dataset with another's.
 
 **Cross-dataset state reset on swap.** The per-dataset persistence
 loaders **early-return** (or merge additively) when the new dataset's

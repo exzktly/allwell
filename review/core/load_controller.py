@@ -192,6 +192,27 @@ def _resolve_fov_tp_extractor(extractor, pipeline_info: dict) -> Callable | None
     return make_default_fov_tp_extractor(sep)
 
 
+class _Incoming(NamedTuple):
+    """What the folder being opened says about itself. The state takes it only once the dataset being left has been saved
+    (:func:`_take_on`): that save reads the Z setting and the channels of its own run."""
+
+    in_dir: Path | None
+    fov_tp_extractor: Callable | None
+    pipeline_info: dict
+    smfish_channels: set[str]
+
+
+def _read_incoming(read: Callable, out_dir: Path, in_dir: Path | None) -> _Incoming:
+    extractor, _fluor_tokens, smfish_tokens, info = read(out_dir)
+    return _Incoming(in_dir, _resolve_fov_tp_extractor(extractor, info), info, smfish_tokens)
+
+
+def _take_on(ctx, incoming: _Incoming) -> None:
+    ds = ctx.state.dataset
+    ds.in_dir, ds.fov_tp_extractor, ds.pipeline_info = incoming.in_dir, incoming.fov_tp_extractor, incoming.pipeline_info
+    ctx.state.channel.smfish_channels = incoming.smfish_channels
+
+
 def load_path(ctx, path: Path) -> None:
     app = ctx.window  # transitional bridge (A3)
     if not path.is_dir():
@@ -214,22 +235,14 @@ def _load_path_announced(ctx, app, path: Path) -> None:
             logger = logging.getLogger("review")
             logger.info("Detected in/out layout: in=%s  out=%s", in_dir, out_dir)
             logger.info("Fluor images from: %s  |  masks/overlays from: %s", in_dir, out_dir)
-            app._app_state.dataset.in_dir = in_dir
             _opening_set_phase(ctx, "Reading dataset info…")
-            app._app_state.dataset.fov_tp_extractor, _fluor_tokens, _smfish_tokens, app._app_state.dataset.pipeline_info = app._read_pipeline_info(out_dir)
-            app._app_state.dataset.fov_tp_extractor = _resolve_fov_tp_extractor(app._app_state.dataset.fov_tp_extractor, app._app_state.dataset.pipeline_info)
-            app._app_state.channel.smfish_channels = _smfish_tokens
-            app._load_directory(out_dir, label=f"{path.name}/out")
+            app._load_directory(out_dir, label=f"{path.name}/out", incoming=_read_incoming(app._read_pipeline_info, out_dir, in_dir))
         else:
             # ``out/`` opened directly still has its ``in/`` beside it (``dataset_layout``).
-            app._app_state.dataset.in_dir = in_dir
             if in_dir is not None:
                 logging.getLogger("review").info("Detected in/ beside the opened out/: in=%s", in_dir)
             _opening_set_phase(ctx, "Reading dataset info…")
-            app._app_state.dataset.fov_tp_extractor, _fluor_tokens, _smfish_tokens, app._app_state.dataset.pipeline_info = app._read_pipeline_info(path)
-            app._app_state.dataset.fov_tp_extractor = _resolve_fov_tp_extractor(app._app_state.dataset.fov_tp_extractor, app._app_state.dataset.pipeline_info)
-            app._app_state.channel.smfish_channels = _smfish_tokens
-            app._load_directory(path)
+            app._load_directory(path, incoming=_read_incoming(app._read_pipeline_info, path, in_dir))
     finally:
         _close_opening_dialog(ctx)
 
@@ -620,7 +633,7 @@ def _report_unusable_fov_labels(ctx) -> None:
     ctx.notify.toast(msg, kind="warn", msec=9000)
 
 
-def load_directory(ctx, d: Path, label=None) -> None:
+def load_directory(ctx, d: Path, label=None, incoming: _Incoming | None = None) -> None:
     """Load the per-well CSVs in *d*, holding every plot until the load can draw them once.
 
     See ``review/core/plot_hold.py``: the hold is lifted before ``dataset_loaded``
@@ -633,7 +646,7 @@ def load_directory(ctx, d: Path, label=None) -> None:
     plot_hold.hold(ctx, plot_hold.HOLD_LOADING)
     try:
         with _announce_opening(ctx, d):
-            _load_directory_held(ctx, d, label)
+            _load_directory_held(ctx, d, label, incoming)
     finally:
         if plot_hold.held_for(ctx) == plot_hold.HOLD_LOADING:
             plot_hold.release(ctx)
@@ -647,7 +660,7 @@ def load_directory(ctx, d: Path, label=None) -> None:
                     dataset.after_load()
 
 
-def _load_directory_held(ctx, d: Path, label=None) -> None:
+def _load_directory_held(ctx, d: Path, label=None, incoming: _Incoming | None = None) -> None:
     app = ctx.window  # transitional bridge (A3)
     _opening_set_phase(ctx, "Scanning folder…")
     # ``.csv`` and ``.csv.gz`` side by side: a finished well's CSV is gzipped, an
@@ -701,6 +714,8 @@ def _load_directory_held(ctx, d: Path, label=None) -> None:
     # dataset's directory and writes the previous dataset's ratios, layouts or
     # curation into it.
     left = _save_the_outgoing_dataset(ctx)
+    if incoming is not None:
+        _take_on(ctx, incoming)
     # DatasetState resets the per-dataset caches (data dir, well paths, row
     # cache, persistence doc) for the switch to the new data directory.
     app._app_state.dataset.begin_load(d)

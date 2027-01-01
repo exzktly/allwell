@@ -100,11 +100,8 @@ def note_layer(state, domain: str, why: str = UNREAD) -> None:
 
 
 def note_section(state, key: str, name: str, why: str = UNREAD) -> None:
-    """Note that section *key* of ``persistence.json`` was not all read; nothing is noted when it holds nothing."""
-    from review.persistence import _doc
-
-    if _doc.read(state).get(key) is not None:
-        state.dataset.unread.setdefault(key, Noted(why, name))
+    """Note that section *key* of ``persistence.json`` was not all read, also one that holds nothing yet."""
+    state.dataset.unread.setdefault(key, Noted(why, name))
 
 
 def note_document(state, why: str) -> None:

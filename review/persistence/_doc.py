@@ -190,7 +190,7 @@ def unread_sections(state) -> list[str]:
             lost.add(key)
     for key, (_kind, name) in SECTION_TYPES.items():
         if key in lost:
-            keep_copy.note_section(state, key, name)      # a section that is only in a legacy file holds nothing here
+            keep_copy.note_section(state, key, name)
     return [name for key, (_kind, name) in SECTION_TYPES.items() if key in lost]
 
 

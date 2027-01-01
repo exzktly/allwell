@@ -18,7 +18,7 @@ pytest.importorskip("PySide6")
 from review.core import load_controller  # noqa: E402
 from review.domain.ratio_models import ratios_from_dict  # noqa: E402
 from review.persistence import _doc, _io, keep_copy, view_state  # noqa: E402
-from review.persistence.checked_update import ChangedUnderneath, replace_blocks  # noqa: E402
+from review.persistence.checked_update import ABSENT, ChangedUnderneath, replace_blocks  # noqa: E402
 from tests.fixtures.mini_dataset import build_mini_dataset  # noqa: E402
 from tests.test_a_damaged_curation_file_is_kept import (  # noqa: E402
     OWN, REPAIRED, _copies, _copy_name, _damaged, _edit_decisions, _edit_exclusions, _edit_overrides, _edit_sets, _repair,
@@ -252,7 +252,7 @@ FILES = {"cell_overrides.json": "cell_overrides", "cell_sets.json": "cell_sets"}
 #: What may happen, as often as it is listed. The first four are the app's saves; the next are done to the files.
 STEPS = (["save"] * 4 + ["view", "agent", "agent"] + ["repair", "repair", "damage", "garble", "remove"]
          + ["reopen", "other and back", "stopped load"])
-TROUBLE = [None, None, None, "no copy", "no write", "out of reach"]
+TROUBLE = [None, None, "no copy", "no write", "out of reach"]
 
 
 class _Sequence:
@@ -265,7 +265,12 @@ class _Sequence:
         self.root, self.other = build_mini_dataset(folder / f"x{seed}"), build_mini_dataset(folder / f"y{seed}")
         self.marks, self.trace, self.copies, self.mine = 0, [], {}, set()
         bad = self.random.sample([*SECTIONS, *FILES], 3)
-        self.put({key: make[key in bad](self.mark()) for key, make in SECTIONS.items()})
+        self.key = bad[0]
+        there = self.random.choice(["sections", "sections", "garbled", "nothing"])
+        if there == "sections":
+            self.put({key: make[key in bad](self.mark()) for key, make in SECTIONS.items()})
+        elif there == "garbled":
+            self.by_hand("garble", DOC)
         for name in FILES:
             if name in bad:
                 self.put_file(name, b'{"half' + self.mark().encode())
@@ -326,7 +331,9 @@ class _Sequence:
         return f"seed {self.seed}: {self.trace}"
 
     def step(self):
-        what, key = self.random.choice(STEPS), self.random.choice([*SECTIONS, *FILES])
+        # Often the same part again: what loses work is a second save or a repair of the one that went wrong.
+        self.key = self.random.choice([self.key, self.random.choice([*SECTIONS, *FILES])])
+        what, key = self.random.choice(STEPS), self.key
         trouble = self.random.choice(TROUBLE) if what in ("save", "view", "agent") else None
         self.trace.append((what, key, trouble))
         if what in ("repair", "damage", "garble", "remove"):
@@ -337,10 +344,7 @@ class _Sequence:
             with self.trouble(trouble):
                 self.by_the_app(what, key)
         elif what == "stopped load":
-            with self.monkeypatch.context() as m:
-                m.setattr(load_controller, "_open_wells", _stop)
-                with pytest.raises(OSError, match="injected"):
-                    load_controller.load_directory(self.ctx, self.root)
+            self.stopped_load(out_of_reach=self.random.random() < .5)
             self.unread = {*SECTIONS, *FILES}
         else:
             if what == "other and back":
@@ -351,24 +355,48 @@ class _Sequence:
         self.unread = unread
         assert not lost, f"{lost} lost: {self.story()}"
 
+    def stopped_load(self, out_of_reach):
+        with self.monkeypatch.context() as m:
+            m.setattr(load_controller, "_open_wells", _stop)
+            m.setattr(load_controller, "_looks_like_well_measurement_csv", lambda _p: True)
+            m.setattr(load_controller, "glob_csvs", lambda d: [d / "A01.csv"])
+            # Out of reach from the time the last dataset has been left, as its save must still find its own folder.
+            leave = load_controller._save_the_outgoing_dataset
+            gone = []
+
+            def left(*args):
+                said = leave(*args)
+                if out_of_reach:
+                    gone.append(_out_of_reach(self.root))
+                    gone[0].__enter__()
+                return said
+
+            m.setattr(load_controller, "_save_the_outgoing_dataset", left)
+            with pytest.raises(OSError, match="injected"):
+                load_controller.load_directory(self.ctx, self.root)
+            for folder in gone:
+                folder.__exit__(None, None, None)
+
     def by_hand(self, what, key):
         name = key if key in FILES else DOC
         if what == "remove":
             (self.root / name).unlink(missing_ok=True)
         elif what == "garble" or key in FILES:
             self.put_file(name, b'{"half' + self.mark().encode())
-        elif (doc := self.document()) is not None:
-            self.put({**doc, key: SECTIONS[key][what == "damage"](self.mark())})
+        else:
+            self.put({**(self.document() or {}), key: SECTIONS[key][what == "damage"](self.mark())})
 
     def by_the_app(self, what, key):
         if what == "view":
             view_state.save_to_data_dir(self.ctx)
         elif what == "agent" and key in SECTIONS:
-            doc = self.document() or {}
+            # As the agent's own saves do: against what it read when it opened the dataset, and then it knows the new one.
+            read = _doc.read(self.ctx.state)
             with_what = SECTIONS[key][0](f"agent{len(self.trace)}")
             try:
-                replace_blocks(self.ctx, self.root / DOC, {key: with_what}, {key: doc[key]} if key in doc else {})
-            except OSError:
+                replace_blocks(self.ctx, self.root / DOC, {key: with_what}, {key: read.get(key, ABSENT)}, create_missing=True)
+                read[key] = with_what
+            except (OSError, ChangedUnderneath):
                 pass
         else:
             self.edit(key)
@@ -405,16 +433,18 @@ class _Sequence:
                 yield
 
 
-#: ``ALLWELL_SAVE_SEQUENCES=<n>`` runs more of them.
-SEQUENCES = int(os.environ.get("ALLWELL_SAVE_SEQUENCES", "25"))
+#: ``ALLWELL_SAVE_SEQUENCES=<n>`` runs more of them, in tests of :data:`BATCH` each.
+BATCH = 25
+BATCHES = range(max(1, int(os.environ.get("ALLWELL_SAVE_SEQUENCES", BATCH)) // BATCH))
 
 
-def test_no_random_sequence_loses_what_was_not_read(shell, tmp_path, monkeypatch):
+@pytest.mark.parametrize("batch", BATCHES)
+def test_no_random_sequence_loses_what_was_not_read(shell, tmp_path, monkeypatch, batch):
     copies = 0
-    for seed in range(SEQUENCES):
+    for seed in range(batch * BATCH, (batch + 1) * BATCH):
         sequence = _Sequence(shell, monkeypatch, tmp_path, seed)
         for _ in range(12):
             sequence.step()
         copies += len(sequence.copies)
-    assert copies >= SEQUENCES, "the sequences hardly ever needed a copy, so they show nothing"
-    print(f"{SEQUENCES} sequences, {copies} copies kept")
+    print(f"{BATCH} sequences, {copies} copies kept")
+    assert copies >= BATCH, "the sequences hardly ever needed a copy, so they show nothing"

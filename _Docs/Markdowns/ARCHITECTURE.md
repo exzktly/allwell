@@ -3563,7 +3563,7 @@ place the page-level answer is not good enough is the help drawer: standing on
 any Home tab resolves to `"Home"`, so `allwell.AllWellApp._review_help_section`
 asks Home which sub-tab is current and prefers that heading before falling back
 to the page's own. Fixing it there rather than in `_resolve_leaf` is deliberate —
-descending would flip the per-well predicates above from page-level to tab-level.
+descending would flip the per-well predicate above from page-level to tab-level.
 smFISH stays its own rail entry (it is not an image-*review* surface), following
 the standard one-package-per-tab layout
 (`features/smfish/{controller,worker,tab_view}.py`).

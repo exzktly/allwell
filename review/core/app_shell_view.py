@@ -624,9 +624,8 @@ def build_ui(win) -> None:
     outer.setContentsMargins(0, 0, 0, 0)
     outer.setSpacing(0)
 
-    # The mode band. The app header's mode bar is inserted at index 0 and spans
-    # the rail's width flush against the window edge, so it and the rail below
-    # it read as one column rather than a chip row floating over one.
+    # The mode band. The mode bar stands in the window's header, and is put in this band only in phone layout
+    # (``ui/shell_frame``).
     #
     # It is pinned to the page tab bar's height and carries no vertical padding
     # of its own, because everything in this strip sits *above* the centre

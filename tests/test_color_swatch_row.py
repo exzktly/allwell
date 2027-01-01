@@ -110,6 +110,22 @@ def test_pressing_the_same_swatch_twice_still_reports_the_pick(qapp):
     assert _hexes(seen) == ["#202020", "#202020"]
 
 
+def test_the_swatches_stand_one_small_space_apart(qapp):
+    rects = _row()._tile_rects()
+    assert [round(b.left() - a.right(), 6) for a, b in zip(rects, rects[1:])] == [theme.Spacing.sm] * 2
+
+
+def test_a_press_past_the_last_swatch_picks_nothing(qapp):
+    w = _row()
+    w.resize(w.width() + 60, w.height())
+    picked = []
+    w.colorPicked.connect(picked.append)
+    last = w._tile_rects()[-1]
+    at = QPointF(last.right() + 30, last.center().y())
+    QApplication.sendEvent(w, QMouseEvent(QEvent.MouseButtonPress, at, at, Qt.LeftButton, Qt.LeftButton, Qt.NoModifier))
+    assert picked == []
+
+
 def test_a_right_press_picks_nothing(qapp):
     w = _row()
     seen: list[QColor] = []

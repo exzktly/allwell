@@ -314,6 +314,9 @@ merged: it is absent from the integration branch.
 | A47 | Changing Channel while Batch Export runs puts the new channel's name on figures drawn from the old one | C22 | done | Found by the C22 recheck, the same at `32a741229` and `e3035b68b`: two groups exported on GFP through the real line panel, Channel changed to MCHERRY after the first figure. The second figure's title and axis say MCHERRY over GFP values; its CSV is right. Fixed: line, bar and response renderers take the run's `ExportColumn`, and the line title takes the run's control; the response title dropped or kept "(above threshold)" from the live column. `tests/test_batch_export_titles_name_the_run_s_channel.py` (6 failed before the fix) and the guard in `tests/test_batch_export_run_snapshot.py`, which now follows every call a job makes. Data checked: the same mini dataset, both groups on the same wells so their files must be identical; measured 2027-01-01. |
 | A48 | The scatter per-cell file marks cells the figure drew as not drawn | A46 | review | Reproduced through the Scatter tab's Save cell data and Batch Export: floor off with values at and below zero, and a mean floor of 103.5 on X = GFP Total Intensity, marked cells the figure drew as below the floor. The axis marker now asks `fluor_floor_judges_column`, as `_cells.py` does. The ON cutoff marker (`plot_above_threshold`) goes through `on_cutoff_for_column`, the resolver every aggregate plot uses, and is unchanged. No third floor rule differs: the other sites compare the mean column with `active_fluor_gates`. `tests/test_scatter_per_cell_file_marks_the_floor_the_figure_applies.py` (4 of 6 failed before the fix). Data checked: the mini dataset with GFP shifted down by 103 (values at and below zero) and a total column at half the mean; measured 2027-01-01. |
 | A49 | Changing Control or the display settings while Batch Export runs changes or blanks the later figures, and the run still ends with its tick | A47 | review | A run now holds the shared state (`_run_settings.py`), the Control row and the scatter's options from its start, and says `control not found`. `tests/test_batch_export_a_run_keeps_its_settings.py` changes them after the first figure of a two-group run in every mode and compares figure texts and file bytes with an undisturbed run: 11 of its first 12 cases failed with an AssertionError on `895078a1b` (side views passed: it already read nothing live). The guard follows names as well as calls, through every module of the package. Data checked: the mini dataset, the nanowell and whole-volume fixtures the tests build, measured 2027-01-01. |
+| A50 | Four smaller losses around a load: spot thresholds, Recent Datasets, a raise in the automatic-threshold pass, and the saved view's `tabs` | A40, A43 | open | Measured by the A40 review at `2c68e2b31`, the first two the same at `418477b10`. |
+| A51 | Remote leftovers: `~user/` in the scratch directory, a race over a remembered answer, and three smaller untruths | A5, A22 | open | The first two were confirmed by earlier reviews; the other three were read, not run. |
+| A52 | Import and close leftovers found while A28 and D3 were reviewed | A28, D3 | open | Found by reviews; the brief lists them. Reproduce each first. |
 | B1a | `getattr` with a default on declared fields: `pipeline`, `process_microscopy.py`, `services`, `analyze` | A1, A5 | in progress | PARTIAL. `getattr_with_default`: 2450 to 2291 app-wide, 159 converted (`process_microscopy.py` 4, `pipeline` 32, `services` 106, `analyze` 17); `hasattr_calls` 249, unchanged. Left in these packages: 170 on `self` in `analyze` (C9), 21 in the files other batches hold (`remote_transport` 8, `remote_fetch` 4, `remote_fetch_nanowells` 3, `remote_hold` 3, `remote_plate_grids` 2, `remote_upload` 1), and 169, by reason: 41 object may be `None`, 38 third-party object, 29 union, optional protocol or introspection, 17 platform attribute, 16 `args` built by a producer that can lack the flag, 15 computed name, 8 attribute set only later or by an optional section, 4 stand-in runner of `RunWindow`, 1 identity-rules digest (`Timepoint._loader`: declaring it would change the digest `IDENTITY_VERSION` pins). A classical-threshold plate run through `process_microscopy.py` in two settings gives identical CSVs and archives, and the same JSON apart from times and paths; the argument list from three Analyze form states is identical. |
 | B1b | `getattr` with a default on declared fields: `review` outside `features` | A2 | in progress | PARTIAL. `getattr_with_default`: 2280 to 2078 app-wide, 202 converted (`review/core` 75, `review/data` 70, `review/domain` 42, `review/persistence` 15). 520 left in these packages: 88 are chains that start at the bare context, written for a caller that passes none or a partial one (commented); 16 read a runtime namespace a stand-in page may not carry; 1 is read by the flat-field preview's worker on a snapshot without the field (`dataset_dims.source_planes`); 11 name a field the class does not declare (feature slices); 130 are third-party objects and `_aw_` marks; 95 are on the window, application or a panel; 179 are on receivers whose class was not established. 38 more are in the files other batches hold (`load_controller.py`, `cell_gating.py`, `_doc.py`). A real window over the mini dataset draws the same figure data, warnings and dataset files (apart from the summary fingerprints' file times) at base and head. |
 | B1c | `getattr` with a default on declared fields: `review/features` |  | in progress | PARTIAL. `getattr_with_default`: 3041 to 2452 app-wide, 1396 to 807 in `review/features` (589 converted). The 807 left, by reason: 612 untyped receiver, 55 computed name, 49 `ctx` may be `None`, 47 field not declared on the class, 31 `data` may be `None`, 9 feature slice (absent when its feature is disabled), 3 facade may be `None`, 1 not on `AppState`; they carry no per-site comment. A reviewer's sample of 30 untyped sites suggests about 490 of the 612 could be typed in a later round. Test stand-ins carry the fields the real classes declare, and `tests/_real_state.py` refuses a name a class does not declare. |
@@ -417,6 +420,7 @@ they depend on, or a row in the same files, is still being built.
 | 7 | `c22` | C22 | `review/features/batch_export/` |
 | 7 | `a46` | A46, A47, then A48, A49 | `review/features/batch_export/`, after C22 |
 | 7 | `a-loads-2` | A43, A40, A41, A44, A45 | `review/persistence`, `review/core/load_controller.py`, `review/features/tracking`, `allwell.py` |
+| 7 | `a50` | A50, A51, A52 | `review/core/load_controller.py`, `pipeline/auto_threshold_pass.py`, `services/remote_commands.py`, `datasets/import_loose/` |
 | 7 | `c26` | C26 | `tests/_repo_scan.py` and the checks it names |
 | 7 | `h3` | H3, H4 | `_Docs/Markdowns/ARCHITECTURE.md`, `CLAUDE.md` |
 | 8 | `h1-a`, `h1-b`, `h1-c` | H1 then H2 by package: `review/features`; the rest of `review`; every other package | Comments and docstrings only, in those packages |
@@ -1622,6 +1626,38 @@ beeswarm. Add them here.
 
 **Done when** a test per mode changes every one of those settings after the first figure of a two-group run and the second
 group's figure text and files equal those of an undisturbed run.
+
+### A50 — smaller losses around a load
+
+1. **Spot thresholds.** A `smfish_thresholds` block in `pipeline_info.json` that holds a list (`[["cy5", 900]]`) becomes
+   `{"cy3": 100.0}` at the next edit, with no copy and no message. Bring the block under the rule row A40 applies to the others.
+2. **Recent Datasets.** Opening a folder with no wells records that folder under the name of the dataset that is still open.
+   Record a folder only once it has loaded.
+3. **Automatic thresholds.** `pipeline/auto_threshold_pass._apply_thresholds_to_pipeline_info` raises `ValueError` when the
+   gating block is not a dict. Find out what its caller does with that, and make the run say it and go on.
+4. **Saved view.** A value under `tabs` that is not a dict is dropped unsaid.
+
+**Done when** each has a test that fails without the change, through the real load or the real pass.
+
+### A51 — remote leftovers
+
+Confirmed: `remote_scratch_dir = "~user/…"` is not expanded (`scratch_word` in `services/remote_commands.py`); and
+`_forget_answer` can remove the record another window has just written. Read only, so reproduce first: `agent/check/run.py`
+takes the names to hide from `load_remotes()`, which leaves out servers whose entry is unusable, so their names are not
+hidden; `_on_run_settled` resets the Slurm indicator when the job's state is UNKNOWN; and `save_groups` drops a refused
+renaming of the saved settings without a word.
+
+**Done when** each that reproduces has a test that fails without the change, and the others are recorded as declined with
+what was run.
+
+### A52 — import and close leftovers
+
+A late stack split over `A01/` and `a1/` gives no warning; the advice "Remove z from the schema" leads nowhere in a folder
+marked as unfinished; an original that cannot be deleted is not mentioned; a crash leaves
+`__aw_tmp_.aw_import_loose_in_progress.*.tmp` behind; a message can read "(A01, A01)". From D3: `ColorPickerPopover` is
+built only by its tests and a demo, so remove it or say who uses it; the height line of `ModeBar._aw_rescale` has no test.
+
+**Done when** each that reproduces has a test that fails without the change, and the rest are recorded as declined.
 
 ### B1a, B1b, B1c — `getattr` with a default on objects whose fields are declared
 

@@ -25,6 +25,7 @@ from review.core.plot_style import (
     tokens_for,
     y_axis_is_log,
 )
+from review.core.weak_baseline_mark import marked_names
 from review.data.metric_labels import (
     METRIC_KEY_TO_LABEL as _MLB,
     events_per_fov_title, events_total_title,
@@ -165,6 +166,7 @@ def _draw_column_shapes(ctx, ax_mean, ax_frac, wells, colors, xlabels, target_t,
     frac_vals: list[float] = []
     shapes: list[tuple] = []        # (x, colour, values drawn, median of every cell)
     of: list[dict] = []             # what each shape is of, for ``column_histogram.note_counts``
+    weak = [False] * n              # the columns whose baseline is smaller than its own SEM
     used: list[tuple] = []          # (column, its baseline's timepoint) for each column drawn under a fold change
 
     columns: list[ColumnCells] = []
@@ -201,6 +203,7 @@ def _draw_column_shapes(ctx, ax_mean, ax_frac, wells, colors, xlabels, target_t,
                 vals = vals[np.isfinite(vals)]
                 if vals.size:
                     used.append((lbl, spec.baseline_t))
+                    weak[i] = spec.weak
 
             xi = xs[i] if i < len(xs) else i
             if vals.size < 3 or (shape != "histogram" and np.ptp(vals) == 0):
@@ -235,7 +238,7 @@ def _draw_column_shapes(ctx, ax_mean, ax_frac, wells, colors, xlabels, target_t,
         _draw.draw_half_line(ax_frac, theme.Colors.hairline)
     xlim_lo, xlim_hi = _draw.column_limits(xs)
     for ax in (ax_mean, ax_frac):
-        _draw.set_column_ticks(ax, xs, xlabels, n)
+        _draw.set_column_ticks(ax, xs, marked_names(ax, xlabels, weak if ax is ax_mean else ()), n)
         ax.set_xlim(xlim_lo, xlim_hi)
     _hdr_pad = _draw.annotate_group_key_headers((ax_mean, ax_frac), xs, group_keys)
     # The per-cell fraction is raw whatever the fold-change state
@@ -373,6 +376,7 @@ def draw_beeswarm(
     pitch = swarm_pitch(ctx, ax_mean, xlim_hi - xlim_lo)
     columns: list[ColumnCells] = []
     swarms: list = []          # (dots, column centre) — packed again on the page once the y range is known
+    weak = [False] * n         # the columns whose baseline is smaller than its own SEM
     used: list[tuple] = []     # (column, its baseline's timepoint) for each column drawn under a fold change
 
     try:
@@ -400,6 +404,7 @@ def draw_beeswarm(
                     cell_vals = cell_vals[np.isfinite(cell_vals)]
                     if cell_vals.size:
                         used.append((lbl, spec.baseline_t))
+                        weak[i] = spec.weak
 
             if skipped_scale:
                 _draw.draw_missing_mark(ax_mean, xi)
@@ -421,7 +426,7 @@ def draw_beeswarm(
     if ctx.state.plot.show_threshold_line:
         _draw.draw_half_line(ax_frac, theme.Colors.hairline)
     for ax in (ax_mean, ax_frac):
-        _draw.set_column_ticks(ax, xs, xlabels, n)
+        _draw.set_column_ticks(ax, xs, marked_names(ax, xlabels, weak if ax is ax_mean else ()), n)
         ax.set_xlim(xlim_lo, xlim_hi)
     _pack_on_page(ctx, ax_mean, swarms, pitch, bar_w)
     _hdr_pad = _draw.annotate_group_key_headers((ax_mean, ax_frac), xs, group_keys)

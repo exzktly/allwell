@@ -12,6 +12,7 @@ from review.core.multi_pickers import refresh_face, set_ticks
 from review.core.plot_orchestrator import refresh_order_lists
 from review.core.plot_style import apply_ax_style, forget_renderer_marks, mark_time_rescale
 from review.core.ui_helpers import multiselect_button_text, set_combo_values as _set_combo_values
+from review.core.weak_baseline_mark import note_weak_baselines
 from review.data.metric_labels import (
     spread_label, timepoint_title,
 )
@@ -382,6 +383,7 @@ def redraw_bars(ctx) -> None:
             blank_for_unset_cut(ax_frac, ax_n)
         from review.core.observation_band import stamp_cells_footer
         stamp_cells_footer(ctx, ctx.runtime.barplot.fig)
+        note_weak_baselines(ctx.runtime.barplot.fig)
         style_bar_figure(ctx)
         return
     draw_grouped_bar_mode(
@@ -400,4 +402,5 @@ def redraw_bars(ctx) -> None:
         blank_for_unset_cut(ax_frac, ax_n)
     from review.core.observation_band import stamp_cells_footer
     stamp_cells_footer(ctx, ctx.runtime.barplot.fig)
+    note_weak_baselines(ctx.runtime.barplot.fig)
     style_bar_figure(ctx)

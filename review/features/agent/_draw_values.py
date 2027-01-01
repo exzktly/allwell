@@ -19,6 +19,7 @@ from review.core.channel_state_controller import on_cut_not_set
 from review.domain.cutoffs import get_all_fluor_gates, get_fluor_gate, on_cutoff_for_column
 from review.core.lazy import lazy, lazy_names
 from review.data.metric_labels import EVENTS_METRIC_KEY, FRACTION_METRIC_KEY
+from review.domain.baseline_reliability import NONE_WEAK, weak_at
 from review.domain.fold_change import PANEL_MEAN, bar_baselines_used, baseline_fallbacks, line_baselines_used
 from review.domain.heatmap_metrics import METRIC_EVENTS, METRIC_FRACTION
 from review.domain.plate_layout import WELL_COLORS
@@ -124,7 +125,7 @@ class _Replicates:
         cells, on = sum(r.n_total for r in reps), sum(r.n_above for r in reps)
         return {"n_cells_on": int(on), "share_of_cells_on": on / cells if cells else None}
 
-    def row(self, group: str, wells, tp: float, item) -> dict:
+    def row(self, group: str, wells, tp: float, item, weak=NONE_WEAK) -> dict:
         """One value row; *item* is what the renderer drew there, or ``None`` when it drew nothing."""
         reps = self.at(wells, tp)
         n = sum(1 for r in reps if math.isfinite(r.mean))
@@ -139,7 +140,13 @@ class _Replicates:
             on, on_spread = _cells_on(item, self.ctx.state.plot.use_fov_replicates)
             row.update(fraction_on=number(item.frac), fraction_on_spread=times(number(item.frac_spread), self.scale),
                        cells_on=number(on), cells_on_spread=times(number(on_spread), self.scale))
-        return row
+        return row | _unreliable([name for name, flag in zip(("value", "fraction_on", "cells_on"), weak)
+                                  if flag and row[name] is not None])
+
+
+def _unreliable(names: list[str]) -> dict:
+    """What a row says of values the figure marks: those divided by a baseline smaller than its own SEM."""
+    return {"baseline_below_its_sem": names} if names else {}
 
 
 def _cells_on(item, per_field: bool) -> tuple:
@@ -156,7 +163,7 @@ def bars(ctx) -> Shown:
     for name, wells in members:
         for tp in tps:
             item = next((i for i in items if i.key == name and tp_close(i.tp, tp)), None)
-            rows.append(reps.row(name, wells, tp, item))
+            rows.append(reps.row(name, wells, tp, item, item.weak if item is not None else NONE_WEAK))
     said = _means(ctx, "Bar Plots", reps.col, "bar",
                   fallback=baseline_fallbacks(ctx, bar_baselines_used(items, PANEL_MEAN)))
     if cells := next((words for name, words in _CELL_BARS.items() if getattr(ctx.state.bar, name)), ""):
@@ -179,7 +186,8 @@ def lines(ctx) -> Shown:
     for name, wells in members:
         points = drawn[name].points if name in drawn else []
         for tp in tps:
-            rows.append(reps.row(name, wells, tp, next((p for p in points if tp_close(p.t, tp)), None)))
+            rows.append(reps.row(name, wells, tp, next((p for p in points if tp_close(p.t, tp)), None),
+                                 [weak_at(drawn[name], tp, panel) for panel in range(3)] if name in drawn else NONE_WEAK))
     used = line_baselines_used(series, PANEL_MEAN, per_fov=bool(ctx.state.plot.use_fov_replicates))
     said = _means(ctx, "Line Graphs", reps.col, "line", fallback=baseline_fallbacks(ctx, used))
     return Shown(timepoints=tps, groups=members, values=rows, **said)
@@ -305,7 +313,7 @@ def response(ctx) -> Shown:
             # ``p.n`` counts wells whatever the replicate unit is, so it is not the n of the spread.
             n = reps.with_a_mean(dict(members)[p.member], curve.timepoint)
             rows.append({"group": p.member, "timepoint_h": curve.timepoint, "x": number(p.x), "x_label": p.label,
-                         "n": n, "value": number(p.y), "spread": number(p.err)})
+                         "n": n, "value": number(p.y), "spread": number(p.err)} | _unreliable(["value"] if p.weak else []))
     left_out = {m for m, _why in data.omitted} | set(data.non_numeric)
     # A group that has an x and nothing measured at a timepoint has no point on the curve; it gets a row saying so.
     there = {(row["group"], row["timepoint_h"]) for row in rows}

@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from review.domain.baseline_reliability import NONE_WEAK, BaselineCheck
 from review.domain import fold_change as _fc
 from review.domain.numeric import is_number, is_numeric
 from review.domain.stats_compute import compute_rep_stats
@@ -54,6 +55,7 @@ from review.core.plot_annotations import (
 from review.core.plot_style import apply_export_style_to_current, apply_time_rescale, show_panel_key
 from review.domain.time_rescale import axis_label as time_axis_label
 from review.domain.time_rescale import rescale_for as time_rescale_for
+from review.core.weak_baseline_mark import mark_point, marked, note_weak_baselines
 from review.features.lineplot import _observations as _nw_lines
 from ui import theme
 from util.timepoint import hours_label
@@ -164,6 +166,8 @@ class LineSeries:
     fc_outcome: str = ""
     #: The timepoint the vs-t0 step of each panel (``fold_change.PANEL_*``) was taken at, ``None`` where there was none.
     baseline_ts: tuple = _fc.NO_BASELINES
+    #: Which panels' values rest on a baseline smaller than its own SEM: drawn, and marked (``domain/baseline_reliability``).
+    weak: tuple = NONE_WEAK
 
 
 @dataclass
@@ -321,6 +325,8 @@ def collect_line_series(
         miss_sink=miss_sink,
     )
     hidden_members = denoms.hidden_members
+    check = BaselineCheck(ctx, denoms, fc, threshold=threshold, val_col=val_col, per_fov=fc_n_per_fov,
+                          fluor_gates=fluor_gates)
     _norm_kw = dict(fc=fc, n_per_fov=fc_n_per_fov, baseline_tp=fc_baseline_tp,
                     op_ctrl=fc_op_ctrl, op_t0=fc_op_t0, order=_fc.parse_fc_order(ctx), miss_sink=miss_sink)
 
@@ -426,6 +432,7 @@ def collect_line_series(
                           else np.empty(0, dtype=float)),
                 fc_control=_ctrl_ref, fc_outcome=str(_outcome or ""),
                 baseline_ts=tuple(map(baselines.get, range(3))),
+                weak=check.panels(rset.name, map(baselines.get, range(3)), rset=rset),
             ))
         return series_out, band_lbl
 
@@ -445,14 +452,14 @@ def collect_line_series(
         fluor_gates=fluor_gates, per_fov_spread=per_fov_spread,
         include_cdf=include_cdf,
         all_fluor_values_filtered=all_fluor_values_filtered,
-        norm_kw=_norm_kw,
+        norm_kw=_norm_kw, check=check,
     ))
     return series_out, band_lbl
 
 
 def _per_well_series(ctx, denoms, hidden_members, *, threshold, use_sem, val_col,
                      fluor_gates, per_fov_spread, include_cdf,
-                     all_fluor_values_filtered, norm_kw) -> list:
+                     all_fluor_values_filtered, norm_kw, check: BaselineCheck) -> list:
     """One :class:`LineSeries` per selected well, in the saved line order.
 
     Split out of :func:`collect_line_series` so that function stays under the
@@ -497,6 +504,7 @@ def _per_well_series(ctx, denoms, hidden_members, *, threshold, use_sem, val_col
             wells=[label], points=points, cdf_vals=cdf_vals,
             fc_control=_ctrl_ref, fc_outcome=str(_outcome or ""),
             baseline_ts=tuple(map(baselines.get, range(3))),
+            weak=check.panels(label, map(baselines.get, range(3))),
         ))
     return out
 
@@ -601,7 +609,7 @@ def _paint_series(axes: LineAxes, series, *, fov_active: bool,
     if agg_times:
         _tag(ax_mean.plot(
             agg_times, agg_means, color=color, lw=2,
-            markersize=4, label=series.display, zorder=3, **_mark("o"),
+            markersize=4, label=marked(series.display, series.weak[0]), zorder=3, **_mark("o"),
         ))
         ax_mean.fill_between(
             agg_times,
@@ -609,6 +617,8 @@ def _paint_series(axes: LineAxes, series, *, fov_active: bool,
             [m + e for m, e in zip(agg_means, agg_errs)],
             color=color, alpha=0.15, zorder=2,
         )
+        if series.weak[0]:
+            mark_point(ax_mean, agg_times[-1], agg_means[-1], color)
         if value_labels:
             annotate_series(ax_mean, agg_times, agg_means, agg_errs,
                             fmt=value_label_format, color=color)
@@ -622,7 +632,7 @@ def _paint_series(axes: LineAxes, series, *, fov_active: bool,
         vt2, vf2, vfe = zip(*vf)
         _tag(ax_frac.plot(
             vt2, vf2, color=color, lw=2,
-            markersize=3, label=series.display, zorder=3, **_mark("s"),
+            markersize=3, label=marked(series.display, series.weak[1]), zorder=3, **_mark("s"),
         ))
         if any(e > 0 for e in vfe):
             # FOV / replicate spread present (e.g. "FOV errors" mode):
@@ -640,6 +650,8 @@ def _paint_series(axes: LineAxes, series, *, fov_active: bool,
             ax_frac.fill_between(
                 vt2, 0, vf2, color=color, alpha=0.10, zorder=2,
             )
+        if series.weak[1]:
+            mark_point(ax_frac, vt2[-1], vf2[-1], color)
         if value_labels:
             annotate_series(ax_frac, vt2, vf2, vfe,
                             fmt=value_label_format, color=color)
@@ -650,12 +662,14 @@ def _paint_series(axes: LineAxes, series, *, fov_active: bool,
         vnt, vnv, vne = zip(*vn)
         _tag(ax_n.plot(
             vnt, vnv, color=color, lw=2,
-            markersize=3, label=series.display, zorder=3, **_mark("^"),
+            markersize=3, label=marked(series.display, series.weak[2]), zorder=3, **_mark("^"),
         ))
         if any(e > 0 for e in vne):
             lo = [max(0.0, v - e) for v, e in zip(vnv, vne)]
             hi = [v + e for v, e in zip(vnv, vne)]
             ax_n.fill_between(vnt, lo, hi, color=color, alpha=0.15, zorder=2)
+        if series.weak[2]:
+            mark_point(ax_n, vnt[-1], vnv[-1], color)
         if value_labels:
             annotate_series(ax_n, vnt, vnv, vne,
                             fmt=value_label_format, color=color)
@@ -1217,6 +1231,7 @@ def redraw_line_plots(
 
     from review.core.observation_band import stamp_cells_footer
     stamp_cells_footer(ctx, fig, selected)
+    note_weak_baselines(fig)
 
     ctx.notify.set_status(line_status_text(
         ctx, series_list, fc_misses, active_rsets, selected))

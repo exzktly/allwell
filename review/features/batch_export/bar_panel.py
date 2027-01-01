@@ -404,7 +404,7 @@ class BarBatchExportPanel(BatchExportPanel):
                             fc_has=fc_match.has_mean, band_lbl=band_lbl,
                             vs_control=fc_vs_ctrl, vs_t0=fc_vs_t0,
                             control_label=_control_cell(fc_match.fc_control),
-                            outcome=fc_match.fc_outcome,
+                            outcome=fc_match.fc_outcome, weak=fc_match.weak[0],
                         )
                     rows_csv.append(row)
                 if rows_csv:

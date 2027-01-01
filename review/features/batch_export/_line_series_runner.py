@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from review.domain.baseline_reliability import BaselineCheck
 from review.domain import fold_change as _fc
 from review.domain.size_classes import is_class_ratio_column
 from review.domain.batch_models import BarGroup
@@ -128,6 +129,9 @@ def collect_line_series_for_group(
     _norm_kw = dict(fc=fc, n_per_fov=fc_n_per_fov, baseline_tp=fc_baseline_tp,
                     op_ctrl=fc_op_ctrl, op_t0=fc_op_t0, order=_fc.parse_fc_order(ctx))
 
+    check = BaselineCheck(ctx, denoms, fc, threshold=threshold, val_col=val_col, per_fov=fc_n_per_fov,
+                          fluor_gates=fluor_gates)
+
     def _normalize(pts: list, member_key: str, baselines: dict) -> list:
         return normalize_member_pts(pts, denoms, member_key, baseline_sink=baselines, **_norm_kw)
 
@@ -208,6 +212,7 @@ def collect_line_series_for_group(
             wells=valid_wells, points=points, cdf_vals=_cdf_for(valid_wells),
             fc_control=_ctrl_ref, fc_outcome=str(_outcome or ""),
             baseline_ts=tuple(map(baselines.get, range(3))),
+            weak=check.panels(rset.name, map(baselines.get, range(3)), rset=rset),
         ))
 
     # ── Solo wells: the tab's per-well (within-well) statistic ───────────────
@@ -225,6 +230,7 @@ def collect_line_series_for_group(
             kind="well", wells=[w], points=points, cdf_vals=_cdf_for([w]),
             fc_control=_ctrl_ref, fc_outcome=str(_outcome or ""),
             baseline_ts=tuple(map(baselines.get, range(3))),
+            weak=check.panels(w, map(baselines.get, range(3))),
         ))
 
     return series_out

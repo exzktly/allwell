@@ -317,7 +317,9 @@ def finish_cell_figure(ctx, fig, ax_frac, ax_n, val_col: str, wells) -> None:
     says what the tab it mirrors says."""
     from review.core.channel_state_controller import on_cut_not_set
     from review.core.threshold_note import blank_for_unset_cut
+    from review.core.weak_baseline_mark import note_weak_baselines
 
     if on_cut_not_set(ctx, val_col):
         blank_for_unset_cut(ax_frac, ax_n)
     stamp_cells_footer(ctx, fig, list(wells or ()))
+    note_weak_baselines(fig)

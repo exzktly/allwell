@@ -173,7 +173,7 @@ def test_the_csv_carries_the_points_the_omissions_and_the_fits(tmp_path):
 
     rows = _rows(out)
     assert rows[0] == ["group", "member", "series", "timepoint", "x", "x_label",
-                       "y", "err", "n", "spread_unit", "reason"]
+                       "y", "err", "n", "spread_unit", "reason", "unreliable"]
     body = rows[1:]
     assert [r[0] for r in body] == ["Drug A"] * len(body)
     # Two drawn points…

@@ -5409,6 +5409,12 @@ the next.
   where its content is and either side can be switched without focusing it
   first. It needs a second tab to show something; a tab can't be split against
   itself.
+  A button or link that leads to another page works here too. When that page is
+  in the other pane, the pane becomes the focused one (Scatter Plot's link to a
+  nanowell, with Nanowells beside it). When it is in neither pane, Split View
+  closes and the page is shown, as when you choose it on the rail (**Show in
+  Review CSV**). A click in the pane you are not using does what it says and
+  focuses that pane; you do not need to click once to focus it first.
   A Review-only control — it's hidden while Analyze or Datasets is active,
   and switching to either exits an active split automatically.
 
@@ -6104,6 +6110,19 @@ difference larger than that is kept and divides, however small: a baseline close
 With *Baseline first* the control is read at the baseline timepoint, and where it has no value there the bar or point
 is undefined.
 
+**† marks a value whose baseline is too small to trust.** Dividing by a baseline that is a real but very small number
+gives a huge fold change: a sample 30 above its control is 1.0 over a baseline of 30 and 300 over a baseline of 0.1.
+When the baseline is smaller than its own SEM it cannot be told from zero, so the value is marked `†` and the figure's
+footer says *† baseline smaller than its own SEM: fold change unreliable*. The value itself is never changed or
+hidden. The mark follows the name under a bar or a violin, beeswarm or histogram column; on Line Graphs it follows the
+curve's name in the key and sits beside the curve's last point; on Response Curves it sits beside the point. Each
+panel is judged on its own numbers. The SEM is used whether the error bars show SD or SEM, so switching them does not
+change the marks. Nothing is marked where there is no SEM (one replicate), where the baseline is subtracted rather than
+divided by, or at the baseline timepoint itself, which is 1. With *Control first* the baseline judged is the sample's
+after its control, with both errors combined; with *Baseline first* the sample's own baseline and its control's are
+each judged. On Bar Plots, *Then relative to* marks a bar whose baseline bar is smaller than its SEM in the same way.
+Only baselines are judged: a small control with no baseline set is not marked.
+
 Each panel needs only its own number from the control. A control with cells but none ON at a timepoint has no value
 there and a fraction and an event count of 0: with the control **subtracted** the Value panel is blank and Fraction and
 N(above) are drawn, on Bar Plots, Batch Export and Line Graphs alike. Under a ratio all three are blank, since nothing
@@ -6265,6 +6284,9 @@ When something cannot be computed, the note says which bar and why: no
 vehicle sample matches it, two do (tick another variable, or pool them), a
 condition has a single well so there is no test, or a value is zero or below so
 there is no logarithm (use Subtract, or check background subtraction).
+Each panel is judged on its own: a sample with no cell above the ON threshold
+has no mean, so its Mean bar is missing and named in the note, while its
+fraction and its events are still drawn.
 
 **Step 1 has to pair within each treatment.** The ratio of ratios needs each
 sample divided by the control *at its own treatment* — Mut·Drug by WT·Drug,
@@ -6323,7 +6345,7 @@ control as its own group, is the layout batch export is for.
 
 **CSV exports — additive schema.** Both the line and bar exporters
 keep the standard `mean_<ch>_<metric>` and `err_<band>_<ch>_<metric>`
-columns carrying the RAW values, and append four columns when
+columns carrying the RAW values, and append six columns when
 fold-change is active:
 
 * `fold_change_mean` — normalized mean
@@ -6335,6 +6357,10 @@ fold-change is active:
   `unmapped`, `control_unresolved`, or `control_no_sample`. All but the
   first two leave `fold_change_mean` empty, and this column is what tells
   a normalization that failed from one that was never asked for.
+* `fold_change_unreliable` — `baseline smaller than its own SEM` on a row
+  whose mean the figure marks `†`, and blank otherwise. The Response Curves
+  CSV has the same text in an `unreliable` column, and *Then relative to* in
+  `relative_to_baseline_unreliable`.
 
 (Earlier versions of the bar CSV overwrote the raw mean column with
 the normalized value; downstream tools that depended on that behaviour

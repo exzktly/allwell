@@ -60,6 +60,10 @@ class ControlSeriesCache:
         #: rather than trusting that it does.
         self.builds = 0
 
+    def with_sem(self) -> ControlSeriesCache:
+        """These series with the SEM as their spread: this cache when it already holds it, else a new one."""
+        return self if self._kw["use_sem"] else type(self)(self._ctx, **(self._kw | {"use_sem": True}))
+
     # ── series accessors ─────────────────────────────────────────────────────
 
     def _memo(self, store: dict, ref, build: Callable) -> dict:

@@ -15,6 +15,8 @@ find it.
 """
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from PySide6.QtCore import QEvent, QSize, Signal
 from PySide6.QtWidgets import QSizePolicy, QStackedWidget, QTabWidget, QWidget
 
@@ -95,6 +97,9 @@ class NamedPageStack(LeastOfCurrentPageStack):
         self._names: list[str] = []
         self._by_name: dict[str, QWidget] = {}
         self._page_order: list[str] = []
+        #: Asked first by :meth:`setCurrentByName` when set: ``fn(name) -> bool``, ``True`` when it has shown the page
+        #: itself. Split View answers for a page it has taken out of the stack.
+        self.show_page_hook: Callable[[str], bool] | None = None
         super().currentChanged.connect(self._emit_name)
 
     def _rebuild_names(self) -> None:
@@ -143,6 +148,9 @@ class NamedPageStack(LeastOfCurrentPageStack):
         self._rebuild_names()
 
     def setCurrentByName(self, name: str) -> bool:
+        hook = self.show_page_hook
+        if hook is not None and hook(name):
+            return True
         w = self._by_name.get(name)
         if w is None:
             return False

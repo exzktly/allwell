@@ -468,7 +468,8 @@ def test_the_csv_carries_a_row_for_every_group_that_was_left_out(tab,
     rctl.refresh_x_combo(tab.ctx)          # as the redraw does, before exporting
     rctl.export_response_csv(tab.ctx)
 
-    members = {r[0]: r[-1] for r in written["rows"]}
+    reason = written["header"].index("reason")
+    members = {r[0]: r[reason] for r in written["rows"]}
     assert members["ok"] == ""
     assert members["short"] == "no value"
     assert members["veh"] == "value is not a number"
@@ -1066,7 +1067,7 @@ def test_the_csv_row_for_a_refused_fit_carries_the_reason_and_no_number(
         tab, fit_ui, monkeypatch):
     written = {}
     monkeypatch.setattr(rctl, "write_csv_rows",
-                        lambda ctx, name, header, rows: written.update(rows=rows))
+                        lambda ctx, name, header, rows: written.update(header=header, rows=rows))
     _dose_plate(tab, flat=True)
     fit_ui.combo.setCurrentIndex(fit_ui.combo.findData("4pl"))
 
@@ -1075,7 +1076,7 @@ def test_the_csv_row_for_a_refused_fit_carries_the_reason_and_no_number(
     row = next(r for r in written["rows"] if r[0].startswith("fit"))
     assert row[1] == "", f"a fit row carried a series with none chosen: {row}"
     assert row[3] == "", f"a refused fit wrote an EC50: {row}"
-    assert "flat" in row[-1], row
+    assert "flat" in row[written["header"].index("reason")], row
 
 
 def test_the_fit_settings_are_one_set_for_the_whole_figure(tab, fit_ui):

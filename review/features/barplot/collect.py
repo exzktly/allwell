@@ -37,6 +37,7 @@ from dataclasses import dataclass
 from review.features.barplot._baseline_ratio import apply_relative_to
 from review.features.barplot._decorate import decorate_bar_items
 from review.domain.batch_models import BarGroup, ReplicateSet
+from review.domain.baseline_reliability import NONE_WEAK, BaselineCheck
 from review.domain import fold_change as _fc
 from review.domain.fold_change_series_cache import (
     ControlSeriesCache as _ControlSeriesCache,
@@ -159,6 +160,8 @@ class BarItem:
     rel_tick: str = ""
     #: The timepoint the vs-t0 step of each panel (``fold_change.PANEL_*``) was taken at, ``None`` where there was none.
     baseline_ts: tuple = _fc.NO_BASELINES
+    #: Which panels' values rest on a baseline smaller than its own SEM: drawn, and marked (``domain/baseline_reliability``).
+    weak: tuple = NONE_WEAK
 
 
 #: The gap between the bars of one timepoint group, as a fraction of the bar
@@ -720,6 +723,11 @@ class _BarCollector:
             )
         return self._baseline_memo[key]
 
+    def baseline_check(self) -> BaselineCheck:
+        req = self.req
+        return BaselineCheck(self.ctx, self.denoms, req.fc, threshold=req.threshold, val_col=req.val_col,
+                             per_fov=req.per_fov_spread, fluor_gates=req.fluor_gates)
+
     def items_for_tp(self, target_t: float) -> list[BarItem]:
         """One ``BarItem`` per bar key at this timepoint."""
         tp_str = self.format_tp(target_t)
@@ -948,6 +956,18 @@ class _BarCollector:
             d.stack_n(self.ctrl_cache.n_at(fc_ref, resolved_tp_n), req.stack_kw)
 
 
+def _pooled_sets(members, pool_replicates: bool) -> dict:
+    """The batch members drawn as one replicate-set bar, by bar key."""
+    return {key: ReplicateSet(rset_name, wells) for (key, _d, wells, rset_name, _c) in members
+            if _is_replicate_member(rset_name, wells, pool_replicates)}
+
+
+def _mark_weak(items, check: BaselineCheck, rset_by_key: dict) -> None:
+    """Say on each bar which panels' baselines are smaller than their own SEM. *rset_by_key* holds the pooled sets."""
+    for item in items:
+        item.weak = check.at(item.key, item.baseline_ts, item.tp, rset=rset_by_key.get(item.key))
+
+
 def _in_emission_order(items_for_tp, target_ts, group_mode: str) -> list[BarItem]:
     """Every timepoint's bars, in the order the renderer lays them out.
 
@@ -1022,6 +1042,7 @@ def collect_bar_items(
     collector = _BarCollector(ctx, req, miss_sink)
     items = _in_emission_order(collector.items_for_tp, req.target_ts,
                                req.group_mode)
+    _mark_weak(items, collector.baseline_check(), collector.rset_by_name if req.use_groups else {})
     # *Then relative to*, on the live pass only: the CSV's raw pass asks for
     # ``FC_STATE_OFF`` and must stay raw, and it must not overwrite the notice
     # the drawn figure reads. Before decoration, which never touches values.
@@ -1335,6 +1356,9 @@ def collect_bar_items_for_group(
     # already does with ``scope_wells``. Matching against the tab's keys instead
     # would colour the members whose names happened to coincide and leave the
     # rest, which is the half-decorated figure that is worse than none.
+    _mark_weak(items, BaselineCheck(ctx, denoms, fc, threshold=threshold, val_col=val_col, per_fov=per_fov_spread,
+                                    fluor_gates=fluor_gates),
+               _pooled_sets(members, pool_replicates))
     mark_timepoint_runs(items, len(target_ts) > 1)
     items, _notice = decorate_bar_items(
         ctx, items, wells_by_key=batch_wells_by_key(members),

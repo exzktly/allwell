@@ -203,10 +203,10 @@ def _blocks_to_keep(ds, path: Path) -> dict:
 
     noted = {block: ds.unread[_BLOCK + block] for block in _noted_blocks(ds)}
     # One that cannot be read is refused by every writer, so there is nothing to replace.
-    if not noted or not path.exists() or pipeline_info_is_unreadable(path.parent):
+    if not noted or not path.exists():
         return {}
     data = path.read_bytes()
-    if _known(ds, content_mark(data)):
+    if _known(ds, content_mark(data)) or pipeline_info_is_unreadable(path.parent):
         return {}
     held = _doc.parsed(data, path) or {}
     return {block: note for block, note in noted.items()
@@ -242,8 +242,9 @@ def block_is_noted(ds, block: str) -> bool:
 
 
 def wrote_block(ds, block: str, value: object) -> None:
-    """Record *value* as what this session writes as *block*, so the next save finds it known."""
-    if block_is_noted(ds, block):
+    """Record *value* as what this session writes as *block*, so the next save finds it known. Where the whole file
+    written is recorded (:func:`record_of`) that says it already, and the block is not serialised again."""
+    if block_is_noted(ds, block) and not ds.blocks_settled:
         ds.wrote.add(section_mark(_BLOCK + block, value))
 
 

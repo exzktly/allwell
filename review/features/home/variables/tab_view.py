@@ -26,9 +26,7 @@ made structural: a rule implemented in a signal handler is a rule nothing tests.
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (
-    QHBoxLayout, QLabel, QVBoxLayout, QWidget,
-)
+from PySide6.QtWidgets import QBoxLayout, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from ui import theme
 from ui import buttons
@@ -70,8 +68,11 @@ _QT_MAX = 16_777_215
 
 def build_variables_subtab(ctx, frame: QWidget) -> None:
     """Build the tab body into *frame*. Registered lazily, like every sub-tab."""
+    # cycle: tab_view -> controller -> plate_view -> tab_view
     from .controller import refresh_variables, wire_variables
+    # cycle: tab_view -> editor_view -> tab_view
     from .editor_view import build_editor_column
+    # cycle: tab_view -> plate_view -> tab_view
     from .plate_view import build_plate_column
 
     reg = ctx.widgets
@@ -120,8 +121,6 @@ def set_variables_phone_form(ctx, on: bool) -> None:
     layout). ``BottomToTop`` reverses the desk's left-to-right order without
     moving a widget. Idempotent, and undone exactly by ``on=False``.
     """
-    from PySide6.QtWidgets import QBoxLayout
-
     reg = ctx.widgets
     columns = reg.get_or_none(COLUMNS_KEY)
     if columns is not None:
@@ -138,6 +137,7 @@ def set_variables_phone_form(ctx, on: bool) -> None:
     # The plate column's width cap keeps it one block beside the definition at
     # the desk; stacked on a phone held sideways it held the fill sentence to
     # 490 px of a 900 px page and cut "the next Dose," and "rows per value."
+    # cycle: tab_view -> plate_view -> tab_view
     from .plate_view import COLUMN_W
     plate_column = reg.get_or_none("_var_plate_column")
     if plate_column is not None:

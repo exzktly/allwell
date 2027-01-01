@@ -7,7 +7,9 @@ import math
 
 from domain.tp_match import tp_close
 from review.core.plot_annotations import value_label_settings
+from review.data.metric_labels import split_metric_col
 from review.domain.plot_members import plot_replicate_sets
+from review.domain.ratio_models import is_ratio_key
 from review.domain.time_rescale import format_scaled as _rescale_tp
 from review.domain.time_rescale import rescale_for as _time_rescale_for
 from review.features.barplot import renderer as _draw
@@ -32,10 +34,8 @@ def _val_col_label(col: str) -> str:
     col = str(col or "")
     if not col:
         return "—"
-    from review.domain.ratio_models import is_ratio_key
     if is_ratio_key(col):
         return col.split(":", 1)[-1]
-    from review.data.metric_labels import split_metric_col
     parts = split_metric_col(col)
     return parts[2] if parts else col
 

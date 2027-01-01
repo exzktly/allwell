@@ -6,6 +6,7 @@ import json
 import logging
 from pathlib import Path
 
+from review.domain.viewer_state import resolve_pipeline_info_path
 from review.features.home.collect import acquisition_record
 from ui.text_roles import NOT_RECORDED
 from util.json_write import JSON_READ_ERRORS
@@ -40,7 +41,6 @@ def grid_blocks(ctx):
     data_dir = ctx.state.dataset.data_dir
     if not data_dir:
         return
-    from review.domain.viewer_state import resolve_pipeline_info_path
     folder = resolve_pipeline_info_path(Path(data_dir)).parent / "nanowells"
     for path in sorted(folder.glob("*_grid.json")):
         try:
@@ -72,6 +72,7 @@ def fmt(value) -> str:
 
 def digest(ctx, pipeline_info: dict) -> list[tuple[str, list[tuple[str, object]], bool]]:
     """The page's sections above the whole record: ``(name, [(parameter, value)], open at first)``."""
+    # heavy: would load numpy, tifffile
     from review.domain.z_view import pipeline_info_z_rows
 
     qc = dict(pipeline_info.get("qc_options", {}) or {})

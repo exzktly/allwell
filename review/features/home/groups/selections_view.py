@@ -5,6 +5,12 @@ from __future__ import annotations
 
 from PySide6.QtCore import QTimer
 from core.safe import swallowed
+from review.core.selection_controller import (
+    sel_delete, sel_duplicate, sel_export_one, sel_rename, sel_reorder, sel_select, sel_set_color,
+    sel_set_composition, sel_set_hidden,
+)
+from review.domain.selections_model import relabelled_groups_clause
+from review.features.home.groups.controller import rep_refresh_map
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -15,7 +21,6 @@ from core.safe import swallowed
 # ─────────────────────────────────────────────────────────────────────────────
 
 def _grp_on_composition(ctx, sel_id) -> None:
-    from review.core.selection_controller import sel_set_composition
     lst = ctx.widgets.get_or_none("_rep_list")
     if lst is None:
         return
@@ -27,10 +32,6 @@ def _grp_on_composition(ctx, sel_id) -> None:
 
 def wire_selections_list(ctx, lst) -> None:
     """Connect a SavedSelectionsList's signals to the ctx-native `sel_*` mutators."""
-    from review.core.selection_controller import (
-        sel_select, sel_rename, sel_set_hidden, sel_delete, sel_duplicate,
-        sel_set_color, sel_export_one, sel_reorder,
-    )
     lst.entryActivated.connect(lambda sid: sel_select(ctx, sid))
     lst.entryRenamed.connect(lambda sid, name: sel_rename(ctx, sid, name))
     lst.entryVisibilityToggled.connect(lambda sid, hidden: sel_set_hidden(ctx, sid, hidden))
@@ -78,7 +79,6 @@ def rep_panel_refresh(ctx) -> None:
         if row is not None and hasattr(row, "trigger_rename"):
             QTimer.singleShot(0, row.trigger_rename)
     _paint_relabel_note(ctx)
-    from review.features.home.groups.controller import rep_refresh_map
     rep_refresh_map(ctx)
 
 
@@ -90,8 +90,6 @@ def _paint_relabel_note(ctx) -> None:
     name, its membership, and the well labels on a different tab — so a note
     written when the tab was built describes a plate that has since moved.
     """
-    from review.domain.selections_model import relabelled_groups_clause
-
     note = ctx.widgets.get_or_none("_rep_relabel_note")
     if note is None:
         return

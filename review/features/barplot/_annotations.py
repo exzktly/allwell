@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import math
 
+from matplotlib.patches import Patch
+
 from review.core.plot_annotations import (
     _LABEL_OFFSET_OVER_MARK_PT,
     LABEL_HEADROOM,
@@ -26,9 +28,15 @@ from review.features.barplot._baseline_ratio import p_text
 from review.features.barplot._decorate import bar_legend_entries
 from review.features.barplot.collect import cluster_centers, subcluster_centers
 from core.safe import swallowed
-from review.core.plot_style import GROUP_ROW_GAP_PT, group_header_pad
+from review.core.plot_style import (
+    GROUP_ROW_GAP_PT, group_header_pad, axis_scoped_value, follows_theme, mark_group_header_rows,
+    mark_group_label, tokens_for,
+)
 from review.domain.numeric import is_number
 from ui import theme
+from review.core import plot_style
+from review.domain import fold_change
+from review.domain.ratio_of_ratios import REFERENCE
 
 
 def user_y_ceiling(ctx, ax) -> float | None:
@@ -53,8 +61,7 @@ def user_y_ceiling(ctx, ax) -> float | None:
     if fig is None:
         return None
     try:
-        from review.core.plot_style import axis_scoped_value, figure_prefs
-        prefs = figure_prefs(ctx, fig)
+        prefs = plot_style.figure_prefs(ctx, fig)
         idx = list(fig.axes).index(ax) + 1
         raw = axis_scoped_value(prefs, idx, "y_lim_max", None)
         if raw in (None, ""):
@@ -102,9 +109,6 @@ def annotate_cluster_headers(items, xs: list[float], ax) -> None:
     """
     if not items or not xs:
         return
-    from review.core.plot_style import (
-        follows_theme, mark_group_header_rows, mark_group_label, tokens_for,
-    )
     _fg, _muted = tokens_for(ax)[1], tokens_for(ax)[2]
     subs = list(subcluster_centers(items, xs))
     lift = _BAND_ROW_LIFT_PT if subs else 0
@@ -320,9 +324,6 @@ def annotate_colour_legend(ctx, ax, *, wells_by_key=None) -> None:
     """
     if ax is None:
         return
-    from matplotlib.patches import Patch
-
-    from review.core.plot_style import follows_theme
 
     # Nothing in grey mode either, and for the same reason: the bars are not
     # carrying the variable's inks. ``redraw_bars`` passes ``mono_bar_color``
@@ -355,7 +356,6 @@ def annotate_split_notice(ctx, ax) -> None:
     """
     if ax is None:
         return
-    from review.core.plot_style import follows_theme, tokens_for
 
     reader = getattr(getattr(ctx, "state", None), "feature_slice", None)
     slice_ = reader("bar") if callable(reader) else None
@@ -391,8 +391,6 @@ def annotate_relative_to(ctx, items, xs, ax_mean, ax_frac=None, ax_n=None) -> No
     explains. The note is drawn whether or not the stage applied, because a
     declined rule must say so on the figure it did not change.
     """
-    from review.core.plot_style import follows_theme, tokens_for
-
     slice_ = _bar_slice(ctx)
     notice = str(getattr(slice_, "rel_notice", "") or "")
     if ax_mean is not None:
@@ -401,8 +399,7 @@ def annotate_relative_to(ctx, items, xs, ax_mean, ax_frac=None, ax_n=None) -> No
         return
     p_labels = []
     if getattr(slice_, "rel_applied", False):
-        from review.domain.fold_change import parse_fc_op_ctrl
-        reference = 0.0 if parse_fc_op_ctrl(ctx) == "subtract" else 1.0
+        reference = 0.0 if fold_change.parse_fc_op_ctrl(ctx) == "subtract" else 1.0
         for ax in (ax_mean, ax_frac, ax_n):
             if ax is None:
                 continue
@@ -494,7 +491,6 @@ def visible_bars(ctx, items) -> list:
     slice_ = _bar_slice(ctx)
     if not getattr(slice_, "rel_applied", False):
         return list(items or ())
-    from review.domain.ratio_of_ratios import REFERENCE
     return [it for it in items or () if it.rel_outcome != REFERENCE]
 
 

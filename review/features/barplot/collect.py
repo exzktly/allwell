@@ -62,6 +62,8 @@ from review.domain.stats_compute import (
 from core import debug_flags as debug_flags
 from domain.tp_match import tp_close
 from util.timepoint import label as timepoint_label
+from review.domain.plate_layout import WELL_COLORS as _WELL_COLORS
+from review.core.plot_state import error_bar_settings
 
 _logger = logging.getLogger(__name__)
 
@@ -1078,7 +1080,6 @@ def batch_members(ctx, group, *, pool_replicates: bool):
     key that explains it cannot be computed two different ways.
     """
     # Build (key, display, wells, rset_name_or_None, color) member list.
-    from review.domain.plate_layout import WELL_COLORS as _WELL_COLORS
     members: list[tuple[str, str, list[str], str | None, str]] = []
     if pool_replicates:
         placed: set = set()
@@ -1614,7 +1615,6 @@ def bar_err_settings(ctx) -> tuple:
     the SEM it was built from. This stays as the name five call sites already
     use, and holds no logic of its own.
     """
-    from review.core.plot_state import error_bar_settings
     return error_bar_settings(ctx)
 
 

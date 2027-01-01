@@ -8,7 +8,7 @@ from review.data.metric_labels import (
     events_per_fov_title, events_total_title,
     fraction_title, timepoint_title,
 )
-from review.domain import fold_change_pairing as _pairing_mod
+from review.domain import fold_change as _fc, fold_change_pairing as _pairing_mod
 from review.domain.bar_colors import mono_bar_color
 from review.features.barplot import _annotations as _rel_annotations
 from review.features.barplot import renderer as _draw
@@ -82,7 +82,6 @@ def draw_grouped_bar_mode(
                                   xs=list(ctx.runtime.barplot.xs or []))
     _draw.set_panel_ylabel(ax_frac, "Fraction")
     _ch = ctx.state.channel.active_channel.upper()
-    from review.domain import fold_change as _fc
     _metric_label = _MLB.get(ctx.state.channel.active_metric, "Mean Intensity")
     _metric_key = ctx.state.channel.active_metric
     _thr_q = threshold_words(ctx)

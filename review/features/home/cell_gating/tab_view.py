@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
     QButtonGroup, QFrame, QHBoxLayout, QLabel, QRadioButton,
     QScrollArea, QVBoxLayout, QWidget,
 )
+from matplotlib.figure import Figure
 
 from core.safe import swallowed
 from review.core.ui_helpers import (
@@ -68,7 +69,7 @@ from review.features.home.cell_gating.controller import (
     apply_fov_selection_with_progress,
     logger,
 )
-from review.features.home.cell_gating.fov_view import build_fov_selection_row
+from review.features.home.cell_gating.fov_view import APPLY_SETTLE_MS, build_fov_selection_row
 from review.features.home.cell_gating import controls
 from review.features.home.cell_gating.optimizer_view import build_optimizer_window
 from ui.controls.binding import Binder
@@ -76,6 +77,10 @@ from ui.controls.build import render_actions
 from review.features.home.cell_gating.renderer import _cell_gating_plot_cdf
 from ui import buttons
 from ui import theme
+from widgets.overflow_row import OverflowRow
+from widgets.mpl_toolbar import MplToolbar
+from review.core.cell_gating_controller import load_from_pipeline_info
+from review.core import inspector_pages
 
 # Pixel geometry for this module's controls. Named rather than written
 # inline so the number is stated once and a reader can see what it sizes
@@ -113,8 +118,6 @@ def build_cell_gating_tab(ctx, parent: QWidget) -> None:
     State and widget handles are attached to the app under the
     ``_cell_gating_*`` prefix.
     """
-    from matplotlib.figure import Figure
-
     # A8 burn-down: Qt widget handles go through the WidgetRegistry (``ctx.widgets``),
     # which stamps ``app._cell_gating_*`` so the controller's legacy readers resolve.
     # The (many) non-widget state fields + optimizer choices stay on the app.
@@ -394,7 +397,6 @@ def _build_fraction_on_section(ctx, frame: QWidget, layout: QVBoxLayout) -> None
 
     # Auto-threshold's label and enabled state follow ``CellGatingStore.auto_busy``; Optimize opens the optimizer. One
     # line at any width: on a phone the one that does not fit is a ⋯ menu at the row's end (``widgets.overflow_row``).
-    from widgets.overflow_row import OverflowRow
     auto_row = OverflowRow(frame)
     auto_row.setContentsMargins(_RADIO_INDENT, theme.Spacing.xs, 0, 0)
     for button in render_actions([spec for spec in controls.SPECS if spec.id in ("auto_threshold", "optimize")],
@@ -499,7 +501,6 @@ def _build_cdf_section(ctx, parent: QWidget, root: QVBoxLayout,
     plot_scroll.setMinimumHeight(_GATING_PLOT_MIN_H)
     install_canvas_wheel_scroll(canvas, plot_scroll)
 
-    from widgets.mpl_toolbar import MplToolbar
     toolbar = reg.register("_cell_gating_toolbar", MplToolbar(canvas, parent))
 
     status = reg.register("_cell_gating_status_label", QLabel("No data loaded", parent))
@@ -534,7 +535,6 @@ def build_cell_gating_subtab(ctx) -> None:
         build_cell_gating_tab(ctx, frame)
         if ctx.state.dataset.well_paths:
             try:
-                from review.core.cell_gating_controller import load_from_pipeline_info
                 cell_gating_load_cell_areas(ctx)
                 load_from_pipeline_info(ctx)
                 cell_gating_load_threshold_frac_on(ctx)
@@ -554,9 +554,6 @@ def _open_gate_filter_menu(ctx, mode: str) -> None:
     does (``fov_view.APPLY_SETTLE_MS``): each application re-runs the gating
     pass behind a progress popup, which is not something to do per click.
     Boxes left as they began apply nothing."""
-    from review.core.inspector_pages import open_multi_select
-    from review.features.home.cell_gating.fov_view import APPLY_SETTLE_MS
-
     btn = getattr(ctx.runtime.cell_gating, _GATE_BUTTON_ATTR[mode], None)
     if btn is None:
         return
@@ -573,6 +570,6 @@ def _open_gate_filter_menu(ctx, mode: str) -> None:
             # stores as ``None`` so gates drawn later are included too.
             _cell_gating_set_gate_choices(ctx, mode, chosen)
 
-    open_multi_select(ctx, btn, key=f"cell_gating/gates/{mode}", title="Gates", items=list(names),
+    inspector_pages.open_multi_select(ctx, btn, key=f"cell_gating/gates/{mode}", title="Gates", items=list(names),
                       checked=[n for n in names if n in selected], on_change=_apply,
                       settle_ms=APPLY_SETTLE_MS, empty_text="No gates drawn yet.")

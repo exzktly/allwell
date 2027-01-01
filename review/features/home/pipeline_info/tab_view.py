@@ -23,6 +23,7 @@ from ui.text_roles import NOT_RECORDED, UNSET_INK
 
 from .pipeline_info_compute import QUALITY, digest, raw_pipeline_info
 from .pipeline_info_compute import fmt as _fmt
+from widgets.icon_button import IconButton as _IconButton
 
 #: The Parameter column never takes less than this, however narrow the page.
 _PARAM_COLUMN_MIN_W = 120
@@ -76,7 +77,6 @@ def build_pipeline_info_subtab(ctx, parent: QWidget) -> None:
     title.setProperty("textRole", "sectionHeading")
     hdr.addWidget(title)
     hdr.addStretch(1)
-    from widgets.icon_button import IconButton as _IconButton
     # "refresh-cw", not "download": this re-reads a file already on disk in the
     # dataset folder. A download glyph promised a fetch that never happens.
     reload_ib = _IconButton("refresh-cw", parent)

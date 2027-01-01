@@ -39,6 +39,9 @@ from review.features.export._text_checks import limit_problem
 from review.features.batch_export.state import AXES, FORMATS, VIEWS
 from ui.controls import spec as k
 from ui.controls.spec import ControlSpec, Option
+from review.core.channel_state_controller import NO_COLUMN_TIPS
+from review.data.dataset_dims import dataset_is_volume
+from review.data.metric_labels import metric_display_label, METRIC_LABEL_TO_KEY
 
 NO_GROUPS = "There are no export groups to clear."
 RUNNING = "An export is running."
@@ -243,10 +246,6 @@ def _channel_options(attr: str):
 
 def _property_options(attr: str):
     def options(s: PanelStore) -> list[Option]:
-        from review.core.channel_state_controller import NO_COLUMN_TIPS
-        from review.data.dataset_dims import dataset_is_volume
-        from review.data.metric_labels import METRIC_LABEL_TO_KEY, metric_display_label
-
         volume = dataset_is_volume(s.panel._ctx)
         return [Option(label, metric_display_label(METRIC_LABEL_TO_KEY.get(label, ""), volume=volume) or label, enabled,
                        "" if enabled else NO_COLUMN_TIPS.get(METRIC_LABEL_TO_KEY.get(label, ""), NO_SMFISH))

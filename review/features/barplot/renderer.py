@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 
+from matplotlib.ticker import MaxNLocator
 import numpy as np
 
 from core.safe import swallowed
@@ -20,6 +21,7 @@ from review.core.plot_style import (
     tokens_for,
 )
 from review.data.data_loading import _beeswarm_jitter
+from review.domain.column_histogram import column_histograms, note_counts
 from review.domain.numeric import is_number
 from review.domain.significance import significance_label
 from review.features.barplot._annotations import _TITLE_PAD_PT, mark_undefined_spread as _mark_undefined_spread
@@ -265,7 +267,6 @@ def annotate_cluster_footers(items, axes, fontsize=theme.PlotType.small, xs=None
     """
     if not items or not axes:
         return
-    from review.core.plot_style import tokens_for
     if not xs or len(xs) != len(items):
         xs = _clustered_x_positions(items)
     for ax in axes:
@@ -329,8 +330,6 @@ def draw_histogram_shapes(ax_mean, shapes, bar_w: float, *, of: list[dict], bins
     """Every column's histogram on the figure's shared edges and width scale; the title's words for it.
 
     *count* bins a count metric on whole numbers."""
-    from review.domain.column_histogram import column_histograms, note_counts
-
     hist = column_histograms([vals for _x, _c, vals, _m in shapes], bins, integer=count, log=log)
     for i, (xi, color, _vals, _median) in enumerate(shapes):
         bottoms, heights, lefts, widths = hist.bars(i, xi, bar_w)
@@ -398,8 +397,6 @@ def draw_count_placeholder(ax_n, x, bar_w: float) -> None:
 def finish_count_axis(ax_n, xs, xlabels, n: int, *, per_fov_spread: bool, headroom: float) -> None:
     """The per-cell modes' events panel: column ticks, a 0 baseline with *headroom* times the autoscaled top, and
     integer ticks unless the bars are per-FOV means."""
-    from matplotlib.ticker import MaxNLocator
-
     set_column_ticks(ax_n, xs, xlabels, n)
     xlim_lo, xlim_hi = column_limits(xs)
     ax_n.set_xlim(xlim_lo, xlim_hi)

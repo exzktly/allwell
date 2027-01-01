@@ -7,8 +7,10 @@
 from __future__ import annotations
 
 from review.core.plot_annotations import value_label_settings
+from review.core.threshold_note import cut_applies
 from review.core.weak_baseline_mark import marked_bar_names
 from review.data.metric_labels import threshold_qualifier
+from review.domain import fold_change
 from review.domain.fold_change_pairing import tick_labels as _tick_labels
 from review.features.barplot import renderer as _draw
 from review.features.barplot._annotations import (
@@ -27,8 +29,6 @@ from review.features.barplot.collect import (
 
 def threshold_words(ctx) -> str:
     """The mean panel's " (above threshold)", only while a cutoff applies to the active column."""
-    from review.core.threshold_note import cut_applies
-
     return threshold_qualifier(cut_applies(ctx, ctx.state.channel.active_val_col, channel=ctx.state.channel.active_channel))
 
 
@@ -95,8 +95,7 @@ def render_bar_items(
     # The denominators' sign (``÷`` / ``−``): the fold change's own operator, read off
     # *ctx* unless the caller (Batch Export passes ``ctx=None``) hands it over.
     if fc_op is None:
-        from review.domain.fold_change import parse_fc_op_ctrl
-        fc_op = parse_fc_op_ctrl(ctx) if ctx is not None else "ratio"
+        fc_op = fold_change.parse_fc_op_ctrl(ctx) if ctx is not None else "ratio"
     xlabels = _tick_labels(items, op=fc_op)
     keys = [item.key for item in items]
     _bar_debug(

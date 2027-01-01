@@ -12,6 +12,8 @@ what a layer *does* moved; what moved is that only one of them is on screen.
 
 from __future__ import annotations
 
+import importlib
+
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QStackedWidget, QVBoxLayout, QWidget
 
 from ui import theme
@@ -26,6 +28,7 @@ from review.features.home.sample_map.controller import (
     LAYER_BUILDERS, LAYER_PLATES, LAYERS, SHARED_SELECTION_LAYERS, STACK_KEY,
     STRIP_KEY, SWITCH_KEY, on_layer_selection_changed, set_layer,
 )
+from widgets.view_tabs import ViewTabs
 
 
 #: The switch row's host, so its inset can follow the layout (:func:`inset_above_the_layers`).
@@ -51,10 +54,6 @@ def inset_above_the_layers(ctx, on_phone: bool) -> None:
 
 def build_sample_map_subtab(ctx, frame: QWidget) -> None:
     """Build the tab body into *frame*. Registered lazily, like every sub-tab."""
-    import importlib
-
-    from widgets.view_tabs import ViewTabs
-
     reg = ctx.widgets
     outer = frame.layout() or QVBoxLayout(frame)
     # The frame's margins are zeroed, which undoes ``subtab_inset``'s on this tab: the

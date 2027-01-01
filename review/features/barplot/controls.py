@@ -33,6 +33,7 @@ from review.features.barplot.controller import (
 from ui.controls import spec as k
 from ui.controls.binding import Binder
 from ui.controls.spec import ControlSpec, Option
+from ui.controls.build import adopt
 
 GROUP_TIP = "Cluster the bars by well/group vs by timepoint."
 POOL_TIP = "Collapse each replicate set's wells into one pooled column (off = one column per well)."
@@ -206,8 +207,6 @@ def binder_for(ctx) -> Binder:
 
 def adopt_smooth(slider, binder, registry=None, item=None):
     """Bind the page's Smooth slider to its spec; *item* is its row, shown and hidden with it."""
-    from ui.controls.build import adopt
-
     spec = next(s for s in SPECS if s.id == "smooth")
     return adopt(spec, slider, binder, registry=registry, item=item)
 

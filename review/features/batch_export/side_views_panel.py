@@ -55,6 +55,7 @@ from pathlib import Path
 
 import numpy as np
 from PySide6.QtWidgets import QLabel, QMessageBox, QWidget
+from matplotlib.figure import Figure
 
 from review.domain import side_views as sv
 from review.features.batch_export import _modes
@@ -66,6 +67,11 @@ from review.features.batch_export.tab_view import has_stacks
 from review.features.batch_export.base_panel import BatchExportPanel, SkippedJob
 from ui import theme
 from widgets.form_grid import FormGrid
+from review.data import dataset_dims, frame_load
+from review.data.dataset_dims import dataset_is_volume
+from review.core import side_views_figure as fig
+from review.core.frame_render import lut_to_u8, tint_rgb
+from review.data.image_repository import ImageRepository
 
 _logger = logging.getLogger("review")
 
@@ -139,14 +145,12 @@ class SideViewsBatchExportPanel(BatchExportPanel):
     # ── the run ──────────────────────────────────────────────────────────────────────────────────────────
 
     def _run_batch(self) -> None:
-        from review.data.dataset_dims import source_planes
-
         if self._run_is_refused():
             return
         if not has_stacks(self._ctx):
             QMessageBox.warning(self, "No Z stacks", NO_STACKS)
             return
-        uneven = sv.uneven_planes(source_planes(self._ctx)[0])
+        uneven = sv.uneven_planes(dataset_dims.source_planes(self._ctx)[0])
         if uneven:
             QMessageBox.warning(self, "Uneven planes", uneven)
             return
@@ -233,9 +237,7 @@ class SideViewsBatchExportPanel(BatchExportPanel):
         field (``frame_load``), from the dataset the run started on: a dataset change cancels the run at its next
         checkpoint, so no field of another dataset is drawn.
         """
-        from review.data.dataset_dims import dataset_is_volume, dataset_scale
-
-        um_px, um_plane = dataset_scale(self._ctx)
+        um_px, um_plane = dataset_dims.dataset_scale(self._ctx)
         return SimpleNamespace(is_volume=dataset_is_volume(self._ctx), um_px=um_px, um_plane=um_plane)
 
     def figure_count(self, groups: list, channel: str, ctl=None) -> int:
@@ -265,8 +267,6 @@ class SideViewsBatchExportPanel(BatchExportPanel):
 
     def _fields_of(self, cache: dict, well: str, channel: str) -> list[tuple]:
         """``[(fov, timepoint, ref)]`` of *well*'s fields in *channel*, in the dataset's order."""
-        from review.data import frame_load
-
         found = frame_load.load_well_channel(self._ctx, cache, well, channel.lower()) or {}
         return [(fov, tp, ref) for (fov, tp), ref in sorted(found.items(), key=lambda kv: (str(kv[0][0]), str(kv[0][1])))]
 
@@ -309,13 +309,6 @@ class SideViewsBatchExportPanel(BatchExportPanel):
 
     def _figure_of(self, cache: dict, well: str, fov: str, tp: str, ref, channel: str):
         """``(figure, csv row)`` for one field, or the row's fields (a dict) for a field with one plane. Raises when the stack does not decode."""
-        from matplotlib.figure import Figure
-
-        from review.core import side_views_figure as fig
-        from review.core.frame_render import lut_to_u8, tint_rgb
-        from review.data import frame_load
-        from review.data.image_repository import ImageRepository
-
         ctx = self._ctx
         snap = self.__dict__.get("_snapshot") or self._take_snapshot()
         depth = int(ImageRepository.page_count(ref))

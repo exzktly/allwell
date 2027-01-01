@@ -34,6 +34,8 @@ import time
 import weakref
 from dataclasses import dataclass
 from functools import partial
+import logging as _logging
+import traceback as _tb
 
 import numpy as np
 import pandas as pd
@@ -53,7 +55,7 @@ from review.core.selection_controller import (drop_cached_statistics, invalidate
                                               invalidate_threshold_results, refresh_inclusion_controls)
 from review.data.curation import apply_curation_to_cache
 from review.data.data_loading import held_wells_note, resolve_value_series
-from review.data.plate_scan import per_well
+from review.data.plate_scan import per_well, remembered
 from review.domain.gating_state import (
     COUNT_BANK, COUNT_CUTOFF_BANKS, CUTOFF_BANKS, FRAC_BANK, SPOTS3D_BANK, CutoffBank, bank_counts_voxels, cutoff_bank, default_thresh_frac_on,
     fluor_gate_for, resolve_gate_key,
@@ -90,6 +92,14 @@ from review.features.home.cell_gating.threshold_table_view import ThresholdTable
 from widgets.squeeze_label import SqueezeWrapLabel
 from ui import metrics
 from ui.text_roles import show_not_applicable
+from review.data.observations import nanowell_gate_values
+from review.core import background_read, plot_hold, progress_jobs
+from review.data.mask_source import edit_frame_mask
+from review.data import dataset_dims
+from review.core.fold_change_controls_view import _all_member_labels
+from review.persistence.cell_gating import owed_notice
+from review.core.plot_hold import release_after_gating
+from review.core.cell_gating_controller import save_to_pipeline_info
 
 # Pixel geometry for this module's controls. Named rather than written
 # inline so the number is stated once and a reader can see what it sizes
@@ -134,8 +144,6 @@ def nanowell_values_for(ctx) -> pd.DataFrame | None:
     """The nanowell rows the gates a pass applies read (``observations.nanowell_gate_values``), or ``None`` when no
     such gate is drawn on a nanowell metric. GUI thread only: whoever starts a :class:`GatingWorker` hands it these
     (``worker.nanowell_values``) before it runs."""
-    from review.data.observations import nanowell_gate_values
-
     cg = ctx.state.cell_gating
     gates = [*(cell_gating_selected_scatter_gates(ctx, "gating") if cg.use_scatter_gates else []),
              *(cell_gating_selected_scatter_gates(ctx, "thresh") if cg.use_scatter_thresh else [])]
@@ -433,7 +441,6 @@ def _owed_to_the_load(ctx) -> bool:
     channels, ratios and gates are final — or when a gating pass that was
     running at that moment ends (:func:`cell_gating_read_owed_cell_areas`).
     """
-    from review.core import plot_hold
     return plot_hold.held_for(ctx) == plot_hold.HOLD_LOADING
 
 
@@ -516,8 +523,6 @@ def cell_gating_read_owed_cell_areas(ctx) -> None:
     # share or a slow drive, long enough to freeze the window — so that reading
     # goes to a worker (``review.core.background_read``) and the status line
     # says what it is waiting for. A plate already in memory is read here.
-    from review.core import background_read
-    from review.data.plate_scan import remembered
     held_or_known = set(plan.labels) - set(background_read.wells_not_held(ctx, plan.labels))
     pending = [label for label in plan.labels
                if label not in held_or_known and not remembered(ctx, FIRST_FRAME_KIND, label, plan.params)]
@@ -1180,7 +1185,6 @@ def _on_threshold_edit_finished(ctx, kind: str) -> None:
     if kind == "fluor":
         cell_gating_on_gating_change(ctx)
         return
-    from review.core import progress_jobs
 
     service = cutoff_bank(kind).changed_service
     progress_jobs.run_in_background(
@@ -1283,7 +1287,6 @@ def _hold_jobs_for_outside_passes(ctx) -> None:
     Those passes run on their own ``QThread`` outside the runner, and a panel job
     started beside one would put a second thread on the same frames.
     """
-    from review.core import progress_jobs
     rt = ctx.runtime.cell_gating
     if rt.jobs_blocker is None:
         rt.jobs_blocker = lambda: _outside_pass_writing(ctx)
@@ -1308,8 +1311,6 @@ def cell_gating_regate_with_progress(ctx) -> None:
     rewrites the frames at the same time as a QC re-projection, and two passes
     waiting collapse to one: each reads the settings in force when it starts.
     """
-    from review.core import progress_jobs
-
     _hold_jobs_for_outside_passes(ctx)
 
     def _start(handle) -> None:
@@ -1372,13 +1373,10 @@ class _AutoThresholdWorker(QThread):
         # Stream traceback into the log drawer too — the previous "fail
         # silently with just an exception message" behaviour made it
         # impossible to tell *why* the button hung up.
-        import logging as _logging
-        import traceback as _tb
         _log = _logging.getLogger("review.data.auto_threshold")
         try:
+            # heavy: would load scipy, skimage
             from review.data.auto_threshold import compute_auto_thresholds
-            from review.data.mask_source import edit_frame_mask
-            from review.data.dataset_dims import source_planes
             ctx = self._ctx
             result = compute_auto_thresholds(
                 self._out_dir,
@@ -1395,7 +1393,7 @@ class _AutoThresholdWorker(QThread):
                 # dataset's plain fields only, never a widget, so it is safe on this thread.
                 mask_edit=lambda well, fov, tp, labels: edit_frame_mask(ctx, well, fov, tp, labels),
                 # The planes the dataset's files hold, which name the pages of an input frame with no record of its own.
-                kept=source_planes(ctx)[0],
+                kept=dataset_dims.source_planes(ctx)[0],
             )
 
         except Exception as exc:
@@ -1525,7 +1523,6 @@ def cell_gating_auto_threshold(ctx) -> None:
             swallowed()  # was: pass (silent except)
 
     def _on_failed(ctx, msg: str) -> None:
-        import logging as _logging
         _logging.getLogger("review.data.auto_threshold").error(
             "Auto-threshold failed: %s", msg,
         )
@@ -1536,7 +1533,6 @@ def cell_gating_auto_threshold(ctx) -> None:
 
     well_labels = list(ctx.state.dataset.well_paths or {})
     in_dir = ctx.state.dataset.in_dir
-    import logging as _logging
     _logging.getLogger("review.data.auto_threshold").info(
         "Auto-threshold: starting — data_dir=%s in_dir=%s wells=%d channels=%s",
         out_dir, in_dir, len(well_labels), ",".join(channels),
@@ -1547,7 +1543,6 @@ def cell_gating_auto_threshold(ctx) -> None:
     # pass disowns its thresholds (``_AutoThresholdWorker.cancel``) and so
     # changes nothing; the worker's ``finished`` closes the popup on every end,
     # and a cancelled one puts the button back, since ``_on_done`` never runs.
-    from review.core import progress_jobs
 
     def _on_finish(handle) -> None:
         # ``_on_done`` puts the button back on every end that reaches it; a
@@ -1690,7 +1685,6 @@ def cell_gating_optimize_thresh_frac_on(ctx) -> None:
     def _failed(message: str) -> None:
         _status(f"Optimize ThreshFracOn failed: {message}")
 
-    from review.core import progress_jobs
     progress_jobs.run_in_background(
         ctx, title="Optimize ThreshFracOn",
         text=f"Reading {well_a} and {well_b}…",
@@ -2010,8 +2004,6 @@ def _cell_gating_refresh_opt_fc_controls(ctx) -> None:
     Selections are preserved across refreshes; this state is local to the
     optimizer and never touches ``ctx.state.plot.fc_*``.
     """
-    from review.core.fold_change_controls_view import _all_member_labels
-
     state = _opt_state(ctx)
     if state is None:
         return
@@ -2157,7 +2149,6 @@ def cell_gating_recompute_now(ctx) -> bool:
     two ends ``_cell_gating_on_finished`` / ``_cell_gating_on_failed`` give the
     asynchronous pass.
     """
-    from review.core import plot_hold
     owns_the_hold = plot_hold.held_for(ctx) == plot_hold.HOLD_GATING
     try:
         return _recompute_now_on_this_thread(ctx)
@@ -2215,7 +2206,6 @@ def _post_notice_owed_after_pass(ctx, failure: str = "") -> None:
     gap = " — ".join(filter(None, (cg.load_notice, cg.restore_notice)))
     cg.load_notice = cg.restore_notice = None
     cg.pass_pending = False
-    from review.persistence.cell_gating import owed_notice
     notices = [n for n in (failure if gap else "", gap, owed_notice(ctx)) if n]
     if notices:
         ctx.notify.set_status(" — ".join(notices))
@@ -2241,7 +2231,6 @@ def _cell_gating_on_finished(ctx) -> None:
     _post_notice_owed_after_pass(ctx)
     # A pass the load started holds every plot (``core/plot_hold.py``): lifting
     # that hold draws the whole plate once. Any other pass redraws as before.
-    from review.core.plot_hold import release_after_gating
     if not release_after_gating(ctx):
         redraw_app(ctx)
     _pay_owed_reading_if_shown(ctx)
@@ -2258,7 +2247,6 @@ def _cell_gating_on_failed(ctx, msg: str) -> None:
     # A failed pass still ends the load's hold, or the plots would wait for ever.
     # They draw the rows as they stand, and the included count below says the
     # gates were never applied.
-    from review.core.plot_hold import release_after_gating
     release_after_gating(ctx)
     # A pass this one replaced left the controls to it.
     refresh_inclusion_controls(ctx)
@@ -2279,7 +2267,6 @@ def _cell_gating_persist_params(ctx) -> bool:
     Returns True when the save was **refused** because the sidecar's block changed under Review: the slice then holds
     the saved values again, and a caller must not go on to apply the edit it was saving (re-gating, redrawing).
     """
-    from review.core.cell_gating_controller import save_to_pipeline_info
     try:
         return bool(save_to_pipeline_info(ctx))
     except Exception:
@@ -2299,8 +2286,6 @@ def apply_fov_selection_with_progress(ctx, selection) -> None:
     on the GUI thread once they have finished. Not cancellable, for the reason
     :func:`cell_gating_regate_with_progress` gives.
     """
-    from review.core import progress_jobs
-
     new = normalise_selection(selection, available_fovs(ctx))
     if new == selected_fovs(ctx):
         return

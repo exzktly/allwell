@@ -23,14 +23,14 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QPixmap
+from PySide6.QtGui import QImageReader, QPixmap, QPixmapCache
 from PySide6.QtWidgets import (
     QFrame, QGridLayout, QHBoxLayout, QLabel, QPlainTextEdit, QVBoxLayout, QWidget,
 )
 
 from ui import theme
 from review.core.app_shell_view import mirror_tab_widget
-from review.core.ui_helpers import notes_schedule_save
+from review.core.ui_helpers import notes_schedule_save, wrap_with_empty_state
 from widgets.empty_state import entry_row_text
 from widgets.page_stack import LeastOfCurrentPageTabs
 
@@ -43,6 +43,11 @@ from ui.controls.build import render_action_row, render_actions
 
 from . import controls
 from ui import text_roles
+from widgets.card import Card
+from widgets.notice import Notice
+from core.safe import swallowed
+from widgets.removable_row import removable_row
+from widgets.color_mark import ColorMark
 
 #: The em-dash a figure the page could not obtain renders as.
 DASH = "—"
@@ -101,8 +106,6 @@ def definition_subtabs(ctx) -> tuple[str, ...]:
 
 def _card(parent: QWidget, title: str = "") -> tuple[QFrame, QVBoxLayout]:
     """A titled card (``widgets.card.Card``). Returns the card and the layout its body goes in."""
-    from widgets.card import Card
-
     card = Card(title, parent)
     return card, card.body()
 
@@ -168,6 +171,7 @@ def build_home_tab(ctx, parent: QWidget) -> None:
         sub_tabs.addTab(frame, name)
         frames[name] = frame
 
+    # heavy: would load numpy, pandas
     from .controller import (
         drain_home_subtabs, on_home_subtab_changed, sync_home_sidebar,
     )
@@ -204,7 +208,6 @@ def build_home_overview(ctx, parent: QWidget) -> None:
     # same placeholder every other Review page shows, through the same registry,
     # so the wording and the moment of the swap are shared rather than
     # re-decided here. No ``reason``: Home is gated on the dataset alone.
-    from review.core.ui_helpers import wrap_with_empty_state
 
     stack = wrap_with_empty_state(ctx.window, scroll, icon="home")
     reg.register("_home_empty_stack", stack)
@@ -236,6 +239,7 @@ def build_home_overview(ctx, parent: QWidget) -> None:
     body.addWidget(_build_recents(ctx, page, reg))
     body.addStretch(1)
 
+    # heavy: would load numpy, pandas
     from .controller import hide_rail_body, refresh_home
     # Home is the landing page, and the landing page's activation hook never
     # fires — ``build_centre`` selects it before connecting the change handler.
@@ -279,6 +283,7 @@ def _build_masthead(ctx, page: QWidget, reg) -> QWidget:
 
 def _action_handler(ctx, key: str):
     def _run(_checked=False) -> None:
+        # heavy: would load numpy, pandas
         from .controller import run_home_action
         run_home_action(ctx, key)
     return _run
@@ -295,14 +300,13 @@ def _build_next_step(ctx, page: QWidget, reg) -> QWidget:
     """The one notice on the page, with the one button that does what it asks (ARCHITECTURE.md §8, *The pages*). Its severity
     follows the step (``controller._paint_next_step``); its sentence wraps and the button moves under it when the
     page is narrow, so it holds no phone page wider than the screen."""
-    from widgets.notice import Notice
-
     notice = reg.register("_home_next_step", Notice("", "", page, action_text=" "))
     notice.actionTriggered.connect(lambda: _run_next_step(ctx))
     return notice
 
 
 def _run_next_step(ctx) -> None:
+    # heavy: would load numpy, pandas
     from .controller import run_home_action
     run_home_action(ctx, hc.next_step(ctx).get("action", ""))
 
@@ -319,6 +323,7 @@ def _build_plate_and_notes(ctx, page: QWidget, reg) -> QHBoxLayout:
     plate_row.setObjectName(SIDE_BY_SIDE)
     plate_row.setSpacing(theme.Spacing.lg)
     plate = reg.register("_home_plate", build_home_plate(plate_card))
+    # heavy: would load numpy, pandas
     from .controller import _paint_plate, on_home_plate_selection
     plate.selectionChanged.connect(
         lambda wells: on_home_plate_selection(ctx, wells))
@@ -375,7 +380,6 @@ class _HomeNotes(QPlainTextEdit):
 
     def focusOutEvent(self, event):
         super().focusOutEvent(event)
-        from core.safe import swallowed
         try:
             notes_schedule_save(self._ctx, widget_key=_NOTES_KEY)
         except Exception:
@@ -540,7 +544,6 @@ def build_recent_tile(ctx, parent: QWidget, entry) -> QWidget:
         button.clicked.connect(lambda _checked=False, _fn=on_click: _fn())
     if not callable(on_remove):
         return button
-    from widgets.removable_row import removable_row
     return removable_row(
         button, on_remove, parent=parent,
         object_name="HomeRecentTileRemove",
@@ -589,8 +592,6 @@ def _thumbnail(image_path) -> QPixmap | None:
     it was scaled into, so a plot that is re-saved (same name, new bytes) or a
     strip that changes size decodes again and nothing else does.
     """
-    from PySide6.QtGui import QImageReader, QPixmapCache
-
     if image_path is None:
         return None
     box_w = _THUMB_W - 2 * theme.Spacing.xs
@@ -675,6 +676,7 @@ def build_saved_plot_tile(ctx, parent: QWidget, entry: dict) -> QWidget:
         entry["title"], Qt.ElideRight, _THUMB_W - 2 * theme.Spacing.sm))
     column.addWidget(caption)
 
+    # heavy: would load numpy, pandas
     from .controller import open_saved_plot
     tile.clicked.connect(
         lambda _=False, _id=entry["id"]: open_saved_plot(ctx, _id))
@@ -700,8 +702,6 @@ def legend_swatch(state: str, parent=None):
     filled chip: a legend that fills a swatch for a well that carries no fill is
     a legend the reader cannot match to the plate, which is the one job it has.
     """
-    from widgets.color_mark import ColorMark
-
     colour = state_color(state)
     if colour is None:
         return ColorMark("", parent, shape="swatch", outline=True)

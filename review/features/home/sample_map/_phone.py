@@ -52,9 +52,10 @@ import importlib
 from PySide6.QtCore import QEvent, QSize, QTimer
 from PySide6.QtWidgets import QFrame, QScrollArea, QWidget
 
+from .controller import STACK_KEY
 from core import phone_layout
 from core.safe import swallow
-from ui import theme
+from ui import phone_fit, theme
 
 #: Registry key of the widget that holds the strip, the note and the stack —
 #: the part of the tab that scrolls in phone layout.
@@ -201,6 +202,7 @@ def apply(ctx) -> None:
         _place_body(body, scroll, on)
     gutter = gutter_px() if on else 0
     body.layout().setContentsMargins(gutter, 0, gutter, gutter)
+    # cycle: _phone -> tab_view -> _phone
     from .tab_view import inset_above_the_layers
     inset_above_the_layers(ctx, on)
     for layer, (module, name) in LAYER_PHONE_FORMS.items():
@@ -238,8 +240,6 @@ def _resize_stack(ctx) -> None:
     """Have the stack ask its pages again. Each page's hints are cached by the
     stack's layout (``QWidgetItemV2``) until that page reports a change, so a
     page that stopped or started standing aside has to say so itself."""
-    from .controller import STACK_KEY
-
     stack = ctx.widgets.get_or_none(STACK_KEY)
     if stack is None:
         return
@@ -254,8 +254,6 @@ def fit(ctx) -> None:
     Always from the unfitted form: an earlier fit is undone first, so a layer
     that was repainted or turned wider is fitted from scratch.
     """
-    from ui import phone_fit
-
     body = ctx.widgets.get_or_none(BODY_KEY)
     scroll = ctx.widgets.get_or_none(SCROLL_KEY)
     if body is None or scroll is None:

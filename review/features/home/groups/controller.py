@@ -14,9 +14,16 @@ from PySide6.QtWidgets import (
 )
 
 from core.safe import swallowed
+from domain import selections_format
+from review.core.selection_controller import sel_add
 from review.domain.batch_models import ReplicateSet
 from review.domain.plate_layout import PLATE_COLS, PLATE_ROWS
-from review.domain.viewer_state import extract_well_token as _extract_well_token
+from review.domain.plot_members import variable_grouping_in_force
+from review.domain.sample_variables import name_for_wells, names_for_well_sets, replicate_groups
+from review.domain.selections_model import color_for_selection
+from review.domain.viewer_state import extract_well_token as _extract_well_token, parse_rc
+from widgets.plate_geometry import apply_plate_geometry, PLATE_ALIGNMENT
+from widgets.well_plate_selector import WellPlateSelector
 
 
 # Pixel geometry for the New Replicate Set dialog. Named rather than written
@@ -84,8 +91,6 @@ def name_sets_from_variables(ctx, sets) -> None:
     without the flag every axis would draw the well tokens this function exists
     to replace.
     """
-    from review.domain.sample_variables import names_for_well_sets
-
     vset = ctx.state.selection.variables
     if vset is None or not vset.variables:
         return
@@ -113,8 +118,6 @@ def _variable_name_for(ctx, wells) -> str:
     ``_v2`` that argument rejects — two flows, one plate, two different answers,
     and a manual sentence that described only one of them.
     """
-    from review.domain.sample_variables import name_for_wells
-
     vset = ctx.state.selection.variables
     if vset is None or not vset.variables:
         return ""
@@ -202,14 +205,13 @@ def replace_groups(ctx, sets) -> None:
     same ``name_is_verbatim`` carried through, and editable afterwards exactly
     like a group drawn by hand.
     """
-    from domain.selections_format import make_selection
     sel_state = ctx.state.selection
     used_names: set = set()
     used_ids: set = set()
     # A group is one condition; its wells are implicitly its replicate set, so
     # no explicit ``replicates`` partition is stored (see
     # ``domain/selections_format.py``'s ``make_selection``).
-    sels = [make_selection(name=s.name, wells=list(s.wells),
+    sels = [selections_format.make_selection(name=s.name, wells=list(s.wells),
                            replicates=None,
                            name_is_verbatim=s.name_is_verbatim,
                            source="rep_set", used_names=used_names, used_ids=used_ids,
@@ -232,9 +234,6 @@ def replicates_from_variables(ctx):
     ``HeLa · 10 µM`` and two conditions can never share a name. Loaded wells
     only, in plate order: a group can hold only what this load can plot.
     """
-    from review.domain.sample_variables import names_for_well_sets, replicate_groups
-    from review.domain.viewer_state import parse_rc
-
     vset = ctx.state.selection.variables
     wells = sorted(ctx.state.dataset.well_paths or {}, key=parse_rc)
     if vset is None or not vset.variables:
@@ -279,8 +278,6 @@ def _made_replicates_sentence(ctx, sets, left_out) -> str:
     plotting band is grouped by a variable the new groups appear on no plot
     until it is set back, which would otherwise look like nothing happened.
     """
-    from review.domain.plot_members import variable_grouping_in_force
-
     parts = [f"Made {_plural(len(sets), 'replicate group')} from the variables."]
     singles = [s.name for s in sets if len(s.wells) == 1]
     if singles:
@@ -361,10 +358,6 @@ def build_rep_add_dialog(ctx) -> RepAddDialog:
     the button by the thing it is testing cannot notice a button that was never
     connected, so it is found by its text.
     """
-    from review.core.selection_controller import sel_add
-    from review.domain.viewer_state import parse_rc
-    from widgets.plate_geometry import PLATE_ALIGNMENT, apply_plate_geometry
-    from widgets.well_plate_selector import WellPlateSelector
     sel_state = ctx.state.selection
     well_paths = ctx.state.dataset.well_paths
     dlg = QDialog(ctx.window)
@@ -479,7 +472,6 @@ def rep_refresh_map(ctx) -> None:
     swatch and the main sidebar's group mode); the *current* selection's wells
     are shown as the plate's selection (sunken/accent), which is also what a drag
     on the plate edits."""
-    from review.domain.selections_model import color_for_selection
     plate = ctx.widgets.get_or_none("_rep_map_plate")
     if plate is None:
         return

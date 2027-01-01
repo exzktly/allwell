@@ -12,7 +12,10 @@ import numpy as np
 from pipeline.threshold_optimize import DEFAULT_MAX_CANDIDATES, DEFAULT_SPECIFICITY_WEIGHT
 from review.core.channel_state_controller import ratio_label_for
 from review.data.data_loading import get_rows
+from review.data.narrow_rows import value_inputs
 from review.data.plate_scan import per_well
+from review.domain import fold_change as domain_fold_change
+from review.domain.ratio_models import is_ratio_key
 from review.features.home.cell_gating.gating_compute import (
     VALIDITY_COLUMNS,
     _distinct_timepoints,
@@ -147,8 +150,6 @@ def _fold_change_inputs(ctx, settings, *, channel_key, well_a, well_b, timepoint
     ``_scan_fc_fractions`` (empty ⇒ raw fraction-on) and *note* is a status
     suffix describing the active normalisation.
     """
-    from review.domain.fold_change import resolve_control_wells
-
     ctrl_label = settings["ctrl_label"]
     baseline_data = settings["baseline"]
     kwargs: dict = {
@@ -160,7 +161,7 @@ def _fold_change_inputs(ctx, settings, *, channel_key, well_a, well_b, timepoint
 
     # vs control — pool the resolved control wells' valid values at this scan tp.
     if ctrl_label and ctrl_label != NO_CONTROL:
-        ctrl_wells = resolve_control_wells(ctx, ctrl_label)
+        ctrl_wells = domain_fold_change.resolve_control_wells(ctx, ctrl_label)
         chunks = [
             _valid_values_for_channel(get_rows(ctx, w), channel_key, ratios, timepoint)
             for w in ctrl_wells if w in (ctx.state.dataset.well_paths or {})
@@ -212,9 +213,6 @@ def _well_value_extent(ctx, label: str, channel_key: str, ratios, timepoint) -> 
     well until its rows change; a ratio the index does not know reads the whole
     frame, as ``value_inputs`` asks.
     """
-    from review.data.narrow_rows import value_inputs
-    from review.domain.ratio_models import is_ratio_key
-
     val_col = channel_key if is_ratio_key(channel_key) else f"{channel_key}_mean_intensity"
     want = value_inputs(val_col, ratios)
     ratio = (ratios or {}).get(channel_key) if is_ratio_key(channel_key) else None

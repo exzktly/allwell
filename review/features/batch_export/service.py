@@ -11,7 +11,12 @@ line / bar / scatter panels.
 from __future__ import annotations
 
 from util.json_write import write_json_atomic
+import os
 from pathlib import Path
+import shutil
+import tempfile
+
+import matplotlib.pyplot as _plt
 
 # ``apply_export_style_prefs`` lives in the Qt-free core layer; importing it from
 # there keeps this module Qt-free and adds no deferred *feature* import.
@@ -46,8 +51,6 @@ def save_export_figure(fig, fig_path, fmt: str, *, export_prefs: dict, plot_bg,
     them contained contains them, and this function is not the place to decide
     that a capture failure does not matter.
     """
-    import matplotlib.pyplot as _plt
-
     apply_export_style_prefs(fig, export_prefs)
     overrides: dict = {}
     if fmt == "svg":
@@ -85,8 +88,6 @@ def new_staging_dir(out_dir) -> Path:
     Placing it under ``out_dir`` guarantees the commit's ``os.replace`` calls
     stay on one filesystem (so they're atomic renames, not cross-device copies).
     """
-    import tempfile
-
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     return Path(tempfile.mkdtemp(prefix=".batch_export_tmp_", dir=str(out)))
@@ -94,8 +95,6 @@ def new_staging_dir(out_dir) -> Path:
 
 def discard_staging(staging) -> None:
     """Remove a staging dir and everything in it (used on failure/abort)."""
-    import shutil
-
     shutil.rmtree(Path(staging), ignore_errors=True)
 
 
@@ -107,9 +106,6 @@ def commit_staged_export(staging, out_dir, *, manifest_extra: dict | None = None
     a ``batch_export_manifest.json`` records exactly what this run produced, and
     the (now empty) staging dir is removed. Returns the committed file names.
     """
-    import os
-    import shutil
-
     staging = Path(staging)
     out = Path(out_dir)
     committed: list[str] = []

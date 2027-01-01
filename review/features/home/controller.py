@@ -38,11 +38,15 @@ from .sample_map.controller import current_layer, on_tab_entered
 from ._phone import apply as apply_phone_form
 from ._phone import grid_columns
 from .tab_view import (
-    build_recent_tile, build_saved_plot_tile, definition_subtabs,
-    format_value, legend_label, legend_swatch,
+    build_recent_tile, build_saved_plot_tile, definition_subtabs, format_value, legend_label,
+    legend_swatch, NOTES_IDLE,
 )
 from ui import buttons
 from .import_view import IMPORT_KEY
+from review.core import fold_change_scopes, plot_hold, selection_controller
+from pipeline.field_quality import FIELD_QUALITY_BLOCK
+from pipeline.field_quality_record import FOCUS_COLUMN
+from review.core.recent_view import entry_rows
 
 # Cell Gating's controller is reached for two refreshes the sub-tab handler and
 # the selection hook drive. Its tab body, and the other four, are built through
@@ -338,7 +342,6 @@ def on_home_dataset_loaded(ctx) -> None:
     # A new dataset's notes are whatever it carries, not an unsaved edit — the
     # status line has to start over with them or the previous dataset's "Saved."
     # reads as a statement about this one.
-    from .tab_view import NOTES_IDLE
     status = _widget(ctx, "_home_notes_status")
     if status is not None:
         status.setText(NOTES_IDLE)
@@ -348,8 +351,7 @@ def on_home_dataset_loaded(ctx) -> None:
     # quality markers twice per open, and with a gating pass started in between,
     # the first scan was thrown away. Outside a load (a hook fired on its own),
     # it is painted here as before.
-    from review.core.fold_change_scopes import plots_held
-    if not plots_held(ctx):
+    if not fold_change_scopes.plots_held(ctx):
         refresh_home(ctx)
 
 
@@ -391,9 +393,8 @@ def on_home_plate_selection(ctx, wells) -> None:
     slice_ = ctx.state.feature_slice("home")
     if slice_ is not None:
         slice_.last_plate_selection = set(wells or ())
-    from review.core.selection_controller import set_selected_wells
     with swallow("home plate selection"):
-        set_selected_wells(ctx, set(wells or ()))
+        selection_controller.set_selected_wells(ctx, set(wells or ()))
 
 
 def refresh_home(ctx) -> None:
@@ -474,9 +475,6 @@ def _plate_has_focus(ctx) -> bool:
     The per-field quality block the run recorded, or the per-cell focus column
     (read from the wells' summaries, so nothing is read from disk to ask).
     """
-    from pipeline.field_quality import FIELD_QUALITY_BLOCK
-    from pipeline.field_quality_record import FOCUS_COLUMN
-
     block = (ctx.state.dataset.pipeline_info or {}).get(FIELD_QUALITY_BLOCK) or {}
     if any((record or {}).get("fields") for record in (block.get("wells") or {}).values()):
         return True
@@ -512,7 +510,6 @@ def _paint_plate(ctx) -> None:
     # scan read before it. So the scan waits for the pass, whose end repaints
     # this page, and the legend says the markers are pending rather than
     # showing a plate with none — which would read as "no well needs a look".
-    from review.core import plot_hold
     gating_pending = (plot_hold.held_for(ctx) == plot_hold.HOLD_GATING
                       and _plate_has_focus(ctx))
     quality = {} if gating_pending else wells_needing_review(ctx)
@@ -922,8 +919,7 @@ def run_home_action(ctx, action: str) -> None:
             _complete_run_in_analyze(ctx)
             return
         if action == "show_wells":
-            from review.core.selection_controller import set_selected_wells
-            set_selected_wells(ctx, set(hc.z_mixed_wells(ctx)))
+            selection_controller.set_selected_wells(ctx, set(hc.z_mixed_wells(ctx)))
             return
         page = _ACTION_PAGE.get(action)
         if page:
@@ -965,8 +961,6 @@ def recent_rows(ctx, limit: int, *, exclude=None) -> list:
     page, and a row forgotten on one while the other still holds it is a list
     that disagrees with itself the moment a dataset is opened or closed.
     """
-    from review.core.recent_view import entry_rows
-
     return entry_rows(ctx, limit, exclude=exclude,
                       on_removed=lambda: _repaint_recents(ctx))
 
@@ -1014,6 +1008,7 @@ def _reload_dataset(ctx) -> None:
     data_dir = ctx.state.dataset.data_dir
     if data_dir is None:
         return
+    # heavy: would load tifffile
     from review.core.load_controller import load_directory
     load_directory(ctx, data_dir)
 

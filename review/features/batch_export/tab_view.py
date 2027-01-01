@@ -14,9 +14,18 @@ from review.features.batch_export import (
 # Shared plot toggles now live in core (A8 enabler E3), so this feature can drive
 # the SEM/SD + per-FOV controls through ctx without a cross-feature import.
 
-from PySide6.QtWidgets import QScrollArea
+from PySide6.QtWidgets import QFrame, QScrollArea, QTabBar
 
 from review.core.lazy import lazy as _lazy
+from review.data.dataset_dims import dataset_offers_z_bar
+from ui import theme
+from review.core.app_shell_view import register_page_tabs
+from review.core.plot_orchestrator import (
+    open_bar_batch_export_shim, open_batch_export_shim, open_nanowell_batch_export_shim,
+    open_response_batch_export_shim, open_scatter_agg_batch_export_shim,
+    open_scatter_cells_batch_export_shim, open_side_views_batch_export_shim,
+)
+from review.core.ui_helpers import wrap_with_empty_state
 
 #: The Response mode's panel, resolved on first use. ``_offered_modes`` has
 #: already established that the Response Curves feature is in this build before
@@ -87,8 +96,6 @@ def _offered_modes(ctx) -> tuple[tuple[str, str], ...]:
 def has_stacks(ctx) -> bool:
     """Whether the open dataset's images are stacks (the Side views mode is offered only then): the single-frame viewers' one rule,
     answered once per dataset (``dataset_dims.dataset_offers_z_bar``, which may open an image to answer)."""
-    from review.data.dataset_dims import dataset_offers_z_bar
-
     return bool(ctx.state.dataset.well_paths) and dataset_offers_z_bar(ctx)
 
 
@@ -207,7 +214,6 @@ def build_batch_export_tab(ctx, parent: QWidget) -> None:
     # No band: each mode is a form page — its title carries Sync from app and Export, its controls are in cards
     # (ARCHITECTURE.md §8, *The pages*, ``_page.py``) — so a band here held nothing, an empty strip across the top of every mode
     # (``tests/_layout_checks.no_empty_band``).
-    from ui import theme
     layout = parent.layout()
     if layout is None:
         layout = QVBoxLayout(parent)
@@ -223,7 +229,6 @@ def build_batch_export_tab(ctx, parent: QWidget) -> None:
     # chrome inside the page. ``PlottingSubTabs`` is the object name theme.qss
     # styles every nested page bar with, so the three cannot drift apart. The
     # Error-band / per-FOV spread controls live in each line/bar panel's Plot form.
-    from PySide6.QtWidgets import QTabBar
     modes = _offered_modes(ctx)
     mode_bar = QTabBar()
     mode_bar.setObjectName("PlottingSubTabs")
@@ -233,18 +238,7 @@ def build_batch_export_tab(ctx, parent: QWidget) -> None:
     mode_bar.setDrawBase(False)
     for label, _key in modes:
         mode_bar.addTab(label)
-    from review.core.app_shell_view import register_page_tabs
     register_page_tabs(ctx.window, "Batch Export", mode_bar)
-
-    from review.core.plot_orchestrator import (
-        open_batch_export_shim,
-        open_bar_batch_export_shim,
-        open_nanowell_batch_export_shim,
-        open_side_views_batch_export_shim,
-        open_response_batch_export_shim,
-        open_scatter_cells_batch_export_shim,
-        open_scatter_agg_batch_export_shim,
-    )
 
     _mode_dispatch = {
         "line": open_batch_export_shim,
@@ -271,7 +265,6 @@ def build_batch_export_tab(ctx, parent: QWidget) -> None:
     # scroll pushes its viewport width into the panels on resize, since with
     # h-scroll off a panel is pinned to its own (wide) min and can't measure the
     # narrow window itself.
-    from PySide6.QtWidgets import QFrame
     host = QWidget()
     QVBoxLayout(host).setContentsMargins(0, 0, 0, 0)
     scroll = _ResponsiveScroll(parent)
@@ -287,7 +280,6 @@ def build_batch_export_tab(ctx, parent: QWidget) -> None:
     # of that for a placeholder would hide the output configuration precisely
     # while the user is setting it up. Its "No export groups yet." notice already sits
     # inside the group list, which is where the groups themselves would appear.
-    from review.core.ui_helpers import wrap_with_empty_state
     layout.addWidget(wrap_with_empty_state(
         ctx.window, scroll, icon="download",
     ), 1)

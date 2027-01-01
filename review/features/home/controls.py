@@ -43,6 +43,7 @@ class HomeStore:
 
     def run(self, key: str) -> None:
         # Imported when pressed: the controller imports the tab that renders these specs.
+        # heavy: would load PySide6, numpy, pandas
         from .controller import run_home_action
 
         run_home_action(self.ctx, key)

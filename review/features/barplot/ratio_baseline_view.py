@@ -44,6 +44,8 @@ from review.domain import variable_pairing as _vp
 from review.features.barplot.controller import redraw_bars
 from ui import theme
 from ui.controls import spec as k
+from ui.controls.binding import Binder
+from ui.controls.build import adopt, render_rows
 from ui.controls.spec import ControlSpec, Option
 
 VARIABLE_PATH, VALUE_PATH, WITHIN_PATH = "bar.rel_variable", "bar.rel_value", "bar.rel_within"
@@ -254,9 +256,6 @@ def build_relative_to_row(ctx, parent: QWidget, layout, binder=None) -> QWidget:
     """Build the row into *layout*: *Then relative to*, ``[variable] = [value]``, and *within each* once a variable is
     chosen. *binder* is the host page's (the Bar page's, whose store resolves the ``bar.rel_*`` paths); a bare row gets
     a binder of just these. ``_aw_refresh`` re-reads the variables and the state."""
-    from ui.controls.binding import Binder
-    from ui.controls.build import adopt, render_rows
-
     if binder is None:
         binder = Binder(RelativeToStore(ctx))
     fields = specs()

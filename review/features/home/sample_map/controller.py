@@ -29,6 +29,8 @@ strip above the plate says which of the two the plate currently means.
 from __future__ import annotations
 
 from core.safe import swallow, swallowed
+from review.core import selection_controller
+from review.core.group_by_controller import refresh_grouping_readouts
 from review.features.home.collect import DECLARATION_ROLES, role_for_tab
 from review.features.home.groups.selections_view import rep_panel_refresh
 from review.features.home.labels.tab_view import label_grid_refresh
@@ -193,7 +195,6 @@ def set_layer(ctx, layer: str) -> None:
         _clear_active_group(ctx)
     _carry_selection(ctx, outgoing, layer)
     with swallow("sample map: restating what the plots pool by"):
-        from review.core.group_by_controller import refresh_grouping_readouts
         refresh_grouping_readouts(ctx)
     # Home's own chrome follows the layer too: **Import** writes selections and
     # well labels, so it means nothing on the Variables layer. Through the
@@ -215,13 +216,11 @@ def _clear_active_group(ctx) -> None:
     if ctx.state.selection.current_selection_id is None:
         return
     with swallow("sample map: clearing the active group on entry"):
-        from review.core.selection_controller import groups_centre_refresh
-
         # Not ``sel_select(ctx, "")``: that refuses an id no selection carries,
         # so it is a no-op here. The three steps are the ones Home's sub-tab
         # handler ran while Groups was a tab of its own.
         ctx.state.selection.current_selection_id = None
-        groups_centre_refresh(ctx)
+        selection_controller.groups_centre_refresh(ctx)
         refresher = getattr(getattr(ctx, "coordinator", None),
                             "refresh_sidebar_map", None)
         if callable(refresher):
@@ -273,7 +272,6 @@ def _publish_selection(ctx, layer: str, *, allow_clear: bool) -> None:
     """
     if layer not in SHARED_SELECTION_LAYERS:
         return
-    from review.core.selection_controller import set_selected_wells
 
     wells = set(selected_on(ctx, layer))
     if not wells and not allow_clear:
@@ -281,7 +279,7 @@ def _publish_selection(ctx, layer: str, *, allow_clear: bool) -> None:
     if wells == set(ctx.state.selection.selected_wells or ()):
         return
     with swallow("sample map: publishing the layer's selection"):
-        set_selected_wells(ctx, wells)
+        selection_controller.set_selected_wells(ctx, wells)
 
 
 def _paint_strip(ctx, layer: str) -> None:

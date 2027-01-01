@@ -17,6 +17,8 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QWidget,
 )
+from matplotlib.figure import Figure as _Figure
+import pandas as _pd
 
 from review.features.batch_export import _modes
 from review.features.batch_export._common import (
@@ -41,8 +43,12 @@ from review.features.batch_export._page import form_row, form_wide
 from review.core.channel_state_controller import ratio_label_for as _ratio_label_for
 from review.domain.cutoffs import get_fluor_gate as _get_fluor_gate
 from review.data.data_loading import get_rows as _get_rows
-from review.domain.time_rescale import rescale_for as _rescale_for
+from review.domain.time_rescale import figure_timepoint_label, rescale_for as _rescale_for
 from util.timepoint import hours_label
+from review.data.metric_labels import (
+    CALCULATED_VAL_LABEL, METRIC_LABEL_TO_KEY, spread_label, SYNTHETIC_METRIC_LABEL_TO_KEY,
+)
+from review.core.plot_style import apply_axis_log_scale
 # Lazy for the same reason every other scatter symbol here is: a profile
 # built without the Scatter feature must still import this panel.
 _annotate_agg_points = _lazy("review.features.scatter._annotations",
@@ -269,7 +275,6 @@ class ScatterBatchExportPanel(BatchExportPanel):
     def _init_timepoint_dropdown(self) -> None:
         timepoints = sorted(set(self._ctx.state.dataset.all_timepoints_cache or []))
         if not timepoints:
-            import pandas as _pd
             tps: set = set()
             for lbl in self._ctx.state.dataset.well_paths:
                 df = _get_rows(self._ctx, lbl)
@@ -346,10 +351,6 @@ class ScatterBatchExportPanel(BatchExportPanel):
         ``calculated_val`` (ratio path — caller is expected to resolve the
         column via ``_col_for_scatter_axis`` instead).
         """
-        from review.data.metric_labels import (
-            METRIC_LABEL_TO_KEY, CALCULATED_VAL_LABEL,
-            SYNTHETIC_METRIC_LABEL_TO_KEY,
-        )
         label = self._picks[attr].metric
         if label == CALCULATED_VAL_LABEL:
             return "calculated_val"
@@ -367,6 +368,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
         figure are drawn from different sets of cells and nothing said so. This
         is the announcement, not a behaviour change.
         """
+        # the feature can be removed
         from review.features.scatter.collect import scatter_points_gated
         if scatter_points_gated(self._ctx):
             _logger.warning(
@@ -513,7 +515,6 @@ class ScatterBatchExportPanel(BatchExportPanel):
         at an entry they never saw. A failed job also writes no figure, so there
         is nothing for the message to disagree with.
         """
-        from review.domain.time_rescale import figure_timepoint_label
         return figure_timepoint_label(tp_h, _rescale_for(self._ctx.state.plot))
 
     def _tps_note(self) -> str:
@@ -524,6 +525,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
         self, grp: BarGroup, tp_h: float, csv_path: Path | None, fig_path: Path | None, fmt: str,
         axes: ScatterAxes,
     ) -> str | None:
+        # the feature can be removed
         from review.features.scatter.controller import collect_scatter_data as _collect_scatter_data
         self._warn_if_live_gates_ignored()
         # *axes*, not the combos: the run's definition of X and Y was fixed
@@ -545,6 +547,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
             # meanings for the same return and neither looked wrong.
             return SkippedJob(f"{grp.name}: no scatter-cells data at {hours_label(tp_h)}")
         try:
+            # the feature can be removed
             from review.features.export.service import figure_names_map, well_name_for
             _well_labels = figure_names_map(self._ctx)
             rows: list[dict] = []
@@ -589,8 +592,6 @@ class ScatterBatchExportPanel(BatchExportPanel):
         options. One axis for Overlay, one axis per group for Separate axes
         (also forced by Color by time). Must run inside ``_app_group_scope`` so
         the gate/geometry lookups see the group's selections."""
-        from matplotlib.figure import Figure as _Figure
-
         opts = self._scat
         density_on, x_log, y_log = opts.density, opts.xlog, opts.ylog
         color_by_tp, show_gates = opts.color_tp, opts.gates
@@ -653,7 +654,6 @@ class ScatterBatchExportPanel(BatchExportPanel):
     def _apply_agg_log_scale(self, ax) -> None:
         """Apply the aggregate panel's X/Y log toggles to *ax* (log10(v+1),
         the same transform the on-tab scatter uses)."""
-        from review.core.plot_style import apply_axis_log_scale
         if self._scat.agg_xlog:
             ax._aw_force_xlog = True
             ax._aw_log_plus1 = True
@@ -671,6 +671,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
         self, grp: BarGroup, tp_h: float, csv_path: Path | None, fig_path: Path | None, fmt: str,
         axes: ScatterAxes,
     ) -> str | None:
+        # the feature can be removed
         from review.features.scatter.controller import collect_scatter_agg_data as _collect_scatter_agg_data
         stat_x, stat_y = axes.stat_x, axes.stat_y
         with self._app_group_scope(grp):
@@ -687,11 +688,11 @@ class ScatterBatchExportPanel(BatchExportPanel):
             # meanings for the same return and neither looked wrong.
             return SkippedJob(f"{grp.name}: no scatter-aggregate data at {hours_label(tp_h)}")
         try:
+            # the feature can be removed
             from review.features.export.service import (
                 figure_names_map, _well_paths_keys, spread_cell,
                 spread_unit_for, well_name_for,
             )
-            from review.data.metric_labels import spread_label
             _well_labels = figure_names_map(self._ctx)
             _well_paths = _well_paths_keys(self._ctx)
             # Same two columns the on-tab aggregate CSV carries, because it is
@@ -763,6 +764,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
         csv_path: Path | None, fig_path: Path | None, fmt: str,
         axes: ScatterAxes,
     ) -> str | None:
+        # the feature can be removed
         from review.features.scatter.controller import collect_scatter_data as _collect_scatter_data
         combined_rows: list[dict] = []
         combined_series: list[tuple] = []
@@ -779,6 +781,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
                     fluor_gate_x=_get_fluor_gate(self._ctx, axes.ch_x_base),
                     fluor_gate_y=_get_fluor_gate(self._ctx, axes.ch_y_base),
                 )
+            # the feature can be removed
             from review.features.export.service import figure_names_map, well_name_for
             _well_labels = figure_names_map(self._ctx)
             for label, data in scatter_data.items():
@@ -839,6 +842,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
         csv_path: Path | None, fig_path: Path | None, fmt: str,
         axes: ScatterAxes,
     ) -> str | None:
+        # the feature can be removed
         from review.features.scatter.controller import collect_scatter_agg_data as _collect_scatter_agg_data
         stat_x, stat_y = axes.stat_x, axes.stat_y
         with self._app_group_scope(grp):
@@ -855,11 +859,11 @@ class ScatterBatchExportPanel(BatchExportPanel):
             # meanings for the same return and neither looked wrong.
             return SkippedJob(f"{grp.name}: no scatter-aggregate data for selected timepoints")
         try:
+            # the feature can be removed
             from review.features.export.service import (
                 figure_names_map, _well_paths_keys, spread_cell,
                 spread_unit_for, well_name_for,
             )
-            from review.data.metric_labels import spread_label
             _well_labels = figure_names_map(self._ctx)
             _well_paths = _well_paths_keys(self._ctx)
             # Same two columns the on-tab aggregate CSV carries, because it is

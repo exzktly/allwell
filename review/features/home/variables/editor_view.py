@@ -36,6 +36,7 @@ from ui import theme
 from ui.controls.binding import Binder
 from ui.controls.build import render_rows
 from ui import buttons as ui_buttons
+from .tab_view import EDITOR_KEY, EDITOR_W, section_label
 
 #: Side of the square swatch on a value row, in pixels.
 _SWATCH = 11
@@ -51,8 +52,6 @@ _VALUES_H = 290
 
 
 def build_editor_column(ctx, parent: QWidget, reg) -> QWidget:
-    from .tab_view import EDITOR_KEY, EDITOR_W, section_label
-
     host = reg.register(EDITOR_KEY, QWidget(parent))
     host.setFixedWidth(EDITOR_W)
     column = QVBoxLayout(host)
@@ -120,8 +119,6 @@ def _build_definition_form(ctx, body: QWidget, column, reg, binder, specs) -> No
 
 
 def _build_value_list(ctx, body: QWidget, column, reg, binder, specs) -> None:
-    from .tab_view import section_label
-
     column.addWidget(section_label(body, "Values, in order"))
 
     # The entry and its Add sit directly under the heading, above the list they

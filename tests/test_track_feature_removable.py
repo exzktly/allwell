@@ -402,7 +402,15 @@ TESTS_THAT_NAME_THE_FEATURE = {
     "tests/test_agent_field_image.py": "the two tests that save mask corrections skip themselves (``importorskip`` of "
                                        "``review.persistence.mask_edits``) when the feature is not in the build",
     "tests/test_agent_settings_cover_the_app.py": "takes the Tracking page's settings from its own module only when "
-                                                  "``find_spec`` finds that module, and skips the test of them otherwise",
+                                                  "``find_spec`` finds that module, and skips the test of them otherwise; "
+                                                  "``_track_build.keep`` drops the Tracking page from its ``PAGES``",
+    "tests/test_agent_cell_images.py": "the test that follows a cell along its track ``importorskip``s "
+                                       "``review.features.tracking``; the test of what a build without it says takes the "
+                                       "services away by name, which holds just the same when they are not there",
+    "tests/test_scatter_cell_popup.py": "the two tests of Show track's place ``importorskip`` ``review.features.tracking``; "
+                                        "the phone test offers the button only when ``_track_build.in_this_build()``",
+    "tests/test_inspector_tab_notes.py": "the one test of the track viewer's notes ``importorskip``s "
+                                         "``review.features.tracking``",
     "tests/test_inspector_detail_hint.py": "drops the Tracking page from its parametrised pages when "
                                            "``_track_build.in_this_build()`` is false, and its two tracked-page tests "
                                            "``importorskip`` ``review.features.tracking`` first",
@@ -742,7 +750,8 @@ def test_the_present_build_joins_the_tracks_and_shows_the_track_of_a_cell(qtbot,
     monkeypatch.setattr(analyze.run_footer, "load_remotes", lambda: {})
     form = scenario.form_facts()
     assert form["form_has_the_stand_in"] is False
-    assert form["track_options"] == ["track", "track_interval_min", "track_model", "track_no_drift"]
+    assert form["track_options"] == ["track", "track_interval_min", "track_model", "track_no_division_filter",
+                                     "track_no_drift"]
     assert form["track_flags"] == ["--track", "--track_model"]
 
 

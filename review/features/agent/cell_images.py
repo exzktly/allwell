@@ -235,6 +235,8 @@ def _saved(ctx, name: str) -> tuple[list[CellAddress], list[str]]:
 
 def _track(ctx, cell: CellAddress) -> dict:
     """The cells of the track that holds *cell*: ``(field, hours, cell or None)`` a timepoint, and what is said of it."""
+    if ctx.features.service("tracking.track_of") is None:
+        raise Refused("This build of All-Well has no Tracking page, so a cell cannot be followed.")
     token, hours = _token(ctx, cell)
     track = ctx.features.query("tracking.track_of", ctx, cell.well, cell.fov, token, cell.cell, default=None)
     got = None if track is None else ctx.features.query("tracking.track_frames", ctx, cell.well, track, default=None)

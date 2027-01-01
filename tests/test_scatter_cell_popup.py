@@ -18,6 +18,7 @@ pytest.importorskip("PySide6")
 from PySide6.QtCore import QPoint, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from tests._brightness_typing import type_box  # noqa: E402
+from tests._track_build import in_this_build  # noqa: E402
 
 
 @pytest.fixture
@@ -419,7 +420,7 @@ def _outside_shown(viewer) -> list[str]:
     """The action buttons on show that are not wholly inside the viewer."""
     from PySide6.QtCore import QPoint, QRect
 
-    return [b.text() for b in (viewer._show_in_seg_btn, viewer._show_track_btn) if b.isVisibleTo(viewer)
+    return [b.text() for b in (viewer._show_in_seg_btn, viewer._show_track_btn) if b is not None and b.isVisibleTo(viewer)
             and not viewer.rect().contains(QRect(b.mapTo(viewer, QPoint(0, 0)), b.size()))]
 
 
@@ -566,7 +567,7 @@ def test_long_names_and_another_cell_do_not_widen_the_viewer(page, qtbot, qapp):
 
 
 def _actions(viewer):
-    return [viewer._show_in_seg_btn, viewer._show_track_btn]
+    return [b for b in (viewer._show_in_seg_btn, viewer._show_track_btn) if b is not None]
 
 
 def _brightness_stands_where_it_should(slot, viewer, sideways: bool) -> None:
@@ -633,6 +634,7 @@ def _tab_follows_sight(viewer) -> list[str]:
 
 
 def test_tab_takes_the_viewers_controls_in_the_order_they_are_seen(page, qapp):
+    pytest.importorskip("review.features.tracking", reason="the Tracking feature is not in this build")
     _ctx, viewer, set_width = page
     viewer._jump_row.set_offered(viewer._show_track_btn, True)
     set_width(280)
@@ -656,6 +658,7 @@ def test_tab_takes_the_viewers_controls_in_the_order_they_are_seen(page, qapp):
 
 
 def test_show_track_is_in_sight_at_the_narrowest_inspector_beside_its_scroll_bar(page, qapp):
+    pytest.importorskip("review.features.tracking", reason="the Tracking feature is not in this build")
     from PySide6.QtWidgets import QScrollArea
 
     _ctx, viewer, set_width = page
@@ -803,14 +806,16 @@ def test_on_a_phone_the_viewer_fits_the_controls_sheet_and_the_desk_again(held, 
                 assert not _outside(viewer), _outside(viewer)
                 _picture_fits(viewer)
                 _brightness_stands_where_it_should(svc.inspector(ctx).tabSlot("detail"), viewer, held == "sideways")
-                viewer._jump_row.set_offered(viewer._show_track_btn, True)
+                if in_this_build():          # a build without Tracking has no Show track to offer
+                    viewer._jump_row.set_offered(viewer._show_track_btn, True)
                 _settle(qapp)
                 assert not _outside_shown(viewer), _outside_shown(viewer)
                 seen = [b for b in _actions(viewer) if b.isVisibleTo(viewer)]
                 assert viewer._show_in_seg_btn in seen
                 if len(seen) == 2:
                     _tab_follows_sight(viewer)
-                viewer._jump_row.set_offered(viewer._show_track_btn, False)
+                if in_this_build():
+                    viewer._jump_row.set_offered(viewer._show_track_btn, False)
                 assert not [a for a in sheet.holder.findChildren(QAbstractScrollArea)
                             if a.isVisibleTo(sheet.holder) and a.horizontalScrollBar().maximum() > 0]
                 # A field at the touch type still shows its number, which a desk-pixel ceiling would cut.

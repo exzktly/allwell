@@ -178,9 +178,9 @@ def stale_settings_rows(methods: dict[str, type], specs: dict[str, set[str]]) ->
     out += [f"{n}: has a row in SETTINGS_READ and takes no dict of settings" for n in sorted(set(SETTINGS_READ) - wanted)]
     for name, (readers, besides, _why) in SETTINGS_READ.items():
         # A reader of a feature this build left out goes with its package, which is no fault of the row.
-        out += [f"{name}: its reader {r} is gone" for r in readers if _source_of(r) is None
-                and any(scan.module_name(p).startswith(r.rpartition(".")[0] + ".") for p in python_sources())]
-        if readers and not _read_by(readers, specs) and not besides:
+        here = [r for r in readers if any(scan.module_name(p).startswith(r.rpartition(".")[0] + ".") for p in python_sources())]
+        out += [f"{name}: its reader {r} is gone" for r in here if _source_of(r) is None]
+        if here and not _read_by(readers, specs) and not besides:
             out.append(f"{name}: its readers name no spec module")
         for m in besides:
             package = m.rpartition(".")[0]

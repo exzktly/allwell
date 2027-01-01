@@ -39,6 +39,7 @@ import pandas as pd
 
 from review.core.lazy import lazy as _lazy
 from review.data.dataset_dims import dataset_is_volume
+from review.features.batch_export._page import AttrRegistry
 from review.features.batch_export import _modes
 from review.features.batch_export._common import (
     BarGroup,
@@ -49,7 +50,7 @@ from review.features.batch_export._panels import Panel
 from review.features.batch_export._run import Refusal
 from review.features.batch_export import controls
 from review.features.batch_export._run import SkippedJob
-from review.features.batch_export.base_panel import BatchExportPanel, _AttrRegistry
+from review.features.batch_export.base_panel import BatchExportPanel
 from review.features.batch_export.state import (
     BASELINES, EARLIEST, LATEST, NanowellOptions,
 )
@@ -58,6 +59,7 @@ from ui.controls.build import render_rows
 from ui import theme
 from widgets.form_grid import FormGrid
 from review.features.batch_export._page import form_row, form_wide, hug
+from review.features.batch_export import _axes_block
 
 # Nanowells is a removable feature: every symbol comes through a lazy proxy, so a build without it still imports
 # this module (the tab does not offer the mode there — ``tab_view._offered_modes``).
@@ -151,7 +153,7 @@ class NanowellBatchExportPanel(BatchExportPanel):
         # The rows are specs (``controls.NANOWELL_SPECS``) bound to ``self._nw``, which a run reads once at its start.
         self._nw = NanowellOptions()
         specs = {spec.id: spec for spec in controls.NANOWELL_SPECS}
-        binder, registry = self._cmd_binder, _AttrRegistry(self)
+        binder, registry = self._cmd_binder, AttrRegistry(self)
 
         class _Rows:
             """Each control on the form: a checkbox across both columns, anything else beside its label."""
@@ -196,7 +198,7 @@ class NanowellBatchExportPanel(BatchExportPanel):
         row.addWidget(self._subset_label, 1)
         form_row(plot, "Subset", holder)
         self._cmd_binder.attach(spec, widget, adapter, home="card")
-        _AttrRegistry(self).register(spec.registry, widget)
+        AttrRegistry(self).register(spec.registry, widget)
         # The sentence follows the box, closing over what it reads rather than over the panel.
         ctx, nw, label = self._ctx, self._nw, self._subset_label
         self._cmd_binder.after_refresh(lambda: _say_subset(ctx, nw, label))
@@ -210,7 +212,7 @@ class NanowellBatchExportPanel(BatchExportPanel):
             def add_row(self, _caption: str, *widgets: QWidget) -> QWidget:
                 return form_wide(plot, *widgets)
 
-        render_rows(_Wide(), [spec], self._cmd_binder, registry=_AttrRegistry(self))
+        render_rows(_Wide(), [spec], self._cmd_binder, registry=AttrRegistry(self))
 
     def _build_threshold_rows(self, plot: FormGrid) -> None:
         """One "responding above" cut per metric, shown while its metric is ticked, and every ticked metric must have
@@ -296,7 +298,7 @@ class NanowellBatchExportPanel(BatchExportPanel):
 
     def _thresholds(self) -> tuple[dict, list]:
         """``(metric -> cut, the ticked metrics without a readable cut)``."""
-        self._flush_text_fields()
+        _axes_block.flush_text_fields(self)
         cuts, missing = {}, []
         for key in self._selected_metrics():
             value = _parse_threshold(self._nw.thresholds.get(key, ""))

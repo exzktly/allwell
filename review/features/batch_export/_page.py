@@ -59,3 +59,37 @@ def form_wide(form: FormGrid, *parts: QWidget | QLayout) -> QWidget:
     widget = field(*parts)
     form.add_wide(widget)
     return widget
+
+
+class AttrRegistry:
+    """What ``ui.controls.build`` calls ``registry``: names a built widget on the panel, as its builders always did."""
+
+    def __init__(self, panel) -> None:
+        self._panel = panel
+
+    def register(self, name: str, widget):
+        setattr(self._panel, name, widget)
+        return widget
+
+
+class FormRows:
+    """A form's rows as a host for ``render_rows``: the control (or the controls of one group) under its label.
+
+    *label* overrides a row's own caption (a row of checkboxes is captioned by what they are, "Write to"); *hugged*
+    puts the controls at their own widths from the left (a pick, a row of boxes) rather than the first taking the
+    slack (a folder field beside its Browse); *extra* is one more widget, a description, after the controls."""
+
+    def __init__(self, form: FormGrid) -> None:
+        self._form = form
+        self.label = ""
+        self.hugged = False
+        self.extra: QWidget | None = None
+
+    def add_row(self, caption: str, *widgets: QWidget) -> QWidget:
+        """The row's caption, which ``render_rows`` records as its first control's label and shows and hides with
+        the row's controls."""
+        parts = list(widgets) + ([self.extra] if self.extra is not None else [])
+        label = self.label or caption
+        if self.hugged:
+            return form_row(self._form, label, hug(*parts))
+        return form_row(self._form, label, *parts)

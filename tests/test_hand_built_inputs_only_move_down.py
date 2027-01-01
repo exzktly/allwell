@@ -119,7 +119,7 @@ BUDGET: dict[str, dict[str, int]] = {
     "review/core/split_view.py": {"QComboBox": 1},
     "review/features/barplot/ratio_baseline_view.py": {"QCheckBox": 1},
     "review/features/barplot/tab_view.py": {"QComboBox": 3},
-    "review/features/batch_export/base_panel.py": {"QLineEdit": 1},
+    "review/features/batch_export/_axes_block.py": {"QLineEdit": 1},
     "review/features/batch_export/variable_select_panel.py": {"QComboBox": 2},
     "review/features/distribution/tab_view.py": {"QComboBox": 1},
     "review/features/export/_order_lists_view.py": {"QLineEdit": 1},

@@ -37,6 +37,7 @@ from review.features.batch_export._run import EndedRun, ExportRun, RunOutcome
 from review.features.batch_export.service import commit_staged_export, discard_staging, new_staging_dir
 from ui import text_roles
 from util.state_dir import gui_temp_dir
+from review.features.batch_export import _axes_block
 
 _logger = logging.getLogger("review")
 
@@ -230,7 +231,7 @@ class BatchRunMixin:
         # Read here rather than in each mode's ``_run_batch``, so a mode gets the axes controls by declaring its
         # panels rather than by remembering to snapshot them — and so the read happens once, before the first job,
         # for every mode at the same point in the run.
-        self._run_axes = self._snapshot_axes()
+        self._run_axes = _axes_block.snapshot_axes(self)
         self._run_notes = []
         self._run_figures = []
         # Staged beside whatever it will be copied into: the output folder for a run that writes there, and the

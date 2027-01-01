@@ -124,8 +124,9 @@ BUDGET: dict[str, int] = {
     # Qt-free (``review/domain``) so it cannot measure a widget, and nothing in it is text.
     "review/domain/side_views.py": 1,
     "review/features/barplot/_annotations.py": 1,
+    "review/features/batch_export/_axes_block.py": 3,
     "review/features/batch_export/bar_panel.py": 1,
-    "review/features/batch_export/base_panel.py": 10,
+    "review/features/batch_export/base_panel.py": 7,
     "review/features/batch_export/response_panel.py": 1,
     "review/features/batch_export/variable_select_panel.py": 1,
     "review/features/export/_order_lists_view.py": 1,

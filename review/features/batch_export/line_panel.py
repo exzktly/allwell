@@ -29,6 +29,7 @@ from review.features.batch_export._run import export_line_group, read_line_reque
 from review.features.batch_export.base_panel import BatchExportPanel
 from ui import theme
 from widgets.form_grid import FormGrid
+from review.features.batch_export import _axes_block
 
 # Sibling-feature forms reached through core.lazy proxies — a call, not an import statement. The Line-Graphs tab's
 # shared renderer, reused by the batch line figure (the proxy is callable, so ``_LineAxes(...)`` constructs the
@@ -131,14 +132,14 @@ class LineBatchExportPanel(BatchExportPanel):
         _val_col = val_col if val_col is not None else self._export_val_col_for("_line_channel_cb")
 
         # Four stacked panels — identical to the tab (lineplot/tab_view.py).
-        spec = self._axes_spec()
+        spec = _axes_block.axes_spec(self)
         drawn = spec.drawn_keys() or tuple(p.key for p in self._PANELS)
-        fig = _Figure(figsize=self._panel_figsize(10, 13, len(drawn)),
+        fig = _Figure(figsize=_axes_block.panel_figsize(self, 10, 13, len(drawn)),
                       dpi=300, facecolor=theme.CPub.bg)
         # Only the panels this run kept reach the figure; the rest are drawn
         # onto a scratch figure so the shared renderer — which paints all four
         # members of its ``LineAxes`` — needs no new shape. See ``_panels``.
-        laid = self._panel_figure(fig)
+        laid = _axes_block.panel_figure(self, fig)
         ax_mean = laid.axes["mean"]
         ax_frac = laid.axes["frac"]
         ax_n = laid.axes["n"]

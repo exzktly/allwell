@@ -452,7 +452,7 @@ WITHOUT_A_SPEC: dict[str, dict[tuple[str, str], Answer]] = {
     "review.features.batch_export.bar_panel": {
         ("_build_violin_smoothing_row", "StyledSlider"): answer(adopted=("violin_smooth",)),
     },
-    "review.features.batch_export.base_panel": {
+    "review.features.batch_export._axes_block": {
         ("_limit_edit_w", "QLineEdit"): answer("a probe that measures a width and is thrown away, no input"),
     },
     "review.features.batch_export.variable_select_panel": {

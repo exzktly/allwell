@@ -43,6 +43,7 @@ from review.core.channel_state_controller import NO_COLUMN_TIPS
 from review.data.dataset_dims import dataset_is_volume
 from review.data.metric_labels import metric_display_label, METRIC_LABEL_TO_KEY
 from review.features.batch_export import _group_editor
+from review.features.batch_export import _axes_block
 
 NO_GROUPS = "There are no export groups to clear."
 RUNNING = "An export is running."
@@ -78,7 +79,7 @@ class PanelStore:
             return getattr(self.panel._picks[attr], field)
         if path.startswith("axes."):
             _, key, name = path.split(".")
-            return getattr(self.panel._axes_fields(key), name)
+            return getattr(_axes_block.axes_fields(self.panel, key), name)
         if path.startswith("nanowell.threshold."):
             return self.panel._nw.thresholds.get(path.rsplit(".", 1)[1], "")
         if path.startswith("nanowell."):
@@ -110,7 +111,7 @@ class PanelStore:
             return
         if path.startswith("axes."):
             _, key, name = path.split(".")
-            setattr(self.panel._axes_fields(key), name, value if name in ("included", "scale") else str(value or ""))
+            setattr(_axes_block.axes_fields(self.panel, key), name, value if name in ("included", "scale") else str(value or ""))
             return
         if path.startswith("nanowell."):
             self.panel._set_nanowell_option(path.split(".", 1)[1], value)
@@ -501,7 +502,7 @@ def axes_row_specs(key: str, *, label: str, ticked: bool, scale_labels: tuple[st
     place = k.card("Axes", group)
 
     def off(store: PanelStore) -> str | None:
-        return None if key == "x" or store.panel._axes_fields(key).included else NOT_DRAWN
+        return None if key == "x" or _axes_block.axes_fields(store.panel, key).included else NOT_DRAWN
 
     specs = []
     if ticked:

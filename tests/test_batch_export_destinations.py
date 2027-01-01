@@ -797,7 +797,6 @@ class _RunStub(BatchRunMixin):
     # the real reader — borrowed rather than stubbed, so a mode that stopped
     # snapshotting fails here rather than exporting whatever the fields held at
     # the moment each figure happened to be rendered.
-    _snapshot_axes = LineBatchExportPanel._snapshot_axes
     # The runner asks whether anything lands on disk before it commits, so a
     # stub answering that itself would decide the very thing under test.
     _ticked_destinations = LineBatchExportPanel._ticked_destinations

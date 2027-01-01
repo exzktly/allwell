@@ -39,8 +39,9 @@ from review.features.batch_export._panels import (  # noqa: E402
 from review.features.batch_export.bar_panel import (  # noqa: E402
     BarBatchExportPanel,
 )
-from review.features.batch_export.base_panel import _parse_limit, _summarise_notes  # noqa: E402
+from review.features.batch_export.base_panel import _summarise_notes  # noqa: E402
 from review.features.batch_export.line_panel import LineBatchExportPanel  # noqa: E402
+from review.features.batch_export._axes_block import parse_limit  # noqa: E402
 from review.features.batch_export.response_panel import (  # noqa: E402
     ResponseBatchExportPanel,
 )
@@ -54,6 +55,7 @@ from review.core.dataset_state import DatasetState  # noqa: E402
 from review.core.selection_state import SelectionState  # noqa: E402
 from tests._real_state import real, runtime_with  # noqa: E402
 from tests._real_state import app_state, viewer_ctx
+from review.features.batch_export import _axes_block
 
 _LINE_PANELS = (Panel("mean", "Value"), Panel("frac", "Fraction"),
                 Panel("n", "N"), Panel("cdf", "CDF"))
@@ -282,11 +284,11 @@ def test_the_style_pass_really_honours_what_is_pinned_and_handed():
 # ── the fields ──────────────────────────────────────────────────────────────
 
 def test_a_blank_or_unreadable_bound_autoscales_rather_than_inventing_one():
-    assert _parse_limit("12.5") == 12.5
-    assert _parse_limit("  ") is None
-    assert _parse_limit("") is None
-    assert _parse_limit("1OO") is None
-    assert _parse_limit("-3") == -3.0
+    assert parse_limit("12.5") == 12.5
+    assert parse_limit("  ") is None
+    assert parse_limit("") is None
+    assert parse_limit("1OO") is None
+    assert parse_limit("-3") == -3.0
 
 
 def test_the_scale_entry_reads_auto_as_unset():
@@ -295,8 +297,6 @@ def test_the_scale_entry_reads_auto_as_unset():
     from review.features.batch_export.state import AxesState, AxisFields
 
     class _Stub:
-        _snapshot_axes = LineBatchExportPanel._snapshot_axes
-        _flush_text_fields = LineBatchExportPanel._flush_text_fields
         _PANELS = (Panel("a", "A"), Panel("b", "B"), Panel("c", "C"))
         _AXES_SCALE_OFFERED = True
         _X_IS_NUMERIC = True
@@ -304,11 +304,11 @@ def test_the_scale_entry_reads_auto_as_unset():
     stub = _Stub()
     stub._axes = AxesState(x=AxisFields(scale=2, low="0", high="48"),
                            panels={"a": AxisFields(scale=0), "b": AxisFields(scale=1), "c": AxisFields(scale=2)})
-    spec = stub._snapshot_axes()
+    spec = _axes_block.snapshot_axes(stub)
     assert [spec.for_panel(k).y_log for k in "abc"] == [None, False, True]
     assert (spec.x_log, spec.x_min, spec.x_max) == (True, 0.0, 48.0)
     stub._AXES_SCALE_OFFERED = False
-    assert [stub._snapshot_axes().for_panel(k).y_log for k in "abc"] == [None, None, None], "a mode that owns its scale"
+    assert [_axes_block.snapshot_axes(stub).for_panel(k).y_log for k in "abc"] == [None, None, None], "a mode that owns its scale"
 
 
 def test_a_run_s_shortfalls_are_counted_rather_than_all_printed():
@@ -598,8 +598,6 @@ class _SaveStub:
     """``_save_figure`` off the real class, with no widgets and no spool."""
 
     _save_figure = LineBatchExportPanel._save_figure
-    _axes_pairs = LineBatchExportPanel._axes_pairs
-    _axes_spec = LineBatchExportPanel._axes_spec
     _capture_group_params = LineBatchExportPanel._capture_group_params
     _on_gui_thread = LineBatchExportPanel._on_gui_thread
     _run_ctl = None          # no run in flight: the capture is read directly

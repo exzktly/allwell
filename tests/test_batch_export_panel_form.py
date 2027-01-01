@@ -33,7 +33,7 @@ from review.features.batch_export._panels import (  # noqa: E402
 from review.features.batch_export.bar_panel import (  # noqa: E402
     BarBatchExportPanel,
 )
-from review.features.batch_export.base_panel import _CHECKBOX_INDICATOR_W, _FIELD_LABEL_W, _LABEL_PADDING_W  # noqa: E402
+from review.features.batch_export._axes_block import _CHECKBOX_INDICATOR_W, _FIELD_LABEL_W, _LABEL_PADDING_W  # noqa: E402
 from review.features.batch_export.line_panel import LineBatchExportPanel  # noqa: E402
 from review.features.batch_export.response_panel import (  # noqa: E402
     ResponseBatchExportPanel,
@@ -43,6 +43,7 @@ from review.features.batch_export.scatter_panel import (  # noqa: E402
 )
 from review.core.dataset_state import DatasetState  # noqa: E402
 from tests._real_state import real  # noqa: E402
+from review.features.batch_export import _axes_block
 
 _MODES = (LineBatchExportPanel, BarBatchExportPanel, ScatterBatchExportPanel,
           ResponseBatchExportPanel)
@@ -57,8 +58,6 @@ class _FormStub:
     """
 
     _run_dests = None        # no run in flight: the ticked boxes are read
-    _axes_complaints = LineBatchExportPanel._axes_complaints
-    _x_row_label = LineBatchExportPanel._x_row_label
     _figure_summary_lines = LineBatchExportPanel._figure_summary_lines
     _summary_figure_lead = LineBatchExportPanel._summary_figure_lead
     _summary_figure_note = LineBatchExportPanel._summary_figure_note
@@ -96,8 +95,13 @@ class _FormStub:
         self._use_sidebar_groups = sidebar
         self._summary_lbl = _Label()
 
-    def _snapshot_axes(self):
-        return self._spec
+
+@pytest.fixture(autouse=True)
+def _a_stub_s_axes_are_its_spec(monkeypatch):
+    """A stub has no Axes fields to read: ``snapshot_axes`` answers a stub with the spec it was built from."""
+    read = _axes_block.snapshot_axes
+    monkeypatch.setattr(_axes_block, "snapshot_axes",
+                        lambda panel: panel._spec if isinstance(panel, _FormStub) else read(panel))
 
 
 class _Box:
@@ -125,7 +129,7 @@ def _spec(panels=LineBatchExportPanel._PANELS, **kw):
 
 def test_a_reversed_range_is_refused_by_the_row_that_holds_it():
     spec = _spec(x_min=48.0, x_max=0.0)
-    complaints = _FormStub(spec)._axes_complaints()
+    complaints = _axes_block.axes_complaints(_FormStub(spec))
     assert len(complaints) == 1
     assert complaints[0] == "X (time, h): min (48) is not below max (0)."
 
@@ -136,39 +140,39 @@ def test_an_equal_pair_is_refused_too():
     Asserted separately from the reversed case because ``>`` rather than
     ``>=`` passes the test above and leaves this one live.
     """
-    complaints = _FormStub(_spec(x_min=10.0, x_max=10.0))._axes_complaints()
+    complaints = _axes_block.axes_complaints(_FormStub(_spec(x_min=10.0, x_max=10.0)))
     assert complaints == ["X (time, h): min (10) is not below max (10)."]
 
 
 def test_a_well_formed_range_draws_no_complaint():
-    assert _FormStub(_spec(x_min=0.0, x_max=48.0))._axes_complaints() == []
+    assert _axes_block.axes_complaints(_FormStub(_spec(x_min=0.0, x_max=48.0))) == []
     # And one bound alone is a range, not half a mistake.
-    assert _FormStub(_spec(x_max=48.0))._axes_complaints() == []
-    assert _FormStub(_spec())._axes_complaints() == []
+    assert _axes_block.axes_complaints(_FormStub(_spec(x_max=48.0))) == []
+    assert _axes_block.axes_complaints(_FormStub(_spec())) == []
 
 
 def test_a_log_axis_bounded_at_zero_is_refused():
     spec = _spec(x_min=0.0, x_max=48.0, x_log=True)
-    complaints = _FormStub(spec)._axes_complaints()
+    complaints = _axes_block.axes_complaints(_FormStub(spec))
     assert len(complaints) == 1
     assert complaints[0].startswith("X (time, h): a log scale has no position "
                                     "for 0")
 
 
 def test_a_log_axis_bounded_above_zero_is_fine():
-    assert _FormStub(_spec(x_min=1.0, x_max=48.0,
-                           x_log=True))._axes_complaints() == []
+    assert _axes_block.axes_complaints(_FormStub(_spec(x_min=1.0, x_max=48.0,
+                           x_log=True))) == []
     # And the same bound on a linear axis is not a complaint either: it is
     # the *scale* that makes zero unrepresentable, not the number.
-    assert _FormStub(_spec(x_min=0.0, x_max=48.0,
-                           x_log=False))._axes_complaints() == []
+    assert _axes_block.axes_complaints(_FormStub(_spec(x_min=0.0, x_max=48.0,
+                           x_log=False))) == []
 
 
 def test_a_panel_row_is_named_by_its_own_panel():
     panels = tuple((p.key, PanelAxis(y_min=5.0, y_max=1.0))
                    for p in LineBatchExportPanel._PANELS if p.key == "frac")
     spec = AxesSpec(panels=panels)
-    complaints = _FormStub(spec)._axes_complaints()
+    complaints = _axes_block.axes_complaints(_FormStub(spec))
     assert complaints == [
         "Fraction above cutoff: min (5) is not below max (1)."]
 
@@ -183,7 +187,7 @@ def test_a_single_panel_mode_names_its_row_y_rather_than_the_panel():
     stub = _FormStub(AxesSpec(panels=(("plot", PanelAxis(y_min=2.0,
                                                          y_max=1.0)),)),
                      panels=(Panel("plot", "Plot"),))
-    assert stub._axes_complaints() == ["Y: min (2) is not below max (1)."]
+    assert _axes_block.axes_complaints(stub) == ["Y: min (2) is not below max (1)."]
 
 
 def test_an_unticked_panel_s_fields_are_not_refused():
@@ -194,14 +198,14 @@ def test_an_unticked_panel_s_fields_are_not_refused():
     """
     panels = (("mean", PanelAxis(included=True)),
               ("frac", PanelAxis(included=False, y_min=5.0, y_max=1.0)))
-    assert _FormStub(AxesSpec(panels=panels))._axes_complaints() == []
+    assert _axes_block.axes_complaints(_FormStub(AxesSpec(panels=panels))) == []
 
 
 def test_every_bad_row_is_reported_in_one_pass():
     panels = (("mean", PanelAxis(y_min=9.0, y_max=1.0)),
               ("frac", PanelAxis(y_min=0.0, y_max=1.0, y_log=True)))
-    complaints = _FormStub(AxesSpec(x_min=5.0, x_max=1.0,
-                                    panels=panels))._axes_complaints()
+    complaints = _axes_block.axes_complaints(_FormStub(AxesSpec(x_min=5.0, x_max=1.0,
+                                    panels=panels)))
     assert len(complaints) == 3
     assert complaints[0].startswith("X (time, h):")
     assert complaints[1].startswith("Value:")
@@ -400,7 +404,6 @@ def test_every_mode_can_answer_the_summary_from_its_own_declarations(cls):
 class _RefusalStub(_FormStub):
     """Enough of a panel for the pre-run guard, which needs a dialog parent."""
 
-    _axes_block_refuses_the_run = LineBatchExportPanel._axes_block_refuses_the_run
     _run_is_refused = LineBatchExportPanel._run_is_refused
     # No export is running in these tests of the other pre-flight checks; the refusal of a second start has its own
     # tests (test_batch_export_runs_off_the_gui_thread).
@@ -422,7 +425,7 @@ def test_a_run_asking_for_an_impossible_range_is_refused_before_any_job(
     monkeypatch.setattr(mod.QMessageBox, "warning",
                         lambda *a, **k: seen.append(a))
     stub = _RefusalStub(_spec(x_min=48.0, x_max=0.0))
-    assert stub._axes_block_refuses_the_run() is True
+    assert _axes_block.axes_block_refuses_the_run(stub) is True
     assert len(seen) == 1
     assert seen[0][1] == "Axis limits"
     assert "X (time, h): min (48) is not below max (0)." in seen[0][2]
@@ -435,7 +438,7 @@ def test_a_run_with_a_sound_axes_block_is_not_refused(monkeypatch):
     monkeypatch.setattr(mod.QMessageBox, "warning",
                         lambda *a, **k: seen.append(a))
     stub = _RefusalStub(_spec(x_min=0.0, x_max=48.0))
-    assert stub._axes_block_refuses_the_run() is False
+    assert _axes_block.axes_block_refuses_the_run(stub) is False
     assert seen == []
 
 
@@ -453,7 +456,7 @@ def test_an_empty_selection_is_still_refused_by_its_own_message(monkeypatch):
     panels = tuple((p.key, PanelAxis(included=False))
                    for p in LineBatchExportPanel._PANELS)
     stub = _RefusalStub(AxesSpec(panels=panels))
-    assert stub._axes_block_refuses_the_run() is True
+    assert _axes_block.axes_block_refuses_the_run(stub) is True
     assert seen[0][1] == "No panels"
 
 
@@ -469,7 +472,7 @@ def test_the_axes_label_column_is_wide_enough_for_the_names_in_it(qapp):
     try:
         for cls in _MODES:
             host._PANELS = cls._PANELS
-            width = LineBatchExportPanel._axes_label_w(host)
+            width = _axes_block.axes_label_width(host)
             metrics = host.fontMetrics()
             widest = max(metrics.horizontalAdvance(p.label)
                          for p in cls._PANELS)
@@ -590,7 +593,6 @@ class _OutDirStub(_FormStub):
     """``_resolve_out_dir`` off the real class, with the Output state it reads."""
 
     _resolve_out_dir = LineBatchExportPanel._resolve_out_dir
-    _flush_text_fields = LineBatchExportPanel._flush_text_fields
 
     def __init__(self, text, data_dir, **kw):
         super().__init__(_spec(), **kw)

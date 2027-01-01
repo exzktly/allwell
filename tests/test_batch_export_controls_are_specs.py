@@ -6,6 +6,7 @@ is none, and Sync from app pulls the replicate sets.
 from __future__ import annotations
 
 import pytest
+from review.features.batch_export import _axes_block
 
 pytest.importorskip("PySide6")
 
@@ -180,13 +181,13 @@ def test_the_axes_block_writes_the_fields_the_run_parses_once(qtbot):
     scale.setCurrentIndex(2)
     assert hi.text() == "2500"
     assert panel._axes.x.low == "0" and panel._axes.panels[keys[0]].low == "1" and panel._axes.panels[keys[0]].scale == 2
-    spec = panel._snapshot_axes()
+    spec = _axes_block.snapshot_axes(panel)
     axis = spec.for_panel(keys[0])
     assert (spec.x_min, axis.y_min, axis.y_max, axis.y_log) == (0.0, 1.0, 2500.0, True)
     last[0].setChecked(False)
     assert not panel._axes.panels[keys[-1]].included
     assert not last[1].isEnabled() and last[1].toolTip().endswith(NOT_DRAWN)
-    assert not panel._snapshot_axes().for_panel(keys[-1]).included
+    assert not _axes_block.snapshot_axes(panel).for_panel(keys[-1]).included
     assert box.isEnabled() and lo.isEnabled()
 
 
@@ -299,7 +300,7 @@ def test_the_response_rows_write_the_options_a_run_reads(qtbot):
     assert panel._selected_fit()[0] == panel._fit_models[0]
     panel._fit_model_cb.setCurrentIndex(1)
     panel._fit_top_edit.setText("100")      # typed, not finished: the run still sees it
-    panel._flush_text_fields()
+    _axes_block.flush_text_fields(panel)
     assert panel._selected_fit() == (panel._fit_models[1], 100.0, None)
 
 

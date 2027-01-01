@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 from matplotlib.figure import Figure as _Figure
 import pandas as _pd
 
+from review.features.batch_export._page import AttrRegistry
 from review.features.batch_export import _modes
 from review.features.batch_export._common import (
     BarGroup,
@@ -30,7 +31,7 @@ from review.features.batch_export._common import (
 from review.features.batch_export._panels import Panel
 from review.features.batch_export import controls
 from review.features.batch_export._run import SkippedJob
-from review.features.batch_export.base_panel import BatchExportPanel, _AttrRegistry
+from review.features.batch_export.base_panel import BatchExportPanel
 from review.features.batch_export.state import ChannelPick, ScatterOptions
 from ui.controls.build import render_rows
 from review.domain import thread_scoped
@@ -228,7 +229,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
         self._init_timepoint_dropdown()
 
         self._scat = ScatterOptions(agg_xlog=False, agg_ylog=False)
-        render_rows(_FormWide(plot), [controls.SCATTER_SPLIT_SPEC], self._cmd_binder, registry=_AttrRegistry(self))
+        render_rows(_FormWide(plot), [controls.SCATTER_SPLIT_SPEC], self._cmd_binder, registry=AttrRegistry(self))
 
         self._build_scatter_display_options(plot)
 
@@ -268,7 +269,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
 
         specs = (controls.SCATTER_CELLS_DISPLAY_SPECS if self._scatter_mode == "cells"
                  else controls.SCATTER_AGG_DISPLAY_SPECS)
-        render_rows(_Row(), list(specs), self._cmd_binder, registry=_AttrRegistry(self))
+        render_rows(_Row(), list(specs), self._cmd_binder, registry=AttrRegistry(self))
         row.addStretch(1)
         form_row(form, "Display", row)
         self._cmd_binder.refresh()
@@ -308,7 +309,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
                 return widgets[0]
 
         channel_spec, property_spec = controls.channel_specs(attr, metric_attr)
-        registry = _AttrRegistry(self)
+        registry = AttrRegistry(self)
         render_rows(_Inline(), [channel_spec], self._cmd_binder, registry=registry)
         render_rows(_Inline(), [property_spec], self._cmd_binder, registry=registry)
         for name in (attr, metric_attr):

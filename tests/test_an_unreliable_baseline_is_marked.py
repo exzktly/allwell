@@ -118,18 +118,20 @@ def test_sd_and_sem_mark_the_same_values(shell):  # noqa: F811
 
 
 @pytest.mark.parametrize("use_sem", [True, False])
-def test_a_set_is_judged_by_its_replicates(shell, use_sem):  # noqa: F811
-    """Two wells either side of the control: each is far from it, and their mean is not."""
+@pytest.mark.parametrize("pair, weak", [((32, -28), True), ((52, 6), False)])
+def test_a_set_is_judged_by_its_replicates(shell, use_sem, pair, weak):  # noqa: F811
+    """Two wells either side of the control: each is far from it, and their mean is not. In the second case the mean is
+    29 above it, outside the pair's SEM (23) and inside its SD (32.5), so the bars' SD must not decide."""
     def rule(well, t, fov, cell):
-        above = {"A01": 0, WEAK: 32, FIRM: -28, "B02": 60}[well] if t == 0 else 90 * (well != "A01")
+        above = {"A01": 0, WEAK: pair[0], FIRM: pair[1], "B02": 60}[well] if t == 0 else 90 * (well != "A01")
         return 80 + 2 * cell + fov + above
 
     groups = (("pair", [WEAK, FIRM]), ("one", ["B02"]))
     ctx, _plate_dir, group = shell(rule, groups=groups, wells=(*BOTH, "B02"), use_sem=use_sem, **SUBTRACT)
     for bars in (_tab(ctx), _batch(ctx, group, use_sem)):
-        assert bars["pair", 48.0].weak[0] and not bars["one", 48.0].weak[0]
+        assert bars["pair", 48.0].weak[0] is weak and not bars["one", 48.0].weak[0]
     lines = _lines(ctx, use_sem)
-    assert lines["pair"].weak[0] and not lines["one"].weak[0]
+    assert lines["pair"].weak[0] is weak and not lines["one"].weak[0]
 
 
 def test_each_panel_is_judged_on_its_own(shell):  # noqa: F811
@@ -217,6 +219,9 @@ def test_the_line_figure_marks_the_curve_and_its_name(qtbot, tmp_path):
     curve = next(ln for ln in ax.lines if MARK in ln.get_label())
     assert tuple(point.xy) == pytest.approx((curve.get_xdata()[-1], curve.get_ydata()[-1]))
     assert NOTE in _footer(ctx.widgets.get("_line_fig"))
+    ctx.state.plot.fc_vs_t0_on = False
+    redraw_app(ctx)
+    assert NOTE not in _footer(ctx.widgets.get("_line_fig"))
 
 
 # ── what the files say ───────────────────────────────────────────────────────

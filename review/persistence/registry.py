@@ -77,7 +77,7 @@ class PersistenceRegistry:
         """Run *name*'s save immediately."""
         self._save[name](self._ctx)
 
-    def load(self, name: str):
+    def load(self, name: str) -> object | None:
         """Run *name*'s load (a no-op when the domain registered none) and hand back what it says.
 
         The curation domains say ``False`` when what is saved is there and cannot be read, or name the part of it that

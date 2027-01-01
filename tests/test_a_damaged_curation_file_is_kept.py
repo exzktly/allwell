@@ -776,16 +776,17 @@ def test_the_agents_save_of_a_damaged_file_of_its_own_keeps_it(shell, tmp_path):
     assert ctx.state.dataset.damaged_files == {}
 
 
-def test_the_agent_answers_with_what_was_kept_once():
+def test_the_agent_answers_with_what_was_kept_once(monkeypatch):
     import allwell_agent
+    from review.core import headless_session
 
-    worker = allwell_agent.Worker(build=lambda: None)
-    assert worker.kept_copies() == []
     said = ["x was kept"]
-    worker._app = SimpleNamespace(_ctx=SimpleNamespace(state=SimpleNamespace(dataset=SimpleNamespace(kept_said=said))))
+    ctx = SimpleNamespace(state=SimpleNamespace(dataset=SimpleNamespace(kept_said=said)),
+                          features=SimpleNamespace(query=lambda *_a: {"ok": 1}),
+                          persistence=SimpleNamespace(flush_all=lambda: None))
+    monkeypatch.setattr(headless_session, "settle", lambda _ctx: None)
+    worker = allwell_agent.Worker(build=lambda: SimpleNamespace(_ctx=ctx))
+    worker.is_open = True
 
-    reply = json.loads(allwell_agent.answer(worker, {"describe_dataset": lambda _w, _p: {"ok": 1}},
-                                            json.dumps({"id": 1, "method": "describe_dataset", "params": {}})))
-
-    assert reply["result"] == {"ok": 1, "kept_copies": ["x was kept"]}, reply
-    assert worker.kept_copies() == []
+    assert worker.ask("agent.save_ratios", SimpleNamespace(image=None)) == {"ok": 1, "kept_copies": ["x was kept"]}
+    assert worker.ask("agent.save_ratios", SimpleNamespace(image=None)) == {"ok": 1}

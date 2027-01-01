@@ -19,8 +19,10 @@ import pytest
 import allwell_agent as A
 from agent import protocol as P
 from review.core import headless_session
+from review.core.dataset_state import DatasetState
 from review.persistence import _io
 from tests._agent_worker import AgentProcess
+from tests._real_state import real
 from tests._repo_scan import REPO_ROOT
 
 
@@ -28,7 +30,7 @@ class _App:
     """Loads a folder that holds a ``well.csv``; every load first saves the outgoing dataset, as the app's does."""
 
     def __init__(self) -> None:
-        self.dataset = SimpleNamespace(well_paths={}, data_dir=None)
+        self.dataset = real(DatasetState)
         self.gating = SimpleNamespace(worker=None)
         self.gating_error = ""
         self.pending: list[Path] = []

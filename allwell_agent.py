@@ -246,14 +246,15 @@ class Worker:
         ctx = self.app._ctx
         settle(ctx)
         try:
-            return ctx.features.query(service, ctx, params)
+            result = ctx.features.query(service, ctx, params)
+            if kept := self.kept_copies():
+                result = {**result, "kept_copies": kept}
+            return result
         finally:
             ctx.persistence.flush_all()
 
     def kept_copies(self) -> list[str]:
         """What has been said since the last answer about files copied aside before a save wrote over them."""
-        if self._app is None:
-            return []
         said = self._app._ctx.state.dataset.kept_said
         taken = list(said)
         said.clear()
@@ -686,8 +687,6 @@ def answer(worker: Worker, methods: dict[str, Callable | str], line: str) -> str
         method, how = request.method, methods[request.method]
         preferences.refuse_a_change(method)
         result = how(worker, request.params) if callable(how) else worker.ask(how, request.params)
-        if kept := worker.kept_copies():
-            result = {**result, "kept_copies": kept}
         if "png" in result:
             from agent import pictures
 

@@ -21,6 +21,8 @@
 #   scripts/test.sh --no-ui              # the fast lane without them (what CI runs)
 #   scripts/test.sh -k threshold         # a subset of it
 #   scripts/test.sh tests/test_app_smoke.py -m ""   # one full-app file
+#   scripts/test.sh --files-from LIST    # the test files LIST names, one per line; stops if it names none,
+#                                        # or one that does not exist
 #
 # The fast lane (the default, and --no-ui) runs only what the change can reach,
 # as scripts/change_scope.py classifies it against origin/main:
@@ -48,7 +50,55 @@
 # example above shows. See ARCHITECTURE.md §10.4.
 set -euo pipefail
 
+called_from="$PWD"
 cd "$(dirname "$0")/.."
+
+# A list of test files that comes out empty must not become a run of the whole lane, which is what pytest and this
+# script make of "no files": the run then reports on tests nobody asked about, and nothing says so. An empty argument
+# (an unset variable in quotes) is the same mistake, except after -m and -k, where it means "no filter".
+before=""
+for arg in "$@"; do
+    if [[ -z "$arg" && "$before" != -m && "$before" != -k ]]; then
+        echo "scripts/test.sh: an argument is empty, so the files meant to run are missing. Nothing was run" >&2
+        exit 2
+    fi
+    before="$arg"
+done
+LISTED=()
+if [[ " $* " == *" --files-from"* ]]; then
+    rest=()
+    list=""
+    while (( $# > 0 )); do
+        case "$1" in
+            --files-from)   list="${2:-}"; shift; (( $# > 0 )) && shift ;;
+            --files-from=*) list="${1#*=}"; shift ;;
+            --nanowell|--nanowell-features|--remote|--public-data|--gl|--ui|--no-ui)
+                echo "scripts/test.sh: --files-from names the files to run, so $1 cannot be given with it" >&2
+                exit 2 ;;
+            *)              rest+=("$1"); shift ;;
+        esac
+    done
+    [[ "$list" == /* || -z "$list" ]] || list="$called_from/$list"
+    if [[ -z "$list" || ! -r "$list" ]]; then
+        echo "scripts/test.sh: --files-from: cannot read '${list}'. Nothing was run" >&2
+        exit 2
+    fi
+    while IFS= read -r f || [[ -n "$f" ]]; do
+        f="${f%$'\r'}"
+        [[ -z "${f// /}" ]] && continue
+        if [[ ! -f "${f%%::*}" ]]; then
+            echo "scripts/test.sh: --files-from: $list names '$f', which does not exist. Nothing was run" >&2
+            exit 2
+        fi
+        LISTED+=("$f")
+    done < "$list"
+    if (( ${#LISTED[@]} == 0 )); then
+        echo "scripts/test.sh: --files-from: $list names no test file. Nothing was run" >&2
+        exit 2
+    fi
+    echo "scripts/test.sh: running the ${#LISTED[@]} test file(s) $list names" >&2
+    set -- "${LISTED[@]}" "${rest[@]+"${rest[@]}"}"
+fi
 
 # A branch that changes the harness and feature code together runs every lane whole on every round: say so first.
 if [[ -f scripts/change_scope.py ]]; then
@@ -187,6 +237,13 @@ narrow_to_selected() {
 # ALLWELL_RESUME=1: run only what the recorded runs of this lane left unsettled (scripts/lane_status.py --unsettled):
 # the files holding a test no run at this commit passed, plus what the changes since the last run can reach. It
 # replaces the narrowing below; with nothing recorded to resume from, the lane runs as it would have.
+# A long list goes to pytest as a file too, unless it names single tests, which the plugin does not read.
+if (( ${#LISTED[@]} > 20 )) && [[ "${LISTED[*]}" != *::* ]]; then
+    set -- "${rest[@]+"${rest[@]}"}"
+    SELECTED=("${LISTED[@]}")
+    narrow_to_selected
+fi
+
 RESUMED=""
 if [[ -n "${ALLWELL_RESUME:-}" ]]; then
     SELECTED=()
@@ -354,18 +411,22 @@ fi
 # to 100 minutes where one alone takes about 4. Four slots; a slot is one xdist worker, and a run starts only when
 # ALLWELL_TEST_GATE_MIN_MB (4,000) plus 1,500 MB per slot it takes is free: the measured peak of a lane worker is about
 # 2.7 GB, of a one-worker full-app file about 2. What a run takes follows its size (scripts/run_estimate.py --size):
-#   heavy     the whole fast lane, or over 5,000 tests. It waits its turn (one heavy run at a time), then takes every
-#             slot that is free, at least two, and no more than the CPUs or the memory allow, and runs that many workers.
+#   heavy     any lane (the fast one, a gated one, or what the change reaches of it, past three files), or over 5,000
+#             tests. It waits its turn (one heavy run at a time), then takes every slot that is free, at least two, and
+#             no more than the CPUs or the memory allow, and runs that many workers.
 #   light     up to three test files: one slot and one worker.
 #   ordinary  anything else: one slot per worker, the CPU count unless told otherwise.
-# A worker count set by hand (ALLWELL_TEST_WORKERS, or -n) always wins: the run takes that many slots, never more than
-# four, and a heavy one still waits its turn. The every-page tour takes two, since it renders three cases at a time in
+# A worker count set by hand (ALLWELL_TEST_WORKERS, or -n) wins for a light or ordinary run, which takes that many
+# slots, never more than four. A heavy run ignores it and says so: whole lanes started with two workers took 40 to 55
+# minutes where four workers took 20 to 25. ALLWELL_TEST_WORKERS_WHY="<reason>" keeps the count (a --durations profile,
+# which needs 0; a container short of memory), and the run still waits its turn. The every-page tour takes two, since it renders three cases at a time in
 # subprocesses. A one-slot run that finds every slot taken while a heavy run is going takes a fifth, spare slot, so a
 # few files need not wait for a whole lane.
 # The slots, the heavy runs' turn and the spare are flock locks on files under ALLWELL_TEST_GATE_DIR, held on file
 # descriptors 4 to 9, which survive the exec below, so they are freed exactly when this run's pytest ends, however it
 # ends. A run started by another run (a harness test driving this script) inherits ALLWELL_TEST_GATE_HELD and passes
 # straight through: waiting for a slot its parent holds would never end. ALLWELL_TEST_GATE=0 turns the gate off.
+overruled=""
 if [[ "${ALLWELL_TEST_GATE:-1}" != "0" && -z "${ALLWELL_TEST_GATE_HELD:-}" ]] && command -v flock > /dev/null; then
     gate_dir="${ALLWELL_TEST_GATE_DIR:-${TMPDIR:-/tmp}/allwell-test-gate}"
     gate_min_mb="${ALLWELL_TEST_GATE_MIN_MB:-4000}"
@@ -375,6 +436,18 @@ if [[ "${ALLWELL_TEST_GATE:-1}" != "0" && -z "${ALLWELL_TEST_GATE_HELD:-}" ]] &&
         size_args=(--size --lane "$LANE_NAME")
         [[ -n "${LANE_ARGS[*]:-}" ]] && size_args+=(--files-from "$LANE_FILES")
         size=$(python scripts/run_estimate.py "${size_args[@]}" -- "$@") || size=ordinary
+    fi
+    if [[ "$size" == heavy && -n "$hand_set" ]]; then
+        if [[ -n "${ALLWELL_TEST_WORKERS_WHY:-}" ]]; then
+            echo "scripts/test.sh: $hand_set worker(s), as set by hand: $ALLWELL_TEST_WORKERS_WHY" >&2
+        elif python -c "import xdist" 2>/dev/null; then
+            echo "scripts/test.sh: ignoring the worker count set by hand ($hand_set): a heavy run takes every free slot" \
+                 "(ALLWELL_TEST_WORKERS_WHY=\"<reason>\" keeps the count)" >&2
+            hand_set=""
+            nworkers=$(nproc 2> /dev/null || echo 4)
+            XDIST=(-n "$nworkers" --dist "$DIST")
+            overruled=1
+        fi
     fi
     least=$nworkers
     [[ -z "$hand_set" && "$size" == light ]] && least=1
@@ -438,6 +511,11 @@ if [[ "${ALLWELL_TEST_GATE:-1}" != "0" && -z "${ALLWELL_TEST_GATE_HELD:-}" ]] &&
         echo "scripts/test.sh: test slots taken (${#got[@]} of 4; $size run, $nworkers worker(s))" >&2
     fi
 fi
+
+# An overruled -n stands later on pytest's command line than the count above and would win there, so the count is said
+# again at the end.
+LAST=()
+[[ -n "$overruled" ]] && LAST=(-n "$nworkers")
 
 # Every run writes a JUnit report, so a run whose summary never printed still names what failed. A worker
 # that crashes is recorded there as a failure of the test it was running ("worker 'gw0' crashed while
@@ -544,4 +622,4 @@ exec python -m pytest -m "$MARK" -q \
     "${XDIST[@]+"${XDIST[@]}"}" \
     --timeout=90 --timeout-method=signal \
     "${COV[@]+"${COV[@]}"}" \
-    "$@"
+    "$@" "${LAST[@]+"${LAST[@]}"}"

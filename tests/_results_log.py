@@ -76,14 +76,15 @@ def pytest_configure(config) -> None:
     _RUN["rec"] = rec
     if os.environ.get("CLAUDE_CODE_REMOTE"):
         # On stderr, as the run starts: pytest's own header is not printed under -q, which scripts/test.sh passes.
-        sys.stderr.write(f"scripts/test.sh: {CLOUD_REMINDER}\n")
+        lane = next((part[5:] for part in head.split() if part.startswith("lane=")), "<name>")
+        sys.stderr.write(f"scripts/test.sh: {CLOUD_REMINDER.format(lane=lane)}\n")
         sys.stderr.flush()
 
 
 #: Said at the top of a run in a cloud session (``CLAUDE_CODE_REMOTE``), where the person or agent starting it reads.
 CLOUD_REMINDER = ("cloud session: its container is reclaimed when the session goes idle, and this run with it. Keep "
-                  "the session active: watch the run with 'python scripts/lane_status.py --watch --lane <name>' under "
-                  "the Monitor tool in this turn; finish a killed run with ALLWELL_RESUME=1 scripts/test.sh.")
+                  "the session active: watch the run with 'python scripts/lane_status.py --watch --every 25 --lane {lane}' "
+                  "under the Monitor tool in this turn; finish a killed run with ALLWELL_RESUME=1 scripts/test.sh.")
 
 
 def pytest_collection_finish(session) -> None:

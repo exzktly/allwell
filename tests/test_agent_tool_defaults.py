@@ -53,17 +53,94 @@ def _tools_with_a_request(trees):
                 yield fn, requests
 
 
-def _is_typed_out(default: ast.expr, field: dataclasses.Field) -> bool:
-    """Whether *default* is a value written here rather than read from the protocol. ``None`` is the request's own
-    default only where the field starts as ``None``; over any other default it is a second, different value. An
-    empty list for a field that starts as one (``default_factory``) has no class attribute to be read from."""
+def _is_the_requests_default(default: ast.expr, param: str, requests, field: dataclasses.Field) -> bool:
+    """Whether *default* is the default of *param* in one of the *requests* the tool sends, read from the protocol.
+
+    That is ``protocol.<Request>.<param>``, or ``int()`` of it. Three forms have no class attribute to be read from: an
+    empty list or dict for a field that starts as one, and the constructor of the settings model for a field whose
+    ``default_factory`` is the protocol's dataclass of the same name. ``None`` is the request's own default only where
+    the field starts as ``None``.
+    """
+    source = default
+    if isinstance(source, ast.Call) and getattr(source.func, "id", None) == "int" and len(source.args) == 1:
+        source = source.args[0]
+    if ast.unparse(source) in {f"protocol.{r.__name__}.{param}" for r in requests if hasattr(r, param)}:
+        return True
+    factory = field.default_factory
+    if isinstance(default, ast.Call):
+        return (isinstance(default.func, ast.Name) and not default.args and not default.keywords
+                and factory is not dataclasses.MISSING and default.func.id == factory.__name__)
     try:
         value = ast.literal_eval(default)
     except ValueError:
         return False
     if value is None:
-        return field.default is not None
-    return field.default_factory is dataclasses.MISSING or value != field.default_factory()
+        return field.default is None
+    return factory is not dataclasses.MISSING and value == factory()
+
+
+#: A function whose request is not a tool's, so the scan need not see it through a lambda: ``(function, method)``.
+_LAMBDAS_THAT_ARE_NO_TOOL = {("__init__", "open_dataset")}   # the kit's loader, which the kit itself calls
+
+
+def _hidden_requests(trees):
+    """Every use of a request wrapper that :func:`_tools_with_a_request` would not see: ``(the scope, what is wrong)``.
+
+    A tool's request is read from a call that names the method as its first argument. So a wrapper may only be called
+    that way (or handed on the ``method`` its own caller named), taken off the kit under its own name, and not called
+    inside a lambda: a ``functools.partial``, an alias, ``method=`` or a computed name would send a request whose
+    parameters go unchecked.
+    """
+    wrappers = _request_wrappers(trees)
+
+    def is_wrapper(node):
+        if isinstance(node, ast.Name):
+            return node.id in wrappers and isinstance(node.ctx, ast.Load)
+        return (isinstance(node, ast.Attribute) and node.attr in wrappers and isinstance(node.ctx, ast.Load)
+                and getattr(node.value, "id", None) in {"kit", "self"})
+
+    def _locals(fn):
+        a = fn.args
+        found = {arg.arg for arg in [*a.posonlyargs, *a.args, *a.kwonlyargs, a.vararg, a.kwarg] if arg is not None}
+        found |= {n.name for n in fn.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+                  and "method" not in [arg.arg for arg in n.args.args]}
+        for statement in ast.walk(fn):
+            if isinstance(statement, ast.Assign) and not any(is_wrapper(v) for v in ast.walk(statement.value)):
+                found |= {n.id for t in statement.targets for n in ast.walk(t) if isinstance(n, ast.Name)}
+        return found
+
+    def walk(node, scope, own, in_lambda):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            # A local of a wrapper's name is not that wrapper: a parameter, a variable, or a function of its own that
+            # takes no ``method`` (the resolver the kit builds is called ask).
+            own = own | _locals(node)
+            scope = node.name
+        in_lambda = in_lambda or isinstance(node, ast.Lambda)
+        if isinstance(node, ast.Assign):
+            targets, value = node.targets[0], node.value
+            pairs = (zip(targets.elts, value.elts) if isinstance(targets, ast.Tuple) and isinstance(value, ast.Tuple)
+                     else [(targets, value)])
+            for target, item in pairs:
+                if not (is_wrapper(item) and getattr(target, "id", None) == getattr(item, "attr", None)):
+                    yield from walk(item, scope, own, in_lambda)
+            return
+        if isinstance(node, ast.Call) and is_wrapper(node.func):
+            first = node.args[0] if node.args else None
+            method = getattr(first, "value", None)
+            if not (isinstance(method, str) or (getattr(first, "id", None) == "method" and scope in wrappers)):
+                yield scope, f"{ast.unparse(node)}: name the method as the first argument"
+            elif in_lambda and (scope, method) not in _LAMBDAS_THAT_ARE_NO_TOOL:
+                yield scope, f"{ast.unparse(node)}: a lambda that sends a request is not followed"
+            for child in [*node.args, *node.keywords]:
+                yield from walk(child, scope, own, in_lambda)
+            return
+        if is_wrapper(node) and getattr(node, "id", None) not in own:
+            yield scope, f"{ast.unparse(node)}: a wrapper passed on or renamed is not followed"
+            return
+        for child in ast.iter_child_nodes(node):
+            yield from walk(child, scope, own, in_lambda)
+
+    return [found for tree in trees for found in walk(tree, "<module>", frozenset(), False)]
 
 
 def _scan(trees):
@@ -81,7 +158,7 @@ def _scan(trees):
                 continue
             seen += 1
             request, field = fields[arg.arg]
-            if _is_typed_out(default, field):
+            if not _is_the_requests_default(default, arg.arg, requests, field):
                 restated.append(f"{fn.name}.{arg.arg} = {ast.unparse(default)}: "
                                 f"write protocol.{request.__name__}.{arg.arg}")
     return tools, seen, restated
@@ -91,6 +168,69 @@ def test_no_tool_types_out_a_default_its_request_has():
     tools, seen, restated = _scan([parse_source(path) for path in TOOLS])
     assert seen > 100, f"the scan no longer finds the tools ({tools} tools, {seen} defaults)"
     assert not restated, "\n".join(restated)
+
+
+def test_no_tool_sends_a_request_the_scan_does_not_see():
+    hidden = _hidden_requests([parse_source(path) for path in TOOLS])
+    assert not hidden, "\n".join(f"{scope}: {what}" for scope, what in hidden)
+
+
+def test_the_one_lambda_left_out_is_still_there():
+    lambdas = {(fn.name, call.args[0].value) for path in TOOLS for fn in ast.walk(parse_source(path))
+               if isinstance(fn, ast.FunctionDef) for node in ast.walk(fn) if isinstance(node, ast.Lambda)
+               for call in ast.walk(node) if isinstance(call, ast.Call) and _name_of(call) == "ask"}
+    assert _LAMBDAS_THAT_ARE_NO_TOOL <= lambdas
+
+
+@pytest.mark.parametrize("body", [
+    "    draw = functools.partial(ask, 'draw_plot')\n    return await draw(dpi=dpi)",
+    "    draw = lambda **p: ask('draw_plot', **p)\n    return await draw(dpi=dpi)",
+    "    draw = kit.ask\n    return await draw('draw_plot', dpi=dpi)",
+    "    draw = ask\n    return await draw('draw_plot', dpi=dpi)",
+    "    return await ask(method='draw_plot', dpi=dpi)",
+    "    return await ask(NAME, dpi=dpi)",
+    "    ask = kit.ask\n    go = ask\n    return await go('draw_plot', dpi=dpi)",
+])
+def test_a_request_sent_round_about_is_refused(body):
+    assert _hidden_requests([ast.parse(f"async def draw_plot(dpi=90):\n{body}\n")]) != []
+
+
+@pytest.mark.parametrize("default", [
+    "protocol.StopJob.force",                  # another request's, which this tool does not send
+    "protocol.PlanSubset.after_jobs",          # its own request, another parameter
+    "IN_PLACE",                                # held in a module constant
+    "bool()",
+    "protocol.PlanSubset.in_place or True",
+])
+def test_a_default_must_be_the_same_parameter_of_a_request_the_tool_sends(default):
+    source = f"async def plan_subset(in_place={default}):\n    return await ask('plan_subset', in_place=in_place)\n"
+    assert _scan([ast.parse(source)])[2] == [
+        f"plan_subset.in_place = {default}: write protocol.PlanSubset.in_place"]
+
+
+def test_a_local_that_only_shares_a_wrappers_name_is_left_alone():
+    source = """
+def _kind_of(picture: str) -> str:
+    return picture[:1]
+
+async def explain_value(dpi=protocol.DrawPlot.dpi):
+    picture = drawn()
+    return {**picture, **await ask("draw_plot", dpi=dpi)}
+"""
+    assert _hidden_requests([ast.parse(source)]) == []
+
+
+def test_the_int_of_the_protocols_value_and_a_settings_model_are_read_from_it():
+    source = """
+async def volume_image(azimuth=int(protocol.VolumeImage.azimuth)):
+    return await ask("volume_image", azimuth=azimuth)
+
+async def plan_run(settings=RunSettings()):
+    return await ask("plan_run", settings=settings)
+"""
+    assert _scan([ast.parse(source)])[2] == []
+    assert len(_scan([ast.parse(source.replace("RunSettings()", "ConversionSettings()"))])[2]) == 1
+    assert len(_scan([ast.parse(source.replace("RunSettings()", "RunSettings(chunk=1)"))])[2]) == 1
 
 
 _WRAPPED = """

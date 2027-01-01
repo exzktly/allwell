@@ -45,6 +45,7 @@ from PySide6.QtWidgets import (
 from ui import theme
 from widgets.check_row import CheckRow
 from widgets import touch_glyph
+from widgets.summary_button import set_summary
 
 
 def summarise(checked: int, total: int) -> str:
@@ -349,8 +350,6 @@ class MultiSelectButton(QWidget):
         (``widgets.summary_button``), so a host draws the caption apart from the value. A page opens from either, so
         either ends in ›, a plain face included."""
         if isinstance(text, tuple):
-            from widgets.summary_button import set_summary
-
             caption, value = text
             set_summary(self._button, caption, value)
             return

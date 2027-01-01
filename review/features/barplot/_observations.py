@@ -16,26 +16,25 @@ from __future__ import annotations
 
 from widgets.plot_card import follows_theme
 
-from review.domain.observation import NANOWELLS
+from review.domain.observation import (
+    group_points, NANOWELLS, scoped_counts, well_medians, well_statistic, wells_without_value,
+)
 from ui import theme
 from util.timepoint import hours_label
+from review.core.observation_band import (
+    chosen_metric, FOLD_CHANGE_NOT_APPLIED, FOOTER_GID, nanowell_table_for, write_footer,
+)
+from review.core import observation_band
+from review.core.plot_style import tokens_for
+from review.data.observations import observation_groups
+from review.domain import fold_change as _fc, observation
 
 LEAF = "Bar Plots"
 
 
 def draw(ctx, ax_mean, ax_frac, ax_n, target_ts, tp_label: str) -> bool:
     """Draw the three panels under Nanowells; ``False`` (nothing drawn) when the leaf draws cells."""
-    from review.core.observation_band import (
-        FOLD_CHANGE_NOT_APPLIED, FOOTER_GID, chosen_metric, effective_observations, nanowell_table_for, write_footer,
-    )
-    from review.core.plot_style import tokens_for
-    from review.data.observations import observation_groups
-    from review.domain import fold_change as _fc
-    from review.domain.observation import (
-        footer_line, group_points, scoped_counts, well_medians, well_statistic, wells_without_value,
-    )
-
-    if effective_observations(ctx, LEAF) != NANOWELLS:
+    if observation_band.effective_observations(ctx, LEAF) != NANOWELLS:
         return False
     groups = observation_groups(ctx)
     wells = [w for _l, ws, _c in groups for w in ws]
@@ -88,7 +87,7 @@ def draw(ctx, ax_mean, ax_frac, ax_n, target_ts, tp_label: str) -> bool:
         ax_n.set_title(f"Nanowells with a value (N) — {tp_label}", color=title_fg, fontsize=theme.PlotType.body, fontweight="bold")
         ax_n.set_ylabel("N nanowells")
     used, total, excluded = scoped_counts(table, key, wells, target_ts)
-    lines = [footer_line(NANOWELLS, used, total, excluded), *table.notes]
+    lines = [observation.footer_line(NANOWELLS, used, total, excluded), *table.notes]
     missing = wells_without_value(medians)
     if missing:
         lines.append("No value, so not in their member's mean or spread: " + ", ".join(missing))

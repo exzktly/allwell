@@ -23,10 +23,13 @@ from review.domain.response_colors import RESPONSE_COLOR_MODES
 import logging
 
 from review.persistence import _doc, member_names
-from review.core import view_failed_load as failed_load
-from review.core.channel_state_controller import set_active_channel
+from review.core import fold_change_scopes, view_failed_load as failed_load
+from review.core.channel_state_controller import set_active_channel, sync_metric_combos
 from review.domain.ratio_models import is_ratio_key
 from core.safe import swallow, swallowed
+from review.domain.significance import SIGNIFICANCE_LABEL_MODES
+from review.domain.time_rescale import coerce_factor, coerce_offset
+from review.domain.state_defaults import restore_defaults
 
 _logger = logging.getLogger("review")
 
@@ -116,6 +119,7 @@ def _nondefault_export_prefs(ctx) -> dict:
     on restore they merge onto the fresh ``DEFAULT_EXPORT_STYLE_PREFS`` copy the
     app is constructed with.
     """
+    # heavy: would load PySide6, matplotlib, matplotlib.backends
     from review.core.plot_style import DEFAULT_EXPORT_STYLE_PREFS
     cur = ctx.state.export_prefs.style_prefs or {}
     return {
@@ -290,6 +294,7 @@ def _snapshot_fold_change(ctx) -> dict:
 
 
 def _current_leaf_tab(ctx) -> str:
+    # heavy: would load PySide6
     from review.core.tab_controller import current_centre_tab
     try:
         return str(current_centre_tab(ctx) or "")
@@ -402,6 +407,7 @@ def _restore_selected_wells(ctx, state: dict, failed: list[str]) -> None:
     # A view saved with nothing selected takes the selection off (Heat Map outlines it); one whose wells are all
     # elsewhere, or that does not say, leaves it.
     if valid or state.get("selected_wells") == []:
+        # heavy: would load PySide6
         from review.core.selection_controller import set_selected_wells
         try:
             set_selected_wells(ctx, valid, commit=False)
@@ -421,6 +427,7 @@ def _restore_what_a_member_is(ctx, state: dict) -> None:
     if state.get("nanowell_metric"):
         plot.nanowell_metric = str(state["nanowell_metric"])
     if state.get("observations") in ("cells", "nanowells"):
+        # heavy: would load PySide6, matplotlib, matplotlib.backends
         from review.core.observation_band import refresh_current
 
         plot.observations = state["observations"]
@@ -558,7 +565,6 @@ def restore(ctx, state: dict, *, prefer_home: bool = False) -> list[str]:
         # unrecognised value falls back to the stars, which is what every build
         # draws.
         try:
-            from review.domain.significance import SIGNIFICANCE_LABEL_MODES
             _mode = str(state["significance_label_mode"] or "stars")
             ctx.state.plot.significance_label_mode = (
                 _mode if _mode in SIGNIFICANCE_LABEL_MODES else "stars")
@@ -575,7 +581,6 @@ def restore(ctx, state: dict, *, prefer_home: bool = False) -> list[str]:
         # truncated file could hold a zero or a negative, which would collapse or
         # mirror every time axis. An unusable value restores the off state.
         try:
-            from review.domain.time_rescale import coerce_factor
             ctx.state.plot.time_scale = coerce_factor(state["time_scale"])
         except Exception:
             failed.append("time scale")
@@ -588,7 +593,6 @@ def restore(ctx, state: dict, *, prefer_home: bool = False) -> list[str]:
         # written before the offset existed leaves it at zero rather than
         # inheriting whatever the previous plate had.
         try:
-            from review.domain.time_rescale import coerce_offset
             ctx.state.plot.time_offset = coerce_offset(state["time_offset"])
         except Exception:
             failed.append("time offset")
@@ -652,6 +656,7 @@ def restore(ctx, state: dict, *, prefer_home: bool = False) -> list[str]:
         # build still reflects the restored value.
         try:
             ctx.state.plot.use_fov_replicates = bool(state["use_fov_replicates"])
+            # heavy: would load PySide6, matplotlib, matplotlib.backends
             from review.core.plot_toggles import refresh_fov_btn_state
             refresh_fov_btn_state(ctx)
         except Exception:
@@ -666,6 +671,7 @@ def restore(ctx, state: dict, *, prefer_home: bool = False) -> list[str]:
     # *Color & split* re-reads the variables restored above for the same reason: a saved plot opened on the tab
     # already on screen changes no tab, which is what re-reads its row otherwise.
     try:
+        # heavy: would load PySide6
         from review.core.fold_change_controls_view import _sync_widgets_to_state
         from review.core import decoration_specs
         _sync_widgets_to_state(ctx)
@@ -679,6 +685,7 @@ def restore(ctx, state: dict, *, prefer_home: bool = False) -> list[str]:
         # Axis-scoped keys are persisted per-figure (below); strip any that
         # linger in a pre-split saved global dict so they can't leak into every
         # tab (or the batch-export path) on load.
+        # heavy: would load PySide6, matplotlib, matplotlib.backends
         from review.core.plot_style import (
             AXIS_SCOPED_PREF_KEYS,
             DEFAULT_EXPORT_STYLE_PREFS,
@@ -736,7 +743,6 @@ def restore(ctx, state: dict, *, prefer_home: bool = False) -> list[str]:
         # force the sync, which was particularly visible when smFISH
         # count was the last-selected metric.
         try:
-            from review.core.channel_state_controller import sync_metric_combos
             sync_metric_combos(ctx, metric)
         except Exception:
             failed.append("metric")
@@ -956,6 +962,7 @@ def default_replicate_unit(ctx) -> None:
     """
     ctx.state.plot.use_fov_replicates = False
     with swallow("showing the default replicate unit on the Statistics controls"):
+        # heavy: would load PySide6, matplotlib, matplotlib.backends
         from review.core.plot_toggles import refresh_fov_btn_state
         refresh_fov_btn_state(ctx)
 
@@ -1058,8 +1065,6 @@ def reset(ctx) -> None:
     derived from the loaded dataset rather than chosen as a preference, and the
     declared default ("") is not a state the app can draw.
     """
-    from review.domain.state_defaults import restore_defaults
-
     app = ctx.window  # transitional bridge (B4)
     # Selected wells, plus the wells stashed for plates that are not currently
     # loaded — snapshot() unions those back in, so leaving them would re-save a
@@ -1087,6 +1092,7 @@ def reset(ctx) -> None:
     restore_defaults(ctx.state.export_prefs)
 
     try:
+        # heavy: would load PySide6
         from review.core.fold_change_controls_view import _sync_widgets_to_state
         from review.core import decoration_specs
         _sync_widgets_to_state(ctx)
@@ -1111,9 +1117,8 @@ def reset(ctx) -> None:
     # Force a redraw on whatever tab is active. The scope coalescer redraws
     # the visible fold-change tab (bar / line) and marks the rest dirty; the
     # default-scope _redraw() handles line / distribution / heat map.
-    from review.core.fold_change_scopes import redraw_scopes_or_defer
     try:
-        redraw_scopes_or_defer(ctx)
+        fold_change_scopes.redraw_scopes_or_defer(ctx)
     except Exception:
         _logger.debug("reset: scope redraw failed", exc_info=True)
     try:

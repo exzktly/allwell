@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from analyze.domain.fields import positive_number
+from analyze.z_volume_rule import three_d_blocked
 from pipeline.background import DEFAULT_BACKGROUND_METHOD
 
 #: The method a fresh form selects, and what a blank selection means.
@@ -221,8 +222,6 @@ class AnalyzeFormState:
     def z_3d_blocked(self) -> str:
         """Why a 3-D option cannot run on this form, in the card's words, or ``""`` when it can: the answer of the run's own
         rule (``pipeline.zstack_volume.plan_volume``), asked in ``analyze.z_volume_rule.three_d_blocked``."""
-        from analyze.z_volume_rule import three_d_blocked
-
         return three_d_blocked(self)
 
     @property

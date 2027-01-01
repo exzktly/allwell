@@ -29,6 +29,10 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from services.run_spec import RunSpec
+from util.channel_roles import channel_tokens_from_roles
+from util.schema import DEFAULT_SCHEMA, DEFAULT_SEP
+
 KIND_LABEL = {
     "analyze": "Analyze",
     "concatenate": "Concatenate",
@@ -123,8 +127,6 @@ def produced_layout(kind: str, spec: dict,
         return json.loads(json.dumps(layouts[0]))
     if kind not in CONVERTER_KINDS:
         return None
-    from util.channel_roles import channel_tokens_from_roles
-    from util.schema import DEFAULT_SCHEMA, DEFAULT_SEP
 
     layout: dict = {"schema": DEFAULT_SCHEMA, "separator": DEFAULT_SEP}
     pairs = [(str(pair[0]), str(pair[1]))
@@ -295,8 +297,6 @@ def _name(value: object) -> str:
 
 def _analyze_label(spec: dict) -> str:
     """Analyze's own name for a run, via the existing ``RunSpec.label``."""
-    from services.run_spec import RunSpec
-
     try:
         return RunSpec.from_json(spec).label()
     except (KeyError, TypeError, ValueError, AttributeError):

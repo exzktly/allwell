@@ -21,9 +21,11 @@ never presses Segment.
 
 from __future__ import annotations
 
+import importlib.util
 import logging
 import threading
 
+import pipeline.stardist_cache as stardist_cache
 from util.aw_safe import swallowed
 
 # The loaded model, at most once per GUI session. Module-level rather than held
@@ -66,7 +68,6 @@ def missing_stardist_deps() -> list[str]:
     overlay would look like a bug in the segmentation rather than a missing
     install.
     """
-    import importlib.util
     return [name for name in ("stardist", "csbdeep", "tensorflow")
             if importlib.util.find_spec(name) is None]
 
@@ -115,7 +116,7 @@ def segment_frame(arr, *, prob_thresh=None, nms_thresh=None, tile_px: int = 0,
         raise RuntimeError(_MISSING_DEPS_MSG.format(missing=", ".join(missing)))
 
     global _GUI_STARDIST_MODEL
-    import pipeline.stardist_cache as stardist_cache
+    # heavy: would load numpy
     from pipeline.stardist import StarDistParams, segment_nuclei
 
     # Everything that touches the session's one model is serialised — see
@@ -161,7 +162,6 @@ def ensure_model():
         raise RuntimeError(_MISSING_DEPS_MSG.format(missing=", ".join(missing)))
     with _MODEL_LOCK:
         if _GUI_STARDIST_MODEL is None:
-            import pipeline.stardist_cache as stardist_cache
             stardist_cache._ensure_pkg_resources_shim()
             from stardist.models import StarDist2D
             _GUI_STARDIST_MODEL = stardist_cache._load_stardist_pretrained(
@@ -336,6 +336,7 @@ def sweep_frame(arr, thresholds, *, nms_thresh=None,
     point.
     """
     _require_2d(arr)
+    # heavy: would load numpy
     from pipeline.stardist import is_near_constant, prepare_stardist_input
 
     # Named first, ahead of everything else, because it is the reason nothing

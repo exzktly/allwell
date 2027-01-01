@@ -30,9 +30,13 @@ thirty wells selected on every other tab.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from PySide6.QtCore import QTimer
 
+from pipeline import nanowell_identity
 from review.core.selection_controller import set_selected_wells
+from review.data.nanowell_focus_gate import nanowell_dir
 from review.features.nanowell import anchor_queue_compute as aqc
 from review.features.nanowell import controller as nwc
 from review.features.nanowell import _qc_controller as qcc
@@ -189,23 +193,17 @@ def _open_current(ctx, queue) -> bool:
 def _hint(ctx, st, item) -> rc.Hint:
     """Where *item*'s fix is made, from its grid block and its entry in the well's identity sidecar (read without
     re-hashing the tables: the matrix this walk was built from already decided the verdict)."""
-    from pipeline.nanowell_identity import read_sidecar
-
     records = st.qc_records
     block = ((records.grids.get(item.well) or {}).get(item.timepoint)) if records is not None else None
     entry = None
     if item.state in (qc.CONTRADICTED, qc.INCONCLUSIVE):
         out_dir = _out_dir(ctx)
-        payload = read_sidecar(out_dir, item.well, verify=False) if out_dir is not None else None
+        payload = nanowell_identity.read_sidecar(out_dir, item.well, verify=False) if out_dir is not None else None
         entry = ((payload or {}).get("timepoints") or {}).get(item.timepoint)
     return rc.hint_for(item.state, block, entry)
 
 
 def _out_dir(ctx):
-    from pathlib import Path
-
-    from review.data.nanowell_focus_gate import nanowell_dir
-
     folder = nanowell_dir(ctx.state.dataset.data_dir)
     return Path(folder).parent if folder is not None else None
 

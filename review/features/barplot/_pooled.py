@@ -210,6 +210,7 @@ def finish_columns(ax, columns) -> None:
     try:
         text = sampled_note(columns)
         if text and ax is not None:
+            # heavy: would load PySide6, matplotlib, matplotlib.backends
             from review.core.plot_style import follows_theme, tokens_for
             note = follows_theme(ax.text(0.01, 0.01, text, transform=ax.transAxes, ha="left", va="bottom",
                                          fontsize=theme.PlotType.caption, color=tokens_for(ax)[2], zorder=6, clip_on=False,

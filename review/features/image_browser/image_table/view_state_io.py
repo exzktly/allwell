@@ -21,6 +21,8 @@ from review.features.image_browser.image_table.state import plane_token, plane_v
 from review.features.image_browser.image_table.controller import (
     image_table_refresh_picker,
 )
+from review.domain.viewer_state import parse_rc
+from review.data import dataset_dims
 
 _logger = logging.getLogger("review")
 
@@ -116,8 +118,6 @@ def _snapshot_scope(ctx) -> dict:
     serialize, and sorting keeps the persisted file's diffs stable. Wells sort in
     plate order (``parse_rc``) like every other well list in the app.
     """
-    from review.domain.viewer_state import parse_rc
-
     it = ctx.state.image_table
     out: dict = {}
     for fld in _SCOPE_FIELDS:
@@ -229,11 +229,9 @@ def snapshot_image_table(ctx) -> dict:
 def _clamp_restored_plane(ctx) -> None:
     """A pinned plane saved on a deeper stack than this dataset holds is pinned to the last plane, and the status line says
     so. On a dataset of 2-D images there is nothing to pin: the stored plane stays in the layout, unused."""
-    from review.data.dataset_dims import plane_options
-
     held = ctx.state.image_table.fixed_vals
     view = plane_view(held.get("plane"))
-    depth = len(plane_options(ctx))
+    depth = len(dataset_dims.plane_options(ctx))
     if view.kind != "plane" or not depth or view.plane_index < depth:
         return
     held["plane"] = plane_token("plane", depth - 1)
@@ -246,6 +244,7 @@ def apply_image_table(ctx, state: dict) -> None:
     """Restore the Image Table grid (dimensions, per-cell combos, toggles,
     per-channel LUTs) and re-render via image_table_generate."""
     try:
+        # rebound: image_table_rebuild_grid is also assigned in this function
         from review.features.image_browser.image_table.controller import (
             image_table_rebuild_grid,
             image_table_set_zoom,

@@ -60,6 +60,8 @@ from datasets.core.raw_dataset import is_raw_dataset, raw_paths
 from datasets.subset.raw_compute import RawSchemaError, resolve_raw_source
 from ui import text_roles
 from util.schema import DEFAULT_SEP
+from widgets.path_field import PathField
+from util.well_token import canonical_well_label
 
 
 _TP_PICK_SOURCE = "Pick a source dataset to preview timepoints."
@@ -257,7 +259,6 @@ class SubsetPage(LogPanelMixin, QWidget):
         outer.addWidget(self._action_row)
         # foot_row's own reader re-reads the fields' reason on each field change and knows nothing of the planes;
         # connected after it, this runs last and puts the plane reason back.
-        from widgets.path_field import PathField
         for field in self.findChildren(PathField):
             field.stateChanged.connect(self._refresh_run_enabled)
         # The page's rows in cards, as the design language's tool page has them (datasets/core/tool_page.py).
@@ -692,7 +693,6 @@ class SubsetPage(LogPanelMixin, QWidget):
         if src:
             in_dir = Path(src) / "in"
             if in_dir.is_dir():
-                from util.well_token import canonical_well_label
                 for entry in sorted(in_dir.iterdir()):
                     name = entry.stem if entry.suffix.lower() == ".zip" else entry.name
                     token = canonical_well_label(name)

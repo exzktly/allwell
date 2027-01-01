@@ -18,7 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
-from domain.image_identity import normalize_tp
+from domain.image_identity import normalize_fov, normalize_tp
 from review.data import effective_mask
 from review.persistence import mask_edits as mask_file
 
@@ -48,8 +48,6 @@ def signature(ctx, well) -> tuple[str, int, int] | None:
 
 def _archive_token(ops: list[dict], fov: str, tp: str) -> str | None:
     """The timepoint spelling an operation addressing this frame carries, or ``None`` when none does."""
-    from domain.image_identity import normalize_fov
-
     want = normalize_tp(tp)
     for op in ops:
         token = op.get("timepoint")

@@ -34,6 +34,7 @@ from datasets.validate.controls import CARD, DATASET, SPECS, ValidateStore
 from datasets.validate.state import ValidateState
 from ui.controls.binding import Binder
 from ui.controls.build import render_actions, render_form
+from widgets import icons
 
 
 
@@ -46,7 +47,6 @@ _SEVERITY_ICON = {"error": ("x", "danger"), "warning": ("alert-triangle", "warn"
 
 
 def _finding_item(text: str, severity: str) -> QListWidgetItem:
-    from widgets import icons
     item = QListWidgetItem(text)
     name, ink = _SEVERITY_ICON.get(severity, ("info", "text_secondary"))
     item.setIcon(icons.make_icon(name, 14, normal=ink, active=ink, disabled=ink))

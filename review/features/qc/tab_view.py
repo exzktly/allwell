@@ -30,6 +30,7 @@ from review.data.field_quality_cache import (
 )
 from review.data.focus_gate import (
     focus_effect_text, focus_gate_can_apply, focus_status, recorded_cut_note,
+    well_focus_distribution,
 )
 from review.data.border_gate import border_status
 from review.data.data_loading import held_wells_note
@@ -50,6 +51,8 @@ from ui import text_roles
 from ui.controls import spec as k
 from ui.controls.binding import Binder, bound_of
 from ui.controls.build import build_control
+from review.domain.nanowell_rim_focus import refused_percentage
+from review.core.focus_curve_view import show_focus_distribution
 
 # Pixel geometry for this module's controls (ARCHITECTURE §8: named once, never
 # written inline at a call site).
@@ -443,6 +446,7 @@ def build_qc_gate_controls(ctx, parent: QWidget) -> QWidget:
 
     def _after_apply(counts: tuple[int, int]) -> None:
         try:
+            # the feature can be removed: a build profile may leave it out
             from review.features.image_browser.review_image.display_view import refresh_review_image_ctx
             refresh_review_image_ctx(ctx)  # reflect QC in the segmentation overlay
         except Exception:
@@ -480,8 +484,6 @@ def build_qc_gate_controls(ctx, parent: QWidget) -> QWidget:
     nw_widgets["nanowell_focus_fraction"].refused.connect(lambda typed: _say_refused_focus(typed))
 
     def _say_refused_focus(typed: str) -> None:
-        from review.domain.nanowell_rim_focus import refused_percentage
-
         spin = nw_widgets["nanowell_focus_fraction"]
         text = refused_percentage(spin.range_text(), typed, spin.value())
         label = nw_widgets.get("nanowell_focus_status")
@@ -692,9 +694,6 @@ def _show_well_focus_curve(ctx) -> None:
     user comparing them must not have to decide whether two differently-drawn
     curves mean the same thing.
     """
-    from review.core.focus_curve_view import show_focus_distribution
-    from review.data.focus_gate import well_focus_distribution
-
     well = _selected_well(ctx)
     if not well:
         return

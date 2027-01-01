@@ -26,11 +26,14 @@ from dataclasses import replace
 from analyze.form_controls import row_choice, row_text
 from analyze.z_volume_rule import range_text, stride_of, whole_number
 from analyze.z_volume_rule import three_d_blocked as rule_blocked
+from pipeline import zstack_volume
 from pipeline.zstack import EVERY_PLANE, REDUCTIONS, plane_index, plane_number
 from pipeline.zstack_record import HANDLING_WORDS
 from ui import theme
 from ui.controls import spec as k
 from ui.controls.spec import ControlSpec, Option, heading
+from util.settings_digest import CELLPOSE_METHODS
+from util.z_words import plane_list
 
 #: The values of ``--z_handling`` this card offers, as ``(value, label)``; the first is the default. They are the
 #: reductions (:data:`pipeline.zstack.REDUCTIONS`) and each label is the run's own word for it
@@ -102,9 +105,7 @@ def _whole_volume(store) -> bool:
 def _volume_method_applies(store) -> bool:
     """Whether the engine in use takes a choice of volume method: the classical segmenter, the seeded watershed and Cellpose
     (StarDist is always plane-linked)."""
-    from pipeline.zstack_volume import BUILT_3D
-
-    return store.read("analyze.seg_method") in BUILT_3D
+    return store.read("analyze.seg_method") in zstack_volume.BUILT_3D
 
 
 def _whole_volume_and_method(store) -> bool:
@@ -146,7 +147,6 @@ def z_words(store) -> str:
     kept = store.read("analyze.z_kept")
     if not kept:
         return f"1 to {_depth(store)}"
-    from util.z_words import plane_list
 
     text = plane_list(kept, words=False)
     acquired = store.read("analyze.z_acquired")
@@ -198,8 +198,6 @@ def _step_choice(three_d: str, other: str, three_d_label: str, other_label: str,
                  cellpose_labels: tuple[str, str] | None = None):
     """The options of a 3-D-or-not row: the 3-D one is greyed, with its reason, while the run could not do it. A Cellpose
     method's own words (*cellpose_labels*, the 3-D label then the other's) replace the two given when one is the engine."""
-    from util.settings_digest import CELLPOSE_METHODS
-
     def options(store) -> list[Option]:
         why = three_d_blocked(store)
         labels = cellpose_labels if cellpose_labels and store.read("analyze.seg_method") in CELLPOSE_METHODS else (

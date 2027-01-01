@@ -34,6 +34,7 @@ from pathlib import Path
 
 from review.persistence import _doc
 from core.safe import swallowed
+from ._describe import refreshed
 
 _logger = logging.getLogger("review")
 
@@ -94,8 +95,6 @@ class SavedPlot:
 
     @classmethod
     def from_dict(cls, d: dict) -> SavedPlot:
-        from ._describe import refreshed
-
         tab, params, thresholds = str(d.get("tab", "")), dict(d.get("params") or {}), dict(d.get("thresholds") or {})
         title, summary = refreshed(tab, str(d.get("title", "")), params, thresholds, str(d.get("summary", "")))
         return cls(

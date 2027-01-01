@@ -52,6 +52,8 @@ from util.aw_safe import swallow
 from util.zip_write import atomic_zip, fsync_path
 from datasets.core.dataset_paths import DatasetPaths
 from datasets.core.zip_passthrough import copy_member_raw, member_is_raw_copyable
+from util.safe_delete import DeleteRefused
+from util import safe_delete
 
 TIMEPOINT_COLUMN = "timepoint"
 TIMEPOINT_HOURS_COLUMN = "timepoint_hours"
@@ -611,8 +613,6 @@ def clear_destination(dest: DatasetPaths, *, sources=()) -> None:
     ``util.safe_delete.safe_rmtree``, so only ``in``/``out`` strictly inside the
     destination can be removed, never something a link or junction points at.
     """
-    from util.safe_delete import DeleteRefused, safe_rmtree
-
     root = Path(os.path.realpath(dest.root))
     for src in sources:
         s = Path(os.path.realpath(getattr(src, "root", src)))
@@ -620,4 +620,4 @@ def clear_destination(dest: DatasetPaths, *, sources=()) -> None:
             raise DeleteRefused(f"refused to clear {dest.root}: it overlaps the source {getattr(src, 'root', src)}, "
                                 "whose data the run reads")
     for folder in (dest.in_dir, dest.out_dir):
-        safe_rmtree(folder, inside=dest.root)
+        safe_delete.safe_rmtree(folder, inside=dest.root)

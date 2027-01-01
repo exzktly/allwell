@@ -67,6 +67,7 @@ from ui import theme
 from widgets import form_registry, touch_glyph
 from widgets.segmented_control import SegmentedControl
 from widgets.page_stack import LeastOfCurrentPageStack
+from widgets.icon_button import IconButton
 
 #: Qt's QWIDGETSIZE_MAX — what lifts a width pin.
 _QWIDGETSIZE_MAX = 16_777_215
@@ -324,7 +325,6 @@ class Inspector(QWidget):
             titles.addWidget(lab)
         row.addLayout(titles, 1)
         # Close is the ✕ symbol at the top right (ARCHITECTURE.md §8, *Revised against the published guidance*), named in its tooltip and accessible name.
-        from widgets.icon_button import IconButton
         # Not renamed: an IconButton is flat by the rules that select its own name, and renamed it matched none and
         # drew as a boxed button.
         # Pin, left of Close, offered by a host that can keep the inspector beside the page (``setPinOffered``).

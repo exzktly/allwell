@@ -19,6 +19,7 @@ from review.core.inspector_panels import as_display_row, make_popover_button, ma
 from review.core.inspector_panels import refresh as _refresh_panel_button
 import weakref
 
+import numpy as np
 import shiboken6
 from review.core.z_bar_view import build_bar
 from review.core.ui_helpers import (
@@ -48,6 +49,9 @@ from core.safe import swallowed
 from review.core.lazy import lazy as _lazy
 from ui import theme
 from ui import buttons
+from widgets.flow_layout import flow_group
+from widgets.overflow_row import OverflowRow
+from review.core.band_fixed_actions import finish_band
 
 # Height of the colour swatch chip beside a control (its width is the
 # shared theme.Metrics.swatch_w).
@@ -158,8 +162,6 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     # shown on one row (the user's decision, #1375). Still on screen and grouped, never in a popover.
     # One line at any width (``widgets.overflow_row``): the zoom stays, and the tools that do not fit on a phone are a
     # ⋯ menu at the row's end (Edit ▾ a submenu of it). Not a control row: what the page shows stays in the band.
-    from widgets.flow_layout import flow_group
-    from widgets.overflow_row import OverflowRow
 
     tools_row = OverflowRow()
     tools_row.setContentsMargins(theme.Metrics.page_inset, theme.Spacing.xs, theme.Metrics.page_inset, 0)
@@ -400,7 +402,6 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     view_lay.addWidget(as_display_row(colors_btn))   # a row of the Appearance tab
     # The row ends in the tab group Data · Appearance · Detail · Share on every page; this page has no
     # figure to style or to save, so those two are disabled buttons, not gaps.
-    from review.core.band_fixed_actions import finish_band
     finish_band(ctrl)
 
     canvas = QScrollArea(inner)
@@ -492,8 +493,6 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
 def _image_extent(ctx) -> tuple[float | None, float | None]:
     """The least and greatest finite value of the image on screen, or ``(None, None)`` before one is drawn: what the
     Brightness page's slider spans."""
-    import numpy as np
-
     arr = ctx.state.review_image.last_fluor_arr
     if arr is None:
         return None, None

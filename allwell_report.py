@@ -147,6 +147,7 @@ def _slug(text: str) -> str:
 
 def _app_version() -> str | None:
     try:
+        # optional: the caller handles a failed import
         from version import __version__
     except ImportError:
         return None
@@ -281,6 +282,7 @@ def run_report(dataset: Path | str, out_dir: Path | str, *, pdf: bool = True) ->
     QApplication.instance() or QApplication([])
     pers = None
     try:
+        # heavy: would load PySide6, matplotlib, matplotlib.backends
         from review.runtime_app import ReviewApp
         app = ReviewApp()
         ctx = app._ctx

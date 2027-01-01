@@ -37,7 +37,14 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
+import logging
 from pathlib import Path
+
+from pipeline.completeness import plate_total, unreadable_note
+from pipeline.field_quality_record import FIELD_QUALITY_BLOCK, summarize
+from review.domain.dataset_name import dataset_display_name
+from review.domain.viewer_state import resolve_pipeline_info_path
+from util.provenance_log import read_events
 
 #: The event types that change what a redrawn plot shows. ``report_generated``
 #: is not one: an earlier report changed nothing about the dataset.
@@ -210,7 +217,6 @@ def _run_check_words(run_check: dict | None) -> str:
     if run_check.get("skipped"):
         return "completeness check turned off"
     totals = run_check.get("totals") or {}
-    from pipeline.completeness import plate_total
     plate = plate_total(totals)
     text = (f"{int(totals.get('complete') or 0):,} of {plate:,} well(s) complete"
             if plate else "no wells recorded")
@@ -435,7 +441,6 @@ def _last_run_section(info: dict, warnings: list[str]) -> list:
         warnings.append("The completeness check was turned off for the last run: "
                         "whether every well and field was processed is unknown.")
         return [("Completeness", "not checked (turned off for that run)")]
-    from pipeline.completeness import plate_total, unreadable_note
     totals = block.get("totals") or {}
     out = []
     when = _local(_parse_time(block.get("finished_at")))
@@ -475,7 +480,6 @@ def _last_run_section(info: dict, warnings: list[str]) -> list:
         out.append(("Error records", f"{files:,}" + (f" ({kinds})" if kinds else "")))
         warnings.append(f"The last run left {_plural(files, 'error record')} in "
                         f"errors/: some fields failed and are missing from the tables.")
-    from pipeline.field_quality_record import FIELD_QUALITY_BLOCK, summarize
     quality = summarize(info.get(FIELD_QUALITY_BLOCK))
     if quality:
         out.append(("Field quality", quality))
@@ -576,20 +580,15 @@ def build_cover(*, info: dict, read, records, outcomes: dict[str, tuple[str, str
 def cover_for(ctx, records, outcomes, *,
               app_version: str | None = None) -> ReportCover:
     """The ``saved_plots.report_cover`` service: :func:`build_cover` for the open dataset."""
-    from review.domain.viewer_state import resolve_pipeline_info_path
-    from util.provenance_log import read_events
-
     dataset = ctx.state.dataset
     data_dir = Path(dataset.data_dir)
     read = read_events(resolve_pipeline_info_path(data_dir).parent)
     try:
         n_cells = sum(int(s.n_rows) for s in dataset.well_summaries())
     except Exception:  # a summary that cannot be read is an unknown count, not zero
-        import logging
         logging.getLogger("review").warning(
             "report cover: could not count cells", exc_info=True)
         n_cells = None
-    from review.domain.dataset_name import dataset_display_name
     return build_cover(
         info=dict(dataset.pipeline_info or {}), read=read, records=records,
         outcomes=outcomes, dataset_name=dataset_display_name(data_dir),

@@ -31,9 +31,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+import tifffile
 
+from pipeline.io import first_2d_plane
 from pipeline.nanowell_tiles import GEOMETRY_PLANE_KEY
 from review.data.frame_load import measured_read
+from review.data.image_discovery import ImgRef
+from review.data.image_repository import ImageRepository
 from review.domain.z_view import FOCUS_PLANE_KEY, ZRead, ZView, resolve
 from review.features.nanowell.cell_outline_compute import crop_outlines, well_outlines
 from review.features.nanowell.collect import cell_positions, is_volume
@@ -292,8 +296,6 @@ def crops_for_sites(data, metrics, sites, *, pad: float = CROP_PAD, channel: str
     the nanowells is decoded once and only one tile is held at a time. The Extremes view cuts up to two dozen
     nanowells over every timepoint, which one site at a time would decode the same tiles over and over.
     """
-    import tifffile
-
     wanted = {(str(w), int(q), int(r)) for w, q, r in sites}
     out: dict = {site: {} for site in wanted}
     if not wanted or metrics is None or not len(metrics):
@@ -469,10 +471,6 @@ def read_tile(archive: Path, member: str, read: ZRead | None) -> np.ndarray:
     A colour image whose planes are equal is its grey plane and one whose planes differ is refused, as
     :func:`pipeline.nanowell_tiles.read_native` does; an image the door could not decode raises ``ValueError``.
     """
-    from pipeline.io import first_2d_plane
-    from review.data.image_discovery import ImgRef
-    from review.data.image_repository import ImageRepository
-
     arr = ImageRepository.array(ImgRef(zip_path=Path(archive), zip_member=member), greyscale=False, z=read,
                                 cache=False)
     if arr is None:

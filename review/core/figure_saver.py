@@ -18,6 +18,8 @@ The context holds this as the ``ctx.figures`` collaborator, replacing the
 
 from __future__ import annotations
 
+from ui import theme
+
 
 class FigureService:
     """Figure Save-As + Export-Style panel, held on the context as ``ctx.figures``."""
@@ -28,7 +30,7 @@ class FigureService:
     def save(self, fig, default_name: str) -> None:
         """Open the Save-As dialog for *fig*, honouring the shared file-type
         filter and the active dataset directory."""
-        from ui import theme
+        # heavy: would load PySide6, matplotlib, matplotlib.backends
         from review.core.plot_orchestrator import save_matplotlib_fig
         save_matplotlib_fig(self._ctx, fig, default_name, plot_bg=theme.CPub.bg)
 

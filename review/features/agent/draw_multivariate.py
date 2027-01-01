@@ -22,6 +22,7 @@ from ._page_figure import (
     VIEW_NOTE, About, PageFigure, a_few_wells, check_groups, common, message_on, need_page, over_wells, page_figure, the_timepoint,
     view_to_list,
 )
+from domain.tp_match import tp_close
 
 _recompute, _refresh = lazy_names("review.features.multivariate.controller", "mv_recompute", "mv_refresh_inputs")
 _render = lazy("review.features.multivariate.renderer", "render_multivariate")
@@ -224,8 +225,6 @@ def _why_nothing(ctx, page: PageFigure, columns: list[str], said: str) -> str:
 
 
 def _need_as_asked(page: PageFigure, columns: list[str], hours: list[float]) -> None:
-    from domain.tp_match import tp_close
-
     data, result = page.state.last_result["data"], page.state.last_result
     if _VIEW_OF[result["kind"]] != _VIEW_OF[page.state.mode] or list(data["feature_cols"]) != columns:
         raise Refused(f"The app drew something else: asked for {', '.join(columns)}, drew {', '.join(data['feature_cols'])}.")

@@ -66,6 +66,7 @@ from domain.nanowell_sidecar import MIXED_WITH_ORDINARY_KEY, is_partly_ordinary
 from datasets.core.nanowell_tables import (
     carried_nanowell_block, has_nanowell_tables, nanowell_block_conflict, refuse_unusable_tables, well_roster_rules,
 )
+from domain.selections_format import from_block, to_block
 
 IN_PROGRESS_MARKER = ".aw_merge_in_progress"
 
@@ -165,8 +166,6 @@ def merge_sample_definitions(info1: dict, info2: dict, *, well_map: dict[str, st
     The output is built with :func:`domain.selections_format.to_block`, so the merged
     plate carries the same shape the app writes for any other plate.
     """
-    from domain.selections_format import from_block, to_block
-
     sd1 = info1.get("sample_definitions") or {}
     sd2 = info2.get("sample_definitions") or {}
     if not sd1 and not sd2:

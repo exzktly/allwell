@@ -9,16 +9,14 @@ the one-line-removable property ``tests/test_feature_removal.py`` enforces.
 
 from __future__ import annotations
 
-from PySide6.QtWidgets import (
-    QFrame, QScrollArea, QWidget,
-)
+from PySide6.QtWidgets import QFrame, QLabel, QScrollArea, QWidget
 
 from review.core.fold_change_controls_view import make_fold_change_panel
 from review.core import inspector_panels as _panels
 from review.core.inspector_panels import make_spec_panel
 from review.core.ui_helpers import (
-    build_plot_save_menu, install_canvas_wheel_scroll, make_plot_area, make_style_button,
-    plotting_band_slot,
+    apply_plot_card_decorators, build_plot_save_menu, install_canvas_wheel_scroll, make_plot_area,
+    make_style_button, no_selection_reason, plotting_band_slot, wrap_with_empty_state,
 )
 # Module scope, not function-local: nothing in ``controller`` imports this
 # module, so there is no cycle to work around — and a deferred feature import
@@ -34,6 +32,10 @@ from review.features.response.controller import (
 )
 from review.features.response import controls
 from ui.controls.build import ColumnRows, render_band, render_rows
+from widgets.plot_card import PlotCard
+from review.core.statistics_panel import make_statistics_panel
+from review.core.band_fixed_actions import finish_band
+from review.core.multi_pickers import plain_picker
 
 #: The figure. One axes, wide rather than tall — a dose–response is read across.
 _FIG_W, _FIG_H, _DPI = 7.2, 4.6, 100
@@ -50,11 +52,6 @@ def _curves_summary(ctx) -> str:
 
 
 def build_response_tab(ctx, parent: QWidget) -> None:
-    from widgets.plot_card import PlotCard
-
-    from review.core.ui_helpers import (
-        apply_plot_card_decorators, no_selection_reason, wrap_with_empty_state,
-    )
     reg = ctx.widgets
     plot_area, layout = make_plot_area(parent)
     parent = plot_area
@@ -112,7 +109,6 @@ def build_response_tab(ctx, parent: QWidget) -> None:
 
     # Error bars (SEM/SD) and their replicate unit are the Data tab's Statistics row, as on the Bar and Line
     # tabs (``review/core/statistics_panel.py``); the page has no display options of its own.
-    from review.core.statistics_panel import make_statistics_panel
     band.add_action(make_statistics_panel(ctx, band, binder))
 
     band.add_action(_build_fit_popover(ctx, band))
@@ -142,7 +138,6 @@ def build_response_tab(ctx, parent: QWidget) -> None:
     band.add_action(make_style_button(ctx, band, "response"))
     # The row ends in the tab group Data · Appearance · Detail · Share on every page; a slot this page
     # does not use is a disabled button, never a gap.
-    from review.core.band_fixed_actions import finish_band
     finish_band(band)
 
     card = PlotCard(parent, figsize=(_FIG_W, _FIG_H), constrained=False,
@@ -184,8 +179,6 @@ def build_response_tab(ctx, parent: QWidget) -> None:
 
 def _picker(ctx, binder, spec_id: str, parent, face, opener):
     """One of the two multi-select pickers (``review.core.multi_pickers.plain_picker``)."""
-    from review.core.multi_pickers import plain_picker
-
     return plain_picker(ctx, binder, next(s for s in controls.SPECS if s.id == spec_id), parent, face, opener)
 
 
@@ -205,8 +198,6 @@ def _build_fit_popover(ctx, band):
     by_id = {s.id: s for s in controls.placed("data", "Fit")}
 
     def build_fit(panel, layout):
-        from PySide6.QtWidgets import QLabel
-
         rows = ColumnRows(panel, layout)
         render_rows(rows, [by_id["fit_model"]], binder, registry=ctx.widgets)
         hint = QLabel(controls.PLATEAU_HINT, panel)

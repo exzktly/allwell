@@ -56,6 +56,7 @@ def footprint_rgba(stack: np.ndarray, state_of: Mapping[int, str], ink_of: Calla
     covers, ``pipeline.zstack_cells``) bounded in the ink of the cell's state, whatever other cell lies over it, then only the
     pixels *keep* says are drawn (the shared look-only dash, ``ui.dash_mask``), so the picture reads as look-only. *stack* is the
     ``ZYX`` label stack; *keep* is ``(H, W)`` bool. Every other pixel is transparent."""
+    # heavy: would load scipy
     from pipeline.zstack_cells import cell_footprints
 
     rgba = np.zeros((*stack.shape[1:], 4), dtype=np.uint8)

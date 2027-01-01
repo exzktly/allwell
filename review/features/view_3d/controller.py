@@ -25,12 +25,16 @@ from pathlib import Path
 
 import shiboken6
 
+from core import phone_layout, worker_bridge
 from core.safe import swallow
+from review.core.cell_focus import focus_cell
 from review.domain.channel_roles import image_channels
 from review.features.view_3d import probe_compute as pc
 from review.features.view_3d import volume_compute as vc
 from review.features.view_3d.collect import Prepared, prepare
 from review.features.view_3d.window_view import View3dWindow
+from services.subprocess_text import TEXT_UTF8
+from util import bounded_run
 
 _logger = logging.getLogger("review")
 
@@ -46,13 +50,10 @@ def probe_argv() -> list[str]:
 def run_probe(timeout_s: float = pc.TIMEOUT_S, env: dict[str, str] | None = None) -> pc.GlVerdict:
     """Worker thread: run the graphics check in a child process with *env*, else this process's environment (so ``QT_QPA_PLATFORM``,
     ``DISPLAY`` and any ``MESA_*`` setting apply to it too) and read its verdict."""
-    from services.subprocess_text import TEXT_UTF8
-    from util.bounded_run import run_bounded
-
     try:
         # UTF-8, not the locale (a renderer's name is not always ASCII, and Windows decodes cp1252), and bounded: on Windows a
         # plain ``subprocess.run`` can wait past its timeout for pipes a grandchild holds (``util.bounded_run``).
-        done = run_bounded(probe_argv(), capture_output=True, timeout=timeout_s, env=env or dict(os.environ), check=False,
+        done = bounded_run.run_bounded(probe_argv(), capture_output=True, timeout=timeout_s, env=env or dict(os.environ), check=False,
                            **TEXT_UTF8)
     except subprocess.TimeoutExpired as exc:
         out = exc.stdout.decode(errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
@@ -74,8 +75,6 @@ def inspector_in_build(ctx) -> bool:
 
 def can_open(ctx) -> bool:
     """Whether an entry control may open the window: never in phone layout (the 3-D view is desk-only)."""
-    from core import phone_layout
-
     return not phone_layout.is_on()
 
 
@@ -165,8 +164,6 @@ def _forget(ctx, closed) -> None:
 def _run(st, fn, done) -> None:
     """Run *fn* off the GUI thread and call *done* with its outcome there. The bridge is held until it delivers (a bridge nobody
     holds never does) and forgotten when it has, so ``View3dState.bridges`` holds only the jobs under way."""
-    from core.worker_bridge import run_off_thread
-
     mine: list = []
 
     def delivered(result=None) -> None:
@@ -174,7 +171,7 @@ def _run(st, fn, done) -> None:
             st.bridges.remove(mine[0])
         done(result)
 
-    bridge = run_off_thread(fn, on_done=delivered, on_failed=delivered)
+    bridge = worker_bridge.run_off_thread(fn, on_done=delivered, on_failed=delivered)
     mine.append(bridge)
     st.bridges.append(bridge)
 
@@ -218,6 +215,7 @@ def max_3d(ctx) -> int:
 
 def load(ctx) -> None:
     """Read and prepare the window's target field (steps 3 of the module docstring)."""
+    # heavy: would load tifffile
     from review.data.dataset_dims import source_planes
 
     st = _state(ctx)
@@ -274,6 +272,7 @@ def _read(ctx, win, src, read, flat) -> None:
             include = ctx.features.service("image_browser.included_ids")
             included = include(ctx, src, ids) if include is not None else tuple(int(i) for i in ids if int(i) > 0)
         limit = max_3d(ctx)
+        # heavy: would load tifffile
         from review.data.dataset_dims import dataset_scale
 
         focused = win.focused_here()                    # the cell focused now, not when the read started
@@ -311,8 +310,6 @@ def _read(ctx, win, src, read, flat) -> None:
 
 def picked(ctx, nid: int | None) -> None:
     """A click in the window landed on cell *nid*: it becomes the app's focused cell (``None``: nothing is changed)."""
-    from review.core.cell_focus import focus_cell
-
     win = _state(ctx).window
     if nid is None or win is None or win.src is None:
         return

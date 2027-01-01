@@ -16,6 +16,7 @@ from analyze.domain.well_list import parse_well_list
 from util.channel_roles import LABELFREE_METHODS, quantified_channel_tokens
 from pipeline.output_policy import (
     PHASE_OUTPUT_COPY, PHASE_OUTPUT_REFERENCE, TOPHAT_DTYPE_FLOAT32, TOPHAT_DTYPE_SOURCE)
+from pipeline.zstack_record import z_setting
 
 
 def well_scope_options(state) -> dict:
@@ -97,8 +98,6 @@ def _segmentation_sentence(state, method: str, image: str, steps: str, listed: l
 def focus_cut_setting_json(state, z: dict) -> str | None:
     """The Z setting the focus cut is for, as JSON for ``--focus_min_z_setting``; ``None`` with no cut. The box shows a
     cut only while the card reads the setting it is for (``_sync_focus_min_for_z``), so this is the card's setting."""
-    from pipeline.zstack_record import z_setting
-
     return json.dumps(z_setting(opts=z)) if state.focus_min.strip() else None
 
 

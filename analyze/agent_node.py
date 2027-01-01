@@ -25,6 +25,7 @@ from agent.job_process import Failed, Job, Stopped
 from agent.protocol import NodeStatus, Refused, RequestNode
 from analyze.agent_run import _check_sign_in, _saved, _target, need_connection
 from services.job_lanes import WATCH
+from services.remote_batch_auto import launcher_resources
 from services.remote_config import RemoteHost
 from services.remote_hold import (HOLD_POLL_S, GrantedNode, HoldError, HoldState, can_request, describe_state,
                                   sbatch_options)
@@ -85,8 +86,6 @@ def _progress(job_id: str) -> dict:
 
 def _asked_for(host: RemoteHost, limit_s: int) -> dict:
     """What the person approves. Of the scheduler command only the amounts: the rest of it can name an account."""
-    from services.remote_batch_auto import launcher_resources
-
     asks = launcher_resources(host.compute_launcher)
     memory = _take_option(shlex.split(host.compute_launcher), "", "--mem")[1]
     # The time limit of a run's own node, which the target has, is not a kept node's.

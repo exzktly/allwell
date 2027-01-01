@@ -23,6 +23,9 @@ from __future__ import annotations
 from pathlib import Path
 
 from services.remote_csv import local_csvs_of_well
+from services.remote_fetch_nanowells import missing_nanowell_tables
+from services.remote_fetch_tracks import UNFETCHED
+from services.remote_run_state import OutputFilter
 
 
 def snapshot_local_artifacts(local_output_dir: Path) -> dict:
@@ -76,10 +79,6 @@ def wells_to_replace(run, all_wells) -> set[str]:
 def well_shortfall(run, well: str, *, replace: bool) -> list[str]:
     """Verification's messages for one well — empty when its local output is complete (and, with *replace*, this
     run's). Every message names the well, so ``remote_fetch._WELL_IN_MESSAGE`` reads it back for the retry."""
-    from services.remote_fetch_nanowells import missing_nanowell_tables
-    from services.remote_fetch_tracks import UNFETCHED
-    from services.remote_run_state import OutputFilter
-
     out_dir = Path(run.local_output_dir)
     csvs = local_csvs_of_well(out_dir, well, run.csv_prefix)
     if not csvs:

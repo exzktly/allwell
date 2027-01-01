@@ -44,6 +44,7 @@ from __future__ import annotations
 
 import weakref
 from collections.abc import Callable
+import inspect
 
 import shiboken6
 from PySide6.QtCore import QObject
@@ -124,7 +125,6 @@ def register(widget: QWidget, apply: Callable[[bool], None], *, adapt_on_registe
     the listener then hands it the current mode as it is registered, so the widget's own code never reads the layout."""
     # A bound method of *widget* itself (``FormGrid._arrange``) is held weakly too: stored as it is, the value
     # would hold its own key and the weak dictionary would keep every such widget alive for the process.
-    import inspect
     if inspect.ismethod(apply) and apply.__self__ is widget:
         apply = weakref.WeakMethod(apply)
     elif inspect.isbuiltin(apply) and isinstance(getattr(apply, "__self__", None), QObject):

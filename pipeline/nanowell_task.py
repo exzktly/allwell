@@ -21,6 +21,9 @@ import zipfile
 from functools import partial
 from pathlib import Path
 from types import MappingProxyType
+import hashlib
+from collections import Counter
+import shutil
 
 import numpy as np
 
@@ -31,14 +34,29 @@ from pipeline.nanowell_located import (NotKept, encode_located, given_located, l
                                        refuse_unfitting_folder, write_located)
 from pipeline.nanowell_masks import MaskStore, masks_path
 from pipeline.nanowell_outlines import outlines_path, write_well_outlines
-from pipeline import nanowell_run as nr
+from pipeline import io, nanowell_run as nr, run_report, settings_record
 from pipeline.nanowell_parallel import release_cellpose_gpu_cache
-from pipeline.run_report import withdraw_seal
-from pipeline.zstack import ZSpec
+from pipeline.run_report import merge_into_pipeline_info, withdraw_seal, write_well_report
+from pipeline.zstack import stack_header, ZSpec
 from pipeline.zstack_volume import VolumePlan
 from pipeline.nanowell_tiles import TileReads, WellTiles, geometry_rule
-from util.csv_gz import existing_csv
+from util.csv_gz import existing_csv, open_csv_text
 from util.timepoint import parse_hours
+from pipeline.nanowell_pattern_record import record_from_pattern, unplaced_wells
+from pipeline.fov_checkpoint import (
+    _load_fov_checkpoint, _save_fov_checkpoint, _staging_dir_for, extract_dir_for,
+)
+from pipeline.io import compress_images_to_zip, compress_well_csv, remove_directory, write_well_csv
+from util.nanowell_anchors import (
+    anchors_path, anchors_payload, AnchorsFileError, read_anchors, well_anchors,
+    wells_with_unused_anchors,
+)
+from util.acquisition_record import read_record_file, timepoint_depth
+from pipeline.nanowell_inspect import SUFFIX, write_sheet
+from pipeline.nanowell_identity import check_after_run, stage_check_after_run
+from util.image_exts import GROUP_IMAGE_EXTS
+from pipeline.settings_record import record_well_settings
+from pipeline.nanowell_lattice import fit_plate_rigid, OriginPrediction, predict_origin
 
 log = logging.getLogger("allwell.nanowell")
 
@@ -227,6 +245,7 @@ def _cellpose_seconds() -> dict:
     """Cellpose's own seconds so far in this process, or zeros where the module is not shipped (a feature-subset
     build): the count then reports its rate without the breakdown."""
     try:
+        # optional: the caller handles a failed import
         from pipeline.cellpose import CELLPOSE_SECONDS
     except ImportError:
         return {"network": 0.0, "masks": 0.0, "timed": 0.0}
@@ -336,8 +355,6 @@ def _kept_evidence(prior: dict | None) -> dict | None:
 
 def timepoint_order(record: dict, well: str) -> list[str]:
     """This well's timepoints in recorded time (hours when the key reads as one, else the key itself)."""
-    from util.timepoint import parse_hours
-
     found = sorted({t["timepoint"] for t in record["tiles"] if t["well"] == well})
 
     def key(tp):
@@ -354,8 +371,6 @@ def _placing_record(record: dict | None, well: str, pattern: dict | None) -> dic
     described grid then places such a well (``nanowell_pattern_record.unplaced_wells``). Without a grid the well
     is refused naming what the record lacks, rather than refused tile by tile as an unplaceable grid.
     """
-    from pipeline.nanowell_pattern_record import unplaced_wells
-
     if record is None or well not in unplaced_wells(record):
         return record
     if pattern:
@@ -375,9 +390,6 @@ def _pattern_record(well: str, zip_path, index: dict, pattern: dict) -> dict:
     Each timepoint's tile size is read from the header of one of its phase images in the archive, so a
     timepoint imaged at another size is placed with its own.
     """
-    from pipeline.nanowell_pattern_record import record_from_pattern
-    from pipeline.zstack import stack_header
-
     fields: dict[str, list] = {}
     first: dict[str, str] = {}
     for (tp, fov), (nuclear, _fluors) in sorted(index.items()):
@@ -563,10 +575,8 @@ def _prior_state(prior_dir, well_label, csv_prefix, settings_key, timepoints, re
     measured again (review tracker M7).
     Anything else is recomputed, never reused. ``None`` when nothing can be reused.
     """
-    from pipeline.settings_record import well_settings_allow_reuse
-
     grid_path = Path(prior_dir) / NANOWELL_DIR / f"{well_label}_grid.json"
-    if not grid_path.is_file() or not well_settings_allow_reuse(prior_dir, well_label, settings_key):
+    if not grid_path.is_file() or not settings_record.well_settings_allow_reuse(prior_dir, well_label, settings_key):
         return None
     try:
         grid = json.loads(grid_path.read_text(encoding="utf-8"))
@@ -649,8 +659,6 @@ class TimepointCheckpoints:
         self.staging, self.settings_key = Path(staging), settings_key
 
     def save(self, timepoint: str, key: dict, measured: nr.Measured) -> None:
-        from pipeline.fov_checkpoint import _save_fov_checkpoint
-
         payload = {"sites": measured.sites, "cells": measured.cells, "notes": measured.notes,
                    "z_drift": measured.z_drift,
                    "template": {k: v for k, v in measured.template.items() if k != "_object"}}
@@ -662,8 +670,6 @@ class TimepointCheckpoints:
                              self.settings_key, quality=key)
 
     def load(self, timepoint: str, key: dict) -> nr.Measured | None:
-        from pipeline.fov_checkpoint import _load_fov_checkpoint
-
         found = _load_fov_checkpoint(self.staging, f"nw_{timepoint}", self.settings_key)
         if found is None or found[1] != json.loads(json.dumps(key, default=_json_default)) or len(found[0]) != 1:
             return None
@@ -713,8 +719,6 @@ def _reference_of(prior: dict | None) -> dict | None:
 
 def _read_rows(path: Path | None) -> list[dict]:
     """The rows of a ``.csv`` or ``.csv.gz``; none when there is no file."""
-    from util.csv_gz import open_csv_text
-
     if path is None or not Path(path).is_file():
         return []
     with open_csv_text(path, encoding="utf-8") as fh:
@@ -738,8 +742,6 @@ def update_montage_archive(out_zip: Path, staging: Path, well_label: str, recomp
     images went missing): ``merge_images_into_zip`` keeps an existing member over a new one of the same
     name, which would leave the picture of a placement the rows no longer describe.
     """
-    from pipeline.io import compress_images_to_zip, merge_images_into_zip
-
     stale = {f"{well_label}_{tp}_montage.png" for tp in recomputed}
     if out_zip.exists():
         with zipfile.ZipFile(out_zip) as zf:
@@ -751,7 +753,7 @@ def update_montage_archive(out_zip: Path, staging: Path, well_label: str, recomp
         tmp.replace(out_zip)
     if any(staging.glob("*_montage.png")):
         if out_zip.exists():
-            merge_images_into_zip(out_zip, staging)
+            io.merge_images_into_zip(out_zip, staging)
         else:
             compress_images_to_zip(staging, out_zip)
 
@@ -776,10 +778,6 @@ def _well_manual_anchors(input_dir: Path, well_label: str) -> tuple[dict, str]:
     An anchors file that cannot be used fails the well with the file's problem stated, rather than running it as
     if no anchor had been set: the wells a person anchored would come out unaddressed with nothing to say why.
     """
-    import hashlib
-
-    from util.nanowell_anchors import AnchorsFileError, anchors_path, anchors_payload, read_anchors, well_anchors
-
     try:
         anchors = read_anchors(anchors_path(input_dir))
     except AnchorsFileError as exc:
@@ -878,8 +876,6 @@ def process_well_zip(well_label, zip_path, output_dir, shared_kwargs_template, n
     *incremental*, timepoints an earlier run finished under the same settings and record are kept and only the
     rest are computed, onto the same roster.
     """
-    from util.acquisition_record import read_record_file
-
     settings = settings_from_kwargs(shared_kwargs_template)
     pattern = shared_kwargs_template["_nanowell"].get("pattern")
     record = _placing_record(read_record_file(Path(zip_path).parent / "acquisition.json"), well_label, pattern)
@@ -967,8 +963,6 @@ def _member_depths_from(record: dict, index: dict, wanted, nuclear_token, fluor_
     timepoint's depth for the member's own channel (``util.acquisition_record.timepoint_depth``: a dataset whose channels
     differ in depth, a cut dataset's kept planes), so no member is sized by another channel's stack. A member whose
     timepoint states no depth is left out, and the tile cache reads its header instead."""
-    from util.acquisition_record import timepoint_depth
-
     timepoints = record.get("timepoints") or {}
     depths: dict = {}
     for (tp, _fov), (nuclear, fluors) in index.items():
@@ -1054,8 +1048,6 @@ def _finish_well(well_label, output_dir, fluor_tokens, csv_prefix, settings, rec
     if all_cells:
         write_csv(all_cells, output_dir / f"{csv_prefix}_{well_label}.csv")
     else:
-        from pipeline.io import compress_well_csv
-
         # Gzipped like any finished well's CSV (``write_well_csv``), so a well with no cells is not the one plain
         # file in a folder of ``.csv.gz``.
         write_empty_cells_csv(output_dir / f"{csv_prefix}_{well_label}.csv", fluor_tokens,
@@ -1064,7 +1056,6 @@ def _finish_well(well_label, output_dir, fluor_tokens, csv_prefix, settings, rec
     write_sites_csv(output_dir / NANOWELL_DIR / f"{well_label}.csv", all_sites, fluor_tokens)
     _write_outlines(output_dir, well_label, outcome, prior)
     write_grid_json(output_dir / NANOWELL_DIR / f"{well_label}_grid.json", well_label, outcome, settings)
-    from pipeline.nanowell_inspect import SUFFIX, write_sheet
 
     write_sheet(output_dir / NANOWELL_DIR / f"{well_label}{SUFFIX}", outcome.inspection)
     rank_of = {tp: k for k, tp in enumerate(timepoints)}
@@ -1079,7 +1070,6 @@ def _finish_well(well_label, output_dir, fluor_tokens, csv_prefix, settings, rec
         # Whether each address names the same nanowell at every timepoint, checked on what was just written
         # (NANOWELL_IDENTITY_TRACKER B1). Without a montage archive written here nothing is checked, and the well
         # reads as not checked rather than as a verdict on another run's montages.
-        from pipeline.nanowell_identity import check_after_run
 
         check_after_run(output_dir, well_label, timepoints)
     # Failed means no rows were written for it. An unaddressed timepoint has rows (detected sites, no address) and
@@ -1101,10 +1091,6 @@ def no_groups_reason(zip_path, nuclear_token: str, fluor_tokens, schema, sep: st
     "No image groups found" alone named no cause, and the usual causes are a schema that reads the channel from
     the wrong position (a concatenated plate's two prefixes were once taken for the channel) or a channel named
     differently from the form; each is told apart here by what the channel position actually holds."""
-    from collections import Counter
-
-    from util.image_exts import GROUP_IMAGE_EXTS
-
     fields = list(schema) if not isinstance(schema, str) else [f for f in schema.split(":") if f]
     try:
         with zipfile.ZipFile(zip_path) as zf:
@@ -1150,11 +1136,6 @@ def run_zip_task(well_label, zip_path, output_dir, shared_kwargs_template, nucle
     and with it the resume checkpoints) and the removal of both directories are its own, exactly as for a
     per-field well; a caller without them (the end-of-run pass) gets directories of its own, removed after.
     """
-    from pipeline.fov_checkpoint import _staging_dir_for, extract_dir_for
-    from pipeline.io import remove_directory, write_well_csv
-    from pipeline.run_report import seal_well_complete
-    from pipeline.settings_record import record_well_settings
-
     output_dir = Path(output_dir)
     owned = scratch is None
     if owned:
@@ -1177,7 +1158,7 @@ def run_zip_task(well_label, zip_path, output_dir, shared_kwargs_template, nucle
         total = len(grid["timepoints"])
         record_nanowell_completeness(output_dir, well_label, grid, failed)
         record_well_settings(output_dir, well_label, settings_key, whole=not incremental)     # its tables hold no-cell wells too
-        seal_well_complete(output_dir, well_label, rewritten=not incremental)  # after the montage archive and tables
+        run_report.seal_well_complete(output_dir, well_label, rewritten=not incremental)  # after the montage archive and tables
         # "— done." exactly as a field-mode well says it: the remote Fetcher and Analyze's progress count a well
         # finished by that marker (``services/remote_wire._RE_WELL_DONE``), and a variant fetched nothing in-stream.
         # A re-anchoring re-run says something else: the well finished once already, and a second "done" read as a
@@ -1201,8 +1182,6 @@ def record_nanowell_completeness(output_dir, well_label: str, grid: dict, failed
     and so sealed (``pipeline.run_report.well_is_whole``): a timepoint left ``unaddressed`` is a finding the end-of-run
     re-anchoring may yet change, not work the well still owes. *failed* are the timepoints whose verdict wrote no rows.
     """
-    from pipeline.run_report import write_well_report
-
     blocks = grid.get("timepoints") or {}
     write_well_report(output_dir, well_label, groups_total=len(blocks),
                       groups_covered=sum(1 for b in blocks.values() if b.get("status") == nr.OK),
@@ -1245,8 +1224,6 @@ def _takes_located(options: dict) -> bool:
 
 def _record_or_none(zip_path) -> dict | None:
     """The acquisition record beside *zip_path*, or ``None`` when there is none to read (the well fails on its own)."""
-    from util.acquisition_record import read_record_file
-
     try:
         return read_record_file(Path(zip_path).parent / "acquisition.json")
     except Exception as exc:                      # the well itself reports it; this check has nothing to compare
@@ -1259,8 +1236,6 @@ def force_wells_with_new_anchors(options: dict, args, input_dir, output_dir) -> 
     (``util.nanowell_anchors.wells_with_unused_anchors``): a plain re-run would otherwise skip it as finished and
     never use an anchor set since. Nothing for a run that is not in nanowell mode, nor under ``--force`` (every well
     runs) or ``--incremental`` (no well is skipped up front, and the per-timepoint reuse is keyed on the anchors)."""
-    from util.nanowell_anchors import wells_with_unused_anchors
-
     if not options or args.force or args.incremental:
         return
     changed = wells_with_unused_anchors(input_dir, output_dir)
@@ -1279,10 +1254,6 @@ def record_nanowell_info(info_path, options: dict, input_dir) -> None:
     scheme it does not understand. ``acquisition`` carries the pixel size and tile size per timepoint so
     Review can draw in micrometres. Best-effort, like the other blocks: a run must not fail to describe itself.
     """
-    from pipeline.io import _safe_atomic_text_write
-    from pipeline.run_report import merge_into_pipeline_info
-    from util.acquisition_record import read_record_file
-
     if not options:
         return
     # Where registration may be reused from is not a setting of the results: positions are reused only when
@@ -1306,7 +1277,7 @@ def record_nanowell_info(info_path, options: dict, input_dir) -> None:
         block["acquisition"] = {tp: {"pixel_size_um": meta["pixel_size_um"], "tile_size_px": meta["tile_size_px"]}
                                 for tp, meta in record.get("timepoints", {}).items()}
     try:
-        merge_into_pipeline_info(info_path, block, atomic_writer=_safe_atomic_text_write)
+        merge_into_pipeline_info(info_path, block, atomic_writer=io._safe_atomic_text_write)
     except OSError as exc:
         log.warning("Could not record the nanowell blocks in %s: %s", info_path, exc)
 
@@ -1323,8 +1294,6 @@ _INDEPENDENT = ("manual", "fiducial", "array_centre")
 
 
 def _tp_rank(token: str):
-    from util.timepoint import parse_hours
-
     hours = parse_hours(token)
     return (0, hours, token) if hours is not None else (1, 0.0, token)
 
@@ -1395,8 +1364,6 @@ def hold_for_final_pass(output_dir, well_zips, hold_dir) -> list[str]:
     come from any batch, so the re-anchoring has to wait for the last one; until then the archive is kept here. A
     hard link moves no bytes; a copy is the fallback where one cannot be made.
     """
-    import shutil
-
     grids = _read_grids(output_dir)
     held = []
     for well, zip_path in well_zips:
@@ -1472,8 +1439,6 @@ def plan_reanchor(grids: dict[str, dict]) -> tuple[dict, dict]:
     well's montage frame, ready for ``resolve_origin``. Whatever cannot be predicted is in *reasons*
     with why: no stage positions, no reference origin, fewer than three other wells, an imprecise fit.
     """
-    from pipeline.nanowell_lattice import OriginPrediction, fit_plate_rigid, predict_origin
-
     predictions: dict[str, dict] = {}
     reasons: dict[tuple[str, str], str] = {}
     for well, grid in grids.items():
@@ -1646,7 +1611,6 @@ def nanowell_endgame(options, output_dir, well_zips, shared_kwargs_template, nuc
             log.warning("Unaddressed %s: %s", key, why)
     _record_reanchor(Path(output_dir) / "pipeline_info.json", summary)
     _check_plate_diameters(output_dir, settings_from_kwargs(shared_kwargs_template).key())
-    from pipeline.nanowell_identity import stage_check_after_run
 
     stage_check_after_run(output_dir)
 
@@ -1655,9 +1619,6 @@ def _check_plate_diameters(output_dir, settings: dict) -> None:
     """Compare every well's nanowell diameter with its plate's median, log the wells far from it, and record the
     comparison in ``pipeline_info.json`` as ``nanowell.plate_diameters`` (tracker F11). Only wells analysed under
     *settings* (a ``NanowellSettings.key()``) take part, as in the re-anchoring pass."""
-    from pipeline.io import _safe_atomic_text_write
-    from pipeline.run_report import merge_into_pipeline_info
-
     plates = plate_diameters(_read_grids(Path(output_dir), settings))
     for plate, found in plates.items():
         for well, off in found["outliers"].items():
@@ -1669,19 +1630,16 @@ def _check_plate_diameters(output_dir, settings: dict) -> None:
         existing = json.loads(info_path.read_text(encoding="utf-8")) if info_path.exists() else {}
         block = dict(existing.get("nanowell", {}))
         block["plate_diameters"] = plates
-        merge_into_pipeline_info(info_path, {"nanowell": block}, atomic_writer=_safe_atomic_text_write)
+        merge_into_pipeline_info(info_path, {"nanowell": block}, atomic_writer=io._safe_atomic_text_write)
     except (OSError, ValueError) as exc:
         log.warning("Could not record the plate's nanowell diameters in %s: %s", info_path, exc)
 
 
 def _record_reanchor(info_path: Path, summary: dict) -> None:
-    from pipeline.io import _safe_atomic_text_write
-    from pipeline.run_report import merge_into_pipeline_info
-
     try:
         existing = json.loads(info_path.read_text(encoding="utf-8")) if info_path.exists() else {}
         block = dict(existing.get("nanowell", {}))
         block["reanchor"] = summary
-        merge_into_pipeline_info(info_path, {"nanowell": block}, atomic_writer=_safe_atomic_text_write)
+        merge_into_pipeline_info(info_path, {"nanowell": block}, atomic_writer=io._safe_atomic_text_write)
     except (OSError, ValueError) as exc:
         log.warning("Could not record the re-anchoring summary in %s: %s", info_path, exc)

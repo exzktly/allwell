@@ -93,6 +93,7 @@ from .collect import (
     INPUT_ONLY_LABEL,
     input_only_label,
 )
+from widgets.color_mark import ColorMark
 
 #: One colour token per painted state, by name, resolved when the plate is
 #: painted (:func:`state_color`) so the plate follows whichever theme is
@@ -227,8 +228,6 @@ def legend_marker(parent=None):
     inside, bold, which keeps the row's visual mass while still reading as a
     different channel from the fills above it.
     """
-    from widgets.color_mark import ColorMark
-
     return ColorMark("", parent, shape="swatch", text=FLAGGED_FIELD_GLYPH, outline=True, bold=True)
 
 

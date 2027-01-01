@@ -185,6 +185,16 @@ _THRESHOLD_ONLY_EDITS = {
 }
 
 
+def _called_names(node: ast.AST) -> set[str]:
+    """The names *node* calls, bare (``name(...)``) or through a module (``module.name(...)``)."""
+    return {getattr(c.func, "id", getattr(c.func, "attr", "")) for c in ast.walk(node) if isinstance(c, ast.Call)}
+
+
+@pytest.mark.parametrize("call", ["invalidate_stats_cache(ctx)", "selection_controller.invalidate_stats_cache(ctx)"])
+def test_the_call_scan_sees_both_spellings(call):
+    assert "invalidate_stats_cache" in _called_names(ast.parse(call))
+
+
 def test_the_threshold_only_edits_keep_the_populations():
     from tests._repo_scan import parse_source
 
@@ -193,8 +203,7 @@ def test_the_threshold_only_edits_keep_the_populations():
         tree = parse_source(root / rel)
         funcs = {n.name: n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
         for name in names:
-            called = {c.func.id for c in ast.walk(funcs[name])
-                      if isinstance(c, ast.Call) and isinstance(c.func, ast.Name)}
+            called = _called_names(funcs[name])
             assert "invalidate_threshold_results" in called, f"{rel}::{name} drops the populations"
             assert "invalidate_stats_cache" not in called, f"{rel}::{name} drops the populations"
 

@@ -31,6 +31,12 @@ from ui.controls.binding import Binder
 from ui.controls.build import render_rows
 from review.features.home.groups.panel_view import build_replicate_panel
 from ui import theme as _theme
+from review.core.selection_controller import rep_clear_all
+from widgets.saved_selections_list import SavedSelectionsList
+from review.features.home.groups.selections_view import wire_selections_list as _wire
+from core import phone_layout
+from widgets.plate_geometry import apply_plate_geometry
+from review.core import inspector_service
 
 
 #: Registry keys of the parts of this layer its phone form rearranges.
@@ -51,7 +57,6 @@ def build_replicate_groups_centre(ctx, parent: QWidget) -> None:
       - SavedSelectionsList (composable) over ``ctx.state.selection.selections``
       - 1-line usage hint
     """
-    from review.core.selection_controller import rep_clear_all
     layout = parent.layout()
     if layout is None:
         layout = QVBoxLayout(parent)
@@ -141,8 +146,6 @@ def build_replicate_groups_centre(ctx, parent: QWidget) -> None:
 
     # The groups card-list — a widgets.SavedSelectionsList (composable)
     # over ctx.state.selection.selections.
-    from widgets.saved_selections_list import SavedSelectionsList
-    from review.features.home.groups.selections_view import wire_selections_list as _wire
     rep_list = ctx.widgets.register("_rep_list", SavedSelectionsList(parent))
     rep_list.setComposable(True)
     rep_list.setEmptyText(EMPTY_TEXT)
@@ -216,9 +219,6 @@ def set_replicates_phone_form(ctx, on: bool) -> None:
 
     Idempotent, and undone exactly by ``on=False``.
     """
-    from core import phone_layout
-    from widgets.plate_geometry import apply_plate_geometry
-
     reg = ctx.widgets
     unit = theme.touch_unit() if on else None
     on = bool(on and unit)
@@ -309,7 +309,6 @@ def _add_from_variables_button(ctx, row: OverflowRow) -> None:
 
 def _inspector_page(ctx, title: str, widget, anchor):
     """Show one of the groups list's pages in the inspector; return its close."""
-    from review.core import inspector_service
     inspector_service.push(ctx, f"groups/{title}", title, widget, tab="data", anchor=anchor)
 
     def close() -> None:

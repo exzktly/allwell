@@ -193,6 +193,7 @@ def _dispatch() -> None:
         # Strip the sentinel so process_microscopy's argparse sees
         # only its own flags. argv[0] stays as the executable path.
         sys.argv = [sys.argv[0]] + sys.argv[2:]
+        # dispatch: loaded only for its own subcommand
         import process_microscopy
         process_microscopy.main()
         return
@@ -204,6 +205,7 @@ def _dispatch() -> None:
         # relaunch the GUI and the zipper would never run. Route argv past the
         # sentinel into its ``main()`` (which parse_args() the rest).
         sys.argv = [sys.argv[0]] + sys.argv[2:]
+        # dispatch: loaded only for its own subcommand
         from pipeline import well_plate_zipper
         well_plate_zipper.main()
         return
@@ -226,6 +228,7 @@ def _dispatch() -> None:
         # died before it did anything. process_microscopy and well_plate_zipper
         # call the same helper from their own main(); this entry point reaches
         # its module through importlib, so the repair belongs here.
+        # dispatch: loaded only for its own subcommand
         from util.frozen_io import ensure_std_streams
         ensure_std_streams()
         import importlib.util
@@ -243,8 +246,10 @@ def _dispatch() -> None:
         # a frozen bundle that script is not runnable on its own, so it gets
         # the same sentinel dispatch as the three above; the rest of argv is
         # the report's own flags.
+        # dispatch: loaded only for its own subcommand
         from util.frozen_io import ensure_std_streams
         ensure_std_streams()
+        # dispatch: loaded only for its own subcommand
         from allwell_report import main as report_main
         sys.exit(report_main(sys.argv[2:]))
     if len(sys.argv) > 1 and sys.argv[1] == "--run-nanowell-preview":
@@ -253,8 +258,10 @@ def _dispatch() -> None:
         # process outright, so the GUI never measures in its own. Same
         # sentinel dispatch as the pipeline; the rest of argv is the job and
         # result paths.
+        # dispatch: loaded only for its own subcommand
         from util.frozen_io import ensure_std_streams
         ensure_std_streams()
+        # dispatch: loaded only for its own subcommand
         from services.nanowell_preview_job import main as preview_main
         sys.exit(preview_main(sys.argv[2:]))
     if len(sys.argv) > 1 and sys.argv[1] == "--run-gl-probe":
@@ -263,8 +270,10 @@ def _dispatch() -> None:
         # driver that is too old crashes the process that draws, and the app's
         # own window must survive that; in a frozen bundle the child is this
         # binary with the sentinel. It prints one marked line and exits 0.
+        # dispatch: loaded only for its own subcommand
         from util.frozen_io import ensure_std_streams
         ensure_std_streams()
+        # dispatch: loaded only for its own subcommand
         from review.features.view_3d._gl_probe import main as gl_probe_main
         sys.exit(gl_probe_main())
     if len(sys.argv) > 1 and sys.argv[1] == "--run-gl-still":
@@ -272,8 +281,10 @@ def _dispatch() -> None:
         # (``python review/features/view_3d/_gl_still.py`` from source), drawn
         # in a process of its own for the same reason as the check above. The
         # rest of argv is the folder that holds what to draw.
+        # dispatch: loaded only for its own subcommand
         from util.frozen_io import ensure_std_streams
         ensure_std_streams()
+        # dispatch: loaded only for its own subcommand
         from review.features.view_3d._gl_still import main as gl_still_main
         sys.exit(gl_still_main(sys.argv[2:]))
     if len(sys.argv) > 1 and sys.argv[1] == "--run-identity":
@@ -285,8 +296,10 @@ def _dispatch() -> None:
         # (``nanowell_identity.FROZEN_SENTINEL``). The rest of argv is the audit's
         # own (output folder, --well, --numbers); it prints to the terminal
         # it was started from and exits with the audit's status.
+        # dispatch: loaded only for its own subcommand
         from util.frozen_io import ensure_std_streams
         ensure_std_streams()
+        # dispatch: loaded only for its own subcommand
         from pipeline.nanowell_identity import main as identity_main
         sys.exit(identity_main(sys.argv[2:]))
     if len(sys.argv) > 1 and sys.argv[1] == "--run-square-calibration":
@@ -295,8 +308,10 @@ def _dispatch() -> None:
         # it compares each timepoint's square-search scores with the anchors
         # set by hand and the identity check, and prints the thresholds the
         # plate's own answers support. Same sentinel trick as --run-identity.
+        # dispatch: loaded only for its own subcommand
         from util.frozen_io import ensure_std_streams
         ensure_std_streams()
+        # dispatch: loaded only for its own subcommand
         from pipeline.nanowell_square_calibration import main as calibration_main
         sys.exit(calibration_main(sys.argv[2:]))
     if len(sys.argv) > 1 and sys.argv[1] == "--run-agent-worker":
@@ -308,6 +323,7 @@ def _dispatch() -> None:
         _apply_baked_theme()
 
         def worker():
+            # dispatch: loaded only for its own subcommand
             from allwell_agent import main as worker_main
             return worker_main()
 
@@ -317,6 +333,7 @@ def _dispatch() -> None:
         # agent.job_process <folder>`` from source; ``agent.jobs.job_command``
         # builds both). Its output is the job's log, read while it runs, so a
         # line is written when it ends and not when a buffer fills.
+        # dispatch: loaded only for its own subcommand
         from util.frozen_io import ensure_std_streams, speak_utf8
         ensure_std_streams()
         speak_utf8()
@@ -325,11 +342,13 @@ def _dispatch() -> None:
             for stream in (sys.stdout, sys.stderr):
                 if stream is not None:
                     stream.reconfigure(line_buffering=True)
+            # dispatch: loaded only for its own subcommand
             from agent import job_process
             return job_process.main(Path(sys.argv[2]))
 
         _run_agent_side(job)
     _apply_baked_theme()
+    # dispatch: loaded only for its own subcommand
     from allwell import main
     main()
 

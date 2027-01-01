@@ -39,9 +39,12 @@ from datasets.demo_data.card_compute import FAILED, OFFLINE, sample_dir
 from datasets.demo_data.make_compute import CANCELLED
 from datasets.demo_data.view import SampleDataPage
 from datasets.demo_data.worker import SampleWorker
+from pipeline.suspend import live_pipeline_pid
+from services import input_resolution_service
 from util import public_data
 from util.aw_safe import swallowed
 from util.safe_delete import safe_rmtree
+from util.state_dir import gui_state_dir
 
 _logger = logging.getLogger("review")
 
@@ -52,14 +55,12 @@ DELETE_RUNNING = ("Not deleted: a pipeline (process {pid}) is writing this sampl
 
 
 def default_samples_root() -> Path:
-    from util.state_dir import gui_state_dir
     return gui_state_dir() / "samples"
 
 
 def results_dir(folder: Path) -> Path:
     """Where an Analyze run of the dataset *folder* writes, as the input planner says (``<folder>/out``)."""
-    from services.input_resolution_service import plan_input_layout
-    plan = plan_input_layout(Path(folder))
+    plan = input_resolution_service.plan_input_layout(Path(folder))
     return Path(plan.output_dir) if plan.output_dir is not None else Path(folder) / check_compute.RESULTS_DIR_NAME
 
 
@@ -286,7 +287,6 @@ class DemoDataController(DatasetToolController):
 
     def _writer_of(self, sample_id: str) -> int | None:
         """The pid of a pipeline writing into the sample's results folder, or ``None``."""
-        from pipeline.suspend import live_pipeline_pid
         folder = sample_dir(self._root, self._by_id[sample_id])
         if not folder.is_dir():
             return None

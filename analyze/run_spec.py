@@ -20,16 +20,17 @@ form on screen); the caller decides how to surface the message.
 
 from __future__ import annotations
 
+import dataclasses
 from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QHBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QMenu, QToolButton, QWidget
 
 from analyze.domain.job_edit import AnalyzeJobEditMixin
 from analyze.run_problems import AnalyzeRunProblemsMixin, RunProblem
 from analyze.domain.well_list import incremental_is_moot, only_wells_note, skip_wells_note
 from core.safe import swallowed
-from services import tracking_env
+from services import input_resolution_service, tracking_env
 from services.pipeline_service import find_pipeline_script
 from services.run_detect import (
     DetectionError,
@@ -43,6 +44,8 @@ from ui import buttons, theme
 from ui.controls.binding import Binder
 from ui.controls.build import build_control, render_actions
 from widgets import form_registry, touch_glyph
+from widgets.owned_action import owned_action
+from pipeline.suspend import live_pipeline_pid
 
 
 class AnalyzeRunMixin(AnalyzeJobEditMixin, AnalyzeRunProblemsMixin):
@@ -373,8 +376,6 @@ class AnalyzeRunMixin(AnalyzeJobEditMixin, AnalyzeRunProblemsMixin):
         """Add one list to the arrow button, creating the button with the first. A lone queue list *is* the menu
         (a menu holding one submenu of it is a press for nothing); with a second list, or a list that asks for
         it, each is a submenu of its own, titled."""
-        from PySide6.QtWidgets import QMenu, QToolButton
-
         browse = getattr(self, "_browse_btn", None)
         if browse is None or browse.parentWidget() is None:
             return
@@ -406,10 +407,6 @@ class AnalyzeRunMixin(AnalyzeJobEditMixin, AnalyzeRunProblemsMixin):
         menu.setTitle(title)
 
     def _fill_browse_menu(self) -> None:
-        from PySide6.QtWidgets import QMenu
-
-        from widgets.owned_action import owned_action
-
         _button, menu = self._browse_menu
         lists = self._browse_lists
         flat = len(lists) == 1 and not lists[0][4]
@@ -618,14 +615,11 @@ def _earlier_run_still_alive(spec: RunSpec) -> str | None:
     folder while it lives; this reads that heartbeat, for the Run button,
     Resume and the job queue alike, since all three start here.
     """
-    from pipeline.suspend import live_pipeline_pid
-    from services.input_resolution_service import plan_input_layout
-
     raw = str((spec.opts or {}).get("raw") or "").strip()
     if not raw:
         return None
     try:
-        out_dir = plan_input_layout(Path(raw)).output_dir
+        out_dir = input_resolution_service.plan_input_layout(Path(raw)).output_dir
     except Exception:
         swallowed("finding the output folder to check for a running pipeline")
         return None
@@ -660,8 +654,6 @@ def _tracked_resume_by_well(spec, remote) -> tuple:
     through the tracking form's field rules, which ship with the removable Tracking feature. An Incremental the user
     ticked beside tracking is refused by the form before this.
     """
-    import dataclasses
-
     opts = spec.opts or {}
     if not str(opts.get("track") or "").strip() or not opts.get("incremental"):
         return spec, ""
@@ -687,8 +679,6 @@ def _nanowell_remote_resume_by_well(spec, remote) -> tuple:
     that), each well is rebuilt in full anyway, so the run is the same without it — and with it the remote runner
     refuses the run (``refuse_remote_nanowell_incremental``). The form lets that case through for this reason.
     """
-    import dataclasses
-
     opts = spec.opts or {}
     nanowell = bool(str(opts.get("nanowell_format") or "").strip())
     if remote is None or not nanowell or not opts.get("incremental"):

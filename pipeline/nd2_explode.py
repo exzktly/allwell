@@ -49,13 +49,15 @@ from pipeline.explode_common import (
     well_is_complete,
     wells_to_convert,
     worker_groups,
+    elapsed_hour_tokens,
 )
 from pipeline.nd2_read import Nd2Layout, Nd2Reader, read_nd2_layout
-from pipeline.converter_record import discard_record
+from pipeline.converter_record import discard_record, publish_record, TileSource
 from util.filename_token import safe_token
 from util.plate_grid import block_well_labels
 from util.zip_write import atomic_zip
 from util.z_words import z_log_note
+from pipeline import nd2_read
 
 #: Where the well each image belongs to is decided. ``"file"`` reads it from
 #: each stage position's own name, ``"grid"`` ignores those names and lays the
@@ -422,10 +424,7 @@ def _publish_record(nd2_path: Path, out_in_dir: Path, layout: Nd2Layout, well_ma
     A tile's position is its stage position's loop point, the same at every timepoint: an ND2 position
     loop states where the stage was sent, once per position.
     """
-    from pipeline.converter_record import TileSource, publish_record
-    from pipeline.nd2_read import read_stage_calibration
-
-    stages, pixel, z_step = read_stage_calibration(nd2_path)
+    stages, pixel, z_step = nd2_read.read_stage_calibration(nd2_path)
     size = (layout.width, layout.height) if layout.width and layout.height else None
     # A source of one plane has no Z to record, whatever the form asked for.
     recorded_z = z_import if layout.size_z > 1 else None
@@ -451,8 +450,6 @@ def timepoint_tokens(layout: Nd2Layout) -> tuple[list[str], str]:
     archives will not carry it — so each comes back with a note the run log
     prints and the page shows before the run.
     """
-    from pipeline.explode_common import elapsed_hour_tokens
-
     positional = list(layout.timepoint_tokens)
     scan = layout.time_scan
     resolved = elapsed_hour_tokens(scan.hours_by_index, layout.size_t,

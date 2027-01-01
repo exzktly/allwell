@@ -7,10 +7,12 @@ Relocated from ``runtime_app.py`` (teardown Phase 9).
 from __future__ import annotations
 import logging
 from functools import partial
-from review.core import rail_plate as _rail_plate
+
+from PySide6.QtCore import QTimer
+from review.core import rail_plate as _rail_plate, view_failed_load as failed_load
 from core.safe import swallow, swallowed
 from review.core.lazy import lazy as _lazy
-from review.core.feature_registry import FeatureDescriptor
+from review.core.feature_registry import FeatureDescriptor, MAIN_RAIL_SECTION
 
 _logger = logging.getLogger("review.runtime_app")
 
@@ -18,6 +20,13 @@ _logger = logging.getLogger("review.runtime_app")
 # mapping lives in one place. Review is always index 0; Analyze and Datasets are
 # mounted after it in this order (see ReviewApp.mount*Pane).
 from core.panes import PANE_MODES, PANEL_IS_PAGE, pane_mode  # noqa: F401  (re-exported)
+from review.core.rail_plate import rail_plates, section_of
+from widgets.well_plate_selector import WellPlateSelector
+from review.core.group_by_controller import refresh_decoration_combos
+from review.core.fold_change_scopes import flush_dirty_scopes
+from review.core.dnd import WELL_MIME
+from ui.phone_drawer import DRAWER_KEY
+from review.core.record_sync import resync_run_check
 
 # The review-image (Segmentation) panel builder is a feature-layer god-method
 # (~30 app-bound method lambdas); bind it as a lazy proxy so this core module
@@ -81,7 +90,6 @@ def show_rail_sections(ctx, desc) -> None:
     particular to its page. ``None`` — a page with no descriptor or no hook —
     shares the main frame, the rail's default.
     """
-    from review.core.feature_registry import MAIN_RAIL_SECTION
     sections = desc.rail_sections if desc is not None else (MAIN_RAIL_SECTION,)
     for sec in sections:
         frame = ctx.widgets.get_or_none(sec.key)
@@ -100,8 +108,6 @@ def _section_plates(ctx, frame) -> list:
     is matched here. The walk stays as the fallback: a frame built directly by
     a test has no slot to mount into, and its plate is still its child.
     """
-    from review.core.rail_plate import rail_plates, section_of
-    from widgets.well_plate_selector import WellPlateSelector
     try:
         out = [p for p in rail_plates(ctx) if section_of(p) is frame]
         return out + list(frame.findChildren(WellPlateSelector))
@@ -134,6 +140,7 @@ def on_tab_change(ctx, _e=None) -> None:
         notify.clear_unless_owned_by(tab)
     # The inspector serves one page: what it borrowed from the last one goes
     # back before anything here shows or hides that page's controls.
+    # cycle: tab_controller -> inspector_service -> tab_controller
     from review.core import inspector_service
     inspector_service.sync(ctx)
     prev_tab = ctx.runtime.tab.last_tab_name
@@ -145,7 +152,6 @@ def on_tab_change(ctx, _e=None) -> None:
     # it on the other five Plotting leaves is a control that writes state,
     # redraws every tab and changes nothing on screen. Re-evaluated here rather
     # than at build time because the answer is a property of the tab on screen.
-    from review.core.group_by_controller import refresh_decoration_combos
     with swallow("re-evaluate the Decorate button for the new tab"):
         refresh_decoration_combos(ctx)
 
@@ -262,11 +268,11 @@ def on_tab_change(ctx, _e=None) -> None:
     # nothing is pending; runs after the tab's own dispatch so its widgets
     # are populated and apply step can validate combo items.
     if ctx.runtime.view_state.pending:
+        # heavy: would load numpy, pandas, tifffile
         from review.core import view_state_controller as _vs
         if _vs.apply_pending_tab_state(ctx, tab):
             redraw_after_restore(ctx, tab)
     if ctx.state.dataset.view_at_failed_load is not None:
-        from review.core import view_failed_load as failed_load
         failed_load.note_page_opened(ctx, tab)
 
 
@@ -336,6 +342,7 @@ def image_browser_subtab_app_bridge(
     controller to call.
     """
     if segmentation_frame is not None:
+        # heavy: would load numpy, pandas, tifffile
         from review.core.channel_state_controller import update_channel_selector
         _build_review_image_panel(ctx, segmentation_frame)
         # The review-image channel combo is born empty (a "GFP" placeholder);
@@ -354,6 +361,7 @@ def on_notebook_current_changed(ctx, _idx) -> None:
     if nav is None or nb is None:
         return
     title = nb.currentName()
+    # cycle: tab_controller -> app_shell_view -> split_view -> tab_controller
     from review.core.app_shell_view import show_page_tabs
     show_page_tabs(app, title)
     if title:
@@ -367,7 +375,6 @@ def on_notebook_current_changed(ctx, _idx) -> None:
     # fold-change state mutations (and active-channel changes) now mark
     # non-visible scopes dirty rather than eagerly redrawing both.
     try:
-        from review.core.fold_change_scopes import flush_dirty_scopes
         flush_dirty_scopes(ctx)
     except Exception:
         _logger.exception("flush_dirty_scopes failed on tab change")
@@ -508,7 +515,6 @@ def sync_rail_plate_drag_mode(ctx, enable: bool) -> None:
     plate = ctx.widgets.get_or_none("_sidebar_plate")
     if plate is None:
         return
-    from review.core.dnd import WELL_MIME
     if enable:
         plate.setDragMime(WELL_MIME)
         plate.setAcceptDropMime(WELL_MIME)
@@ -587,6 +593,7 @@ def apply_sidebar_visibility(ctx) -> None:
     # The collapse toggle floats over the visible panel's right edge, so it has
     # to move when the panel changes width, goes away, or is replaced by another
     # mode's. The page tab strip is Review's, and rides the same switch.
+    # cycle: tab_controller -> app_shell_view -> split_view -> tab_controller
     from review.core.app_shell_view import position_rail_toggle, show_page_tabs
     position_rail_toggle(app)
     # …and again once the incoming pane's splitter has laid out. A mode switch
@@ -594,7 +601,6 @@ def apply_sidebar_visibility(ctx) -> None:
     # before it was laid out into the stack, so the first call parks the toggle
     # against a width that is about to change. Queued on the GUI thread, so the
     # second call sees the settled layout.
-    from PySide6.QtCore import QTimer
 
     def _repark_when_laid_out() -> None:
         try:
@@ -621,7 +627,6 @@ def apply_sidebar_visibility(ctx) -> None:
     # Phone layout lends the left panels to a slide-out drawer over the page;
     # it has the last word on what shows, and gives them back on the desk.
     # The window builds the drawer and registers it here (``ui/phone_drawer``).
-    from ui.phone_drawer import DRAWER_KEY
     drawer = ctx.widgets.get_or_none(DRAWER_KEY)
     if drawer is not None:
         drawer.apply(mode, collapsed)
@@ -665,6 +670,7 @@ def on_central_pane_changed(ctx, idx: int) -> None:
     apply_sidebar_visibility(ctx)
     if mode == "review":
         _resync_record_on_return(ctx)
+        # cycle: tab_controller -> inspector_service -> tab_controller
         from review.core import inspector_service
         inspector_service.sync(ctx)            # the page is back with no page change: its tab group is brought up to date
     app.modeChanged.emit(mode)
@@ -686,8 +692,6 @@ def _resync_record_on_return(ctx) -> None:
     record actually changed, so an ordinary mode toggle costs one small JSON
     read and nothing else.
     """
-    from review.core.record_sync import resync_run_check
-
     if resync_run_check(ctx):
         ctx.features.call("home.refresh", ctx)
 
@@ -695,6 +699,7 @@ def _resync_record_on_return(ctx) -> None:
 
 def build_centre_shim(ctx, parent) -> None:
     app = ctx.window  # transitional bridge (A3)
+    # cycle: tab_controller -> centre_view -> tab_controller
     from review.core.centre_view import build_centre as _build_centre_view
     _build_centre_view(app, parent)
     # Phase 10 (A1): mirror the notebook's tab list into the rail nav.

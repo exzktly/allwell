@@ -11,12 +11,13 @@ a control that does not work (CLAUDE.md §7.6).
 from __future__ import annotations
 
 from types import SimpleNamespace
+import weakref
 
 import shiboken6
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea,
-    QSizePolicy, QToolButton, QVBoxLayout, QWidget,
+    QSizePolicy, QTabBar, QToolButton, QVBoxLayout, QWidget,
 )
 
 from review.features.export.service import export_cell_data_from
@@ -49,19 +50,31 @@ from review.features.nanowell import _goto_controller as gtc
 from review.features.nanowell.identity_view import build_blink_timer
 from review.features.nanowell.qc_view import build_qc_controls, refresh_qc_controls
 from review.features.nanowell.subset_view import build_subset_control
-from review.core.inspector_panels import as_display_row, make_data_page, make_popover_button
+from review.core.inspector_panels import (
+    as_display_row, make_data_page, make_popover_button, make_spec_panel,
+)
 from review.features.nanowell import controls
 from review.features.nanowell.controls import (  # noqa: F401 — re-exported: callers and tests import them from here
     NO_VALUE_VIEWS, ONE_WELL_VIEWS, RANKED_WELL_VIEWS, VIEWS, baseline_moving_greyed, timepoint_text,
 )
 from ui.controls.binding import Binder
-from ui.controls.build import render_band, render_rows
+from ui.controls.build import build_control, ColumnRows, render_band, render_check_list, render_rows
 from review.features.nanowell.status_view import build_status_line
 from review.features.nanowell.sections_panel import SectionedPage
 from widgets.control_band import ControlBand
 from widgets.delayed_tooltip import DelayedToolTip
-from widgets import touch_glyph
+from widgets import icons, touch_glyph
 from ui import buttons
+from review.core.app_shell_view import register_page_tabs
+from review.core.ui_helpers import (
+    apply_plot_card_decorators, build_plot_save_menu, install_canvas_wheel_scroll, make_plot_area,
+    make_style_button, wrap_with_empty_state,
+)
+from widgets.plot_card import PlotCard
+from review.core import inspector_pages, inspector_service
+from review.core.band_fixed_actions import finish_band
+from widgets.flow_layout import FlowLayout, sync_flow_height
+from widgets.list_row import make_two_line_row
 
 #: The Array view's image layer, as its combo lists it.
 #: The Array view's switchable layers, in the order its Layers menu lists them, with what each draws.
@@ -144,10 +157,6 @@ def build_view_bar(ctx, view: str):
     page with one state (``NanowellState.view``) rather than becoming sub-leaves: they share one figure, one band
     and one controller, and a tab click only writes the view through :func:`controller.set_view`.
     """
-    from PySide6.QtWidgets import QTabBar
-
-    from review.core.app_shell_view import register_page_tabs
-
     bar = QTabBar()
     bar.setObjectName("PlottingSubTabs")
     bar.setExpanding(False)
@@ -166,13 +175,6 @@ def build_view_bar(ctx, view: str):
 
 
 def build_nanowell_tab(ctx, parent: QWidget) -> None:
-    from review.core.ui_helpers import (
-        apply_plot_card_decorators, build_plot_save_menu, install_canvas_wheel_scroll, make_plot_area,
-        make_style_button, wrap_with_empty_state,
-    )
-    from widgets.plot_card import PlotCard
-    from review.core import inspector_service
-
     inspector_service.set_detail_hint("Nanowells",
                                       "No nanowell selected. Click one on Distribution, Array or Extremes to see its cells.",
                                       when=nwc.offers_pick)
@@ -341,7 +343,6 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
     band.add_action(make_style_button(ctx, band, "nanowell"))
     # The row ends in the tab group Data · Appearance · Detail · Share on every page; a slot this page
     # does not use is a disabled button, never a gap.
-    from review.core.band_fixed_actions import finish_band
     finish_band(band)
     layout.addWidget(band)
     # The Resolve walk's guide card and the Distribution window's strip are pages of the inspector, opened from the
@@ -529,8 +530,6 @@ def _extremes_timepoints_button(ctx, parent) -> SimpleNamespace:
     its hours as the Timepoint control names it, ticked on the application's one multi-select page in the inspector.
     Fewer columns give larger crops. The ranking timepoint is always shown, so its row is ticked and greyed; **All**
     clears the choice."""
-    from review.core import inspector_pages
-
     button = buttons.tool_button(parent)
     button.setToolButtonStyle(Qt.ToolButtonTextOnly)
     button.setToolTip(_EXTREMES_TPS_TIP)
@@ -598,8 +597,6 @@ def _detail_tab(ctx, detail: QWidget, card, gate_page: QWidget):
     ``gate_view``); else it is emptied. Registers ``_nw_open_detail``, which opens the inspector on the detail
     (``controller.settle_ask`` says when), and ``_nw_reveal_gate``, which opens it on the window's page: *Use as subset*
     calls it."""
-    from review.core import inspector_service
-
     def show_gate(reveal: bool) -> bool:
         refresh = ctx.widgets.get_or_none("_nw_gate_refresh")
         if not (callable(refresh) and refresh()):
@@ -654,8 +651,6 @@ def _crops_header(ctx, parent) -> QWidget:
 
     A flow of controls rather than a fixed row: at phone width a fixed row cut every control to a few letters
     ("Crops ove", "Cel", "op ou"), so the row wraps onto as many lines as it needs instead."""
-    from widgets.flow_layout import FlowLayout, sync_flow_height
-
     host = QWidget(parent)
     row = FlowLayout(host, h_spacing=8)
     sync_flow_height(host)
@@ -702,7 +697,6 @@ def _popout_window(ctx):
     window = ctx.widgets.get_or_none("_nw_popout")
     if window is not None:
         return window
-    from widgets.plot_card import PlotCard
 
     window = _PopoutWindow(ctx.window)
     window.setWindowTitle("Nanowell crops")
@@ -723,7 +717,6 @@ def _popout_window(ctx):
     # Phone layout turned on or off while the window exists: the panel is placed again (``_place_popout_panel``).
     # The window is reached through a weak reference: the listener is held until the window is gone, and must not be
     # what keeps it.
-    import weakref
     ref = weakref.ref(window)
 
     def follow_phone(on: bool) -> None:
@@ -738,7 +731,6 @@ def _popout_window(ctx):
     ctx.widgets.register("_nw_popout_fig", card.figure)
     ctx.widgets.register("_nw_popout_canvas", card.canvas)
     # Without this the Save menu's *Save to Saved Plots* reached a card with no save handler and did nothing.
-    from review.core.ui_helpers import apply_plot_card_decorators
     apply_plot_card_decorators(ctx, card, "Nanowells", part="crops pop-out")
     card.plotThemeChanged.connect(lambda _m: nwc.draw_popout(ctx))
     card.canvas.mpl_connect("button_press_event", lambda event: wnc.on_popout_press(ctx, event))
@@ -829,8 +821,6 @@ def _button(text: str, tip: str, on_click) -> QPushButton:
 def _icon_button(icon: str, name: str, tip: str, on_click) -> QPushButton:
     """A command drawn as an icon from ``widgets/icons.py`` (the design language's rule for a lone sign), named by *name*
     for a screen reader."""
-    from widgets import icons
-
     button = _button("", tip, on_click)
     button.setIcon(icons.make_icon(icon, 14))
     button.setAccessibleName(name)
@@ -843,10 +833,6 @@ def _layers_button(ctx, parent) -> QToolButton:
     the nanowells' colouring as a choice of two, and the presets as two-line rows — the name, then what it shows in
     small text beneath, the whole row pressed (``widgets.list_row.make_two_line_row``). Every control on it is a spec
     on the page's binder: the layers, the colouring (one segmented control of two) and the presets."""
-    from review.core.inspector_panels import make_spec_panel
-    from ui.controls.build import ColumnRows, build_control, render_check_list
-    from widgets.list_row import make_two_line_row
-
     reg = ctx.widgets
     binder = reg.get("_nw_binder")
 

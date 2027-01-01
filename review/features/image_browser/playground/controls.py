@@ -20,6 +20,8 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from PySide6.QtWidgets import QFileDialog
+
 from pipeline.background import BACKGROUND_METHODS
 from pipeline.cli_args import FLATFIELD_MODES
 from pipeline.stardist import NMS_THRESH_HELP, PROB_THRESH_HELP
@@ -214,8 +216,6 @@ class PlaygroundStore:
         self.redraw()
 
     def open_image(self) -> None:
-        from PySide6.QtWidgets import QFileDialog
-
         path, _filt = QFileDialog.getOpenFileName(
             self.ctx.window, "Open an image to work on", "", "Images (*.tif *.tiff *.png *.jpg *.jpeg);;All files (*)")
         if path:

@@ -13,12 +13,22 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+import numpy as np
+
 from widgets.plot_card import follows_theme
 
-from review.domain.observation import NANOWELLS
+from review.domain.observation import NANOWELLS, well_statistic
 from review.features.scatter.collect import scatter_groups
 from review.features.scatter.observation_compute import click_points, default_axes, nanowell_scatter
 from ui import theme
+from ui.controls.spec import Option
+from review.core import observation_band, plot_style
+from review.core.plot_style import apply_axis_log_scale, log_base_value, mark_style_view, tokens_for
+from review.data.observations import (
+    available_observations, nanowell_cell_column, nanowell_metric_specs, nanowell_observations,
+    observation_groups,
+)
+from review.core.observation_band import stamp_cells_footer as _stamp, write_footer
 
 #: The leaf this module serves (its registry name).
 LEAF = "Scatter Plot"
@@ -67,8 +77,6 @@ def remember_table(ctx, page: str, table) -> tuple[str, str]:
     """Tell the page's nanowell pickers what *table* offers — its metrics, the pair to open on, and the Nanowells page's
     Subset and Baseline (the Baseline lists the timepoints of *table*'s rows in time order; nothing in a build without
     that page) — and return the two metric keys in force."""
-    from ui.controls.spec import Option
-
     order = (table.frame.drop_duplicates("timepoint").sort_values("timepoint_hours")["timepoint"].tolist()
              if "timepoint_hours" in table.frame.columns and len(table.frame) else [])
     choices = NanowellChoices(
@@ -83,17 +91,13 @@ def remember_table(ctx, page: str, table) -> tuple[str, str]:
 
 
 def redraw_page_if_nanowells(ctx, page: str) -> None:
-    from review.core.observation_band import effective_observations
-
-    if effective_observations(ctx, LEAF) == NANOWELLS:
+    if observation_band.effective_observations(ctx, LEAF) == NANOWELLS:
         redraw(ctx, page)
 
 
 def sync_controls(ctx) -> str:
     """Show the nanowell pickers or the cell pickers on both pages; returns the observations in force."""
-    from review.core.observation_band import effective_observations
-
-    nanowells = effective_observations(ctx, LEAF) == NANOWELLS
+    nanowells = observation_band.effective_observations(ctx, LEAF) == NANOWELLS
     # Every picker on the Axes pages is a spec whose visibility is a predicate of the observations in force: the page's
     # binder shows the right set.
     binder = ctx.widgets.get_or_none("_scatter_binder")
@@ -128,9 +132,7 @@ def _pin_cells_log_axes(ax, prefs, values=None) -> tuple[str, str, list[str]]:
     "y": array}`` of what is drawn; an axis whose finite values include anything below zero is drawn linear
     instead, and a note says why.
     """
-    import numpy as np
-
-    from review.core.plot_style import apply_axis_log_scale, log_base_value
+    # heavy: would load tifffile
     from review.features.scatter._layout import scatter_log_suffix
 
     on = {w: bool(prefs.get(f"scatter_{w}_log", True)) for w in ("x", "y")}
@@ -152,9 +154,6 @@ def _pin_cells_log_axes(ax, prefs, values=None) -> tuple[str, str, list[str]]:
 
 def redraw(ctx, page: str) -> None:
     """Draw the nanowell scatter on *page* (``"cells"``: one point per nanowell; ``"aggregate"``: per well)."""
-    from review.core.plot_style import apply_export_style_to_current, figure_prefs, mark_style_view, tokens_for
-    from review.data.observations import nanowell_observations
-
     ax_name, fig_name, canvas_name = _FIGURE[page]
     ax, fig, canvas = (ctx.widgets.get_or_none(n) for n in (ax_name, fig_name, canvas_name))
     if ax is None or fig is None or canvas is None:
@@ -186,7 +185,7 @@ def redraw(ctx, page: str) -> None:
     x_key, y_key = remember_table(ctx, page, table)
     drawn = nanowell_scatter(table, x_key, y_key, groups, timepoints_h=_selected_hours(ctx, page),
                              per_well=page == "aggregate")
-    prefs = figure_prefs(ctx, fig)
+    prefs = plot_style.figure_prefs(ctx, fig)
     for series in drawn.series:
         if len(series.x):
             coll = ax.scatter(series.x, series.y, color=series.color, alpha=0.8, linewidths=0,
@@ -196,14 +195,11 @@ def redraw(ctx, page: str) -> None:
     x_suffix = y_suffix = ""
     log_notes: list[str] = []
     if page == "cells":
-        import numpy as np
-
         drawn_values = {w: np.concatenate([np.asarray(getattr(s, w), dtype=float) for s in drawn.series] or
                                           [np.empty(0)]) for w in ("x", "y")}
         x_suffix, y_suffix, log_notes = _pin_cells_log_axes(ax, prefs, drawn_values)
     ax.set_xlabel(drawn.x_label + x_suffix)
     ax.set_ylabel(drawn.y_label + y_suffix)
-    from review.domain.observation import well_statistic
 
     stats = sorted({well_statistic(table, x_key), well_statistic(table, y_key)})
     what = f"per well ({' / '.join(stats)} over nanowells)" if page == "aggregate" else "per nanowell"
@@ -219,13 +215,13 @@ def redraw(ctx, page: str) -> None:
     if page == "cells" and table.subset and ctx.state.cell_gating.scatter_gates:
         lines.append(f"Gate percentages are of the nanowells drawn: those in the Subset ({table.subset}).")
     footer = "\n".join(lines)
-    from review.core.observation_band import write_footer
 
     write_footer(fig, footer, muted)
     _stamp_subset(ctx, fig, muted)
-    apply_export_style_to_current(ctx, fig, canvas)
+    plot_style.apply_export_style_to_current(ctx, fig, canvas)
     if page == "cells":
         # ``ax.clear()`` above voided any armed RectangleSelector; rebuild it on the fresh axes.
+        # heavy: would load tifffile
         from review.features.scatter.gating import refresh_gate_selector
         refresh_gate_selector(ctx)
     canvas.draw_idle()
@@ -244,7 +240,7 @@ def _paint_nanowell_gates(ctx, ax, drawn, x_key: str, y_key: str, ink) -> None:
     nanowells inside the Nanowells page's Subset when it has one, which the footer says. A Subset condition that
     names one of these gates therefore leaves its own gate reading near 100 %: the points outside it are not drawn.
     """
-    from review.data.observations import nanowell_cell_column
+    # heavy: would load tifffile
     from review.features.scatter.gating import paint_gates
 
     cols = (nanowell_cell_column(x_key), nanowell_cell_column(y_key))
@@ -266,8 +262,6 @@ def cell_nanowell_entries(ctx) -> dict[str, str]:
 
     Only the metric names are needed, so they are read from the tables' header rows (``nanowell_metric_specs``)
     rather than by computing the nanowell table: this runs while the Scatter tab builds, inside the dataset load."""
-    from review.data.observations import available_observations, nanowell_metric_specs, observation_groups
-
     if NANOWELLS not in available_observations(ctx):
         return {}
     wells = [w for _l, ws, _c in observation_groups(ctx) for w in ws] or list(ctx.state.dataset.well_paths)[:1]
@@ -279,8 +273,6 @@ def cell_nanowell_entries(ctx) -> dict[str, str]:
 
 def cell_axis_column(ctx, entry: str) -> str | None:
     """The joined column for a "Nanowell ▸" entry, ``None`` for any other entry."""
-    from review.data.observations import nanowell_cell_column
-
     if not str(entry).startswith(CELL_NANOWELL_PREFIX):
         return None
     key = cell_nanowell_entries(ctx).get(entry)
@@ -291,8 +283,6 @@ def drew_nanowells(ctx, page: str) -> bool:
     """Under Observations: Nanowells draw *page* from nanowell rows and return ``True``; else sync the pickers
     back to the cell ones and return ``False`` so the caller draws cells."""
     if sync_controls(ctx) != NANOWELLS:
-        from review.core.plot_style import mark_style_view
-
         mark_style_view(ctx, ctx.widgets.get_or_none(_FIGURE[page][1]), "")   # the cell view: every control again
         return False
     redraw(ctx, page)
@@ -300,6 +290,4 @@ def drew_nanowells(ctx, page: str) -> bool:
 
 
 def stamp_cells_footer(ctx, fig) -> None:
-    from review.core.observation_band import stamp_cells_footer as _stamp
-
     _stamp(ctx, fig)

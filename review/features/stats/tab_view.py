@@ -8,8 +8,11 @@ from PySide6.QtWidgets import (
     QFrame, QLabel, QScrollArea, QTextEdit,
     QVBoxLayout, QWidget,
 )
+from matplotlib.figure import Figure as _StatsFigure
 
-from review.core.ui_helpers import btn_secondary
+from review.core.ui_helpers import (
+    btn_secondary, EmptyReason, well_plate_tooltip_provider, wrap_with_empty_state,
+)
 from review.features.stats import controls
 from ui.controls.build import render_band
 from widgets.canvas import make_canvas
@@ -31,6 +34,11 @@ from review.core.channel_state_controller import refresh_stats_property_combo
 from core.safe import swallowed
 from ui import theme
 from review.features.stats.results_table_view import build_results_tables
+from widgets.responsive_row import ResponsiveRow, ResponsiveScroll
+from widgets.collapsible_section import CollapsibleSection
+from widgets.plate_geometry import apply_plate_geometry, PLATE_MAX_HEIGHT, PLATE_MIN_WIDTH
+from widgets.well_plate_selector import WellPlateSelector
+from widgets.overflow_row import OverflowRow
 
 
 
@@ -108,15 +116,6 @@ def build_stats_group_editor(ctx, parent: QWidget) -> None:
     user is already working in, beside the cards that name the group it paints
     into.
     """
-    from ui import theme
-    from review.core.ui_helpers import well_plate_tooltip_provider
-    from widgets.responsive_row import ResponsiveRow
-    from widgets.collapsible_section import CollapsibleSection
-    from widgets.plate_geometry import (
-        PLATE_MAX_HEIGHT, PLATE_MIN_WIDTH, apply_plate_geometry,
-    )
-    from widgets.well_plate_selector import WellPlateSelector
-
     # A row that becomes a column when the pane cannot hold both panels. A plain
     # QHBoxLayout does not refuse to lay out children it has no room for — it
     # places them in order and runs the tail off its own edge, which on a 350px
@@ -226,7 +225,6 @@ def build_stats_group_editor(ctx, parent: QWidget) -> None:
     # about 370px at its narrowest and pushed the map out of the row beside it at a pane width where the two still
     # fitted. Nor a row that wraps, which on a phone broke it over two lines: an ``OverflowRow`` keeps one line, its
     # minimum the first button and a ⋯ that holds the rest (``widgets/overflow_row.py``).
-    from widgets.overflow_row import OverflowRow
     actions = OverflowRow(side)                     # one line at any width: what does not fit is a ⋯ menu at its end
     actions.add(btn_secondary(actions, "Add group", partial(stats_grp_add, ctx)))
     actions.add(btn_secondary(actions, "Clear all",
@@ -301,7 +299,6 @@ def build_stats_results_panel(ctx, parent: QWidget) -> None:
     # that the page is longer than the window rather than that the map is nine
     # pixels of row. Horizontal scrolling is off, so width still drives the
     # editor's side-by-side / stacked flip instead of being escaped sideways.
-    from widgets.responsive_row import ResponsiveScroll
     scroll = ResponsiveScroll(body)
     scroll.setFrameShape(QFrame.NoFrame)
     page = QWidget(scroll)
@@ -350,8 +347,6 @@ def build_stats_results_panel(ctx, parent: QWidget) -> None:
     ff_l = QVBoxLayout(fig_frame)
     ff_l.setContentsMargins(0, 0, 0, 0)
 
-    from matplotlib.figure import Figure as _StatsFigure
-
     fig = reg.register("_stats_fig", _StatsFigure(figsize=(5, 2.8), dpi=96))
     reg.register("_stats_ax", fig.add_subplot(111))
     canvas_widget = reg.register("_stats_canvas_widget", make_canvas(fig))
@@ -373,7 +368,6 @@ def build_stats_results_panel(ctx, parent: QWidget) -> None:
     rl.setContentsMargins(0, theme.Spacing.xs, 0, theme.Spacing.xs)
     # The results as tables first — Groups, then Comparisons — and the full text report under them, folded
     # (design language, #1375): the tables are what a reader scans, the report is the whole record to copy.
-    from widgets.collapsible_section import CollapsibleSection
 
     rl.addWidget(build_results_tables(ctx, res_frame))
     report = reg.register("_stats_report_section", CollapsibleSection("Full report", res_frame, expanded=False))
@@ -400,7 +394,6 @@ def build_stats_results_panel(ctx, parent: QWidget) -> None:
     # sentence in a QTextEdit placeholder, top-left of a large empty box, while
     # its neighbours centred theirs — and a user reads that difference as
     # inconsistency, not as a different gating rule. Same widget, own reason.
-    from review.core.ui_helpers import EmptyReason, wrap_with_empty_state
 
     def _no_groups(c) -> EmptyReason | None:
         # Two, not one: this tab compares groups, so a single group cannot run a
@@ -439,8 +432,6 @@ def _register_caption(reg, key: str) -> None:
     """Hold a picker group's caption label by name. Phone layout's Controls sheet moves the caption out of the
     group into its form row, so a caption found by searching the group is gone there and its rename is lost
     (#1385 review row F3); the label itself moves, so a held reference follows it."""
-    from PySide6.QtWidgets import QLabel
-
     label = reg.get(f"_stats_{key}_group").findChild(QLabel)
     if label is not None:
         reg.register(f"_stats_{key}_caption", label)

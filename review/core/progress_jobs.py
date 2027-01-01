@@ -48,10 +48,12 @@ from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from PySide6.QtCore import QObject, QThread, Signal, Slot
+from PySide6.QtCore import QObject, QThread, QTimer, Signal, Slot
+from PySide6.QtWidgets import QApplication, QWidget
 
 from core.safe import swallow
 from core.worker_bridge import keep_until_finished
+from widgets.progress_popup import ProgressPopup
 
 _logger = logging.getLogger("review.progress_jobs")
 
@@ -216,7 +218,6 @@ class _Runner(QObject):
             # Something outside the runner — a load's gating pass, say — is
             # rewriting the frames. Say so behind the same popup, and look again
             # shortly: starting now would put two threads on one frame.
-            from PySide6.QtCore import QTimer
             job = self._queue[0]
             if self.popup is None:
                 self._open_popup(job.title, "Waiting for the cell gating pass in "
@@ -287,8 +288,6 @@ class _Runner(QObject):
 
     # ── the popup ────────────────────────────────────────────────────────
     def _open_popup(self, title: str, text: str, *, cancellable: bool) -> None:
-        from widgets.progress_popup import ProgressPopup
-
         self._close_popup()
         popup = ProgressPopup(self._parent_widget(), title=title, text=text,
                               cancellable=cancellable)
@@ -311,7 +310,6 @@ class _Runner(QObject):
         return self.popup
 
     def _parent_widget(self):
-        from PySide6.QtWidgets import QWidget
         return self._window if isinstance(self._window, QWidget) else None
 
     def _on_cancel_pressed(self) -> None:
@@ -367,7 +365,6 @@ def _runner(ctx) -> _Runner:
 
 def _no_gui() -> bool:
     """True when no ``QApplication`` exists, so no popup or thread can be made."""
-    from PySide6.QtWidgets import QApplication
     return QApplication.instance() is None
 
 

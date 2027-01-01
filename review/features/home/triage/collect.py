@@ -44,11 +44,19 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from pathlib import Path
+import json
 
 from domain.image_identity import PipelineSchema, load_schema, parse_image_filename
 from review.data.field_exclusions import excluded_fields, field_key
 
 from .. import collect as hc
+from pipeline.completeness import epoch_of, whole_since
+from review.domain.viewer_state import resolve_pipeline_info_path
+from pipeline.error_records import current_records
+from review.data.field_quality_cache import scoring_rows
+from review.data import field_quality_cache
+from review.domain.field_quality_scores import score_fields, summarise
+from pipeline.field_quality_record import recorded_focus_plane
 
 _logger = logging.getLogger("review")
 
@@ -162,8 +170,6 @@ def _failed_address(name: str, schema) -> tuple[str, str]:
 def _grid_reasons(ctx, well: str) -> dict[str, str]:
     """``timepoint -> reason`` from *well*'s nanowell grid record, or ``{}`` when it cannot be read (the row then
     says the grid record gives no reason)."""
-    import json
-
     out = output_dir(ctx)
     if out is None:
         return {}
@@ -299,8 +305,6 @@ def _finding_rows(ctx) -> list[TriageRow]:
 
 
 def _started_at(ctx) -> float | None:
-    from pipeline.completeness import epoch_of
-
     return epoch_of(_record(ctx).get("started_at"))
 
 
@@ -309,14 +313,10 @@ def output_dir(ctx) -> Path | None:
     data_dir = ctx.state.dataset.data_dir
     if not data_dir:
         return None
-    from review.domain.viewer_state import resolve_pipeline_info_path
     return resolve_pipeline_info_path(Path(data_dir)).parent
 
 
 def _error_rows(ctx) -> list[TriageRow]:
-    from pipeline.completeness import whole_since
-    from pipeline.error_records import current_records
-
     out = output_dir(ctx)
     if out is None:
         return []
@@ -341,9 +341,6 @@ def _error_rows(ctx) -> list[TriageRow]:
 
 
 def _field_quality_rows(ctx) -> list[TriageRow]:
-    from review.data.field_quality_cache import scoring_rows, untrusted_wells
-    from review.domain.field_quality_scores import score_fields, summarise
-
     scored = scoring_rows(ctx)
     if not scored:      # nothing measured here; the Cell Gating line says why
         return []
@@ -353,7 +350,7 @@ def _field_quality_rows(ctx) -> list[TriageRow]:
             key=_key(KIND_FIELD_QUALITY, extra="declined"), kind=KIND_FIELD_QUALITY,
             stage=STAGE_ACQUISITION, severity="warn", well="", fov="",
             timepoint="", detail=f"Field quality could not be scored: {summary.declined}")]
-    untrusted = set(untrusted_wells(ctx))
+    untrusted = set(field_quality_cache.untrusted_wells(ctx))
     rows = []
     for verdict, rec in zip(score_fields(scored), scored, strict=True):
         if not verdict.flagged:
@@ -378,7 +375,7 @@ def _focus_edge_detail(rec: dict, z: dict, kept: tuple[int, ...] | None = None, 
     a dataset a converter cut, *kept* (the acquisition index of each page) rebuilds the set, and the numbers read "of
     *acquired*", the planes acquired.
     """
-    from pipeline.field_quality_record import recorded_focus_plane
+    # heavy: would load numpy, tifffile
     from pipeline.zstack import ZSpec, plane_number
 
     index, depth, rng = recorded_focus_plane(rec), rec.get("z_planes"), z.get("range_index")
@@ -421,15 +418,15 @@ def _focus_edge_rows(ctx) -> list[TriageRow]:
 
     The key is the field's identity alone; the wording is :func:`_focus_edge_detail`'s.
     """
+    # heavy: would load numpy, tifffile
     from review.data.dataset_dims import source_planes
-    from review.data.field_quality_cache import field_quality_block, untrusted_wells
 
-    block = field_quality_block(ctx)
+    block = field_quality_cache.field_quality_block(ctx)
     if not block:
         return []
     info = ctx.state.dataset.pipeline_info or {}
     z = info.get("z") if isinstance(info.get("z"), dict) else {}
-    untrusted = set(untrusted_wells(ctx))
+    untrusted = set(field_quality_cache.untrusted_wells(ctx))
     held = source_planes(ctx)
     rows = []
     for well_id, record in (block.get("wells") or {}).items():
@@ -456,10 +453,8 @@ def _exclusion_rows(ctx, flagged_rows) -> list[TriageRow]:
     of its own it would remove them with nothing on screen saying so, and with
     no Reopen to put them back.
     """
-    from review.data.field_quality_cache import untrusted_wells
-
     shown = {field_key(r.well, r.fov, r.timepoint) for r in flagged_rows}
-    untrusted = set(untrusted_wells(ctx))
+    untrusted = set(field_quality_cache.untrusted_wells(ctx))
     rows = []
     for (well, fov, tp), meta in sorted(excluded_fields(ctx).items()):
         if (well, fov, tp) in shown:

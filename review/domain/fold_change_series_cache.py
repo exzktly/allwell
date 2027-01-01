@@ -84,16 +84,19 @@ class ControlSeriesCache:
 
     def stats_series(self, ref) -> dict:
         """``{t: (mean, spread)}`` for *ref*."""
+        # heavy: would load numpy, pandas
         from review.domain.fold_change import member_stats_series
         return self._memo(self._stats, ref, member_stats_series)
 
     def frac_series(self, ref) -> dict:
         """``{t: (frac, frac_spread)}`` for *ref*."""
+        # heavy: would load numpy, pandas
         from review.domain.fold_change import member_frac_series
         return self._memo(self._frac, ref, member_frac_series)
 
     def n_series(self, ref) -> dict:
         """``{t: (n_above, n_above_spread)}`` for *ref*."""
+        # heavy: would load numpy, pandas
         from review.domain.fold_change import member_n_series
         return self._memo(self._n, ref, member_n_series)
 
@@ -105,15 +108,18 @@ class ControlSeriesCache:
 
     def stats_at(self, ref, t: float):
         """``(mean, spread)`` at *t*, or ``None`` when not sampled there."""
+        # heavy: would load numpy, pandas
         from review.domain.fold_change import _series_at
         return _series_at(self.stats_series(ref), t)
 
     def frac_at(self, ref, t: float):
         """``(frac, spread)`` at *t*, or ``None`` when not sampled there."""
+        # heavy: would load numpy, pandas
         from review.domain.fold_change import _series_at
         return _series_at(self.frac_series(ref), t)
 
     def n_at(self, ref, t: float):
         """``(n_above, spread)`` at *t*, or ``None`` when not sampled there."""
+        # heavy: would load numpy, pandas
         from review.domain.fold_change import _series_at
         return _series_at(self.n_series(ref), t)

@@ -38,6 +38,12 @@ from review.features.image_browser.review_image.worker import request_decode
 from review.features.image_browser.playground import _side_views
 from pipeline.zstack_record import handling_phrase
 from ui import theme
+from review.data import frame_load
+from review.data.dataset_dims import dataset_offers_z_bar
+from review.data.image_repository import ImageRepository
+from review.data.nanowell_images import is_nanowell_frame
+from review.core.frame_render import boundary_mask
+from widgets.status_chip import StatusChip
 
 BAR_KEY = _side_views.BAR_KEY
 CHIP_KEY = "_playground_z_chip"
@@ -103,11 +109,6 @@ def dataset_z(ctx, cache: dict, well: str, chan_upper: str, tp, fov) -> Playgrou
     single-frame viewers share), so it reads and draws as it always did; a dataset of stacks gives ``stacks=True`` whatever the
     shown field's depth is, and the bar is greyed for a one-plane field or a missing member. Raises ``ValueError`` /
     ``NotImplementedError`` for a ``z`` block the decode door refuses (``review.domain.z_view.resolve``)."""
-    from review.data import frame_load
-    from review.data.dataset_dims import dataset_offers_z_bar
-    from review.data.image_repository import ImageRepository
-    from review.data.nanowell_images import is_nanowell_frame
-
     view = shared_view(ctx)
     if is_nanowell_frame(chan_upper) or frame_load.is_nuc_seg(chan_upper):
         return PlaygroundZ(False, 0, view, None, well=well)
@@ -140,8 +141,6 @@ def tuning_line(ctx) -> str:
 
 def paint_dashed_outline(rgb: np.ndarray, mask, color=(255, 255, 255)) -> np.ndarray:
     """Paint *mask*'s label boundaries into *rgb* dashed, in place: the pipeline's outlines on a frame it did not measure."""
-    from review.core.frame_render import boundary_mask
-
     boundary = boundary_mask(mask, rgb.shape[:2])
     if boundary is not None:
         rgb[boundary & look_only_dash_mask(*boundary.shape)] = np.asarray(color, dtype=np.uint8)
@@ -176,8 +175,6 @@ def add_dock_show(ctx, bar: ZBar, row_factory) -> None:
 
 def attach(ctx, bar: ZBar, layout, canvas, label) -> None:
     """Put *bar* in *layout* under the canvas, the chip over the canvas's corner, and Shift + wheel over the image on the bar."""
-    from widgets.status_chip import StatusChip
-
     layout.addWidget(bar)
     chip = ctx.widgets.register(CHIP_KEY, StatusChip("", canvas.viewport()))
     chip.setAttribute(Qt.WA_TransparentForMouseEvents)

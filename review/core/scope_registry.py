@@ -11,6 +11,8 @@ Called once from ``core/bus_wiring.wire_event_bus``.
 
 from __future__ import annotations
 
+from review.core.fold_change_scopes import FoldChangeScope, register_fold_change_scope
+
 
 def redraw_app_scope(a):
     """The redraw the line / distribution / heat-map scopes share.
@@ -37,6 +39,7 @@ def redraw_app_scope(a):
     counts one repaint twice — ``tests/test_redraw_fanout`` knows that and
     wraps only one of them.
     """
+    # heavy: would load PySide6, matplotlib, matplotlib.backends
     from review.core.plot_orchestrator import redraw_app
 
     return redraw_app(a._ctx)
@@ -60,10 +63,6 @@ def register_default_scopes(win=None, features=None) -> None:
     Idempotent — re-registering replaces the prior descriptor, so calling this
     twice (e.g. in tests) is safe.
     """
-    from review.core.fold_change_scopes import (
-        FoldChangeScope, register_fold_change_scope,
-    )
-
     feats = features
     if feats is None and win is not None:
         feats = getattr(win, "_features", None)

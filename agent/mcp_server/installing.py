@@ -77,6 +77,7 @@ def missing(modules=NEEDED) -> list[str]:
 
 def look(python: str) -> dict | None:
     """What *python* has: its version, the packages it lacks and the parts that need them. ``None`` when it does not run."""
+    # start-up: the extension's bundle holds agent/mcp_server and no util
     from util.bounded_run import run_bounded
 
     code = ("import json, sys; sys.path.insert(0, sys.argv[1]); from agent.mcp_server import installing as i; "
@@ -101,6 +102,7 @@ def quietly() -> dict:
 # ── where it goes ───────────────────────────────────────────────────────────
 
 def home() -> Path:
+    # start-up: the extension's bundle holds agent/mcp_server and no util
     from util.state_dir import gui_state_dir        # of the source, which is there whenever something can be installed
 
     return Path(gui_state_dir())
@@ -123,6 +125,7 @@ def state() -> dict:
     if not isinstance(held, dict):
         return {}
     if held.get("state") == RUNNING:
+        # start-up: the extension's bundle holds agent/mcp_server and no util
         from util.process_identity import still_running
 
         if not still_running(int(held.get("pid") or 0), held.get("began")):
@@ -177,6 +180,7 @@ def _prefix_of(python: Path) -> Path:
 
 
 def _is_right(command: list[str]) -> bool:
+    # start-up: the extension's bundle holds agent/mcp_server and no util
     from util.bounded_run import run_bounded
 
     try:
@@ -227,6 +231,7 @@ def _why(log: Path) -> str:
 
 def install(app_python: str | None = None, *, unchecked: bool = False, tell=print) -> Path:
     """Make the environment and fill it. Returns its Python. Raises :class:`CannotInstall`, which the state then says too."""
+    # start-up: the extension's bundle holds agent/mcp_server and no util
     from util.process_identity import process_started
 
     env = the_environment()

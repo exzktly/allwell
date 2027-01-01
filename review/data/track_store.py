@@ -1002,6 +1002,7 @@ def take_unreported(out_dir: Path | str, well: str) -> str | None:
     A rebuilt entry (the files changed) speaks again. The line is the well's own sentence of
     :func:`review.data.track_join.summary`, with one well in it.
     """
+    # cycle: track_store -> track_join -> track_store
     from review.data.track_join import summary
 
     with _LOCK:

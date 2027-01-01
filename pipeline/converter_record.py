@@ -37,6 +37,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from pathlib import Path
+import json
 
 from pipeline.explode_common import expected_members, well_is_complete
 from pipeline.zstack_record import handling_phrase
@@ -198,8 +199,6 @@ def discard_record(out_in_dir: Path, source_name: str) -> set[str]:
 
     Read leniently: a record that cannot be read vouches for nothing, and is removed all the same.
     """
-    import json
-
     path = Path(out_in_dir) / RECORD_FILENAME
     earlier: set[str] = set()
     try:

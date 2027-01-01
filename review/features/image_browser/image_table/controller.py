@@ -32,7 +32,9 @@ from PySide6.QtWidgets import (
     QLabel, QToolTip, QVBoxLayout, QWidget,
 )
 from core.safe import swallow, swallowed
-from review.core.ui_helpers import set_combo_values
+from review.core.ui_helpers import (
+    clear_layout, make_overlay_thumb, NO_DATASET_HINT, NO_DATASET_TITLE, set_combo_values,
+)
 from review.domain.viewer_state import parse_rc
 from review.core.channel_state_controller import (
     refresh_thresh_frac_quick_edit,
@@ -97,6 +99,8 @@ from review.data.frame_load import missing_frame_note
 # module-scope like the grid_layout import above so it isn't a deferred import.
 from review.features.image_browser.image_table import facet_view as _facet
 from review.features.image_browser.image_table._phone_fit import empty_hint, phone_cell_px
+from review.domain.selections_model import color_for_well, well_display_label
+from review.data.nanowell_images import display_token, is_nanowell_frame
 
 _logger = logging.getLogger("review.image_table")
 
@@ -140,7 +144,6 @@ def image_table_refresh_picker(ctx) -> None:
         # Tint each well its canonical plate-rank colour so the picker matches
         # the main sidebar / plots ("the plate is the legend") instead of the
         # widget's selection-order fallback palette.
-        from review.domain.selections_model import color_for_well
         plate.clearWellColors()
         plate.setWellColors({tok: color_for_well(tok) for tok in active})
         plate.setSelectedWellIds(active)
@@ -165,7 +168,6 @@ def image_table_refresh_empty_state(ctx) -> None:
     empty = ctx.runtime.image_table.empty_state
     if empty is None:
         return
-    from review.core.ui_helpers import NO_DATASET_HINT, NO_DATASET_TITLE
 
     if ctx.state.dataset.well_paths:
         empty.setText("No image table generated")
@@ -549,12 +551,10 @@ def _install_cell_events(
     hit, and the result is held for the cell currently under the cursor
     (:func:`_hover_array`) so moving within one cell never decodes twice.
     """
-    from PySide6.QtCore import Qt as _Qt
-
     readout = readout_chan or chan
     label.setMouseTracking(True)
     if crop_tool is not None:
-        label.setCursor(_Qt.CrossCursor)
+        label.setCursor(Qt.CrossCursor)
 
     def _cell_array(_lbl):
         # A label that carries its own array (Segmentation's single review image)
@@ -622,11 +622,9 @@ def _install_cell_events(
         intensity = _format_pixel_intensity(arr, y, x)
         if not intensity:
             return ""
-        from review.domain.selections_model import well_display_label
         # An overlay cell shows a blend but can only quote ONE channel's pixel, so
         # the readout names the channel the number came from beside the cell's own
         # label — a value with no channel on it is not a measurement.
-        from review.data.nanowell_images import display_token, is_nanowell_frame
 
         chan_lbl = display_token(chan)
         if readout != chan:
@@ -668,6 +666,7 @@ def _install_cell_events(
 
 def _open_cell_page(ctx, r: int, c: int) -> None:
     """The Cell page on this cell (delegates to grid_ops; lazy to avoid a cycle)."""
+    # cycle: controller -> grid_ops -> controller
     from review.features.image_browser.image_table.grid_ops import open_cell
     open_cell(ctx, r, c)
 
@@ -834,8 +833,6 @@ def image_table_generate(ctx, *, retry_missing: bool = False) -> None:
     re-render of the same request, and re-walking a missing well's folders on a
     network drive is what made a click on the zoom percentage hang for minutes.
     """
-    from review.core.ui_helpers import clear_layout, make_overlay_thumb
-
     cells = ctx.runtime.image_table.cells or []
     grid = ctx.runtime.image_table.render_grid
     clear_layout(grid)

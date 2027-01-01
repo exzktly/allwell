@@ -14,9 +14,12 @@ from PySide6.QtWidgets import (
 )
 
 from core.safe import swallowed
+from review.core.ui_helpers import build_section_header
 from review.features.image_browser.cell_browser.collect import sort_field_options
 from ui import theme
 from ui import buttons
+from widgets import icons
+from widgets.segmented_control import SegmentedControl
 
 # Pixel geometry for this module's controls. Named rather than written
 # inline so the number is stated once and a reader can see what it sizes
@@ -26,7 +29,6 @@ _RM_W = 24
 
 def build_cell_browser_sort_section(ctx, parent_layout) -> None:
     """Build the "Sort by" heading + rows host + add button into *parent_layout*."""
-    from review.core.ui_helpers import build_section_header
     parent_layout.addWidget(build_section_header(None, "Sort by"))
 
     # Rows live in a capped, frameless scroll (mirrors the Plot Groups drawer) so
@@ -69,8 +71,6 @@ def add_sort_row(ctx, field: str = "", ascending: bool = True) -> None:
     combo.setMinimumWidth(theme.Metrics.combo_min_w_sm)
 
     # Direction: one of two, a segmented control with the drawn arrows, each named by its tooltip (ARCHITECTURE.md §8, *Choosing a control*).
-    from widgets import icons
-    from widgets.segmented_control import SegmentedControl
     dir_btn = SegmentedControl(row)
     dir_btn.addSegment(icon=icons.make_icon("chevron-up", 14), data="asc")
     dir_btn.addSegment(icon=icons.make_icon("chevron-down", 14), data="desc")

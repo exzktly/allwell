@@ -17,6 +17,8 @@ import io
 import math
 from dataclasses import dataclass, replace
 
+from matplotlib.transforms import Bbox
+
 from agent.protocol import NanowellTest, Refused, jsonable, need
 
 from . import _agent_data as nd
@@ -302,8 +304,6 @@ def _tested(plate, result) -> list[dict]:
 # ── the pictures ─────────────────────────────────────────────────────────────
 def _pictures(fig, dpi: int) -> tuple[list[str], list[dict]]:
     """The page as pictures short enough to be read, cut only between its parts (:func:`_segments`)."""
-    from matplotlib.transforms import Bbox
-
     width, height = fig.get_size_inches()
     parts: list[list] = []           # [what it shows, top, bottom], inches from the page's top
     for name, top, bottom in _segments(fig, height):

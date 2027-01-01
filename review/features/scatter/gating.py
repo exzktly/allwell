@@ -12,7 +12,7 @@ Two flow-cytometry-style helpers for the per-cell scatter:
 
 The pure numeric half (``compute_point_density`` / ``compute_gate_stats``) is
 matplotlib-free so it can be unit-tested with just numpy. The rendering /
-selector half imports matplotlib lazily inside each function, mirroring the
+selector half uses matplotlib, mirroring the
 ``collect.py`` ↔ ``controller.py`` split.
 """
 
@@ -20,6 +20,10 @@ from __future__ import annotations
 
 from typing import Any
 
+from matplotlib.colors import LinearSegmentedColormap, to_rgb
+from matplotlib.lines import Line2D
+from matplotlib.patches import Rectangle
+from matplotlib.widgets import RectangleSelector
 import numpy as np
 
 from ui import theme
@@ -30,6 +34,8 @@ from review.features.scatter.collect import timepoint_color_map
 from review.domain.time_rescale import OFF, rescale_for
 from review.features.scatter._hours import hours
 from review.core.cell_gating_controller import save_to_pipeline_info
+from review.core.plot_style import apply_axis_log_scale
+from review.core import selection_controller
 
 
 # ── density ──────────────────────────────────────────────────────────────────
@@ -131,7 +137,6 @@ def density_cmap_for(base_color):
     each well's hue lets overlapping wells stay distinguishable while the
     light→saturated→dark span gives the cloud real visible contrast.
     """
-    from matplotlib.colors import LinearSegmentedColormap, to_rgb
     rgb = np.asarray(to_rgb(base_color), dtype=float)
     light = rgb + (1.0 - rgb) * 0.45  # low density: visible tint, not near-white
     dark = rgb * 0.55                 # high density: darkened, saturated core
@@ -173,8 +178,6 @@ def render_scatter_points(
     It takes precedence over density shading, whose colormap is keyed to well
     identity and would be meaningless per-timepoint.
     """
-    from matplotlib.lines import Line2D
-
     # Scatter axes default to log/log and must stay that way regardless of the
     # shared x_log/y_log export pref (which other plot types reset). Tag the
     # axis with the scatter-specific choice; apply_export_style_prefs honors
@@ -186,7 +189,6 @@ def render_scatter_points(
     # the axis at that point; setting it eagerly avoids the
     # "checkbox is checked but plot is linear until I toggle" reload bug.
     try:
-        from review.core.plot_style import apply_axis_log_scale
         ax._aw_force_xlog = bool(x_log)
         ax._aw_force_ylog = bool(y_log)
         # Scatter log axes use a log10(x+1) display transform so zero-valued
@@ -438,8 +440,7 @@ def _notify_gates_changed(ctx) -> None:
     # the gate signature; invalidating here keeps the cache from accumulating
     # dead entries per edit.
     try:
-        from review.core.selection_controller import invalidate_stats_cache
-        invalidate_stats_cache(ctx)
+        selection_controller.invalidate_stats_cache(ctx)
     except Exception:
         swallowed()
     for cb in (ctx.runtime.scatter.gate_count_cb,
@@ -463,7 +464,6 @@ def draw_gates(ctx, ax, scatter_data, tps_list, ink_color: str,
     # "Show gates" toggle off → keep the gates in memory but don't render them.
     if ctx.state.scatter.gates_hidden:
         return
-    from matplotlib.patches import Rectangle
     gates = ctx.state.cell_gating.scatter_gates or []
     # Edit handles are only meaningful when not drawing a new gate (the
     # RectangleSelector owns the drag in draw mode) and on an interactive panel.
@@ -530,8 +530,6 @@ def draw_gates(ctx, ax, scatter_data, tps_list, ink_color: str,
 
 def _make_selector(ctx, ax):
     """Construct a RectangleSelector across matplotlib versions (props vs rectprops)."""
-    from matplotlib.widgets import RectangleSelector
-
     def _onselect(eclick, erelease):
         _on_gate_drawn(ctx, eclick, erelease)
 

@@ -60,6 +60,10 @@ from typing import Any
 from util.json_write import JSON_READ_ERRORS
 from review.persistence._io import update_json_atomic
 from review.domain.viewer_state import resolve_pipeline_info_path
+from util.fov import sort_key as fov_sort_key
+from pipeline.zstack_record import (
+    AUTO_THRESHOLD_KEY, has_user_gating, is_auto_value, z_setting, Z_SETTING_STAMP_KEY,
+)
 
 
 _logger = logging.getLogger("review.domain.gating_state")
@@ -298,7 +302,6 @@ def build_gating_block(
             block[SET_AT_START_KEY] = at_start
 
     if fov_selection is not None:
-        from util.fov import sort_key as fov_sort_key
         block["fov_selection"] = sorted({str(f) for f in fov_selection}, key=fov_sort_key)
 
     if scatter_gates:
@@ -325,9 +328,6 @@ def _with_z_provenance(block: dict[str, Any], existing: dict[str, Any]) -> dict[
     a value the user changed is theirs from this save on, and the pass may no longer replace it — and the stamp of
     the Z setting the output was measured on (``z_setting_at_save``), written when the sidecar holds a ``z`` block and the block holds a value the user set (``has_user_gating``).
     """
-    from pipeline.zstack_record import (
-        AUTO_THRESHOLD_KEY, Z_SETTING_STAMP_KEY, has_user_gating, is_auto_value, z_setting)
-
     out = dict(block)
     prior = existing.get(CELL_GATING_KEY) if isinstance(existing.get(CELL_GATING_KEY), dict) else {}
     records = prior.get(AUTO_THRESHOLD_KEY) if isinstance(prior.get(AUTO_THRESHOLD_KEY), dict) else {}

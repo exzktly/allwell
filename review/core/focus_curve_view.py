@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import textwrap
 
+from review.domain.focus_distribution import NO_RECOMMENDATION
 from ui import dialog_chrome, theme
 
 #: Characters per line for the figure's two blocks of prose, measured on the
@@ -130,7 +131,6 @@ def draw_focus_distribution(fig, dist) -> None:
     # tooltip because the absence of a recommendation is the single most
     # surprising thing about this plot, and a user who does not know it was
     # measured will read it as an omission.
-    from review.domain.focus_distribution import NO_RECOMMENDATION
 
     # Wrapped here too, and for a worse reason than the title's: matplotlib's
     # ``wrap=True`` wraps to the **figure** width, not to the axes, so a

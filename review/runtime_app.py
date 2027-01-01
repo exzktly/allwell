@@ -166,7 +166,9 @@ open_scatter_cell_viewer = _lazy("review.features.scatter.cell_viewer_view", "op
 col_for_scatter_axis, col_for_scatter_entry, scatter_axis_metric_key, refresh_scatter_metric_for_axis, refresh_scatter_agg_metric_for_axis, scatter_agg_stats, compose_scatter_agg_stat, update_tp_selection_display, update_scatter_tp_selection_display, on_scatter_axis_change, on_scatter_agg_axis_change = _lazy_names("review.features.scatter.controller", "col_for_scatter_axis", "col_for_scatter_entry", "scatter_axis_metric_key", "refresh_scatter_metric_for_axis", "refresh_scatter_agg_metric_for_axis", "scatter_agg_stats", "compose_scatter_agg_stat", "update_tp_selection_display", "update_scatter_tp_selection_display", "on_scatter_axis_change", "on_scatter_agg_axis_change")
 from review.core.selection_controller import groups_centre_refresh, rebuild_all, sel_color, refresh_sidebar_map_now, set_selected_wells, invalidate_stats_cache
 stats_active_group, stats_collect_group_values_shim, stats_active_channel_entry, stats_active_val_col, stats_active_threshold, stats_active_statistic, stats_run_shim, stats_draw_ks_cdf_shim, on_stats_property_change = _lazy_names("review.features.stats.controller", "stats_active_group", "stats_collect_group_values_shim", "stats_active_channel_entry", "stats_active_val_col", "stats_active_threshold", "stats_active_statistic", "stats_run_shim", "stats_draw_ks_cdf_shim", "on_stats_property_change")
-from review.core import tab_controller as _tabctl
+from review.core import (
+    cell_gating_controller as _cg, sample_definitions_controller as _sd, tab_controller as _tabctl,
+)
 from review.core.tab_controller import on_central_pane_changed, build_centre_shim, sync_section_nav_from_notebook, current_centre_tab, toggle_sidebar, visible_centre_tabs, is_tab_visible, pane_mode
 from review.core.ui_helpers import apply_theme, mute_color, norm_timepoint, toast, show_progress, step_progress, toggle_log
 from review.core.centre_view import drain_pending_centre_builders
@@ -174,6 +176,10 @@ from review.core.plot_toggles import toggle_sem, toggle_fov_replicates
 from review.core.window_close import save_before_close
 from core.open_datasets import WindowRecord
 from core.worker_bridge import arm_exit_past_running_threads, stop_runtime_callable, stop_runtime_workers
+from review.core.split_view import _remove_split_focus_filter
+from review.core.app_shell_view import build_ui
+from review.data import data_loading
+from review.domain.plot_members import plot_replicate_sets_loaded
 
 
 def teardown_review_pane(app) -> None:
@@ -219,7 +225,6 @@ def teardown_review_pane(app) -> None:
     # pending one means a quit after a cursor sweep does not read on for it.
     stop_runtime_callable(runtime, "image_table", "mfi_stop")
     try:
-        from review.core.split_view import _remove_split_focus_filter
         _remove_split_focus_filter(app._ctx)
     except Exception:
         _logger.debug("teardown: split-focus-filter removal failed", exc_info=True)
@@ -359,7 +364,6 @@ class ReviewApp(QWidget):
         for _btn in ("binary_btn", "layers_btn", "outline_btn"):
             setattr(self._runtime.review_image, _btn, None)
 
-        from review.core.app_shell_view import build_ui
         build_ui(self)
         self._apply_theme()
         # Gate the per-tab control bars to the no-data state on launch (they are
@@ -497,11 +501,9 @@ class ReviewApp(QWidget):
     # Implementations live in ``review.core.{sample_definitions,cell_gating}_controller``.
 
     def _load_sample_definitions_from_pipeline_info(self) -> bool:
-        from review.core import sample_definitions_controller as _sd
         return _sd.load_from_pipeline_info(self._ctx)
 
     def _load_gating_from_pipeline_info(self) -> bool:
-        from review.core import cell_gating_controller as _cg
         return _cg.load_from_pipeline_info(self._ctx)
 
     # ── decision-#1 colour: "the plate is the legend" — every well / rep-set /
@@ -604,11 +606,7 @@ class ReviewApp(QWidget):
     def _refresh_bar_layout_btn_state(self) -> None: return refresh_bar_layout_btn_state(self._ctx)
     # ── Well selection (plate-map backed) ─────────────────────────────────────
     def _get_rows(self, label: str) -> pd.DataFrame:
-        # A8 residuals-ledger R1: the lazy load + QC/Crop projection moved to the
-        # ctx-native data service ``data_loading.get_rows``; this stays as the
-        # legacy god-object entry point and delegates through the context.
-        from review.data.data_loading import get_rows
-        return get_rows(self._ctx, label)
+        return data_loading.get_rows(self._ctx, label)
 
     # ── Preview panel ─────────────────────────────────────────────────────────
 
@@ -656,7 +654,6 @@ class ReviewApp(QWidget):
     def _replicate_display_label(self, rset: ReplicateSet) -> str: return replicate_display_label(self._ctx, rset)
 
     def _rep_sets_loaded(self) -> list[ReplicateSet]:
-        from review.domain.plot_members import plot_replicate_sets_loaded
         return plot_replicate_sets_loaded(self._ctx)
 
     def _groups_from_rep_sets(self) -> list[BarGroup]:

@@ -8,6 +8,8 @@ through ``runtime_app.py`` — so the composition root stays a one-line call.
 
 from __future__ import annotations
 
+from review.core.scope_registry import register_default_scopes
+
 
 def wire_event_bus(win, bus) -> None:
     """Construct and connect every EventBus subscriber for *win*.
@@ -16,9 +18,9 @@ def wire_event_bus(win, bus) -> None:
     subscribers — and their signal connections — alive for the win's lifetime
     without a ``self._*`` slot.
     """
+    # heavy: would load PySide6
     from review.core.redraw_coordinator import RedrawCoordinator
     from review.core.selection_controller import SelectionRefreshCoordinator
-    from review.core.scope_registry import register_default_scopes
 
     RedrawCoordinator(win, bus)
     SelectionRefreshCoordinator(win, bus)

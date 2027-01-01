@@ -20,10 +20,12 @@ def figure_wells(ctx, tab: str | None = None) -> list[str] | None:
     (:func:`review.data.data_loading.plot_group_well_lists`, which the per-cell export also uses); ``None`` for a leaf that
     draws wells by other rules (:data:`DATASET_WIDE_LEAVES`), whose line then counts every well of the dataset."""
     if tab is None:
+        # heavy: would load PySide6
         from review.core.tab_controller import current_centre_tab
         tab = current_centre_tab(ctx)
     if tab in DATASET_WIDE_LEAVES:
         return None
+    # heavy: would load pandas
     from review.data.data_loading import plot_group_well_lists
     seen: dict[str, None] = {}
     for _name, wells, _rset in plot_group_well_lists(ctx, fallback_to_all=True):

@@ -8,6 +8,7 @@ another size, are there fewer of them. No cause is stated: a cause is seen in th
 
 from __future__ import annotations
 
+from dataclasses import replace
 import math
 import statistics
 
@@ -112,8 +113,6 @@ def _cells(ctx, well: str, settings) -> pd.DataFrame:
 
 def _fields(ctx, well: str, settings) -> dict:
     """Each field's own value, and the well's without it, which shows a field that makes the value alone."""
-    from dataclasses import replace
-
     got = _group(ctx, BarGroup(well, solo_wells=[well]), replace(settings, use_fov=True))
     held = _cells(ctx, well, settings)
     rows = [{"field": r["field"], "value": r["value"], "cells": r["cells"],

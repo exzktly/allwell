@@ -20,6 +20,10 @@ import math
 import textwrap
 from collections.abc import Callable
 
+from matplotlib.font_manager import FontProperties
+from matplotlib.lines import Line2D
+from matplotlib.patches import Rectangle
+from matplotlib.ticker import FuncFormatter, MaxNLocator
 import numpy as np
 
 from review.core.plot_style import own_xtick_angle
@@ -29,6 +33,9 @@ from ui import theme
 from review.features.nanowell.renderer import (
     GRID_TYPE_SCALE, _ink, _inks, _is_publication, _prepare_axes, stamp_height_in,
 )
+from review.domain.selections_model import color_for_well
+from ui.theme import Colors, CPub
+from widgets.plot_card import plot_tokens, theme_paired_colours
 
 _TITLE_PT = theme.PlotType.small
 _REPORT_PT = 6.5
@@ -39,8 +46,6 @@ _LEADING = 1.45
 
 def _well_colour(key: str) -> str:
     """A treatment well's colour: the one the plate draws it in. *key* is ``plate:well``."""
-    from review.domain.selections_model import color_for_well
-
     return color_for_well(str(key).split(":", 1)[-1])
 
 
@@ -55,16 +60,12 @@ def _ramp_index(i: int, n: int, size: int) -> int:
 
 def _stratum_shades(n: int) -> list[tuple[str, str]]:
     """``(screen, publication)`` per stratum, lowest first, from the occupancy ramp."""
-    from ui.theme import Colors, CPub
-
     size = len(Colors.occupancy_ramp)
     return [(Colors.occupancy_ramp[_ramp_index(i, n, size)], CPub.occupancy_ramp[_ramp_index(i, n, size)])
             for i in range(n)]
 
 
 def _paired(line, pair: tuple[str, str]):
-    from widgets.plot_card import theme_paired_colours
-
     return theme_paired_colours(line, screen=pair[0], publication=pair[1])
 
 
@@ -121,7 +122,6 @@ def _fold_ticks(ax, log_axis: bool, value_label: str = "fold change") -> None:
     change, the plain number otherwise — not as their logarithms."""
     if not log_axis:
         return
-    from matplotlib.ticker import FuncFormatter, MaxNLocator
 
     suffix = "×" if _is_ratio(value_label) else ""
     ax.xaxis.set_major_locator(MaxNLocator(integer=True, nbins=6))
@@ -322,7 +322,6 @@ def _wrapped(fig, lines, width_frac: float, pt: float = None, indent: str = "   
     bundled face is not registered, and the figure's widest lines ran off its right edge. A single word wider than the
     room keeps its own line rather than being cut."""
     from matplotlib.backends.backend_agg import RendererAgg
-    from matplotlib.font_manager import FontProperties
 
     pt = pt or _REPORT_PT
     room = fig.get_figwidth() * width_frac * 72                       # points
@@ -388,8 +387,6 @@ def draw_well_dots(ax, result, value_of, ylabel: str, gid: str, *, label_of=None
     exceedance counts). Each dot's gid is ``<gid>-control`` / ``<gid>-treated:<well key>``. *units* draws those
     comparisons only (all of them by default): a figure too narrow for every well at a readable spacing draws them
     on several such panels (:func:`well_dot_chunks`)."""
-    from widgets.plot_card import plot_tokens
-
     _ground, ink, muted = _inks(ax)
     publication = _is_publication(ax)
     outline = {mode: plot_tokens(mode)[1] for mode in ("screen", "publication")}
@@ -566,8 +563,6 @@ def role_colour(key: str) -> str:
     """The colour of a test block's role bar (:func:`_draw_block`), from its role in ``rare_export_compute.TEST_ROWS``:
     the accent for the test that decides the verdict, the warning amber for the one that is description only (it treats
     nanowells as independent), the secondary ink for the supporting tests."""
-    from ui.theme import Colors
-
     role = next(row[2] for row in rx.TEST_ROWS if row[0] == key)
     if role.startswith("decides"):
         return Colors.accent
@@ -582,9 +577,6 @@ def _draw_block(fig, probe, key: str, top_in: float, bottom_in: float, width: fl
     secondary ink (figure lines tagged so a theme flip repaints them, gid ``nw-rare-block-edge:<key>``) and a bar down
     its left edge in the test's role colour (:func:`role_colour`, gid ``nw-rare-block-role:<key>``). *top_in* and
     *bottom_in* are inches down from the figure's top."""
-    from matplotlib.lines import Line2D
-    from matplotlib.patches import Rectangle
-
     _ground, ink, muted = _inks(probe)
     x0, x1 = _BLOCK_INSET_IN / width, 1.0 - _BLOCK_INSET_IN / width
     y0, y1 = 1.0 - bottom_in / height, 1.0 - top_in / height

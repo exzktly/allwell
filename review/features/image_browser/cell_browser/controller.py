@@ -14,11 +14,11 @@ from ui import theme
 
 import shiboken6
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QLabel, QMenu, QVBoxLayout, QWidget
 
 from core.safe import swallowed
 from review.core import inspector_service
-from review.core.cell_focus import focused_cell
+from review.core.cell_focus import focused_cell, same_frame
 from review.features.image_browser.cell_browser.collect import (
     Criterion,
     SortKey,
@@ -35,6 +35,14 @@ from review.features.image_browser.review_image._navigate import show_in_segment
 from review.features.image_browser.review_image.collect import flatfield_for_strips
 from review.features.image_browser.review_image._detail_phone import follow, on_phone
 from util.timepoint import hours_label
+from review.core.focus_state import FocusedCell
+from widgets import menu_exec
+from review.data import dataset_dims, volume_mask
+from review.core.cell_sets import set_browsing
+from review.core.tab_controller import is_tab_visible
+from review.core.ui_helpers import refresh_empty_state_pages
+from review.data.mask_source import edit_notice_line
+from review.domain.z_view import tiles_note
 
 _logger = logging.getLogger("review")
 
@@ -66,17 +74,12 @@ class _CellThumb(QLabel):
 
     def contextMenuEvent(self, ev) -> None:  # Qt override
         """Right-click a tile of a whole-volume dataset: *Inspect cell* (the Cell Inspector's service; no menu where there is none)."""
-        from PySide6.QtWidgets import QMenu
-
-        from review.core.focus_state import FocusedCell
-        from widgets.menu_exec import exec_transient_menu
-
         ctx, d = self._ctx, self._desc
         if not ctx.features.query("cell_inspector.can_inspect", ctx, default=False):
             return
         menu = QMenu(self)
         act = menu.addAction("Inspect cell")
-        if exec_transient_menu(menu, ev.globalPos()) is act:
+        if menu_exec.exec_transient_menu(menu, ev.globalPos()) is act:
             ctx.features.query("cell_inspector.open", ctx, FocusedCell(
                 well=d.well, fov=str(d.fov), tp=str(d.tp_token), nucleus_id=int(float(d.nucleus_id))), default=False)
 
@@ -232,8 +235,7 @@ def apply_filters(ctx, *, live_sync: bool = False, removed: dict | None = None) 
     st.use_tophat = bool(st.want_tophat)
     st.label_spot_count = bool(st.want_spot_counts)
     st.page_size = max(1, int(st.want_page_size))
-    from review.data.volume_mask import is_volume
-    st.tile_mode = st.want_tile_mode if st.want_tile_mode in TILE_MODES and is_volume(ctx) else CENTRE
+    st.tile_mode = st.want_tile_mode if st.want_tile_mode in TILE_MODES and volume_mask.is_volume(ctx) else CENTRE
     # Strips and side views follow the Segmentation page's Stage, as its side views do; frozen here so a page loaded later (Load
     # next, a redraw) is divided as the gallery's first page was, whatever the Stage is by then.
     st.divide_flat = ctx.state.review_image.image_source == "flatfield"
@@ -242,7 +244,6 @@ def apply_filters(ctx, *, live_sync: bool = False, removed: dict | None = None) 
     st.scatter_gate_mode = data == "gates"
     st.saved_cells = data[len("set:"):] if data.startswith("set:") else None
     # Tell the saved-cell store, so Saved Cells can say the set is shown here.
-    from review.core.cell_sets import set_browsing
     set_browsing(ctx, st.saved_cells)
 
     # Sort happens inside collect_cells (before the MAX_TOTAL cap, so the cap
@@ -311,7 +312,6 @@ def reset_for_dataset(ctx) -> None:
         loader.cancel()
     cb.gen = (cb.gen or 0) + 1              # a tile still on its way carries the old generation and is dropped
     cb.extent_by_channel = {}
-    from review.core.cell_sets import set_browsing
     set_browsing(ctx, None)
     _clear_grid(ctx)
     _set_apply_busy(ctx, False)
@@ -478,7 +478,6 @@ def cell_browser_sync_scatter_gates(ctx) -> None:
     st = ctx.runtime.cell_browser.state
     if st is None or not getattr(st, "scatter_gate_mode", False):
         return
-    from review.core.tab_controller import is_tab_visible
     if not is_tab_visible(ctx, "Cell Browser"):
         return
     apply_filters(ctx, live_sync=True)
@@ -502,8 +501,6 @@ def _set_apply_busy(ctx, busy: bool) -> None:
 def is_focused(ctx, desc) -> bool:
     """Whether *desc* is the app's focused cell (``review/core/cell_focus.py``), however it was focused: a tile here, a plot,
     the Segmentation page or the 3-D view."""
-    from review.core.cell_focus import focused_cell, same_frame
-
     cell = focused_cell(ctx)
     if cell is None:
         return False
@@ -591,7 +588,6 @@ def _sync_empty_state(ctx) -> None:
     The reason reads ``state.cells``, which only this feature writes, so none of
     the app-wide refresh triggers fire when Generate fills or empties it.
     """
-    from review.core.ui_helpers import refresh_empty_state_pages
     try:
         refresh_empty_state_pages(ctx.window)
     except Exception:
@@ -774,8 +770,6 @@ def _edit_notice_suffix(ctx, st) -> str:
     """The saved mask edits of the wells whose cells the gallery shows, in the plots' words
     (``mask_source.edit_notice``), after the count; ``""`` when none is edited. The gallery cuts each thumbnail from
     the edited label image, so a count that did not say so would read as the run's own cells."""
-    from review.data.mask_source import edit_notice_line
-
     wells = {getattr(c, "well", None) for c in st.cells[:st.loaded]}
     if not wells and st.generated:                  # an emptied gallery still says which edit emptied it
         wells = set(st.generated_wells)
@@ -791,12 +785,9 @@ def _unshown_lines(st) -> str:
 
 def _tiles_note_line(ctx) -> str:
     """Under the count, on a stack dataset: that the tiles are the measured image, and which (``""`` for 2-D)."""
-    from review.domain.z_view import tiles_note
-    from review.data.dataset_dims import source_planes
-
     info = getattr(getattr(getattr(ctx, "state", None), "dataset", None), "pipeline_info", None) or {}
     dataset = getattr(getattr(ctx, "state", None), "dataset", None)
-    note = tiles_note(info.get("z"), *source_planes(ctx), wells=dict(getattr(dataset, "well_paths", None) or {}))
+    note = tiles_note(info.get("z"), *dataset_dims.source_planes(ctx), wells=dict(getattr(dataset, "well_paths", None) or {}))
     return f"\n{note}" if note else ""
 
 

@@ -29,6 +29,15 @@ from ui.controls.build import ColumnRows, render_band, render_rows
 from widgets.control_band import ControlBand
 from widgets.notice import ATTENTION, Notice
 from widgets.page_stack import LeastOfCurrentPageStack
+from review.core.app_shell_view import register_page_tabs
+from review.core.band_fixed_actions import finish_band
+from review.core.inspector_panels import make_popover_button
+from review.core.ui_helpers import (
+    apply_plot_card_decorators, build_plot_save_menu, install_canvas_wheel_scroll, make_plot_area,
+    make_style_button, wrap_with_empty_state,
+)
+from widgets.plot_card import PlotCard
+from review.core import inspector_service
 
 _FIG_W, _FIG_H = 8.0, renderer.BASE_HEIGHT_IN
 
@@ -58,8 +67,6 @@ def build_view_bar(ctx, view: str) -> QTabBar:
     one page with one state (``TrackingState.view``): a tab click only writes the view through
     :func:`controller.set_view`.
     """
-    from review.core.app_shell_view import register_page_tabs
-
     bar = QTabBar()
     bar.setObjectName("PlottingSubTabs")
     bar.setExpanding(False)
@@ -84,16 +91,6 @@ def _pick_row(ctx, well: str, track_id: int) -> None:
 
 
 def build_tracking_tab(ctx, parent: QWidget) -> None:
-    from review.core.band_fixed_actions import finish_band
-    from review.core.inspector_panels import make_popover_button
-    from review.core.ui_helpers import (
-        apply_plot_card_decorators, build_plot_save_menu, install_canvas_wheel_scroll, make_plot_area,
-        make_style_button, wrap_with_empty_state,
-    )
-    from widgets.plot_card import PlotCard
-
-    from review.core import inspector_service
-
     inspector_service.set_detail_hint(
         "Tracking", "No track selected. Click a line, branch, point, cell or table row to see its images.", when=trc.offers_pick)
     st = ctx.state.feature_slice("tracking")

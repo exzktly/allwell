@@ -39,6 +39,7 @@ import traceback  # noqa: E402
 from datetime import datetime, timezone  # noqa: E402
 from pathlib import Path  # noqa: E402
 from types import SimpleNamespace  # noqa: E402
+from importlib import metadata
 
 #: The ``bundle.json`` ``format_version``s this script reads: 1 is a 2-D field's bundle, 2 a whole-volume field's, whose
 #: manifest also states ``scale`` (``bundle_compute.FLAT_BUNDLE_FORMAT_VERSION`` and ``BUNDLE_FORMAT_VERSION``).
@@ -254,8 +255,6 @@ def _import_libraries():
 
 
 def _versions():
-    from importlib import metadata
-
     out = {}
     for name in _VERSION_PACKAGES:
         try:

@@ -16,6 +16,7 @@ _ABSENT = object()
 
 def hold(ctx) -> None:
     """Take the screen as the failed load leaves it. From here a save of the view writes only what changes after this."""
+    # heavy: would load numpy, pandas, tifffile
     from review.core import view_state_controller as view_state
 
     dataset = ctx.state.dataset
@@ -35,6 +36,7 @@ def note_page_opened(ctx, name: str) -> None:
     if not held or name in held["tabs"]:
         return
     with swallow(f"taking the {name} page as it opened"):
+        # heavy: would load numpy, pandas, tifffile
         from review.core import view_state_controller as view_state
 
         block = view_state.snapshot(ctx)["tabs"].get(name)

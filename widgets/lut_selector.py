@@ -40,7 +40,8 @@ from PySide6.QtWidgets import (
 from ui import theme
 from widgets.gradient_strip import GradientStrip
 from widgets.search_input import SearchInput
-from widgets import touch_glyph
+from widgets import icons, touch_glyph
+from widgets.lut_cmaps import lut_cmap
 
 # Pixel geometry for this module's controls. Named rather than written
 # inline so the number is stated once and a reader can see what it sizes
@@ -88,7 +89,6 @@ def _cmap_stops(name: str, n: int = 24) -> list[QColor]:
     """Colour stops for *name*, sampled from matplotlib if available."""
     try:
         import matplotlib  # noqa: F401
-        from widgets.lut_cmaps import lut_cmap
         cmap = lut_cmap(name)  # black→colour for the mono LUTs (Reds/Greens/…)
         out = []
         for i in range(n):
@@ -198,7 +198,6 @@ class LutSelector(QWidget):
         self._reverse_btn = QToolButton(self)
         self._reverse_btn.setObjectName("LutReverse")
         touch_glyph.mark(self._reverse_btn)
-        from widgets import icons
         self._reverse_btn.setIcon(icons.make_icon("arrow-left-right", 14))
         self._reverse_btn.setCheckable(True)
         self._reverse_btn.setChecked(self._reversed)

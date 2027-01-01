@@ -22,11 +22,14 @@ stashed on the app as ``app._lbl_grid``.
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QEvent, Qt, Signal
 from PySide6.QtWidgets import (
-    QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QSizePolicy, QVBoxLayout, QWidget,
+    QBoxLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QSizePolicy, QVBoxLayout,
+    QWidget,
 )
 
+from review.core.selection_controller import labels_apply_affix
+from review.core.ui_helpers import btn_secondary
 from review.features.home.labels import _labels_qss  # noqa: F401 — registers the grid's rules
 from ui import theme
 from widgets.separator import build_hline_separator
@@ -353,7 +356,6 @@ class LabelGrid(QWidget):
     def eventFilter(self, obj, event) -> bool:
         # Toggle selection on Shift+click anywhere on the cell, or on a
         # plain click on the cell's frame edge (outside the text area).
-        from PySide6.QtCore import QEvent
         # PySide6 can dispatch a non-QEvent here (e.g. a QStandardItem from a
         # QCompleter popup); bail before ``event.type()`` / ``super()``.
         if not isinstance(event, QEvent):
@@ -375,8 +377,6 @@ AFFIX_ROW_KEY = "_lbl_affix_row"
 
 def build_label_grid(ctx, parent: QWidget) -> None:
     """Mount the LabelGrid in the Well Labels sub-tab and wire it up."""
-    from review.core.ui_helpers import btn_secondary
-    from review.core.selection_controller import labels_apply_affix
     app = ctx.window
 
     layout = parent.layout()
@@ -468,8 +468,6 @@ def set_labels_phone_form(ctx, on: bool) -> None:
 
     Idempotent, and undone exactly by ``on=False``.
     """
-    from PySide6.QtWidgets import QBoxLayout
-
     reg = ctx.widgets
     page = reg.get_or_none(PAGE_KEY)
     if page is not None and page.layout() is not None:

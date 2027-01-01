@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from review.data.metric_labels import spread_label
+from review.data.metric_labels import (
+    events_per_fov_title, events_total_title, fraction_title, METRIC_KEY_TO_LABEL as _MLB,
+    spread_label, threshold_qualifier,
+)
 
 import csv
 import re
@@ -17,6 +20,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QWidget,
 )
+from matplotlib.figure import Figure as _Figure
 
 from review.features.batch_export import _modes
 from review.features.batch_export._common import (
@@ -45,7 +49,7 @@ from review.domain.column_histogram import BINS_DEFAULT, clamp_bins
 from review.core.plot_annotations import (
     value_label_settings as _value_label_settings,
 )
-from review.core.plot_style import mark_time_rescale
+from review.core.plot_style import mark_time_rescale, y_axis_is_log
 from review.core.channel_state_controller import on_cut_not_set
 from review.domain.cutoffs import (
     get_all_fluor_gates as _get_all_fluor_gates,
@@ -58,6 +62,14 @@ from review.domain.selections_model import (
 from review.domain.bar_colors import mono_bar_color as _mono_bar_color
 from review.domain.fold_change import parse_fc_op_ctrl as _parse_fc_op_ctrl
 from util.timepoint import label as timepoint_label
+from review.domain import fold_change
+from review.domain.time_rescale import (
+    format_scaled as _rescale_tp, rescale_for as _tr_for,
+)
+from review.core.threshold_note import cut_applies
+from review.domain.fold_change_pairing import build_per_member_controls
+from review.core.observation_band import finish_cell_figure
+from review.domain.plate_layout import WELL_COLORS as _WELL_COLORS
 
 
 def _tps_text(tps) -> str:
@@ -296,6 +308,7 @@ class BarBatchExportPanel(BatchExportPanel):
             fig_path = self._out_path(write_dir, f"{base}.{fmt}")
 
             try:
+                # the feature can be removed: a build profile may leave it out
                 from review.features.barplot.collect import (
                     FC_STATE_OFF,
                     collect_bar_items_for_group,
@@ -476,13 +489,12 @@ class BarBatchExportPanel(BatchExportPanel):
         violin_bw: float = 1.0,
         hist_bins: int = BINS_DEFAULT,
     ):
-        from matplotlib.figure import Figure as _Figure
-        from review.domain import fold_change as _fc
         # Two deferred imports, one per owning module. Bar Plots is a removable
         # feature, so batch_export may not reach it at module scope — and the
         # deferred-feature-import budget is a down-only ratchet, so every bar
         # helper this method needs rides in through these two doors rather
         # than opening one per name.
+        # the feature can be removed: a build profile may leave it out
         from review.features.barplot._annotations import (
             annotate_decorations,
             cluster_header_pad,
@@ -494,7 +506,7 @@ class BarBatchExportPanel(BatchExportPanel):
             collect_bar_items_for_group,
         )
 
-        fc = _fc.coerce_fc_state(fc_state)
+        fc = fold_change.coerce_fc_state(fc_state)
         fc_vs_ctrl = fc.vs_control_on
         fc_ctrl_lbl = fc.control
         fc_vs_t0 = fc.vs_t0_on
@@ -512,9 +524,7 @@ class BarBatchExportPanel(BatchExportPanel):
         # follows the Properties sidebar's rescale factor. Built from the
         # numeric targets rather than the incoming strings, which are selection
         # keys and stay in the hours the pipeline parsed.
-        from review.domain.time_rescale import format_scaled as _rescale_tp
-        from review.domain.time_rescale import rescale_for as _time_rescale_for
-        _tp_rescale = _time_rescale_for(self._ctx.state.plot)
+        _tp_rescale = _tr_for(self._ctx.state.plot)
         _tp_titles = [_rescale_tp(t, _tp_rescale) for t in target_ts]
         tp_title = _tps_text(_tp_titles)
         spec = self._axes_spec()
@@ -531,14 +541,8 @@ class BarBatchExportPanel(BatchExportPanel):
                      fontsize=theme.PlotType.emph, fontweight="bold", color=theme.CPub.text, y=0.97)
         _ch_key = self._selected_export_channel() or self._ctx.state.channel.active_channel
         _ch = _ch_key.upper()
-        from review.data.metric_labels import (
-            METRIC_KEY_TO_LABEL as _MLB,
-            threshold_qualifier, fraction_title,
-            events_per_fov_title, events_total_title,
-        )
         _metric_key = self._selected_export_metric_key("_bar_channel_cb")
         _metric_label = _MLB.get(_metric_key, "Mean Intensity")
-        from review.core.threshold_note import cut_applies
         _thr_q = threshold_qualifier(cut_applies(
             self._ctx, self._export_val_col_for("_bar_channel_cb"), channel=self._resolved_channel_key(_ch_key)))
         # The plain token, and the controls the *exported* figure used. Passing
@@ -546,9 +550,6 @@ class BarBatchExportPanel(BatchExportPanel):
         # sibling in ``base_panel`` was converted and this one was not.
         _fc_controls = None
         if fc_vs_ctrl and fc.per_member:
-            from review.domain.fold_change_pairing import (
-                build_per_member_controls,
-            )
             _fc_controls = build_per_member_controls(
                 self._ctx,
                 [r.name for r in grp.members] + list(grp.solo_wells),
@@ -558,11 +559,11 @@ class BarBatchExportPanel(BatchExportPanel):
                 render=fc.control_render,
             )
         def _fc_words(fallback=None, count=True) -> str:
-            return _fc.fold_change_suffix(
+            return fold_change.fold_change_suffix(
                 fc_vs_ctrl, fc_vs_t0,
                 fc_ctrl_lbl.display_name if fc_ctrl_lbl is not None else "",
-                op_ctrl=_fc.parse_fc_op_ctrl(self._ctx), op_t0=_fc.parse_fc_op_t0(self._ctx),
-                baseline_label=_fc.baseline_words(self._ctx, fallback, count=count), controls=_fc_controls,
+                op_ctrl=fold_change.parse_fc_op_ctrl(self._ctx), op_t0=fold_change.parse_fc_op_t0(self._ctx),
+                baseline_label=fold_change.baseline_words(self._ctx, fallback, count=count), controls=_fc_controls,
             ) if fc_active else ""
 
         _fc_suffix = _fc_words()
@@ -648,10 +649,10 @@ class BarBatchExportPanel(BatchExportPanel):
         if not draw_items:
             return fig
         # The titles and labels were written before the bars were collected; each panel counts its own members.
-        for ax, panel in ((ax_mean, _fc.PANEL_MEAN), (ax_frac, _fc.PANEL_FRAC), (ax_n, _fc.PANEL_EVENTS)):
+        for ax, panel in ((ax_mean, fold_change.PANEL_MEAN), (ax_frac, fold_change.PANEL_FRAC), (ax_n, fold_change.PANEL_EVENTS)):
             if ax is None or not _fc_suffix:
                 continue
-            counted = _fc.baseline_fallbacks(self._ctx, _fc.bar_baselines_used(draw_items, panel))
+            counted = fold_change.baseline_fallbacks(self._ctx, fold_change.bar_baselines_used(draw_items, panel))
             for text, count in ((ax.title, True), (ax.yaxis.label, False)):
                 text.set_text(text.get_text().replace(_fc_suffix, _fc_words(counted, count)))
 
@@ -727,7 +728,6 @@ class BarBatchExportPanel(BatchExportPanel):
         # the suptitle above already follow the rescale factor, and without this
         # a saved PNG reads t=4, t=8 with nothing on it saying those are not the
         # hours the run recorded. No-op while the factor is off.
-        from review.domain.time_rescale import rescale_for as _tr_for
         mark_time_rescale(ax_mean, ax_frac, ax_n,
                           rescale=_tr_for(self._ctx.state.plot))
         self._finish_cell_figure(fig, ax_frac, ax_n, grp)
@@ -739,7 +739,6 @@ class BarBatchExportPanel(BatchExportPanel):
         pinned = self._axes_spec().for_panel("mean").y_log
         if pinned is not None:
             return bool(pinned)
-        from review.core.plot_style import y_axis_is_log
 
         idx = fig.axes.index(ax_mean) + 1 if ax_mean in fig.axes else 1
         return y_axis_is_log(self._figure_style(), idx)
@@ -753,7 +752,6 @@ class BarBatchExportPanel(BatchExportPanel):
 
     def _finish_cell_figure(self, fig, ax_frac, ax_n, grp) -> None:
         """The unset-cutoff sentence and the nanowell plate's cells footer, as the Bar Plots tab draws them."""
-        from review.core.observation_band import finish_cell_figure
         finish_cell_figure(self._ctx, fig, ax_frac, ax_n, self._export_val_col_for("_bar_channel_cb"), grp.wells)
 
     def _cell_fold_change(self, grp: BarGroup, columns: list[str], target_ts: list[float], threshold: float,
@@ -764,10 +762,7 @@ class BarBatchExportPanel(BatchExportPanel):
         The scaling is resolved inside the group's scope, where the group's sets are the replicate sets and the
         control's set comes along hidden.
         """
-        from review.domain.fold_change import coerce_fc_state
-        from review.domain.fold_change_pairing import build_per_member_controls
-
-        fc = coerce_fc_state(fc_state)
+        fc = fold_change.coerce_fc_state(fc_state)
         if not fc.active:
             return None, ()
         hidden: tuple = ()
@@ -807,6 +802,7 @@ class BarBatchExportPanel(BatchExportPanel):
         member *Controls: hide* takes off the bars is left out here too.
         *fc_words* writes the clause the titles and labels carry.
         """
+        # the feature can be removed: a build profile may leave it out
         from review.features.barplot.collect import batch_members, batch_wells_by_key, cluster_x_for_group_keys
         from review.features.barplot._per_cell_draw import (
             column_scaling,
@@ -815,7 +811,6 @@ class BarBatchExportPanel(BatchExportPanel):
             draw_per_well_n_bars,
             draw_violin,
         )
-        from review.domain.plate_layout import WELL_COLORS as _WELL_COLORS
 
         # Build the per-column "base" (well + colour + cluster + per-bar label).
         # When pooling, each rset becomes ONE column whose cells are pooled
@@ -893,9 +888,7 @@ class BarBatchExportPanel(BatchExportPanel):
         # selection keys and stay in the hours the pipeline parsed; reading the
         # labels off them left this figure printing "t=1" under a suptitle
         # reading "t = 4 h", with the rescale marker beneath both.
-        from review.domain.time_rescale import format_scaled as _rescale_tp
-        from review.domain.time_rescale import rescale_for as _time_rescale_for
-        _tp_rescale = _time_rescale_for(self._ctx.state.plot)
+        _tp_rescale = _tr_for(self._ctx.state.plot)
         tp_labels = [_rescale_tp(t, _tp_rescale) for t in target_ts]
         if group_mode == "timepoint":
             for t, t_str in zip(target_ts, tp_labels):

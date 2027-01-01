@@ -7,6 +7,10 @@ name. Qt-free: the progress it reports goes to whatever object it is handed.
 
 from __future__ import annotations
 
+from concurrent.futures import as_completed, ThreadPoolExecutor
+import logging as _logging
+import os
+
 from core.safe import swallowed
 from review.features.image_browser.image_table.grid_layout import _find_ratio_for_channel
 from review.features.image_browser.image_table.image_compose import _is_nuc_seg, _load_array, _row_display_opts
@@ -64,8 +68,6 @@ def _prefetch_cell_arrays(ctx, cells, cache, progress=None) -> None:
             todo[key] = (well, chan, tp, fov, th)
     if len(todo) < 2:
         return  # nothing to gain from a pool for 0–1 reads
-    import os
-    from concurrent.futures import ThreadPoolExecutor, as_completed
 
     def _warm(spec) -> bool:
         well, chan, tp, fov, th = spec
@@ -87,7 +89,6 @@ def _prefetch_cell_arrays(ctx, cells, cache, progress=None) -> None:
                 if progress is not None:
                     progress.tick()
     except Exception:
-        import logging as _logging
         _logging.getLogger("review.image_table").debug(
             "image_table: parallel prefetch failed", exc_info=True)
     # Mark only the keys that actually decoded. Marking a failure would skip it

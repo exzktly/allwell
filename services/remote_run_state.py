@@ -10,7 +10,18 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
+import json
 from pathlib import Path
+
+from pipeline.input_layout import find_well_zips
+from pipeline.settings_record import (
+    input_holds_no_stack, mixed_incremental_refusal, mixed_incremental_wells,
+    recorded_well_settings,
+)
+from pipeline.well_skip import _canonical_force_wells, select_only_wells
+from services.remote_finished_wells import _flags, _page0_key_either_way, settings_key_either_way
+from util.aw_safe import swallow
+from util.well_token import canonical_well_label
 
 
 
@@ -42,7 +53,6 @@ class LocalInputMode(str, Enum):
 def _canonical_well_from_path(stem: str) -> str | None:
     """Normalize a path stem like ``A1`` or ``A01`` to canonical
     ``A01``. Returns None if the stem isn't a 96-well token."""
-    from util.well_token import canonical_well_label
     return canonical_well_label(stem)
 
 
@@ -104,15 +114,9 @@ def refuse_remote_mixed_incremental(argv, input_dir: Path, output_dir: Path, *, 
     argv = [str(a) for a in argv]
     if not (recovered or "--incremental" in argv) or "--force" in argv:
         return
-    import json
 
+    # heavy: would load numpy
     from pipeline.cli_args import run_options_from_argv
-    from pipeline.input_layout import find_well_zips
-    from pipeline.settings_record import (
-        input_holds_no_stack, mixed_incremental_refusal, mixed_incremental_wells, recorded_well_settings)
-    from pipeline.well_skip import _canonical_force_wells, select_only_wells
-    from services.remote_finished_wells import _flags, _page0_key_either_way, settings_key_either_way
-    from util.aw_safe import swallow
 
     flags = _flags(argv)
     key = settings_key_either_way([*flags, *(str(e) for e in extras)])

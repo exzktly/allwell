@@ -6,8 +6,11 @@ from typing import Any
 
 
 import logging
+import functools
 
-from PySide6.QtWidgets import QTableWidgetItem
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtGui import QColor, QFontMetrics
+from PySide6.QtWidgets import QTableWidgetItem, QToolTip
 
 from review.features.image_browser.review_image.display_view import refresh_review_image_ctx
 from review.features.image_browser.review_image.display_view import render_review_image_display
@@ -61,6 +64,11 @@ from review.features.image_browser.review_image.collect import (  # noqa: F401
     review_row_keys,
     review_row_keys_series,
 )
+from review.core.cell_focus import focus_cell
+from review.core import selection_controller
+from review.features.image_browser.controller import show_image_browser_subtab
+from core import debug_flags as _debug_flags
+from review.core.inspector_pages import open_colour
 
 _logger = logging.getLogger(__name__)
 
@@ -76,8 +84,6 @@ def _guard_event(fn):
     event dispatch — under PySide6 that aborts the whole app (the "clicking a
     cell in the Segmentation tab crashes" report). Log the traceback instead so
     the click is a no-op and the cause is captured."""
-    import functools
-
     @functools.wraps(fn)
     def _wrapped(app, event, *args, **kwargs) -> Any:
         try:
@@ -146,7 +152,6 @@ def on_review_image_click(ctx, event, logger) -> None:
         return
     if _navigate.inspect_on_right_click(ctx, event, fov, tp, nid):
         return
-    from review.core.cell_focus import focus_cell
     focus_cell(ctx, ctx.state.preview.selected_well, fov, tp, nid)
     ctx.state.review_image.preserve_view_on_refresh = True
     refresh_review_image_ctx(ctx)
@@ -163,7 +168,6 @@ def select_review_csv_row_for_cell(ctx, fov: str, tp: str, nucleus_id: str, logg
     nucleus columns instead of materialising a dict per row, so a fallback
     "show all rows" table doesn't make this O(rows × columns).
     """
-    from review.core.selection_controller import set_selected_wells
     try:
         fov_n, tp_n, nucleus_n = review_row_keys(ctx, {"fov": fov, "tp": tp, "nucleus_id": nucleus_id})
         lookup = {
@@ -194,7 +198,7 @@ def select_review_csv_row_for_cell(ctx, fov: str, tp: str, nucleus_id: str, logg
             and preview_well not in ctx.state.selection.selected_wells
         ):
             # Go through the single mutation helper so _prev_sel is snapshotted; commit=False, the tab change redraws.
-            set_selected_wells(ctx, set(ctx.state.selection.selected_wells) | {preview_well}, commit=False)
+            selection_controller.set_selected_wells(ctx, set(ctx.state.selection.selected_wells) | {preview_well}, commit=False)
             refresh_empty_state_pages(ctx.window)     # the page about to open may be saying no well is selected
         # If the Review CSV tab is already built, pre-point its FOV/TP combos
         # at the target *before* switching tabs. The tab-switch fires
@@ -290,7 +294,6 @@ def on_review_csv_row_double_click(ctx, item) -> None:
     try:
         _on_review_csv_row_double_click_impl(ctx, item)
     except Exception as exc:
-        import logging
         logging.getLogger("review").exception(
             "Review-CSV row double-click failed",
         )
@@ -323,14 +326,12 @@ def _on_review_csv_row_double_click_impl(ctx, item) -> None:
     if getattr(ctx.window, "_notebook", None) is not None:
         # Segmentation is now a sub-tab of the unified Image Browser; route the
         # Review-CSV jump through the rail entry + sub-tab selection.
-        from review.features.image_browser.controller import show_image_browser_subtab
         show_image_browser_subtab(ctx, "Segmentation")
 
     # Focus the row's cell before any refresh so intermediate renders can
     # already draw its highlight. The row's own tokens, not the normalised
     # ones, because the focused cell is handed to the frame loader as written.
     if nid:
-        from review.core.cell_focus import focus_cell
         focus_cell(ctx, key, row.get("fov", fov), row.get("timepoint", tp), nid)
 
     ctx.state.preview.selected_well = key
@@ -423,6 +424,7 @@ def on_review_image_release(ctx, event) -> None:
             # Sanctioned deferred import: crop.controller imports back into
             # review_image, so keeping this function-local breaks the genuine
             # crop↔review_image cycle (counted by the deferred-import ratchet).
+            # the feature can be removed: a build profile may leave it out
             from review.features.crop.controller import (
                 set_crop_edit_mode, set_crop_region,
             )
@@ -444,7 +446,6 @@ def on_review_image_release(ctx, event) -> None:
 @_guard_event
 def on_review_image_move(ctx, event) -> None:
     """Unified mouseMove handler: drag when LMB held, otherwise hover."""
-    from PySide6.QtCore import Qt
     if event.buttons() & Qt.LeftButton:
         on_review_image_drag(ctx, event)
     else:
@@ -462,9 +463,6 @@ def _show_image_pixel_tooltip(ctx, event, channel_label: str, label) -> None:
     Previously lived in the now-removed Movie Montage module; it is kept here as
     the review-image hover is its only live caller.
     """
-    from PySide6.QtCore import QPoint
-    from PySide6.QtWidgets import QToolTip
-
     lbl = label
     # Prefer the array stashed on the label; fall back to the last-drawn array
     # on state so a hover still works if the label handle was reset between
@@ -548,8 +546,6 @@ def on_review_image_hover(ctx, event) -> None:
 
 def on_review_image_channel_selected(ctx, _e=None) -> None:
     """Channel-switch handler that preserves Review Image zoom/pan view."""
-    import logging
-    from core import debug_flags as _debug_flags
     logger = logging.getLogger(__name__)
     if _debug_flags.review_image_channel_switch_debug_enabled():
         logger.debug("[RI-CHSW step 1] Review Image channel ComboboxSelected event received")
@@ -574,10 +570,6 @@ def on_review_image_channel_selected(ctx, _e=None) -> None:
 
 def pick_review_image_color(ctx, which: str) -> None:
     """Show the colour page for the *which* element, from its swatch button."""
-    from PySide6.QtGui import QColor
-
-    from review.core.inspector_pages import open_colour
-
     anchor = (ctx.runtime.review_image.color_swatches or {}).get(which)
     if anchor is None:
         return
@@ -594,7 +586,6 @@ def pick_review_image_color(ctx, which: str) -> None:
 
 
 def set_review_cell_included(ctx, fov: str, tp: str, nid: str, included: str) -> None:
-    from review.core.selection_controller import invalidate_stats_cache
     if ctx.state.preview.selected_well is None:
         return
     key = override_key(ctx.state.preview.selected_well, fov, tp, nid)
@@ -606,7 +597,7 @@ def set_review_cell_included(ctx, fov: str, tp: str, nid: str, included: str) ->
     # the next gating recompute, then invalidate the stats cache.
     apply_curation_to_cache(ctx, ctx.state.preview.selected_well)
     try:
-        invalidate_stats_cache(ctx)
+        selection_controller.invalidate_stats_cache(ctx)
     except Exception:
         swallowed()  # was: pass (silent except)
     # Persist to disk (debounced) so curation survives between sessions.
@@ -809,7 +800,6 @@ def _refresh_review_csv_rows_impl(ctx, rows: list[dict] | None = None) -> None:
     # Size each column so the *header label* never clips (a flat 120 px cut off
     # longer column names). Header-text width only — cheap, no per-row scan — so
     # the populate stays fast; the user can still drag-resize.
-    from PySide6.QtGui import QFontMetrics
     fm = QFontMetrics(table.horizontalHeader().font())
     for ci, c in enumerate(cols):
         table.setColumnWidth(ci, max(120, fm.horizontalAdvance(str(c)) + 28))

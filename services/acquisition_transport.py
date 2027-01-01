@@ -16,8 +16,9 @@ from services.remote_scratch import _new_transit_dir, fingerprint_archives
 from util.acquisition_record import (
     RECORD_FILENAME, read_record_file, write_record_file, filter_record_to_paths,
 )
-from util.nanowell_anchors import ANCHORS_FILENAME
+from util.nanowell_anchors import ANCHORS_FILENAME, anchors_payload, AnchorsFileError, parse_anchors
 from util.schema import DEFAULT_SCHEMA, DEFAULT_SEP
+from util.well_token import canonical_well_label
 @dataclass
 class ZippedInput:
     """The output of :class:`LocalZipper`: a directory of ``{well}.zip``
@@ -89,9 +90,6 @@ def _payload(zipped, paths) -> dict | None:
 def _anchors_for_wells(anchors: bytes, paths) -> bytes:
     """The anchors of the wells in *paths* only, canonically, for the cache key; the bytes as they are when the file
     cannot be parsed (the remote pipeline will fail those wells on it, and the key must still move with it)."""
-    from util.nanowell_anchors import AnchorsFileError, anchors_payload, parse_anchors
-    from util.well_token import canonical_well_label
-
     try:
         parsed = parse_anchors(json.loads(anchors.decode('utf-8')))
     except (AnchorsFileError, ValueError):

@@ -16,8 +16,13 @@ import numpy as np
 
 from pipeline import nanowell_run as nr
 from pipeline import nanowell_task as nt
-from pipeline import nanowell_tiles as ntl
+from pipeline import nanowell_measure as nm, nanowell_reference as nref, nanowell_tiles as ntl
+from pipeline.io import extract_zip
+from pipeline.nanowell_detect import SiteGeometry
+from pipeline.zstack import plane_number
+from util.acquisition_record import read_record_file
 from util.nanowell_address import coordinate_text
+from util.z_words import plane_list
 
 log = logging.getLogger(__name__)
 
@@ -100,9 +105,6 @@ def _tile_segmented(owner: str, measured, images: dict, located, template, segme
     The crops are cut from this rather than segmented on their own, because Cellpose scales each image by its own
     brightest and darkest pixels: a crop holding one nanowell is scaled differently from the tile holding a hundred,
     so its outlines were not the run's, and a crop could outline a cell the run did not count (tracker L3)."""
-    from pipeline import nanowell_measure as nm
-    from pipeline.nanowell_detect import SiteGeometry
-
     left, top = located.positions[owner]
     local = [SiteGeometry(i, (row["well_x_um"] - left, row["well_y_um"] - top), row["radius_um"], row["geometry"])
              for i, row in enumerate(measured.sites) if row["owner"] == owner and i in measured.levels]
@@ -121,7 +123,7 @@ def _volume_tile_segmented(owner: str, volume: nr.VolumeInputs, settings: nr.Nan
     """:func:`_tile_segmented` of a Whole volume run: the tile's stack as the run makes it (``nr._volume_tile``) segmented as
     ``nr._tile_contents`` segments it. ``(the locating plane as stored, the footprints painted into one YX label image, the
     stack's range, the footprints' outlines)``."""
-    from pipeline import nanowell_measure as nm
+    # heavy: would load scipy
     from pipeline.zstack_cells import cell_footprints, footprint_outlines
 
     vol = nr._volume_tile(owner, volume, settings, px, fit)
@@ -136,8 +138,6 @@ def _volume_tile_segmented(owner: str, volume: nr.VolumeInputs, settings: nr.Nan
 def _crop_for(site: dict, tile, located, px: float, half_um: float) -> dict | None:
     """A rim-suppressed crop of one site and the run's segmentation of it, cut from its owner tile's *tile*
     (:func:`_tile_segmented`), with the tile's scale as the segmenter normalised it (``scale``)."""
-    from pipeline import nanowell_measure as nm
-
     owner = site["owner"]
     if owner is None or tile is None:
         return None
@@ -177,9 +177,6 @@ def preview_timepoint(zip_path, well: str, timepoint: str, settings: nr.Nanowell
     by the run's 3-D segmenter, and each crop shows the locating plane as stored with every cell's footprint outlined.
     *plan_notes* are the sentences the plan's resolution says (an entered Z step against the record's, a fallback and why),
     put first among the notes."""
-    from pipeline.io import extract_zip
-    from util.acquisition_record import read_record_file
-
     zip_path = Path(zip_path)
     result = PreviewResult("error", well=well, timepoint=timepoint)
     try:
@@ -305,9 +302,6 @@ def _read_phase_tiles(index: dict, timepoint: str, z_spec) -> tuple[dict, dict]:
 def _z_note(z_spec, frames: dict) -> str:
     """What the preview says of the Z handling: the planes it located on (plane *numbers*, as a person reads them) and,
     under ``plane``, the one it counted on."""
-    from pipeline.zstack import plane_number
-    from util.z_words import plane_list
-
     considered = {i for frame in frames.values() for i in ntl.considered_planes(z_spec, frame)}
     total = max((f.planes_total for f in frames.values()), default=1)
     numbers = plane_list(plane_number(i) for i in considered) or plane_list([1])
@@ -324,8 +318,6 @@ def reference_input_note(settings: nr.NanowellSettings, well: str) -> str | None
     and divides by this well's own. A run with an empty reference well named divides every other well's rim-removed
     input by the reference's template instead (``nanowell_run._segmenter_rim``), so on a loaded well the run's
     counts can differ from these crops' outlines; the difference is said, not left for the user to find."""
-    from pipeline import nanowell_reference as nref
-
     reference = nref.reference_well(settings)
     if settings.segment_on != "rim" or reference is None or nref.same_well(well, reference):
         return None
@@ -381,8 +373,5 @@ def _volume_inputs(index: dict, timepoint: str, z_spec, frames: dict) -> nr.Volu
 def _volume_note(volume: nr.VolumeInputs, frames: dict) -> str:
     """What the preview says of its 3-D count: the planes the cells were segmented over (plane *numbers*) and what the
     outlines are."""
-    from pipeline.zstack import plane_number
-    from util.z_words import plane_list
-
     considered = {i for fov in frames for i in volume.planes(fov)[0]}
     return f"Cells segmented in 3-D over {plane_list(plane_number(i) for i in considered)}; outlines are each cell's footprint"

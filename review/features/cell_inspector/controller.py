@@ -17,6 +17,7 @@ clear the user's gates for nothing; this one touches none of them.
 
 from __future__ import annotations
 
+from review.core import cell_focus, inspector_service
 from review.core.focus_state import FocusedCell
 from review.features.cell_inspector import inspector_compute as ic
 from review.features.cell_inspector import collect, inspector_view, renderer, worker
@@ -28,6 +29,7 @@ TAB = inspector_view.TAB
 
 def can_inspect(ctx) -> bool:
     """Whether the open dataset offers the inspector: a whole-volume dataset (``volume_mask.is_volume``)."""
+    # heavy: would load pandas, tifffile
     from review.data.volume_mask import is_volume
 
     return is_volume(ctx)
@@ -45,9 +47,6 @@ def _card(ctx) -> CellInspectorCard:
 def open_inspector(ctx, cell: FocusedCell, *, view: dict | None = None) -> bool:
     """Focus *cell* and show it on the Detail tab; ``False`` (nothing opened) for a dataset that is not a whole volume. *view*
     (``channel``, ``azim``, ``elev``, ``show_neighbours``: a saved record's) is applied to the card before the cell is read."""
-    from review.core import inspector_service
-    from review.core.cell_focus import set_focused_cell
-
     if not can_inspect(ctx):
         return False
     card = _card(ctx)
@@ -57,7 +56,7 @@ def open_inspector(ctx, cell: FocusedCell, *, view: dict | None = None) -> bool:
     replaced = previous if previous is not None and previous is not card else None
     card.set_replaced(replaced)
     asked = card.st.request
-    set_focused_cell(ctx, cell)                       # the card follows the focus (Q203): this is what shows the cell
+    cell_focus.set_focused_cell(ctx, cell)                       # the card follows the focus (Q203): this is what shows the cell
     if card.st.request == asked and (card.cell != cell or view):
         # Nothing was read: a focus already on *cell* emits nothing, a card not yet on the Detail tab does not follow it,
         # and one that does reads it only a turn later (``_on_focus``); reading it here clears that pending read. A saved view (Restore) is read even for the cell on show, or the card would keep its old channel and angle
@@ -93,6 +92,7 @@ def saved_window(params: dict) -> tuple[float, float] | object | None:
     """The brightness window a saved inspector was drawn in, as :func:`collect.read_cell`'s *lut*: its ``(lo, hi)`` when it was
     the channel's shared window, ``None`` (the crop's own, worked out again) when it was automatic, and the page's window for
     a record saved before the window was recorded."""
+    # heavy: would load tifffile
     from review.data.cell_crop import AUTO_WINDOW, SHARED_WINDOW
 
     rule, window = params.get("window_rule"), params.get("window")

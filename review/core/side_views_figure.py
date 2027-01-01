@@ -21,9 +21,13 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+import textwrap
 
+from matplotlib.figure import Figure
+from matplotlib.textpath import TextPath
 import numpy as np
 
+from review.core.frame_render import lut_to_u8, tint_rgb
 # Set on every axes drawn here, so the Properties style pass (``plot_style.apply_export_style_prefs``) leaves the figure whole: it
 # is laid out around its own measured tick labels (:func:`_tick_label_px`) and is images. Defined beside the pass that reads it.
 from review.core.plot_style import OWN_STYLE_ATTR
@@ -92,8 +96,6 @@ def _tick_label_px(labels: list[str] | tuple[str, ...], dpi: float) -> float:
     """The width, in pixels at *dpi*, the XZ strip's tick labels take left of the axes: the widest of *labels* set in the
     figure's tick type size (``theme.PlotType.small``, in points), plus the tick and the gap to it. Measured with
     matplotlib's own text layout, so it follows the type size rather than a number written beside it."""
-    from matplotlib.textpath import TextPath
-
     widest_pt = max((TextPath((0, 0), str(t), size=theme.PlotType.small).get_extents().width for t in labels), default=0.0)
     return (widest_pt + _TICK_LENGTH_PT + _TICK_PAD_PT) * dpi / 72.0
 
@@ -178,7 +180,6 @@ def render_rgba(inp: SideInputs, width_px: int, height_px: int, region: sv.Regio
     the ``(height, width, 4)`` ``uint8`` picture and what the figure drew. Matplotlib's Agg canvas alone, so a Qt surface that is not
     a matplotlib canvas (the film's frame label) can show the figure."""
     from matplotlib.backends.backend_agg import FigureCanvasAgg
-    from matplotlib.figure import Figure
 
     fig = Figure(figsize=(width_px / dpi, height_px / dpi), dpi=dpi)
     canvas = FigureCanvasAgg(fig)
@@ -193,8 +194,6 @@ def _rect(fig_w: float, fig_h: float, box: tuple) -> list[float]:
 
 
 def _normalised(arr: np.ndarray, lut: tuple[float, float], tint) -> np.ndarray:
-    from review.core.frame_render import lut_to_u8, tint_rgb
-
     return tint_rgb(lut_to_u8(arr, *lut), tint)
 
 
@@ -324,8 +323,6 @@ def draw_side_views(fig, inp: SideInputs, region: sv.Region | None = None) -> di
 def _wrap_into(fig, ax, label, lines: list[str]) -> None:
     """Break *label*'s lines so none is wider than *ax* (a phone's strip is as wide as its image, which can be narrower than a
     sentence): measured with the figure's own renderer, wrapping each line at the character count that fits, never by a guess in pixels."""
-    import textwrap
-
     try:
         renderer = fig.canvas.get_renderer()
         room = ax.get_window_extent(renderer).width * 0.98

@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from review.domain.scale_bar import SCALE_BAR_UM, largest_bar
+from util.z_words import plane_list
 
 #: A plane's state in the *Area on each plane* chart.
 OCCUPIED = "occupied"
@@ -119,8 +120,6 @@ def area_per_plane(mask: np.ndarray, plane_numbers: tuple[int, ...], um_per_px: 
 def skip_sentence(numbers: tuple[int, ...]) -> str:
     """``This cell skips plane 5. Check the stitching.``; several are listed by the one plane-list rule
     (``util.z_words.plane_list``): ``This cell skips planes 5 to 6, 8. Check the stitching.``; ``""`` when it skips none."""
-    from util.z_words import plane_list
-
     return f"This cell skips {plane_list(numbers)}. Check the stitching." if numbers else ""
 
 
@@ -273,6 +272,7 @@ def centre_note(data: CellData) -> str:
     the mask drawn.``; ``""`` when the page is not one of the stack's. The centre is the rounded mean plane of the cell's voxels,
     which can be a plane the cell skips: the XY outline is then empty, and the note says so in the words the Cell Browser and
     the Scatter popup use (``cell_crop.NO_CENTRE_PIXELS_NOTE``), rather than leaving an empty cut to read as a missing cell."""
+    # heavy: would load tifffile
     from review.data.cell_crop import NO_CENTRE_PIXELS_NOTE
 
     if not 0 <= data.centre_page < len(data.plane_numbers):

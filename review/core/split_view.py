@@ -34,10 +34,14 @@ from PySide6.QtCore import QObject, Qt, QTimer
 from PySide6.QtWidgets import (
     QAbstractButton, QApplication, QComboBox, QSplitter, QVBoxLayout, QWidget,
 )
+from core import phone_layout
 from core.safe import swallowed
 
 from review.core import tab_controller
 from review.core.tab_controller import on_tab_change
+from widgets.icon_button import IconButton
+from widgets.mode_bar import tab_bar_height
+from widgets.separator import build_hline_separator
 
 # Pixel geometry for this module's controls. Named rather than written
 # inline so the number is stated once and a reader can see what it sizes
@@ -79,9 +83,8 @@ def _wrap_pane(ctx, top: str, body: QWidget) -> QWidget:
     whether or not the page has a strip, so both panes' content starts at the
     same y, and a hairline closes it off the way the band's does.
     """
+    # cycle: split_view -> app_shell_view -> split_view
     from review.core.app_shell_view import lend_page_tab_bar
-    from widgets.separator import build_hline_separator
-    from widgets.mode_bar import tab_bar_height
 
     container = QWidget()
     layout = QVBoxLayout(container)
@@ -122,6 +125,7 @@ def _unwrap_pane(ctx, top: str, container, body) -> None:
     if body is not None:
         body.setParent(None)
     if top:
+        # cycle: split_view -> app_shell_view -> split_view
         from review.core.app_shell_view import return_page_tab_bar
         return_page_tab_bar(ctx.window, top)
     if container is not None:
@@ -187,6 +191,7 @@ def enter_split(ctx, tab_a: str, tab_b: str) -> None:
     cb = _wrap_pane(ctx, tab_b, wb)
     ctx.runtime.split.pane_widgets = {tab_a: ca, tab_b: cb}
     # Blanks the shared band: its two strips are in the panes now.
+    # cycle: split_view -> app_shell_view -> split_view
     from review.core.app_shell_view import show_page_tabs
     show_page_tabs(ctx.window, tab_a)
     split.addWidget(ca)
@@ -248,6 +253,7 @@ def exit_split(ctx) -> None:
             nb.blockSignals(blocked)
     # The reattach runs with the notebook's signals blocked, so the band's usual
     # source never fires — resync it by hand to the page we land on.
+    # cycle: split_view -> app_shell_view -> split_view
     from review.core.app_shell_view import show_page_tabs
     show_page_tabs(app, a or "")
     on_tab_change(ctx, None)
@@ -497,7 +503,6 @@ def _exit_on_mode(ctx, mode: str = "review") -> None:
 
 
 def _set_toggle_visible_for_mode(ctx, mode: str) -> None:
-    from core import phone_layout
     # Two panes side by side is the one thing a one-column phone layout
     # cannot hold, so the toggle goes with it (and ``_exit_on_mode`` has
     # already closed an open split: the shell re-announces the mode on every
@@ -550,7 +555,6 @@ def install_split_view(ctx) -> None:
     top = getattr(app, "_top_bar", None)
     top_layout = top.layout() if top is not None else None
     if top_layout is not None:
-        from widgets.icon_button import IconButton
         btn = IconButton("columns-2", tooltip="Split view", checkable=True)
         btn.clicked.connect(lambda: on_split_toggle_clicked(ctx))
         combo = QComboBox()

@@ -32,6 +32,8 @@ from review.features.nanowell.distribution_compute import METRICS, metric_label,
 from review.features.nanowell import size_class_compute
 from review.features.nanowell.series_compute import baseline_text, exclusion_reason, metric_kinds, site_metrics
 from review.features.nanowell.summary_compute import well_statistic
+from pipeline.nanowell_task import timepoint_hours
+from review.domain.nanowell_rim_focus import note as focus_note
 
 log = logging.getLogger("review")
 
@@ -73,8 +75,6 @@ def _metric_specs(channels, modes=(), sizes=None, volume: bool = False) -> tuple
 
 
 def _frame(metrics: pd.DataFrame) -> pd.DataFrame:
-    from pipeline.nanowell_task import timepoint_hours
-
     frame = metrics.copy()
     # A run whose filenames carry no timepoint writes a blank label, which the table reader reads as NaN and the
     # cell rows as "" (and as 0 h): one spelling, so the two join and select the same rows.
@@ -199,8 +199,6 @@ def nanowell_observations(ctx, wells, baseline: str | None = None, *,
             if metric == "occupied":
                 return exclusion_reason(frame, "n", channels)
             return exclusion_reason(frame, metric, channels)
-
-        from review.domain.nanowell_rim_focus import note as focus_note
 
         table = ObservationTable(NANOWELLS, frame,
                                  _metric_specs(channels, list(data.fluor_backgrounds.values()), sizes, volume_of(data)),

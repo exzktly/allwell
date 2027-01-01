@@ -53,11 +53,19 @@ from review.data.mask_source import mask_signature
 from review.core.brightness_row import BrightnessRow
 from review.core.brightness_row_phone import SidewaysPair
 from review.core.image_channel_combo import IMAGE_CHANNEL_TIP, fill_image_channels, image_channel
-from review.data.cell_crop import display_window, grey_with_outline, popup_channels, window_sentence
+from review.data.cell_crop import (
+    display_window, grey_with_outline, popup_channels, volume_plane_for, window_sentence,
+)
 from ui import theme
 from ui import buttons
 from widgets.flow_layout import FlowLayout
 from widgets.overflow_row import OverflowRow
+from review.data import cell_crop, frame_load
+from review.domain.z_view import ZView
+from review.core import inspector_service
+from review.core.focus_state import FocusedCell
+from review.core.cell_focus import focus_cell
+from core import worker_bridge
 
 _logger = logging.getLogger(__name__)
 
@@ -90,14 +98,11 @@ def measured_chips(ctx, address, channels: list[str], cache: dict | None = None)
     :func:`review.data.frame_load.field_chip` for it, given the shown channel's plane count: the same call every viewer's chip
     makes, so a cut file reads the acquisition's planes of the true total. ``""`` for a channel of a dataset of 2-D images, and
     for a ``z`` block the decode door refuses (logged). Reads page counts only, so it is safe off the GUI thread."""
-    from review.data import frame_load
-    from review.domain.z_view import ZView
-
     # A 2-D dataset does no scan per click (``frame_load.dataset_has_z``).
     if not frame_load.dataset_has_z(ctx):
         return {}
     chips: dict[str, str] = {}
-    from review.data.cell_crop import volume_plane_for
+    # heavy: would load pandas
     from review.data.volume_mask import is_volume
 
     cache = {} if cache is None else cache
@@ -206,8 +211,6 @@ class CellViewer(QWidget):
         self._request = 0
         self._bridge = None
         if note_page is not None:
-            from review.core import inspector_service
-
             self.setProperty(inspector_service.DETAIL_NOTE_PROPERTY, note_page)
         self._build_ui()
 
@@ -342,8 +345,6 @@ class CellViewer(QWidget):
         self.ctx.features.query("tracking.show_track", self.ctx, a.well, a.fov, a.tp, a.nucleus_id, default=False)
 
     def _inspect_cell(self) -> None:
-        from review.core.focus_state import FocusedCell
-
         a = self.address
         if a is not None:
             self.ctx.features.query("cell_inspector.open", self.ctx, FocusedCell(
@@ -437,7 +438,6 @@ class CellViewer(QWidget):
         if address is None:
             self._show_problem(problem)
             return
-        from review.core.cell_focus import focus_cell
         focus_cell(self.ctx, address.well, address.fov, address.tp, address.nucleus_id)
         self.reload()
 
@@ -445,9 +445,6 @@ class CellViewer(QWidget):
         """(Re)load every channel of the current cell, off the GUI thread."""
         if self.address is None:
             return
-        from core.worker_bridge import run_off_thread
-        from review.data.cell_crop import load_cell
-        from review.domain.z_view import ZView
 
         self._request += 1
         request = self._request
@@ -461,7 +458,7 @@ class CellViewer(QWidget):
 
         def _load():
             cache: dict = {}       # shared by the crop and the chip, so a whole-volume field's label stack is read once
-            crops = load_cell(ctx, well=address.well, fov=address.fov, tp=address.tp,
+            crops = cell_crop.load_cell(ctx, well=address.well, fov=address.fov, tp=address.tp,
                               nucleus_id=address.nucleus_id, channels=channels,
                               use_tophat=use_tophat, z_view=ZView.MEASURED, cache=cache)
             return crops, measured_chips(ctx, address, list(crops.crops), cache)
@@ -477,7 +474,7 @@ class CellViewer(QWidget):
             _logger.debug("cell load failed: %s", message)
             self._show_problem(f"The cell could not be loaded: {message}")
 
-        self._bridge = run_off_thread(_load, on_done=_done, on_failed=_failed)
+        self._bridge = worker_bridge.run_off_thread(_load, on_done=_done, on_failed=_failed)
 
     def _on_loaded(self, crops, chips: dict[str, str] | None = None) -> None:
         self._crops = crops

@@ -19,7 +19,7 @@ if _ROOT not in _sys.path:
     _sys.path.insert(0, _ROOT)
 
 from PySide6.QtCore import QByteArray, Qt
-from PySide6.QtGui import QIcon, QPainter, QPixmap
+from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 
 from ui import theme
@@ -265,7 +265,6 @@ def _resolve_color(color) -> str:
     QColor understands; return a ``#rrggbb`` string for the SVG."""
     if isinstance(color, str) and not color.startswith("#") and hasattr(theme.Colors, color):
         color = getattr(theme.Colors, color)
-    from PySide6.QtGui import QColor
     c = QColor(color)
     return c.name() if c.isValid() else theme.Colors.text_primary
 

@@ -58,11 +58,12 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QSizePolicy, QVBoxLayout, QWidget
 
 from core.safe import swallowed
-from review.core import inspector_service
+from review.core import inspector_service, split_view
 from widgets.control_band import band_of
-from widgets.list_row import literal_ampersands
-from widgets import summary_button
+from widgets.list_row import literal_ampersands, make_list_row
+from widgets import form_registry, summary_button
 from widgets.control_band_form import PANEL_PROPERTY, PANEL_ROOT, PANEL_ROW, ROLE_PROPERTY
+from core import phone_layout
 
 #: What ends a button that opens a page. Not a menu arrow: the button has no
 #: menu, and Qt draws no indicator on it (CLAUDE.md §7.12).
@@ -207,9 +208,6 @@ def make_data_page(text: str, band: QWidget, *, ctx=None):
     page. *button* is added to *band* here, at the position the band has
     reached: a page that wants it first on a phone makes it before its other
     controls."""
-    from core import phone_layout
-    from widgets import form_registry
-
     btn, content, content_layout = make_popover_button(text, band, ctx=ctx, tab="data")
     panel_of(btn).desk_root = True
     # The page hangs off the band, not off its button: the button is one of the band's controls, and the page's
@@ -256,8 +254,6 @@ def as_display_row(button: QWidget) -> QWidget:
     """Shape *button* as a row of an Appearance page, the design's list row: it fills the page's width, its title on
     the left, its value on the right in the secondary ink, then ›, a hairline under it and no button face
     (``widgets.list_row``). The page adds it to its root panel's layout."""
-    from widgets.list_row import make_list_row
-
     button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
     button.setProperty("inspectorRow", True)
     make_list_row(button)
@@ -415,7 +411,6 @@ def _is_current(ctx, button: QWidget, *, hidden_ok: bool = False) -> bool:
     if host is None:
         return False
     if ctx.runtime.split.active:
-        from review.core import split_view
         pane = split_view._resolve_focused_pane(ctx, host)
         if pane and pane != ctx.runtime.split.focused:
             return False

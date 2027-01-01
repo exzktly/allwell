@@ -33,6 +33,10 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from pipeline.nanowell_measure import template_half
+from pipeline.tile_grid import lattice_phases, ownership_report
+from pipeline.tile_register import fused_crop, fused_crop_pixels
+
 #: The id prefix of a seam tile. A colon never appears in a tile id a plate's file names give.
 SEAM_PREFIX = "seam:"
 
@@ -119,8 +123,6 @@ def blend_square(width_px: int, height_px: int, pixel_size_um: float) -> tuple[f
     ``fused_crop`` makes ``n`` pixels across, ``n`` being the longer side or one more (``tile_register.fused_crop_pixels``).
     :func:`_blend` blends on it and ``pipeline.nanowell_run._seam_blend_bytes`` counts the memory of it, so the two cannot
     disagree about how large the square is."""
-    from pipeline.tile_register import fused_crop_pixels
-
     side = max(width_px, height_px) * pixel_size_um
     return side, fused_crop_pixels(side, pixel_size_um)
 
@@ -131,8 +133,6 @@ def _blend(centre, size, tiles: dict, pixel_size_um: float) -> tuple[np.ndarray,
     downstream sees a flat floor there rather than a NaN. *tiles* of ``(Z, Y, X)`` stacks give a ``(Z, Y, X)`` image
     (``pipeline.tile_register.fused_crop`` blends every plane with one set of coordinates), and the median is then each
     plane's own: a plane is its own image, with its own floor."""
-    from pipeline.tile_register import fused_crop
-
     nw, nh = _pixels(size[0], pixel_size_um), _pixels(size[1], pixel_size_um)
     side, n = blend_square(nw, nh, pixel_size_um)
     blended = fused_crop(centre, side, tiles, pixel_size_um)
@@ -203,8 +203,6 @@ def seam_surround_um(diameter_um: float, pitch_um: float, pixel_size_um: float) 
     (``nanowell_measure.template_half`` of the site's radius in pixels, which leaves headroom for a site off its nominal
     position) and half a pitch. The run (:func:`pipeline.nanowell_run`'s seam step) and the cost the card states
     (``nanowell_parallel.nanowell_volume_cost``) bin the blend sites by this, so they call this one function."""
-    from pipeline.nanowell_measure import template_half
-
     return template_half(diameter_um / 2 / pixel_size_um) * pixel_size_um + 0.5 * pitch_um
 
 
@@ -220,8 +218,6 @@ def seam_tile_estimate(plan, pitch_um: float, diameter_um: float, margin_um: flo
     plate whose lattice puts its sites at 0, 0, 0, 0, 3, 3, 6 and 7 bins gives 7, not their mean), so a cost stated from it
     is stated conservatively; it is also an upper bound for the bins a detection that finds fewer sites makes, as that
     estimate is."""
-    from pipeline.tile_grid import lattice_phases, ownership_report
-
     rects = [p.rectangle() for p in plan.placements]
     rectangles = {p.tile_id: (r.left, r.top, r.right, r.bottom) for p, r in zip(plan.placements, rects)}
     key = (tuple(rectangles.values()), pitch_um, diameter_um, margin_um, surround_um, phases)

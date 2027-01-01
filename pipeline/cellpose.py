@@ -120,6 +120,7 @@ def _cellpose_model(model_type: str = DEFAULT_MODEL):
         # states where segmentation actually happened: the main process can
         # count GPUs, but only Torch in the worker knows whether it can use one.
         log.info("Cellpose %s on %s (worker %d).", key, where, os.getpid())
+        # name: kept local, so that the digest of this module's code, which keys stored nanowell masks, does not move
         from pipeline.nanowell_parallel import ON_GPU_ATTR
 
         setattr(model, ON_GPU_ATTR, device.type == "cuda")   # a nanowell worker's threads follow where it runs
@@ -543,6 +544,7 @@ def segment_volume(
     An out-of-memory error on the GPU is not retried at a smaller batch (``_eval_halving_on_oom`` serves the 2-D path; the ``m2``
     measurement recorded no 3-D failure that halving would have cured): it is the field's failure, with its traceback in ``errors/``.
     """
+    # name: a measurement constant of the volume module; this module does not offer it
     from pipeline.zstack_volume import STITCH_THRESHOLD
 
     shape = tuple(np.asarray(stack).shape)
@@ -614,6 +616,7 @@ def _segment_cellpose_many(
         stack[i, y:y + im.shape[0], x:x + im.shape[1], 0] = (im.astype(np.float32) - lo) / (hi - lo if hi > lo else 1.0)
     diam = float(diameter) if diameter and diameter > 0 else None
     capped = {} if max_size_fraction is None else {"max_size_fraction": float(max_size_fraction)}
+    # name: kept local, so that the digest of this module's code, which keys stored nanowell masks, does not move
     from pipeline import cellpose_masks
 
     ours = cellpose_masks.supported(cellpose_masks.installed_version())
@@ -683,6 +686,7 @@ def _free_bytes(torch, index: int) -> float | None:
 def _gpu_sharers() -> int:
     """The workers sharing this worker's GPU, as the run told it (``pipeline.parallelism.GPU_SHARERS_ENV``); 1 when
     it was not told, which is a single process (Test detection) or a caller outside a run."""
+    # name: kept local, so that the digest of this module's code, which keys stored nanowell masks, does not move
     from pipeline.parallelism import GPU_SHARERS_ENV
 
     try:
@@ -774,6 +778,7 @@ def _batched_masks(model, flows, n: int, shape, *, diameter, flow_threshold, cel
     import inspect
     import time
 
+    # name: kept local, so that the digest of this module's code, which keys stored nanowell masks, does not move
     from pipeline import cellpose_masks
 
     started = time.perf_counter()

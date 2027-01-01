@@ -10,21 +10,28 @@ Imports no feature.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from pathlib import Path
 
+import numpy as np
+import pandas as pd
+
+from review.data import data_loading, parquet_cache
+from review.data.nanowell_images import metric_label
+from review.data.parquet_cache import cached_column_names, source_fingerprint
+from review.domain import plot_members
 from review.domain.observation import (
     CELLS, NANOWELL_CELL_PREFIX, NANOWELL_SERVICE, NANOWELLS, ObservationMetric, ObservationTable,
     is_nanowell_cell_column,
 )
-
-if TYPE_CHECKING:
-    import pandas as pd
-
+from review.domain.plot_order import apply_order
+from review.domain.qc_params import is_nanowell_run
+from review.domain.selections_model import (
+    color_for_replicate_set, color_for_well, replicate_display_label, well_display_label,
+)
+from review.domain.viewer_state import parse_rc
 
 def is_nanowell_dataset(ctx) -> bool:
     """Whether the loaded dataset was written by a nanowell run."""
-    from review.domain.qc_params import is_nanowell_run
-
     return is_nanowell_run(ctx.state.dataset.pipeline_info)
 
 
@@ -68,8 +75,6 @@ def nanowell_metric_specs(ctx, wells) -> tuple | None:
 def nanowell_metric_for_token(ctx, token) -> ObservationMetric | None:
     """The ``ObservationMetric`` an Image Table ``NW: <label>`` token names (``data/nanowell_images``), matched by
     label case-insensitively, or ``None`` — not a metric token, or not a metric of this dataset or build."""
-    from review.data.nanowell_images import metric_label
-
     label = metric_label(token)
     if label is None:
         return None
@@ -104,11 +109,6 @@ def _occupied_in(ctx, well: str, path) -> int | None:
     The well's own held frame when the row cache has it; else the two address columns from its Parquet cache;
     else (no current cache) the whole frame, as before.
     """
-    from pathlib import Path
-
-    from review.data.data_loading import get_rows
-    from review.data.parquet_cache import cached_column_names, read_cached
-
     cache = ctx.state.dataset.cache
     held = cache.get(well) if cache is not None else None
     if held is not None:
@@ -117,10 +117,10 @@ def _occupied_in(ctx, well: str, path) -> int | None:
     if names is not None:
         if "nw_q" not in names or "nw_r" not in names:
             return None
-        frame = read_cached(Path(path), columns=["nw_q", "nw_r"])
+        frame = parquet_cache.read_cached(Path(path), columns=["nw_q", "nw_r"])
         if frame is not None:
             return _count_occupied(frame)
-    return _count_occupied(get_rows(ctx, well))
+    return _count_occupied(data_loading.get_rows(ctx, well))
 
 
 def occupied_nanowells_by_well(ctx, wells) -> dict[str, int]:
@@ -136,8 +136,6 @@ def occupied_nanowells_by_well(ctx, wells) -> dict[str, int]:
     for the row cache, a second whole-frame read of every well on each visit to Distribution, on top of the one
     the plot itself made. A well that has to be counted reads only its two address columns.
     """
-    from review.data.parquet_cache import source_fingerprint
-
     out: dict[str, int] = {}
     paths = ctx.state.dataset.well_paths
     for well in wells:
@@ -163,15 +161,8 @@ def observation_groups(ctx, *, pool: bool = True) -> list[tuple[str, tuple[str, 
 
     ``pool=False`` splits the active replicate sets into their loaded wells, one member each, in set order and
     each well once — the same wells, drawn one per well (the Distribution tab's *Pool replicates* off)."""
-    from review.domain.plot_members import plot_replicate_sets
-    from review.domain.plot_order import apply_order
-    from review.domain.selections_model import (
-        color_for_replicate_set, color_for_well, replicate_display_label, well_display_label,
-    )
-    from review.domain.viewer_state import parse_rc
-
     paths = ctx.state.dataset.well_paths
-    rsets = plot_replicate_sets(ctx)
+    rsets = plot_members.plot_replicate_sets(ctx)
     if rsets:
         rsets = apply_order(rsets, list(ctx.state.plot.line_order_rsets or []), key=lambda r: getattr(r, "name", ""))
         if not pool:
@@ -232,9 +223,6 @@ def join_nanowell_columns(df, frame, columns, *, well: str | None = None):
     or no frame at all gives NaN: no value, never a borrowed one. Qt-free and ctx-free, so a gating pass can run it
     off the GUI thread on a frame computed before the pass began.
     """
-    import numpy as np
-    import pandas as pd
-
     wanted = [c for c in columns if is_nanowell_cell_column(c)]
     if df is None or not wanted:
         return df

@@ -9,9 +9,12 @@ the four modes draws its own figure layout. No Qt beyond the final
 from __future__ import annotations
 
 import logging
+import textwrap
 
 import numpy as np
 from matplotlib.text import Text
+import matplotlib
+from matplotlib.lines import Line2D
 
 from review.core.cell_picking import PlottedCells, attach_cells, ring_focused
 from ui import theme
@@ -22,6 +25,7 @@ from review.core.plot_style import apply_export_style_to_current
 from review.core.plot_style import keep_grid_off, mark_position_axes, own_xtick_angle
 from review.core.figure_fit import mark_cell_value
 from util.timepoint import hours_label
+from review.core.population_band import stamp_population_footer
 
 #: How much of its panel's height a colour bar spans. Not 1.0: ``fig.colorbar``
 #: at full height lays the bar out in a three-row grid whose outer rows have a
@@ -68,7 +72,6 @@ def render_multivariate(ctx) -> None:
         _draw_message(fig, f"Render failed: {exc}")
     # Its cells are those the Population layer keeps, like every view's, so the figure names the population
     # (bottom-left; the view's own note sits bottom-right, :func:`_footnote`).
-    from review.core.population_band import stamp_population_footer
 
     stamp_population_footer(ctx, fig)
     canvas = ctx.runtime.multivariate.canvas
@@ -107,7 +110,6 @@ def _footnote(fig, text: str) -> None:
 def _point_colors(data, color_by: str, clusters=None):
     """Return (per-cell colour array, list of (label, colour) legend entries)."""
     if color_by == "cluster" and clusters is not None:
-        import matplotlib
         cmap = matplotlib.colormaps[_CLUSTER_CMAP]
         labels = clusters.labels
         colors = [cmap(int(c) % cmap.N) for c in labels]
@@ -115,7 +117,6 @@ def _point_colors(data, color_by: str, clusters=None):
                   for c in sorted(set(int(v) for v in labels))]
         return colors, legend
     if color_by == "timepoint":
-        import matplotlib
         tps = data["timepoint"]
         uniq = sorted(set(float(t) for t in tps.tolist()))
         cmap = matplotlib.colormaps["viridis"]
@@ -148,7 +149,6 @@ def _point_colors(data, color_by: str, clusters=None):
 def _legend(ax, legend_entries, muted_fg, title=""):
     if not legend_entries or len(legend_entries) > 24:
         return
-    from matplotlib.lines import Line2D
     handles = [Line2D([0], [0], marker="o", linestyle="", markersize=6,
                       markerfacecolor=c, markeredgecolor="none", label=lbl)
                for lbl, c in legend_entries]
@@ -208,7 +208,6 @@ _LABEL_LINE = 14
 
 def _wrap_label(text) -> str:
     """*text* broken at spaces into lines of about :data:`_LABEL_LINE` characters."""
-    import textwrap
     text = str(text)
     if len(text) <= _LABEL_LINE:
         return text
@@ -379,8 +378,6 @@ def _attach_cells(ax, coords, res) -> None:
 def _draw_loadings(fig, ax, loadings) -> None:
     """Heatmap of feature loadings (rows) on PC1 / PC2 (cols), value-annotated —
     reads which features drive each principal component."""
-    import numpy as np
-
     comps = np.asarray(loadings["components"], dtype=float)   # n_comp x n_feat
     labels = list(loadings["feature_labels"])
     mat = comps.T                                            # n_feat x n_comp
@@ -425,7 +422,6 @@ def _render_clustering(fig, res) -> None:
     # Right: stacked bar of cluster fractions per group.
     apply_ax_style(ax2, "Phenotype composition", "Fraction of cells")
     keep_grid_off(ax2)
-    import matplotlib
     cmap = matplotlib.colormaps[_CLUSTER_CMAP]
     names = res["group_names"]
     cids = res["cluster_ids"]

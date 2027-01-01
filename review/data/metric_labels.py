@@ -18,11 +18,15 @@ reach for, and owns the column-splitting + title-wording helpers below.
 from __future__ import annotations
 
 
+from pipeline.shape_features import is_shape_column
+from review.domain.gating_state import bank_counts_voxels, COUNT_CUTOFF_BANKS
 from review.domain.metric_registry import (
     METRICS,
     intensity_keys,
     metric_labels_in_order,
+    metric_column_exists_here,
 )
+from review.domain.ratio_models import is_ratio_key, ratio_name_from_key
 from util.timepoint import label as timepoint_label
 
 METRIC_LABEL_TO_KEY = {m.label: m.key for m in METRICS}
@@ -58,8 +62,6 @@ def listable_metric_labels(*, volume: bool) -> list[str]:
     """The Property labels a list offers (:data:`METRIC_ORDER`): in a dataset that is not a whole-volume run the metrics a
     volume run alone writes (:data:`review.domain.metric_registry.VOLUME_ONLY_METRICS`) are left out, not greyed, since no
     channel of such a dataset could ever carry their column."""
-    from review.domain.metric_registry import metric_column_exists_here
-
     return [label for label in METRIC_ORDER if metric_column_exists_here(METRIC_LABEL_TO_KEY.get(label, ""), volume)]
 
 
@@ -67,8 +69,6 @@ def metric_display_label(metric_key: str, *, volume: bool = False) -> str:
     """The words a Property list shows for *metric_key*; ``""`` for a key that is not a metric. In a whole-volume dataset
     ``smFISH Count`` reads ``smFISH Count (voxels)``, since its cells are 3-D and it counts voxels there. The metric's own
     label (:data:`METRIC_KEY_TO_LABEL`, what saved selections and :data:`METRIC_LABEL_TO_KEY` hold) is never changed."""
-    from review.domain.gating_state import COUNT_CUTOFF_BANKS, bank_counts_voxels
-
     label = METRIC_KEY_TO_LABEL.get(metric_key, "")
     bank = next((b for b in COUNT_CUTOFF_BANKS if b.metric_key == metric_key), None)
     return f"{label} (voxels)" if bank is not None and bank_counts_voxels(bank, volume) else label
@@ -220,11 +220,10 @@ def value_column_label(col: str) -> str:
     text = str(col or "").strip()
     if not text:
         return ""
-    from review.domain.ratio_models import is_ratio_key, ratio_name_from_key
     if is_ratio_key(text):
         return ratio_name_from_key(text)
-    from pipeline.shape_features import is_shape_column
     if is_shape_column(text):
+        # heavy: would load numpy, pandas
         from review.domain.size_classes import shape_column_label
         return shape_column_label(text)
     parts = split_metric_col(text)
@@ -253,12 +252,13 @@ def column_label(col: str) -> str:
     ("GFP Mean Intensity"), a shape feature, a nanowell column, or the column
     itself when it is none of those. The Scatter labels its axes with it and the
     Saved Cells page names each gate's axes with it, so the two agree."""
-    from pipeline.shape_features import is_shape_column
+    # heavy: would load numpy, pandas
     from review.data.observations import is_nanowell_cell_column, nanowell_cell_label
     col = str(col or "")
     if is_nanowell_cell_column(col):
         return nanowell_cell_label(col)
     if is_shape_column(col):
+        # heavy: would load numpy, pandas
         from review.domain.size_classes import shape_column_label
         return shape_column_label(col)
     parts = split_metric_col(col)

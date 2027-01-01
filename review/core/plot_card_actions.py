@@ -9,8 +9,6 @@ registry (``ctx.widgets``), and the only remaining god-object touches are the
 two genuinely app/window-level UI services — the status bar (``_set_status``)
 and the Save-As dialog (``_save_matplotlib_fig``) — kept as explicit, named
 escape hatches in one place instead of scattered across six builders.
-
-Qt-free at import time; the clipboard helper is imported lazily.
 """
 
 from __future__ import annotations
@@ -47,6 +45,7 @@ def _captured_at_full_fidelity(ctx, card_attr: str | None):
     if card_attr not in _BUDGETED_CARDS:
         yield
         return
+    # heavy: would load PySide6, matplotlib, matplotlib.backends
     from review.core.plot_orchestrator import redraw_app
 
     plot = ctx.state.plot

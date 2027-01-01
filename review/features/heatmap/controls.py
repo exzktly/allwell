@@ -43,6 +43,7 @@ from ui.controls import spec as k
 from ui.controls.spec import ControlSpec, Option
 from widgets.lut_selector import LutSelector
 from util.timepoint import hours_label
+from review.domain.metric_registry import metric_has_own_cutoff
 
 #: How the colour range is chosen: fitted to the data each draw, or typed.
 SCALES = ("Auto", "Fixed")
@@ -206,8 +207,6 @@ def _aggregation_options(s: HeatmapStore) -> list[Option]:
     """Every aggregation; the ones that cut at the active Property's ON cutoff are offered only while it has one
     (``metric_registry.metric_has_own_cutoff`` — a total's or a maximum's scale is not the mean intensity the
     cutoff is in)."""
-    from review.domain.metric_registry import metric_has_own_cutoff
-
     has_cutoff = metric_has_own_cutoff(s.ctx.state.channel.active_metric)
     return [Option(m, m, enabled=has_cutoff or m not in METRICS_NEEDING_CUTOFF,
                    tip="" if has_cutoff or m not in METRICS_NEEDING_CUTOFF else NO_CUTOFF)

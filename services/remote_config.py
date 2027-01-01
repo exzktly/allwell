@@ -1724,6 +1724,7 @@ def query_jupyterhub_profiles(
     path = host.jupyterhub_config_path.strip()
     if path:
         remote_cmd += f" {shlex.quote(path)}"
+    # cycle: remote_config -> remote_transport -> remote_config
     from services.remote_transport import pack_for_login_shell      # lazily: remote_transport imports this module
 
     argv = host.ssh_argv(allocate_tty=False) + [pack_for_login_shell(remote_cmd)]

@@ -22,8 +22,12 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from agent import jobs
+from agent.job_process import Stopped
 from agent.protocol import Refused
+from pipeline.stardist_cache import pretrained_weights
+from services import frame_preview
 from util.aw_safe import swallow
+from version import __version__
 
 if TYPE_CHECKING:
     from agent.job_process import Job
@@ -78,8 +82,6 @@ def _folder() -> Path:
 
 def _files(wanted: Wanted) -> tuple[Path, Path]:
     """``(the frame, what was found in it)``."""
-    from version import __version__
-
     frame = np.ascontiguousarray(wanted.frame)
     pixels = hashlib.sha256(f"{frame.shape} {frame.dtype.str}".encode() + frame.tobytes()).hexdigest()[:32]
     asked = hashlib.sha256(f"{pixels} {wanted.prob!r} {wanted.nms!r} {__version__}".encode()).hexdigest()[:32]
@@ -131,9 +133,7 @@ def _asked_of(job_id: str, names: set[str]) -> Going | None:
 
 
 def _refuse_unless_it_can() -> None:
-    from services.frame_preview import missing_stardist_deps
-
-    if missing := missing_stardist_deps():
+    if missing := frame_preview.missing_stardist_deps():
         raise Refused(_INSTALL.format(missing=", ".join(missing)))
 
 
@@ -189,10 +189,6 @@ def _clear_away() -> None:
 
 def run(instructions: dict, job: Job) -> dict:
     """Segment each frame of *instructions* and keep what was found (``agent/job_process.py``)."""
-    from agent.job_process import Stopped
-    from pipeline.stardist_cache import pretrained_weights
-    from services import frame_preview
-
     frames = instructions["frames"]
     had_the_model = bool(pretrained_weights())
     for done, item in enumerate(frames):

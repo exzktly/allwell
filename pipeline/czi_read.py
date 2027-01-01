@@ -2048,6 +2048,7 @@ class CziReader:
         indices (:meth:`read_stack`).
         """
         stack = self.read_stack(scene, tile, t, c, planes)
+        # heavy: would load numpy, tifffile
         from pipeline.zstack import running_max      # here, not at module scope: the CZI scan worker imports no pixel libraries
 
         return running_max(stack)

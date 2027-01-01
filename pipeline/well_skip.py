@@ -23,6 +23,9 @@ import logging
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from pipeline.run_report import finished_on_this_host, seal_build, this_build
+from util.csv_gz import existing_csv
+from util.settings_digest import settings_match
 from util.well_token import (
     canonical_well_label as _canonical_well_label,
     safe_well as _safe_well,
@@ -66,8 +69,6 @@ def existing_csv_for_well(output_dir: Path, well_label: str, csv_prefix: str) ->
     spellings. When neither exists the plain path is returned, so callers can
     keep asking ``.exists()`` of the result.
     """
-    from util.csv_gz import existing_csv
-
     plain = csv_path_for_well(output_dir, well_label, csv_prefix)
     return existing_csv(plain) or plain
 
@@ -201,9 +202,8 @@ def finished_output(output_dir: Path, well_label: str, csv_prefix: str, settings
     whole or measured whole.
 
     """
-    from pipeline.run_report import finished_on_this_host, seal_build, this_build
+    # cycle: well_skip -> settings_record -> well_skip
     from pipeline.settings_record import recorded_well_settings, well_settings_allow_reuse
-    from util.settings_digest import settings_match
 
     exists = (output_exists_for_well_folder(output_dir, well_label, csv_prefix, compressed_output=True) if folder
               else output_exists_for_well(output_dir, well_label, csv_prefix))

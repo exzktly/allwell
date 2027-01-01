@@ -64,15 +64,13 @@ from __future__ import annotations
 # annotations`` these are never evaluated, so importing them for real would
 # add startup cost and, for several of these, an import cycle.
 from util.timepoint import label as timepoint_label
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from review.domain.batch_models import ReplicateSet
 
 import logging
 import math
 from typing import NamedTuple
 from collections.abc import Callable
+
+import numpy as _np
 from review.domain.stats_compute import compute_rep_stats
 from domain.tp_match import tp_close, tp_tolerance
 from review.domain.numeric import is_number
@@ -84,6 +82,11 @@ from review.domain.fold_change_state import (  # noqa: F401 - re-exported
     FoldChangeState,
     coerce_fc_state,
 )
+from review.domain.time_rescale import format_scaled, rescale_for
+from review.domain import plot_members as _members
+from review.domain.control_ref import ControlRef, KIND_LEGACY, KIND_SET, KIND_WELL
+from review.domain.batch_models import ReplicateSet
+from review.domain.fold_change_series_cache import ControlSeriesCache
 
 
 CONTROL_NONE = ""
@@ -1351,8 +1354,6 @@ def baseline_words(ctx, fallback: BaselineFallbacks | None = None, *, scope: str
     An hour goes through the app-wide time correction (Properties → Time), because the words are appended to a figure
     title that names its own timepoints corrected. No marker: the figures that carry them state the correction once
     elsewhere."""
-    from review.domain.time_rescale import format_scaled, rescale_for
-
     first = "first ticked timepoint" if scope == "response" else "first timepoint"
 
     def said(tp: float | None) -> str:
@@ -1387,7 +1388,7 @@ def fold_change_suffix_for(ctx, scope: str = "", *, fallback: BaselineFallbacks 
     controls = None
     if scope and bool(plot.fc_vs_control_on) \
             and str(plot.fc_control_mode) == "per_member":
-        from review.domain import plot_members as _members
+        # cycle: fold_change -> fold_change_pairing -> fold_change
         from review.domain.fold_change_pairing import build_per_member_controls
         controls = build_per_member_controls(
             ctx, _members.plotted_member_keys(ctx, scope),
@@ -1498,8 +1499,6 @@ def resolve_control(ctx, ref) -> tuple[str, str]:
     :func:`classify_control_label`, which applies the precedence that value was
     saved under.
     """
-    from review.domain.control_ref import KIND_SET, KIND_WELL, ControlRef
-
     ref = ControlRef.coerce(ref)
     if ref is None:
         return "", ""
@@ -1529,8 +1528,6 @@ def concrete_control(ctx, ref):
     A reference that already states its kind is returned unchanged even when it
     currently resolves to nothing: an unloaded well is still that well.
     """
-    from review.domain.control_ref import KIND_LEGACY, ControlRef
-
     ref = ControlRef.coerce(ref)
     if ref is None or ref.kind != KIND_LEGACY:
         return ref
@@ -1599,7 +1596,6 @@ def _label_to_replicate_set(ctx, label: str) -> ReplicateSet | None:
              if w in (ctx.state.dataset.well_paths or {})]
     if not wells:
         return None
-    from review.domain.batch_models import ReplicateSet
     return ReplicateSet(name, wells)
 
 
@@ -1706,8 +1702,6 @@ def apply_cell_scale(vals, spec: CellScaleSpec | None):
     denominator is bad (so the caller can drop it). A ``None`` spec is a
     no-op.
     """
-    import numpy as _np
-
     if spec is None:
         return vals
     out = _np.asarray(vals, dtype=float)
@@ -1822,8 +1816,8 @@ def build_cell_scaling(
                 control_series=control_series, op_ctrl=op_ctrl,
             )
 
+    # cycle: fold_change -> baseline_reliability -> fold_change
     from review.domain.baseline_reliability import weak_baseline
-    from review.domain.fold_change_series_cache import ControlSeriesCache
 
     with_sem = ControlSeriesCache(ctx, threshold=threshold, val_col=val_col, use_sem=True,
                                   per_fov_spread=per_fov_spread, fluor_gates=fluor_gates)

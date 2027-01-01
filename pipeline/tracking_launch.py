@@ -130,6 +130,7 @@ def remove_well_files(tracks_dir: Path, well: str) -> None:
     step's, it is written only by the tracking controller, and the staleness check already declines edits recorded
     against frames that have since changed.
     """
+    # heavy: would load fcntl, which importing the tracking launcher must not
     from util.safe_delete import safe_rmtree
 
     tracks_dir = Path(tracks_dir)
@@ -152,6 +153,7 @@ def write_not_tracked_record(tracks_dir: Path, well: str, *, status: str, reason
     timepoint, and it may not import the record builder. ``not_tracked`` is an optional top-level key that only
     this function writes; every reader treats a record that has it as a well with no tracks and that reason.
     """
+    # heavy: would load fcntl, which importing the tracking launcher must not
     from util.json_write import write_json_atomic
 
     tracks_dir = Path(tracks_dir)
@@ -195,6 +197,7 @@ def wells_without_tracks(output_dir: Path, wells: Iterable[str]) -> list[str]:
 
 def _node_local_folder() -> Path | None:
     """The node's own disk (``pipeline.nanowell_tiles.local_temp_dir``), or ``None`` when it has none."""
+    # heavy: would load fcntl, which importing the tracking launcher must not
     from pipeline.nanowell_tiles import local_temp_dir
 
     return local_temp_dir()
@@ -248,6 +251,7 @@ def _step_argv(*, well: str, in_zip: Path, out_zip: Path, tracks_dir: Path, opti
         argv += ["--phase_token", str(options["phase_token"])]
     if options["interval_min"] is not None:
         argv += ["--interval_min", repr(options["interval_min"])]
+    # heavy: would load fcntl, which importing the tracking launcher must not
     from pipeline.nanowell_parallel import gpu_in_use
 
     if gpu_in_use():
@@ -297,6 +301,7 @@ def step_environ(environ=None, *, python: str = "", app_run: bool | None = None)
     if app_run is None:
         app_run = _is_app_run(environ)
     if app_run:
+        # heavy: would load fcntl, which importing the tracking launcher must not
         from util.foreign_python import child_environment
 
         env = child_environment(environ, keep_allwell=True)
@@ -399,6 +404,7 @@ def _run_step(argv: list[str], log: logging.Logger) -> tuple[int, list[str], boo
     """
     import subprocess
 
+    # heavy: would load fcntl, which importing the tracking launcher must not
     from util.foreign_python import no_window_kwargs, without_app_dll_folder
 
     tail: deque[str] = deque(maxlen=TAIL_LINES)
@@ -682,6 +688,7 @@ def carry_tracking_block_into(info_path: Path, prior: dict | None, tracks_dir: P
     if not isinstance(info, dict) or TRACKING_BLOCK in info:
         return False
     info[TRACKING_BLOCK] = prior
+    # heavy: would load fcntl, which importing the tracking launcher must not
     from util.json_write import write_json_atomic
 
     try:

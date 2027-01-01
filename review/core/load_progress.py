@@ -89,7 +89,9 @@ class LoadProgress:
                     f"({min(len(self._seen), self._n)} of {self._n})")
 
     def _paint(self, text: str) -> None:
+        # heavy: would load PySide6, numpy, pandas
         from review.core.load_controller import _opening_set_phase
+        # heavy: would load PySide6
         from review.core.ui_helpers import step_progress
 
         self._last_paint = time.monotonic()

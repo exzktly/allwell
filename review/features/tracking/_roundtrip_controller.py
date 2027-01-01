@@ -22,6 +22,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QObject, QProcess, QProcessEnvironment, QTimer, Signal
+from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
 from pipeline import track_tables as tt
 from review.data import track_join, track_store
@@ -35,6 +36,15 @@ from review.features.tracking._motile_env import (
     SETTING_KEY, MotileCheck, check_motile_python, child_environment, launcher_path,
 )
 from widgets.owned_action import owned_action
+from domain.image_identity import normalize_fov
+from review.persistence.mask_edits import read_mask_edits
+from review.data.image_discovery import find_out_well_zips_in_dir, find_plain_well_zips_in_dir
+from core import app_settings as core_app_settings, worker_bridge
+from review.persistence._io import WritesSuspended
+from widgets.notice import FAILURE, Notice
+from util import safe_delete
+from core.safe import swallow
+from review.core.ui_helpers import make_action_menu_button
 
 log = logging.getLogger(__name__)
 
@@ -130,9 +140,6 @@ def field_mask_op_ids(ctx, well: str, fov: str) -> list[str]:
     (a stale or refused operation is still saved and is discarded with the rest); an operation with no id cannot be
     withdrawn and is left out. The field is compared normalised (``1`` is ``001``), as ``roundtrip_compute.edit_ids``
     does. Raises ``EditsFormatTooNew``, ``EditsUnreadable`` or ``OSError`` for a file that cannot be read."""
-    from domain.image_identity import normalize_fov
-    from review.persistence.mask_edits import read_mask_edits
-
     return [op["id"] for op in read_mask_edits(Path(ctx.state.dataset.data_dir), well)
             if isinstance(op.get("id"), str) and op["id"] and isinstance(op.get("fov"), str)
             and normalize_fov(op["fov"]) == normalize_fov(fov)]
@@ -151,8 +158,6 @@ def discard_question(where: str, tracks: int, outlines: int) -> str:
 
 def bundle_sources(ctx, well: str) -> tuple[Path | None, Path | None]:
     """The well's input archive and its output archive, as the frame loader finds them; ``None`` for one not found."""
-    from review.data.image_discovery import find_out_well_zips_in_dir, find_plain_well_zips_in_dir
-
     ds = ctx.state.dataset
     in_zips = find_plain_well_zips_in_dir(Path(ds.in_dir), well) if ds.in_dir else []
     out_zips = find_out_well_zips_in_dir(Path(ds.data_dir), well) if ds.data_dir else []
@@ -288,7 +293,6 @@ class RoundTrip(QObject):
         self._poll.timeout.connect(self._poll_tick)
         # ``destroyed`` is emitted before the children are deleted; the lambda holds the list and not ``self``.
         self.destroyed.connect(lambda *_a, live=self._live: _stop_for_good(live))
-        from PySide6.QtWidgets import QApplication
 
         app = QApplication.instance()
         if app is not None:
@@ -298,9 +302,7 @@ class RoundTrip(QObject):
 
     @property
     def motile_python(self) -> str:
-        from core.app_settings import app_settings
-
-        value = app_settings().value(SETTING_KEY, "")
+        value = core_app_settings.app_settings().value(SETTING_KEY, "")
         return value if isinstance(value, str) else ""
 
     def _signature(self) -> tuple[str, float | None]:
@@ -321,8 +323,6 @@ class RoundTrip(QObject):
         self._start(key, announce=False)
 
     def _start(self, key: tuple[str, float | None], *, announce: bool) -> None:
-        from core.worker_bridge import run_off_thread
-
         self.check = None
         self._key = key
         self._token += 1
@@ -339,19 +339,15 @@ class RoundTrip(QObject):
         def failed(message: str) -> None:
             landed(MotileCheck(False, f"Motile Tracker could not be checked ({message})."))
 
-        self._bridge = run_off_thread(lambda: check_motile_python(key[0]), on_done=landed, on_failed=failed)
+        self._bridge = worker_bridge.run_off_thread(lambda: check_motile_python(key[0]), on_done=landed, on_failed=failed)
 
     def set_motile_python(self, path: str) -> None:
         """Store *path* as Motile Tracker's Python, check it, and say what the check found in the status line."""
-        from core.app_settings import app_settings
-
-        app_settings().setValue(SETTING_KEY, path)
+        core_app_settings.app_settings().setValue(SETTING_KEY, path)
         self._start(self._signature(), announce=True)
         self.rebuild_menu()
 
     def choose_location(self) -> None:
-        from PySide6.QtWidgets import QFileDialog
-
         current = self.motile_python
         path, _filter = QFileDialog.getOpenFileName(
             self.ctx.window, "Choose the Python that has Motile Tracker installed", current)
@@ -461,8 +457,6 @@ class RoundTrip(QObject):
         """The menu's *Discard corrections* slot: say how many track and outline corrections of the field would go, ask,
         and on *Yes* remove them through :meth:`discard_corrections`. The counts are read when the item is pressed, not
         when the menu was built, so the question names what is saved now. *No* (the default) removes nothing."""
-        from PySide6.QtWidgets import QMessageBox
-
         where = f"{well} · field {fov}"
         tracks = track_join.load_for(self.ctx, well)
         ids = [op["id"] for op in field_ops(tracks, fov) if isinstance(op.get("id"), str) and op["id"]]
@@ -490,8 +484,6 @@ class RoundTrip(QObject):
         sentence counts the ids that are no longer saved, not the ids asked for, says so when some remain, and says when an
         operation with no id is left in the field. A file that cannot be rewritten is said in the sentence, not raised.
         """
-        from review.persistence._io import WritesSuspended
-
         mask_ids = list(mask_ids or [])
         where = f"{well} · field {fov}"
         try:
@@ -563,8 +555,6 @@ class RoundTrip(QObject):
 
     def _notice(self):
         """The failure notice, built the first time it is needed and placed under the band."""
-        from widgets.notice import FAILURE, Notice
-
         notice = self.ctx.widgets.get_or_none("_tr_session_notice")
         if notice is not None and _alive(notice):
             return notice
@@ -633,11 +623,9 @@ class RoundTrip(QObject):
         created_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
         def job() -> bundle_compute.BundleInfo | None:
-            from util.safe_delete import safe_rmtree
-
             if (bundle / bundle_compute.RETURNED_DIR / bundle_compute.DONE_FILE).exists():
                 return None                 # a return arrived since the press: it is never removed
-            safe_rmtree(bundle, inside=root)
+            safe_delete.safe_rmtree(bundle, inside=root)
             bundle.mkdir(parents=True)
             schema, sep, _nuclear = bundle_compute.naming(record)
             checksums = tt.frame_checksums(out_zip, schema=schema, sep=sep)
@@ -661,9 +649,7 @@ class RoundTrip(QObject):
             if epoch == self._epoch and _alive(self):
                 self._fail("The field could not be prepared for Motile Tracker.", message)
 
-        from core.worker_bridge import run_off_thread
-
-        self._submit(run_off_thread, job, written, failed)
+        self._submit(worker_bridge.run_off_thread, job, written, failed)
 
     def _start_process(self, bundle: Path) -> None:
         proc = self.process_factory(self)
@@ -734,8 +720,6 @@ class RoundTrip(QObject):
 
     def _read_return(self) -> None:
         """``returned/done.json`` is there: read the whole return off the GUI thread, then enter ``returned`` or fail."""
-        from core.worker_bridge import run_off_thread
-
         self._validating = True
         self._poll.stop()
         bundle, epoch = self.bundle, self._epoch
@@ -758,7 +742,7 @@ class RoundTrip(QObject):
             if epoch == self._epoch and _alive(self):
                 self._fail("The corrections could not be read.", message)
 
-        self._submit(run_off_thread, lambda: bundle_compute.read_returned(bundle), landed, rejected)
+        self._submit(worker_bridge.run_off_thread, lambda: bundle_compute.read_returned(bundle), landed, rejected)
 
     def _enter_returned(self) -> None:
         self._set_state("returned", f"Corrections for {self._where()} came back from Motile Tracker.")
@@ -879,8 +863,6 @@ def _kill_if_running(proc) -> None:
 
 def _named_by(folder: Path) -> tuple[str, str] | None:
     """The well and field a bundle folder was written for, read from its ``bundle.json``."""
-    from core.safe import swallow
-
     with swallow("read a bundle's manifest to name its return"):
         data = json.loads((folder / bundle_compute.MANIFEST_FILE).read_text(encoding="utf-8"))
         well, fov = data.get("well"), data.get("fov")
@@ -891,8 +873,6 @@ def _named_by(folder: Path) -> tuple[str, str] | None:
 
 def _launcher_message(bundle: Path | None) -> str:
     """The ``message`` of ``launcher_error.json``, or ``""`` when the launcher left none that reads."""
-    from core.safe import swallow
-
     if bundle is None:
         return ""
     with swallow("read the launcher's error file"):
@@ -903,8 +883,6 @@ def _launcher_message(bundle: Path | None) -> str:
 
 
 def _log_tail(path: Path, lines: int) -> list[str]:
-    from core.safe import swallow
-
     with swallow("read the launcher's log"):
         return path.read_text(encoding="utf-8", errors="replace").splitlines()[-lines:]
     return []
@@ -920,8 +898,6 @@ def build_correct_button(ctx, band, page, editor_opener) -> None:
     """The *Correct tracks* button, added to *band*'s actions, with its :class:`RoundTrip` registered as
     ``_tr_roundtrip`` and the button as ``_tr_correct_btn``. *editor_opener* is what *Correct in All-Well…* calls with
     ``(well, fov)``."""
-    from review.core.ui_helpers import make_action_menu_button
-
     button, menu = make_action_menu_button("Correct tracks", band, BUTTON_TIP)
     round_trip = RoundTrip(ctx, editor_opener, parent=page)
     round_trip.page, round_trip.band = page, band

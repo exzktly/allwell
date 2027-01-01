@@ -11,13 +11,10 @@ import math
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, NamedTuple
+from typing import NamedTuple
 
 import numpy as np
 import pandas as pd
-
-if TYPE_CHECKING:
-    from review.core.ui_helpers import EmptyReason
 
 from domain.nanowell_roster import mixed_rules_note
 from review.features.nanowell import cell_gate_compute as cg
@@ -25,7 +22,7 @@ from review.features.nanowell import size_class_compute as scc
 from review.features.nanowell.summary_compute import timepoint_phrase, timepoint_short, well_statistic
 from review.domain.group_names import _untaken, _with_well, named_groups, well_names  # noqa: F401 — moved to review/core; callers import them from here
 from review.core.figure_toolbar import toolbar_owns
-from review.domain import nanowell_rim_focus as rfc
+from review.domain import nanowell_rim_focus as rfc, plot_members
 from review.domain.size_classes import SizeClassRule, classify_rows
 from review.features.nanowell.collect import NanowellSchemeError, load_nanowell_data
 from review.features.nanowell import views_compute as vc
@@ -35,7 +32,7 @@ from review.features.nanowell.distribution_compute import (
 )
 from review.features.nanowell import full_montage_compute as fmc
 from review.features.nanowell import z_bar_compute as zbc
-from review.domain.z_view import ZView, is_look_only
+from review.domain.z_view import ZView, is_look_only, nanowell_z_sentence
 from review.features.nanowell.array_compute import array_scene, field_sites, one_to_one
 from review.features.nanowell import array_hover_compute as ahc
 from review.features.nanowell import extremes_compute as ec
@@ -69,6 +66,20 @@ from review.features.nanowell.series_compute import (crop_metric_lines, long_for
 from review.features.nanowell.zoom_compute import (  # noqa: F401 — the band and its tests read them here
     BUTTON_STEP, WHEEL_STEP, ZOOM_IN_LIMIT, ZOOM_OUT_LIMIT, held_factor, notches,
 )
+from review.data import data_loading, field_exclusions, field_quality_cache, fov_selection
+from review.domain.plot_members import plot_replicate_sets_loaded
+from review.core.ui_helpers import EmptyReason, refresh_empty_state_pages
+from review.core import (
+    analyze_handoff, csv_export, inspector_service, plot_style, selection_controller,
+)
+from core.safe import swallow
+from review.data.data_loading import df_included_mask
+from review.data.population_gate import POPULATION_COLUMN
+from core import worker_bridge
+from review.core.plot_failure import show_redraw_failed
+from review.core.plot_style import mark_style_view, set_pref_scope, y_axis_is_log
+from util.nanowell_anchors import AnchorsFileError, clear_anchor as clear
+from util import nanowell_anchors
 
 log = logging.getLogger("review")
 
@@ -126,11 +137,9 @@ def replicate_groups(ctx, wells) -> dict:
     ``replicate_display_label``, a well standing alone by its label (:func:`well_names`) — because the key is what
     the ticks, the panel titles, the *vs* combo and the Statistics samples print.
     """
-    from review.domain.plot_members import plot_replicate_sets
-
     have = set(wells)
     sets = []
-    for rset in plot_replicate_sets(ctx) or []:
+    for rset in plot_members.plot_replicate_sets(ctx) or []:
         members = [w for w in rset.wells if w in have]
         if members:
             sets.append((rset, members))
@@ -223,12 +232,10 @@ def active_wells(ctx) -> list[str]:
     """The wells the page draws, decided by ``plot_group_well_lists`` — the one rule every plotting tab uses, so a
     group-by variable, hidden sets and the solo-well toggles give this page the same wells as the others. Never
     every loaded well as a fallback: an empty selection is a stated empty state, not an arbitrary well."""
-    from review.data.data_loading import plot_group_well_lists
-
     st = _state(ctx)
     if st is not None and st.given_groups is not None:
         return sorted({w for wells in st.given_groups.values() for w in wells})
-    return sorted({w for _name, wells, _rset in plot_group_well_lists(ctx, fallback_to_all=False) for w in wells})
+    return sorted({w for _name, wells, _rset in data_loading.plot_group_well_lists(ctx, fallback_to_all=False) for w in wells})
 
 
 def unread_wells(ctx) -> list[str]:
@@ -273,13 +280,11 @@ def hidden_groups(ctx) -> dict:
     replicate sets (or a variable's values) the user switched off, named as :func:`page_groups` names a group, so a
     sentence can say which group the page is missing and which wells bring it back. A click on a group's well in
     the plate toggles it, so a click meant to choose a group can hide it; the page says so rather than going blank."""
-    from review.domain.plot_members import plot_replicate_sets, plot_replicate_sets_loaded
-
     st = _state(ctx)
     if st is None or st.data is None or st.given_groups is not None:
         return {}
     usable = set(st.data.available) - set(st.excluded_wells)
-    shown = {tuple(r.wells) for r in plot_replicate_sets(ctx) or []}
+    shown = {tuple(r.wells) for r in plot_members.plot_replicate_sets(ctx) or []}
     sets = [(r, [w for w in r.wells if w in usable]) for r in plot_replicate_sets_loaded(ctx) or []
             if tuple(r.wells) not in shown]
     return named_groups(ctx, [(r, members) for r, members in sets if members], [])
@@ -330,8 +335,6 @@ def restore_every_well(ctx) -> None:
 
 
 def _empty(title: str, hint: str):
-    from review.core.ui_helpers import EmptyReason
-
     return EmptyReason(title, hint)
 
 
@@ -342,8 +345,6 @@ def _reading_reason(st) -> EmptyReason:
     the wells — their nanowell tables, then their cells for Cell Gating's counts — and the hint names the one
     running, since the bar starts again for the second and the second can take as long as the first.
     """
-    from review.core.ui_helpers import EmptyReason
-
     stage, done, total = st.load_progress or ("tables", 0, 0)
     if total <= 0:
         hint, progress = "The figure appears when they are loaded.", (0, 0)
@@ -379,9 +380,8 @@ def _tables_reason(ctx, st) -> EmptyReason | None:
     available = st.data.available
     if not available:
         return _empty("No well's nanowell table could be used.", " ".join(st.data.problems))
-    from review.core.selection_controller import has_plottable_selection
 
-    if not has_plottable_selection(ctx) or not page_groups(ctx):
+    if not selection_controller.has_plottable_selection(ctx) or not page_groups(ctx):
         chosen = [w for w in active_wells(ctx) if w in set(available)]
         if chosen and (st.computing or load_queued(ctx)):
             return _reading_reason(st)
@@ -403,12 +403,8 @@ def _tables_reason(ctx, st) -> EmptyReason | None:
 
 
 def _refresh_empty(ctx) -> None:
-    from core.safe import swallow
-    from review.core.ui_helpers import refresh_empty_state_pages
-
     with swallow("refresh the Nanowells page's empty state"):
         refresh_empty_state_pages(ctx.window)
-    from review.core import inspector_service
 
     inspector_service.sync_hint(ctx)        # whether there is a nanowell to click may have changed
 
@@ -520,9 +516,6 @@ def gate_tally(ctx, data, on_well=None, *, scatter_gates: bool = True,
     *sizes* is the size-class rule each nanowell's kept cells are counted by (``size_class_compute``); ``None`` reads
     the one in force (:func:`size_rule`). A caller on a worker passes the rule it read on the GUI thread, with the
     version it stamps."""
-    from review.data.data_loading import df_included_mask, get_rows
-    from review.data.population_gate import POPULATION_COLUMN
-
     sizes = size_rule(ctx) if sizes is None else sizes
 
     if data is None or not len(data.sites):
@@ -542,7 +535,7 @@ def gate_tally(ctx, data, on_well=None, *, scatter_gates: bool = True,
                 unread.append(well)
             continue
         try:
-            frame = get_rows(ctx, label)
+            frame = data_loading.get_rows(ctx, label)
         except Exception as exc:                         # a well that cannot be read keeps the run's counts
             log.warning("Nanowells: the cells of %s could not be read for Cell Gating (%s); its counts are the "
                         "run's own", well, exc)
@@ -570,8 +563,6 @@ def _excluded_fields(ctx, data) -> frozenset:
     """The tiles the field layers leave out of *data*'s wells (``cell_gate_compute.excluded_fields``), read from
     the same state those layers project from: QC triage's exclusions, the run's flagged fields while their
     exclusion is on, and the FOVs chosen on Cell Gating; never in a well whose FOV labels are untrusted."""
-    from review.data import field_exclusions, field_quality_cache, fov_selection
-
     flagged = field_quality_cache.flagged_fields(ctx)[0] if field_quality_cache.exclusion_is_on(ctx) else ()
     return cg.excluded_fields(data.sites, excluded=field_exclusions.excluded_fields(ctx), flagged=flagged,
                               chosen_fovs=fov_selection.selected_fovs(ctx),
@@ -584,8 +575,6 @@ def ensure_loaded(ctx, *, force: bool = False) -> None:
     Each request is numbered; a result that arrives after a newer request was made is dropped, so a slow
     load for one baseline can never replace the figure for the baseline chosen after it.
     """
-    from core.worker_bridge import run_off_thread
-
     st = _state(ctx)
     if st is None or st.given_groups is not None:        # an asked-for page reads its own tables (``_agent_page``)
         return
@@ -690,7 +679,7 @@ def ensure_loaded(ctx, *, force: bool = False) -> None:
         _call(ctx, "_nw_refresh_controls")
         redraw(ctx)
 
-    st.bridge = run_off_thread(job, on_done=done, on_failed=failed, on_stage=on_stage,
+    st.bridge = worker_bridge.run_off_thread(job, on_done=done, on_failed=failed, on_stage=on_stage,
                                on_progress=on_progress)
     _call(ctx, "_nw_show_computing")
     _refresh_empty(ctx)
@@ -706,7 +695,6 @@ def redraw(ctx) -> None:
         rc.fit_canvas_height(ctx)          # the rare page's canvas as tall as it needs; every other view, no minimum
     except Exception as exc:
         log.exception("Nanowells: the page could not be drawn")
-        from review.core.plot_failure import show_redraw_failed
         show_redraw_failed(ctx, ("Nanowells",), exc)
     settle_ask(ctx, drawn=False)           # a view or a failure that drew no detail settles it too
 
@@ -736,7 +724,6 @@ def _redraw(ctx) -> None:
     _refresh_empty(ctx)
     # Which Properties controls the view offers (``plot_style.mark_style_view``, ``_style_facets.py``) — stamped on
     # every path below, the QC view's and an empty page's included, so an open panel follows the view chosen.
-    from review.core.plot_style import mark_style_view
 
     mark_style_view(ctx, fig, st.view)
     # The width this draw is made for: every view breaks its captions to the figure's width, so a canvas that
@@ -759,7 +746,6 @@ def _redraw(ctx) -> None:
         return
     # The page's views share one figure; each keeps its own Properties settings, so a range typed for Distribution
     # never reaches the Array map or the Trajectories' hours (``plot_style.set_pref_scope``).
-    from review.core.plot_style import set_pref_scope
 
     set_pref_scope(ctx, fig, "" if st.view == "distribution" else st.view)
     if st.loaded_for is not None and (st.loaded_for[1] != st.baseline or stale_focus):
@@ -810,9 +796,8 @@ def _redraw(ctx) -> None:
     elif model is not None:
         st.model = model
         wnc.after_draw(ctx, st, model)
-    from review.core.plot_style import apply_export_style_to_current
 
-    apply_export_style_to_current(ctx, fig, canvas)
+    plot_style.apply_export_style_to_current(ctx, fig, canvas)
     canvas.draw_idle()
     redraw_detail(ctx)
 
@@ -836,8 +821,6 @@ def _after_array_draw(ctx, st, model, well: str) -> bool:
 def _draw_identity_page(ctx, st, fig, canvas, *, well: str, note: str = "") -> None:
     """The Identity view on the page: through :func:`draw_view`, with the sidecar, montages and Blink frames the page
     holds (``_identity_controller.page_inputs``); the Blink timer follows what was drawn."""
-    from review.core.plot_style import apply_export_style_to_current
-
     timepoint = idc.page_timepoint(st, well)
     st.hits, st.drawn = None, None                       # nothing to click and nothing to zoom
     _hits, drawn = draw_view(fig, "identity", st.metrics, st.data, groups=page_groups(ctx), metric=st.metric,
@@ -845,7 +828,7 @@ def _draw_identity_page(ctx, st, fig, canvas, *, well: str, note: str = "") -> N
                              baseline=st.baseline, cohort=st.cohort, well=well, well_timepoint=timepoint,
                              note=note, identity=idc.page_inputs(ctx, st, well, timepoint, _fetch))
     idc.after_draw(ctx, st, drawn)
-    apply_export_style_to_current(ctx, fig, canvas)
+    plot_style.apply_export_style_to_current(ctx, fig, canvas)
     canvas.draw_idle()
     redraw_detail(ctx)
 
@@ -909,8 +892,6 @@ def z_sentence(data, channel: str) -> str:
     """What the page's images are of along Z (``z_view.nanowell_z_sentence``), ``""`` for a dataset with no Z
     handling, so a 2-D dataset's sentences and footers are unchanged. The wells counted are every well of the plate that has a
     table (``data.available``), not the page's current selection (``data.wells``), so a number matches the plate."""
-    from review.domain.z_view import nanowell_z_sentence
-
     return nanowell_z_sentence(getattr(data, "z_block", None), channel, getattr(data, "z_record", None),
                                wells=getattr(data, "available", None) or getattr(data, "wells", None))
 
@@ -1010,9 +991,7 @@ class DistributionDrawing(NamedTuple):
 def _y_log_drawn(ctx, fig) -> bool:
     """Whether the style pass will put this figure's value axis on a log scale, so a histogram's bins can be spaced
     for it (``plot_style.y_axis_is_log``, the pass's own predicate, on the first panel)."""
-    from review.core.plot_style import figure_prefs, y_axis_is_log
-
-    return y_axis_is_log(figure_prefs(ctx, fig), 1)
+    return y_axis_is_log(plot_style.figure_prefs(ctx, fig), 1)
 
 
 def distribution_style_of(ctx) -> DistributionDrawing:
@@ -2062,8 +2041,7 @@ def open_for_anchor(ctx, well: str, timepoint: str, *, zoom: float | None = None
         return False
     selected = set(ctx.state.selection.selected_wells)
     if well not in selected:
-        from review.core.selection_controller import set_selected_wells
-        set_selected_wells(ctx, selected | {well})
+        selection_controller.set_selected_wells(ctx, selected | {well})
     st.view, st.well, st.timepoint = "array", well, timepoint or ""
     if not st.layers.anchor or st.layers.lattice():
         st.layers = replace(st.layers, anchor=True, positions="measured" if st.layers.lattice() else
@@ -2117,8 +2095,6 @@ def _apply_pending_anchor(ctx) -> None:
 def _anchor_change(ctx, change, failure: str) -> tuple[str, str] | None:
     """Apply *change* to the shown well and timepoint's anchor; the ``(well, timepoint)`` changed, or ``None`` when
     nothing was (no anchors file, or it could not be written — said on the figure)."""
-    from util.nanowell_anchors import AnchorsFileError
-
     st = _state(ctx)
     path = fmc.anchors_file(st.data) if st is not None and st.data is not None else None
     if path is None:
@@ -2139,17 +2115,13 @@ def _anchor_change(ctx, change, failure: str) -> tuple[str, str] | None:
 def set_anchor_at(ctx, x_um: float, y_um: float, made_by: str | None = None) -> None:
     """Anchor the shown well at the shown timepoint at the well-frame point clicked (``in/nanowell_anchors.json``):
     the run snaps it to the nearest nanowell, so it need only land on the central square. *made_by* marks an agent's."""
-    from util.nanowell_anchors import set_anchor
-
-    changed = _anchor_change(ctx, lambda path, well, tp: set_anchor(path, well, tp, (float(x_um), float(y_um)), made_by),
+    changed = _anchor_change(ctx, lambda path, well, tp: nanowell_anchors.set_anchor(path, well, tp, (float(x_um), float(y_um)), made_by),
                              "The anchor could not be saved")
     if changed is not None:
         aq.anchor_set(ctx, *changed)                 # the Resolve walk, when walking, moves on to the next
 
 
 def clear_anchor(ctx) -> None:
-    from util.nanowell_anchors import clear_anchor as clear
-
     _anchor_change(ctx, clear, "The anchor could not be removed")
 
 
@@ -2158,11 +2130,9 @@ def rerun_anchored(ctx) -> bool:
     (:func:`full_montage_compute.wells_to_rerun`), each forced so every timepoint is located again with its anchor
     (Incremental off: every well is forced anyway, and a remote nanowell run refuses it). A well anchored in an
     earlier round whose anchors that round's run already used is not run again."""
-    from review.core.analyze_handoff import open_in_analyze
-
     st = _state(ctx)
     wells = fmc.wells_to_rerun(st.data) if st is not None and st.data is not None else []
-    if wells and open_in_analyze(ctx, force_wells=wells, only_wells=wells, incremental=False):
+    if wells and analyze_handoff.open_in_analyze(ctx, force_wells=wells, only_wells=wells, incremental=False):
         return True
     if st is not None:
         text = "Analyze could not be opened on this dataset from here."
@@ -2177,12 +2147,10 @@ def rerun_anchored(ctx) -> bool:
 # ── the Extremes view ───────────────────────────────────────────────────────
 def _draw_extremes(ctx, st, fig, canvas, *, metric: str, channel: str | None, well: str, note: str) -> None:
     """The Extremes view on the page (:func:`compose_extremes`)."""
-    from review.core.plot_style import apply_export_style_to_current
-
     st.hits, st.drawn = None, None                       # no dots to hit and nothing to zoom: rows are clicked
     compose_extremes(ctx, st, fig, st.metrics, page_subset(ctx, st), page_subset_label(st), metric=metric, channel=channel,
                      well=well, note=note)
-    apply_export_style_to_current(ctx, fig, canvas)
+    plot_style.apply_export_style_to_current(ctx, fig, canvas)
     canvas.draw_idle()
     redraw_detail(ctx)
 
@@ -2528,8 +2496,6 @@ def settle_ask(ctx, *, drawn: bool) -> None:
         return
     st.site_asked = None
     if wanted and drawn:
-        from review.core import inspector_service
-
         if inspector_service.serves(ctx, ctx.widgets.get_or_none("_nw_card")):
             _call(ctx, "_nw_open_detail")
 
@@ -2611,9 +2577,8 @@ def _reader(st):
     once and has nobody to draw it again when a read arrives."""
     if st.given_groups is not None:
         return _read_at_once
-    from core.worker_bridge import run_off_thread
 
-    return run_off_thread
+    return worker_bridge.run_off_thread
 
 
 def _read_at_once(job, *, on_done, on_failed, on_progress=None) -> None:
@@ -2773,8 +2738,6 @@ def _move_selection_rings(ctx) -> bool:
     behind the detail), another view drawn since (the figure was cleared, so the hit map's axes are gone from it),
     a load running, or the metrics on hand stale for the baseline, rim focus rule, Cell Gating or the drawn wells —
     the cases where :func:`redraw` fetches before it draws. Each of those falls back to the full redraw."""
-    from review.core.plot_style import apply_export_style_to_current
-
     st = _state(ctx)
     fig, canvas = ctx.widgets.get_or_none("_nw_fig"), ctx.widgets.get_or_none("_nw_canvas")
     card = ctx.widgets.get_or_none("_nw_card")
@@ -2788,7 +2751,7 @@ def _move_selection_rings(ctx) -> bool:
             or st.gated_for != gate_version(ctx) or st.focus_for != focus_rule(ctx).key() or unread_wells(ctx)):
         return False
     redraw_selection_rings(st.hits, [tuple(s) for s in st.selected_sites])
-    apply_export_style_to_current(ctx, fig, canvas)
+    plot_style.apply_export_style_to_current(ctx, fig, canvas)
     canvas.draw_idle()
     redraw_detail(ctx)
     return True
@@ -2803,8 +2766,6 @@ def _saved_cells_changed(ctx) -> None:
     """The Saved Cells page lists the saved subsets and which is in use (``_saved_subsets``); re-read it while it is
     on screen. A hidden page is re-read when it is next shown (its ``on_activate``), so a Subset edited condition by
     condition does not recount every gate that page lists on each edit."""
-    from core.safe import swallow
-
     with swallow("refresh the Saved Cells page's subsets"):
         page = ctx.widgets.get_or_none(SAVED_CELLS_PAGE_KEY)
         refresh = getattr(page, "refresh", None)
@@ -2813,8 +2774,6 @@ def _saved_cells_changed(ctx) -> None:
 
 
 def _save_soon(ctx) -> None:
-    from core.safe import swallow
-
     with swallow("schedule the Nanowells page's save"):
         ctx.persistence.schedule_save("nanowell")
 
@@ -2823,8 +2782,6 @@ def _save_soon(ctx) -> None:
 def _load_config(ctx) -> None:
     """Put this dataset's saved page choices on the state, once per dataset (D9): a dataset without a saved
     block gets the defaults, so nothing of the previous dataset's well, timepoint or nanowells carries over."""
-    from core.safe import swallow
-
     st = _state(ctx)
     data_dir = str(ctx.state.dataset.data_dir or "")
     if st is None or st.config_for == data_dir:
@@ -3329,8 +3286,6 @@ def set_rim_focus(ctx, *, on: bool | None = None, fraction: float | None = None)
         return
 
     def done(_counts) -> None:
-        from core.safe import swallow
-
         with swallow("Nanowells: repaint the Cell Gating panel after a focus change"):
             ctx.features.call("qc.refresh_gate_widgets", ctx.window)
         ensure_loaded(ctx)
@@ -3354,8 +3309,6 @@ def _set(ctx, name: str, value) -> None:
 def export_page_csv(ctx) -> None:
     """*Save nanowell data…*: every nanowell, timepoint and metric of the wells the page draws, long format
     (D8)."""
-    from review.core.csv_export import ask_save_csv
-
     st = _state(ctx)
     if st is None or st.metrics is None:
         ctx.notify.set_status("There are no nanowell tables loaded to save.")
@@ -3376,7 +3329,7 @@ def export_page_csv(ctx) -> None:
     if not wells:
         ctx.notify.set_status("Select wells with nanowell tables first: the file holds the wells the page draws.")
         return
-    path = ask_save_csv(ctx, "Save nanowell data", "nanowell_metrics.csv")
+    path = csv_export.ask_save_csv(ctx, "Save nanowell data", "nanowell_metrics.csv")
     if not path:
         return
     try:

@@ -21,6 +21,8 @@ from __future__ import annotations
 import logging
 from types import ModuleType
 
+from core.profile import active_profile
+
 log = logging.getLogger(__name__)
 
 #: The feature's name in the registry and the profiles.
@@ -45,8 +47,6 @@ class NoNanowellSection:
 
 def nanowells_in_build() -> bool:
     """Whether the active profile ships the Nanowells feature."""
-    from core.profile import active_profile
-
     features = active_profile().features
     return features is None or FEATURE in features
 
@@ -57,6 +57,7 @@ def nanowell_modules() -> tuple[ModuleType, ModuleType] | None:
     if not nanowells_in_build():
         return None
     try:
+        # optional: the caller handles a failed import
         from analyze import nanowell_controls, nanowell_preflight
     except ImportError as exc:
         # As below: deleted from disk is allowed, and logged because in a full build it is a packaging fault.
@@ -70,6 +71,7 @@ def nanowell_section_mixin() -> type:
     if not nanowells_in_build():
         return NoNanowellSection
     try:
+        # optional: the caller handles a failed import
         from analyze.nanowell_section import AnalyzeNanowellSectionMixin
     except ModuleNotFoundError as exc:
         # Profiled in but deleted from disk: a build is allowed to delete a feature's files, and the form must

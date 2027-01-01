@@ -29,6 +29,9 @@ from __future__ import annotations
 
 from typing import NamedTuple
 
+from domain import image_identity
+from domain.image_identity import normalize_fov, normalize_tp
+
 
 # Always-on centroid columns the pipeline emits for every cell
 # (``shape_features_core.ALWAYS_ON_KEYS``). ``centroid_col`` is the x pixel,
@@ -84,15 +87,14 @@ def _frame_tokens(df):
     verdict and the outline's frame test ask it, on the projection path and on
     every canvas redraw respectively, so it is memoised rather than repeated.
     """
-    from domain.image_identity import frame_token_series
     key = (id(df), len(df))
     try:
         cached = df.attrs.get(_TOKENS_ATTR)
         if cached is not None and cached[0] == key:
             return cached[1], cached[2]
     except AttributeError:      # not a DataFrame — let the caller's use fail
-        return frame_token_series(df)
-    fov_n, tp_n = frame_token_series(df)
+        return image_identity.frame_token_series(df)
+    fov_n, tp_n = image_identity.frame_token_series(df)
     df.attrs[_TOKENS_ATTR] = (key, fov_n, tp_n)
     return fov_n, tp_n
 
@@ -125,7 +127,6 @@ def rows_in_scope(df, scope: FrameScope | None, well: str | None = None):
     if scope.fovs is None and scope.tps is None:
         return pd.Series(True, index=df.index, dtype=bool)
 
-    from domain.image_identity import normalize_fov, normalize_tp
     fov_n, tp_n = _frame_tokens(df)
     inside = pd.Series(True, index=df.index, dtype=bool)
     # The armed tokens are normalised here as well as where they are picked: a
@@ -168,7 +169,6 @@ def frame_in_scope(df, scope: FrameScope | None, well: str | None,
         # normalisation, and this runs on every canvas redraw.
         return True
 
-    from domain.image_identity import normalize_fov, normalize_tp
     want_fov, want_tp = normalize_fov(fov), normalize_tp(tp)
     if df is not None and len(df) > 0:
         # One token pass, shared between locating the frame and judging it —

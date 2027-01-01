@@ -26,14 +26,15 @@ _ROOT = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
 if _ROOT not in _sys.path:
     _sys.path.insert(0, _ROOT)
 
-from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtGui import QIcon, QPainter
+from PySide6.QtCore import QRect, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QIcon, QPainter
 from PySide6.QtWidgets import (
-    QButtonGroup, QHBoxLayout, QSizePolicy, QStyle, QStyleOptionToolButton,
+    QButtonGroup, QComboBox, QHBoxLayout, QLayout, QSizePolicy, QStyle, QStyleOptionToolButton,
     QToolButton, QWidget,
 )
 
 from ui import theme
+from widgets.elided_combo import elide_text
 
 
 def segment_text_color(seg) -> str:
@@ -104,9 +105,6 @@ class _Segment(QToolButton):
         Drawing the content manually is the most reliable cross-platform way
         to centre Review / Analyze labels in their Expanding segments.
         """
-        from PySide6.QtCore import QRect
-        from PySide6.QtGui import QColor
-
         p = QPainter(self)
         try:
             opt = QStyleOptionToolButton()
@@ -275,10 +273,6 @@ class SegmentedControl(QWidget):
         never cuts one off (``tests/test_a_segmented_control_too_wide_becomes_a_choice.py``)."""
         on = bool(on)
         if on and getattr(self, "_collapsed", None) is None:
-            from PySide6.QtWidgets import QComboBox
-
-            from widgets.elided_combo import elide_text
-
             combo = QComboBox(self)
             combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
             combo.setMinimumContentsLength(4)
@@ -293,7 +287,6 @@ class SegmentedControl(QWidget):
             # The control's minimum is its own (:meth:`minimumSizeHint`), not its layout's: under the default
             # constraint the layout sets the control's minimum size from whichever children are shown, so trading the
             # segments for the pop-up changed it, re-laid out the row and resized the control again.
-            from PySide6.QtWidgets import QLayout
 
             self._layout.setSizeConstraint(QLayout.SetNoConstraint)
             self._sync_collapsed()
@@ -386,8 +379,6 @@ class SegmentedControl(QWidget):
         # Not inside the resize: showing and hiding children here lays the row out again, and that resize comes back
         # (on the unfolded Duo's sheet, through the inspector's layout, until the C stack ran out). One pass, after it.
         if getattr(self, "_collapsible", False) and not getattr(self, "_fit_queued", False):
-            from PySide6.QtCore import QTimer
-
             self._fit_queued = True
             # With the control as the timer's context: a page deleted before the queued pass runs takes the call
             # with it, rather than leaving the timer to call into a freed widget (a segfault after the test, on the

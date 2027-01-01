@@ -16,13 +16,14 @@ freshly-saved plot shows immediately on first open of the tab.
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QPixmap
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QImageReader, QPixmap
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QInputDialog,
     QLabel,
+    QMessageBox,
     QScrollArea,
     QSizePolicy,
     QStackedWidget,
@@ -32,7 +33,7 @@ from PySide6.QtWidgets import (
 
 from widgets.page_body import build_page_body
 from core.safe import swallow, swallowed
-from review.core.ui_helpers import clear_layout
+from review.core.ui_helpers import add_menu_action, clear_layout, make_action_menu_button
 from review.features.saved_plots import controller as C
 from review.features.saved_plots import controls
 from ui.controls.binding import Binder
@@ -40,6 +41,10 @@ from ui.controls.build import render_actions
 from review.features.saved_plots.state import get_store
 from ui import buttons
 from ui import theme
+from widgets.empty_state import EmptyState
+from .state import undrawn_note
+from widgets.collapsible_section import CollapsibleSection
+from widgets.overflow_row import OverflowRow
 
 # Pixel geometry for this module's controls. Named rather than written
 # inline so the number is stated once and a reader can see what it sizes
@@ -173,8 +178,6 @@ def _aspect_ratio_of(image_path) -> float | None:
     None when the path is missing, unreadable, or does not declare a usable
     size — which is the caller's cue to draw a placeholder rather than a preview.
     """
-    from PySide6.QtGui import QImageReader
-
     if image_path is None:
         return None
     reader = QImageReader(str(image_path))
@@ -213,7 +216,6 @@ def build_saved_plots_tab(ctx, parent: QWidget) -> None:
 
     # Empty-state ↔ gallery stack, toggled by the saved-plot count (NOT by
     # dataset presence) so a just-saved plot appears on first open.
-    from widgets.empty_state import EmptyState
     stack = QStackedWidget(parent)
     stack.addWidget(EmptyState(
         text="No saved plots yet.", icon="image",
@@ -262,8 +264,6 @@ def _build_export_button(ctx, band) -> QWidget:
     caret in the label instead and hides the native indicator, so this control
     reads like every other menu in the window.
     """
-    from review.core.ui_helpers import add_menu_action, make_action_menu_button
-
     button, menu = make_action_menu_button(
         "Share", band, tooltip="Export every saved plot to a single file.")
     button.setProperty("bandRole", "share")
@@ -288,7 +288,6 @@ def _confirm_clear(ctx) -> None:
     "the user said yes" for the one action in this tab that destroys work and
     cannot be undone. If the question cannot be asked, nothing is cleared.
     """
-    from PySide6.QtWidgets import QMessageBox
     try:
         answer = QMessageBox.question(
             None, "Clear saved plots",
@@ -489,8 +488,6 @@ def _settle_scroll(ctx, scroll, target_of) -> None:
     the gallery first, so a restore-the-viewport chain is already in flight and
     the two would otherwise fight over the same scroll bar.
     """
-    from PySide6.QtCore import QTimer
-
     generation = (ctx.runtime.saved_plots.scroll_generation or 0) + 1
     ctx.runtime.saved_plots.scroll_generation = generation
     bar = scroll.verticalScrollBar()
@@ -533,8 +530,6 @@ def _settle_scroll(ctx, scroll, target_of) -> None:
 
 def _flash(card: QWidget) -> None:
     """Outline *card* for a moment, then put it back the way it was."""
-    from PySide6.QtCore import QTimer
-
     def _set(on: bool) -> None:
         # The timer outlives the gallery: a repopulate between the flash and its
         # clear leaves this closure holding a deleted C++ object, and touching
@@ -578,7 +573,6 @@ def _build_saved_card(ctx, store, rec, *, is_first: bool = True,
     if preview is not None:
         v.addWidget(preview)
     else:
-        from .state import undrawn_note
         missing = QLabel(undrawn_note(rec) or "(image unavailable)", card)
         missing.setProperty("textRole", "help")
         missing.setAlignment(Qt.AlignCenter)
@@ -591,7 +585,6 @@ def _build_saved_card(ctx, store, rec, *, is_first: bool = True,
 
     # Parameter summary — collapsed by default, folds out on request.
     if rec.summary:
-        from widgets.collapsible_section import CollapsibleSection
         details = CollapsibleSection("Parameters", expanded=False)
         summary = QLabel(rec.summary, card)
         summary.setProperty("textRole", "help")
@@ -604,7 +597,6 @@ def _build_saved_card(ctx, store, rec, *, is_first: bool = True,
     # the card's minimum width, which on a phone was wider than the screen and cut the plot off at the right.
     # One line at any width (``widgets.overflow_row``): Move up and down stay, the commands that do not fit go into a
     # ⋯ menu at the row's end, Delete the first.
-    from widgets.overflow_row import OverflowRow
     actions = OverflowRow(card)
     up_btn = buttons.icon_button("chevron-up", "Move up", card, kind=buttons.DEFAULT)
     up_btn.setToolTip("Move up")

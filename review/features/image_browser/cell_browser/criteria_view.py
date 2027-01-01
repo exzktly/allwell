@@ -31,6 +31,9 @@ from review.features.image_browser.cell_browser.sort_view import (
 )
 from ui import metrics, theme
 from ui import buttons
+from review.core.ui_helpers import build_section_header
+from review.core.cell_sets import find, sets
+from review.core import inspector_pages
 
 # Pixel geometry for this module's controls. Named rather than written
 # inline so the number is stated once and a reader can see what it sizes
@@ -66,7 +69,6 @@ def build_cell_browser_sidebar(ctx, parent: QWidget) -> None:
     lay.setContentsMargins(theme.Spacing.sm, theme.Spacing.sm, theme.Spacing.sm, theme.Spacing.sm)
     lay.setSpacing(theme.Spacing.xs)
 
-    from review.core.ui_helpers import build_section_header
     lay.addWidget(build_section_header(parent, "Cell filters"))
 
     # ── source: criteria, the scatter gates, or a set of saved cells ─────────
@@ -220,8 +222,6 @@ def _refresh_source_items(ctx) -> None:
     with it); one that no longer exists falls back to Criteria, which
     re-collects only when a gallery was generated (the gallery would otherwise go on showing the set that is gone).
     """
-    from review.core.cell_sets import find, sets
-
     cb = ctx.runtime.cell_browser.source_cb
     if cb is None:
         return
@@ -375,8 +375,6 @@ def _refresh_gate_pick_label(ctx) -> None:
 def _open_gate_select(ctx) -> None:
     """The drawn gates as a multi-select page of the inspector; a ``None``
     selection means all. Applied as a box is ticked."""
-    from review.core.inspector_pages import open_multi_select
-
     btn = ctx.runtime.cell_browser.gate_pick_btn
     if btn is None:
         return
@@ -392,7 +390,7 @@ def _open_gate_select(ctx) -> None:
         _refresh_gate_pick_label(ctx)
         ctl.apply_filters(ctx)
 
-    open_multi_select(ctx, btn, key="cell_browser/gates", title="Gates", items=list(names),
+    inspector_pages.open_multi_select(ctx, btn, key="cell_browser/gates", title="Gates", items=list(names),
                       checked=list(names) if chosen is None else [n for n in names if n in chosen],
                       on_change=_apply, empty_text="No gates are drawn.")
 
@@ -438,8 +436,6 @@ def _add_row(ctx, column: str = "") -> None:
 def _open_multiselect(ctx, btn, selections: dict, label) -> None:
     """Show *selections* (str → bool) as a multi-select page of the inspector;
     update *label* as boxes are ticked."""
-    from review.core.inspector_pages import open_multi_select
-
     order = sorted(selections.keys(), key=_sort_key)
 
     def _apply(picked_list: list) -> None:
@@ -449,7 +445,7 @@ def _open_multiselect(ctx, btn, selections: dict, label) -> None:
         _refresh_multiselect_label(selections, label)
 
     title = (btn.text() or "Choose").split(":")[0].replace("▾", "").strip() or "Choose"
-    open_multi_select(ctx, btn, key=f"cell_browser/{title.lower()}", title=title, items=order,
+    inspector_pages.open_multi_select(ctx, btn, key=f"cell_browser/{title.lower()}", title=title, items=order,
                       checked=[k for k in order if selections[k]], on_change=_apply)
 
 

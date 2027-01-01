@@ -26,6 +26,9 @@ from widgets.menu_marks import mark_current
 from widgets.multi_select import MultiSelectButton
 from widgets.owned_action import owned_action
 from ui import buttons
+from widgets.list_row import make_list_row
+from review.core.plot_card_actions import copy_active_card_as_svg, save_card_to_gallery
+from review.core.ui_helpers import add_menu_action, make_action_menu_button
 
 _GRID_TIP = ("The shape of the pop-out's grid. Auto: one channel wraps into a near-square grid, several take a row "
              "each. One row: every timepoint across. One column: every timepoint down, one column per channel. "
@@ -66,11 +69,6 @@ def build_popout_view_controls(ctx, window, rows, timepoint_text) -> QToolButton
     named by *timepoint_text* ``(tp, times_h)`` as the page's Timepoint control names it; returns **Share ▾** for the
     panel's foot. Registers ``_nw_popout_refresh`` (each row's value put back on the state) and
     ``_nw_popout_rebuild_menus`` (what opening each menu does)."""
-    from widgets.list_row import make_list_row
-
-    from review.core.plot_card_actions import copy_active_card_as_svg, save_card_to_gallery
-    from review.core.ui_helpers import add_menu_action, make_action_menu_button
-
     binder = ctx.widgets.get("_nw_binder")
     tps_btn = _picker(window, "tps", POPOUT_TPS_TIP, "Timepoints", ctx)
     ch_btn = _picker(window, "channels", POPOUT_CHANNELS_TIP, "Channels", ctx)

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+import weakref
 
 from ui.theme import Metrics, Spacing
 
@@ -250,8 +251,6 @@ def follow(owner, fn: Callable[[bool], None]) -> None:
     strongly until *owner* is destroyed, so it may close over the owner's
     window and its children; it should not hold an *owner* that has no parent,
     whose C++ object is deleted only once its wrapper is collected."""
-    import weakref
-
     ref = weakref.ref(owner)
 
     def _listener(on: bool) -> None:

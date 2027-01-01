@@ -15,11 +15,14 @@ from PySide6.QtWidgets import (
 )
 
 from review.core.ui_helpers import (
+    apply_plot_card_decorators,
     build_plot_save_menu,
     install_canvas_wheel_scroll,
     make_plot_area,
     make_style_button,
+    no_selection_reason,
     plotting_band_slot,
+    wrap_with_empty_state,
 )
 from widgets.separator import build_hline_separator
 from review.features.barplot import controls
@@ -38,14 +41,19 @@ from review.features.export.service import (
 from review.features.barplot.cell_scope_compute import cell_scope
 from ui import theme
 from ui.controls.build import ColumnRows, render_rows
+from widgets.plot_card import PlotCard
+from review.data.metric_labels import listable_metric_labels
+from review.core.fold_change_controls_view import make_fold_change_panel
+from review.core.inspector_panels import make_popover_button
+from review.core.statistics_panel import make_statistics_panel
+from widgets.styled_slider import StyledSlider as _StyledSlider
+from review.core.band_fixed_actions import finish_band
 
 # The Bar Plots figure: three stacked subplots (mean / fraction / n).
 _FIG_W, _FIG_H, _DPI = 6.2, 11.0, 100
 
 
 def build_bar_plots_tab(ctx, parent: QWidget) -> None:
-    from widgets.plot_card import PlotCard
-
     layout = parent.layout()
     if layout is None:
         layout = QVBoxLayout(parent)
@@ -81,7 +89,6 @@ def build_bar_plots_tab(ctx, parent: QWidget) -> None:
     # Hidden per-tab metric combo — back-compat shim only. The global
     # Plotting band's ``_plotting_metric_cb`` is the single visible
     # source of truth for the active intensity property.
-    from review.data.metric_labels import listable_metric_labels
     metric_frame = reg.register("_metric_selector_frame_bar", QWidget(bar_ctrl))
     mf_l = QHBoxLayout(metric_frame)
     mf_l.setContentsMargins(0, 0, 0, 0)
@@ -96,8 +103,6 @@ def build_bar_plots_tab(ctx, parent: QWidget) -> None:
     # longer needs its own row; the stretch pushes the action buttons right.
     # Specs only, so the page is built for the inspector each time the row opens and deleted when it leaves: the
     # shared controls, then the Bar tab's own second stage below them (so a variable defined since is offered).
-    from review.core.fold_change_controls_view import make_fold_change_panel
-    from review.core.inspector_panels import make_popover_button
     bar_ctrl.add_action(reg.register("_bar_fc_btn", make_fold_change_panel(
         ctx, bar_ctrl, scope="bar", binder=controls.binder_for(ctx),
         tooltip="Fold-change normalization (vs a control well/set or a baseline timepoint)",
@@ -136,7 +141,6 @@ def build_bar_plots_tab(ctx, parent: QWidget) -> None:
     # Statistics, on the Data tab: what changes the numbers the columns stand for — pooling a replicate set's
     # wells, the error band's statistic and the replicate unit its spread is taken over
     # (``review/core/statistics_panel.py``). Display keeps only how those numbers are drawn.
-    from review.core.statistics_panel import make_statistics_panel
 
     def _pooling_rows(panel, lay) -> None:
         # Pooling changes what each column's number is, so it is the Statistics page's first row, above the shared
@@ -153,7 +157,6 @@ def build_bar_plots_tab(ctx, parent: QWidget) -> None:
 
     # The page's controls are specs (``controls.SPECS``), rendered into their homes here and kept on the state by one
     # binder (``controller.refresh_controls``); the Smooth slider is adopted into its spec, the timepoint picker is hand-built.
-    from widgets.styled_slider import StyledSlider as _StyledSlider
 
     binder = controls.binder_for(ctx)
     display_rows = ColumnRows(_disp_panel, _disp_lay)
@@ -191,13 +194,11 @@ def build_bar_plots_tab(ctx, parent: QWidget) -> None:
     bar_ctrl.add_action(make_style_button(ctx, bar_ctrl, "bar"))
     # The row ends in the tab group Data · Appearance · Detail · Share on every page; a slot this page
     # does not use is a disabled button, never a gap.
-    from review.core.band_fixed_actions import finish_band
     finish_band(bar_ctrl)
 
     # ── the figure, in a v2 PlotCard (card chrome + MplToolbar) ──────────────
     card = PlotCard(bar_right, figsize=(_FIG_W, _FIG_H), constrained=False,
                     header=False)
-    from review.core.ui_helpers import apply_plot_card_decorators
     apply_plot_card_decorators(ctx, card, "Bar Plots")
     card.setFigureTitle("")
     reg.register("_bar_card", card)
@@ -227,7 +228,6 @@ def build_bar_plots_tab(ctx, parent: QWidget) -> None:
     # page painted the same two-line message onto each of its three panels. The
     # hint names them, because those panel titles are the only thing on screen
     # that says what the page will produce.
-    from review.core.ui_helpers import no_selection_reason, wrap_with_empty_state
     right_l.addWidget(wrap_with_empty_state(
         ctx.window, scroll_canvas, icon="bar-chart-horizontal",
         reason=no_selection_reason(

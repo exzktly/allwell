@@ -13,6 +13,8 @@ from PySide6.QtCore import QEvent
 from PySide6.QtWidgets import QApplication
 
 from review.core import background_read, idle_memory, progress_jobs
+from review.core.reset_scopes import reset_view
+from review.domain.state_defaults import restore_slice_defaults
 
 #: How long a load's background work may take before it is given up as failed.
 SETTLE_LIMIT_S = 600.0
@@ -52,9 +54,6 @@ def forget_view(ctx) -> None:
     data, the replicate unit and the metric among it, unless the new dataset saved its own. In a window that is a
     preference; here it would make an answer about one dataset depend on which was opened before it.
     """
-    from review.core.reset_scopes import reset_view
-    from review.domain.state_defaults import restore_slice_defaults
-
     reset_view(ctx)
     # What the plots and the Statistics page are set to is theirs alone, and *Reset view* leaves some of it.
     for name in _PAGES:

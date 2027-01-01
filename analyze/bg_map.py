@@ -64,6 +64,7 @@ from PySide6.QtWidgets import (
 
 from ui.theme import WELL_COLORS_TUPLE
 from util.well_token import (
+    blank_wells_for_run,
     canonical_well_label,
     format_background_well_map,
     parse_background_well_map,
@@ -79,6 +80,7 @@ from ui import theme
 from ui.controls.binding import Binder
 from ui.controls.build import ColumnRows, build_control, render_foot, render_rows
 from ui.dialog_store import DialogState
+from services.input_resolution_service import iter_all_well_tokens, well_present_in_input
 
 #: Every position on a 96-well plate, for the editor's fallback when no input
 #: folder has been picked yet. Offering the whole plate is better than offering
@@ -368,6 +370,7 @@ class AnalyzeBackgroundMapMixin:
                 f"correcting every well")
             return
 
+        # heavy: would load numpy, tifffile
         from pipeline.empty_well import BlankGroups
         groups = BlankGroups("", self._background_map_value(),
                              corrections=("empty_well",))
@@ -386,8 +389,6 @@ class AnalyzeBackgroundMapMixin:
         the common ``<dataset>/in`` layout the field names the parent, whose own
         listing holds no wells at all, and the editor would offer an empty plate.
         """
-        from services.input_resolution_service import iter_all_well_tokens
-
         raw = self._form_shared.preflight_input or self._form_state.input_dir.strip()
         if not raw:
             return list(_ALL_WELLS)
@@ -916,6 +917,7 @@ class AnalyzeBackgroundMapMixin:
         "0 uncovered" and a missing line look identical, and only one of them
         means the map is finished.
         """
+        # heavy: would load numpy, tifffile
         from pipeline.empty_well import BlankGroups
 
         value = self._background_map_value()
@@ -1031,9 +1033,6 @@ class AnalyzeBackgroundMapMixin:
             return None
         which = " and ".join(uses)
 
-        from services.input_resolution_service import well_present_in_input
-        from util.well_token import blank_wells_for_run
-
         mapping = self._background_map_value()
         wells = blank_wells_for_run(self._form_state.background_well.strip(),
                                     mapping)
@@ -1071,6 +1070,7 @@ class AnalyzeBackgroundMapMixin:
         """
         if not mapping:
             return None
+        # heavy: would load numpy, tifffile
         from pipeline.empty_well import BlankGroups
 
         try:

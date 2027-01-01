@@ -29,10 +29,12 @@ from typing import Any
 from PySide6.QtWidgets import QLabel
 
 from core.safe import swallow
+from review.core import inspector_panels
 from review.core.group_by_controller import (
     NO_COLOUR_LABEL, NO_SPLIT_LABEL, NO_SUBSPLIT_LABEL, NO_VARIABLES_NOTE,
 )
 from ui.controls import spec as k
+from ui.controls.build import ColumnRows, render_rows
 from ui.controls.spec import ControlSpec, Option
 
 #: The three settings, in the order the page lists them, each with its caption and its status quo.
@@ -149,9 +151,6 @@ def make_row(ctx, band, binder, *, title: str, note_name: str, summary, tooltip:
     """The *Colour & split* row of *band*: its page is the three choices and, while the plate has no variables, a note
     saying so, built for the inspector each time the row opens and deleted when it leaves. *binder* holds the choices
     (its store resolves the ``decor.<field>`` paths). Returns the row's button."""
-    from review.core import inspector_panels
-    from ui.controls.build import ColumnRows, render_rows
-
     def build(panel, layout) -> None:
         note = QLabel(NO_VARIABLES_NOTE, panel)
         note.setWordWrap(True)

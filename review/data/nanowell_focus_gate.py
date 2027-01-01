@@ -50,6 +50,8 @@ import numpy as np
 import pandas as pd
 
 from review.data.cache_projectors import drop_verdict_column, project_verdict_column
+from review.data.parquet_cache import ARROW_THREADS
+from review.data.plate_scan import every_well
 from review.domain.nanowell_rim_focus import (
     CELL_KEY, NW_FOCUS_PASS_COLUMN, SITE_COLUMNS, FocusTally, RimFocusRule, cell_pass, flag_sites, tally,
 )
@@ -94,7 +96,6 @@ def _arrow_site_table(path: str) -> pd.DataFrame | None:
         import pyarrow.csv as pcsv
     except ImportError:
         return None
-    from review.data.parquet_cache import ARROW_THREADS
 
     try:
         with open(path, newline="", encoding="utf-8-sig") as fh:
@@ -235,8 +236,6 @@ def _cells(n: int) -> str:
 
 def excluded_cells(ctx) -> int:
     """How many cells ``NW_Focus_Pass`` is excluding across the plate right now (0 when it is off)."""
-    from review.data.plate_scan import every_well
-
     if not gate_is_on(ctx):
         return 0
 

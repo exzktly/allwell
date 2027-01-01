@@ -30,7 +30,8 @@ from PySide6.QtWidgets import (
 )
 
 from ui import theme
-from widgets import form_registry
+from widgets import form_registry, icons
+from widgets.labeled_combo import LabeledComboBox
 from widgets.overflow_row import ONE_LINE
 
 
@@ -55,8 +56,6 @@ def control_row_height() -> int:
     same reason, and is deliberately not cached for the same reason: a widget
     built during startup would freeze a stylesheet that has not been applied.
     """
-    from widgets.labeled_combo import LabeledComboBox
-
     # A LabeledComboBox, not a bare QComboBox: the band's combos are that
     # subclass and it is 3px shorter, so measuring the plain one silently
     # reproduced the mismatch this function exists to remove.
@@ -163,7 +162,6 @@ class Stepper(QFrame):
         self._repolishing = False
         self._minus = QToolButton(self)
         self._minus.setObjectName("StepperMinus")
-        from widgets import icons
         self._minus.setIcon(icons.make_icon("minus", 12))
         self._minus.setAccessibleName("Step down")
         self._plus = QToolButton(self)

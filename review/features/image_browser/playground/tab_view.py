@@ -30,12 +30,10 @@ from widgets import touch_glyph
 from pipeline.stardist import NMS_THRESH_HELP, PROB_THRESH_HELP  # noqa: F401  (the dock's help strings, reached as tab_view.*)
 from review.features.image_browser.playground import controls
 from review.features.image_browser.playground.controller import (
-    playground_on_change, playground_repopulate_dropdowns,
-    playground_segment_now,
-    playground_focus_now,
-    playground_nanowell_archive_dir, playground_nanowell_from_archive, playground_nanowell_from_frame,
-    playground_sweep_now,
-    playground_sweep_stop, settle_opening_correction,
+    playground_on_change, playground_repopulate_dropdowns, playground_segment_now,
+    playground_focus_now, playground_nanowell_archive_dir, playground_nanowell_from_archive,
+    playground_nanowell_from_frame, playground_sweep_now, playground_sweep_stop,
+    settle_opening_correction, playground_hover, playground_pan_move, playground_pan_press,
 )
 from review.features.image_browser.playground import zbar_view
 from review.features.image_browser.playground import _side_views
@@ -44,6 +42,9 @@ from review.features.image_browser.playground.nanowell_view import build_nanowel
 from ui import buttons
 from ui.controls.binding import Binder
 from ui.controls.build import ColumnRows, render_action_row, render_form, render_rows
+from widgets.elided_combo import elide_text
+from widgets.lut_selector import LutSelector
+from review.core.inspector_pages import wire_lut_selector
 
 # Pixel geometry for this module's controls. Named rather than written
 # inline so the number is stated once and a reader can see what it sizes
@@ -149,8 +150,6 @@ def _dock_combo(parent: QWidget) -> QComboBox:
 
 def _fit_dock_combo(cb: QComboBox) -> None:
     """Size *cb* to a few characters (see :func:`_dock_combo`) — the spec-built combos of the dock too."""
-    from widgets.elided_combo import elide_text
-
     cb.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
     cb.setMinimumContentsLength(_COMBO_MIN_CHARS)
     elide_text(cb)                 # Qt clips a combo's label; this is what makes the text elide, as promised above
@@ -431,9 +430,7 @@ def build_playground_tab(ctx, parent: QWidget) -> None:
     cl.addWidget(build_lut_slider(ctx, controls_panel, _apply_dragged))
 
     cmap_row = _row(controls_panel, "Colormap")
-    from widgets.lut_selector import LutSelector
     cmap = LutSelector(cmap_row, lut="Greys", reversed=True, default="Greys")
-    from review.core.inspector_pages import wire_lut_selector
     wire_lut_selector(ctx, cmap, key="playground/colour_map")
     cmap.lutChanged.connect(lambda *_a: on_change())
     cmap_row.layout().addWidget(cmap)
@@ -519,16 +516,12 @@ def build_playground_tab(ctx, parent: QWidget) -> None:
     canvas.resizeEvent = _on_canvas_resize
 
     # Click-drag to pan; hover (no button) shows the pixel intensity tooltip.
-    from review.features.image_browser.playground.controller import (
-        playground_hover, playground_pan_move, playground_pan_press,
-    )
 
     def _on_press(ev) -> None:
         playground_pan_press(ctx, ev)
 
     def _on_move(ev) -> None:
-        from PySide6.QtCore import Qt as _Qt
-        if ev.buttons() & _Qt.LeftButton:
+        if ev.buttons() & Qt.LeftButton:
             playground_pan_move(ctx, ev)
         else:
             playground_hover(ctx, ev)

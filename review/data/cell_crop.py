@@ -20,6 +20,9 @@ from typing import NamedTuple
 
 import numpy as np
 
+from review.data import frame_load
+from review.data.frame_load import mask_ref
+from review.data.mask_source import edit_frame_mask, mask_signature
 from review.domain.channel_roles import image_channels
 from review.domain.z_view import ZView
 
@@ -154,13 +157,13 @@ def _field_stack(ctx, cache: dict, well: str, fov, tp):
     """The field's edited label stack ``(labels, planes)`` (:func:`review.data.volume_mask.edited_stack`), ``None`` when the
     field has no label stack or it does not decode. The mask members of a well are found as any channel's scan finds them
     (``frame_load.mask_ref``), so a *cache* that holds none yet is filled by scanning the nuclear channel."""
-    from review.data.frame_load import load_well_channel, mask_ref
+    # heavy: would load pandas
     from review.data.volume_mask import edited_stack
 
     if not cache.get((well, "__mask__", "raw")):
         # getattr: written for a caller that passes no context, or a partial one.
         info = getattr(getattr(getattr(ctx, "state", None), "dataset", None), "pipeline_info", None) or {}
-        load_well_channel(ctx, cache, well, str(info.get("nuclear_token") or "").strip().lower())
+        frame_load.load_well_channel(ctx, cache, well, str(info.get("nuclear_token") or "").strip().lower())
     ref = mask_ref(cache, well, tp, fov)
     return None if ref is None else edited_stack(ctx, ref, well, fov, tp)
 
@@ -229,8 +232,6 @@ def field_objects(cache: dict, key: tuple, stack: np.ndarray) -> StackObjects:
 
 def field_objects_key(ctx, well: str, fov, tp) -> tuple:
     """The key :func:`field_objects` keeps a field's objects under: the field and its saved mask corrections."""
-    from review.data.mask_source import mask_signature
-
     return well, str(tp), str(fov), mask_signature(ctx, well)
 
 
@@ -242,6 +243,7 @@ def _build_sites(stack: np.ndarray, planes: tuple[int, ...], want: frozenset[int
     not from a per-cell ``np.where`` over the frame. The label crop is copied out (so the table holds nothing of the stack) only for the cells in *want*:
     measured on 1,500 cells of one field, a copy for every cell is 21 MiB a field, and a metric-sorted page of 50 tiles in 50
     fields would hold about a GiB of crops no tile reads."""
+    # heavy: would load scipy
     from pipeline.zstack_cells import cell_centre_planes
 
     objects = StackObjects(stack) if objects is None else objects
@@ -262,8 +264,6 @@ def _field_sites(ctx, cache: dict, well: str, fov, tp, want: frozenset[int] = fr
     cache), so a page of tiles decodes a field's stack once, and a page that visits more fields than the bounded
     ``volume_mask.edited_stack`` store holds (a metric-sorted page interleaves them) still does: the table, not the stack, is
     what later tiles of the field read. ``(None, {})`` for a field with no label stack."""
-    from review.data.mask_source import mask_signature
-
     key = (well, "__sites__", str(tp), str(fov), mask_signature(ctx, well))
     table = cache.get(key)
     if table is None:
@@ -285,6 +285,7 @@ def volume_plane_for(ctx, well: str, fov, tp, nucleus_id: int, *, cache: dict | 
     11 x 2048 x 2048 ``int32`` stack (185 MB) of 1,500 cells three planes deep: the stack decodes in 0.4 to 0.9 s, all 1,500
     centre planes come from one pass in 0.6 s, and the per-cell ``cell_centre_plane`` takes 0.3 s a call (about 8 minutes for
     the same 1,500 tiles). The stack itself is the bounded, shared ``volume_mask.edited_stack`` store."""
+    # heavy: would load pandas
     from review.data.volume_mask import is_volume
 
     if not is_volume(ctx):
@@ -373,8 +374,7 @@ def load_cell(ctx, *, well: str, fov: str, tp: str, nucleus_id: int,
     which refuses an ambiguous match rather than guessing a file. Safe to run off
     the GUI thread, as the Cell Browser's loader does.
     """
-    from review.data.frame_load import load_frame_array, load_mask_array
-    from review.data.mask_source import edit_frame_mask
+    # heavy: would load pandas
     from review.data.volume_mask import is_volume
 
     cache = {} if cache is None else cache
@@ -387,14 +387,14 @@ def load_cell(ctx, *, well: str, fov: str, tp: str, nucleus_id: int,
         if site is None:
             return CellCrops(problem=why)
         plane = site.plane
-    arrays = {ch: load_frame_array(ctx, cache, well, str(ch).upper(), tp, fov,
+    arrays = {ch: frame_load.load_frame_array(ctx, cache, well, str(ch).upper(), tp, fov,
                                    use_tophat=use_tophat, scan_misses=scan_misses,
                                    z_view=z_view, frame_notes=notes, plane=plane)
               for ch in channels}
     if site is not None:
         shape, box, mask_crop = site.shape, site.box, site.mask_crop
     else:
-        mask = load_mask_array(ctx, cache, well, tp, fov)
+        mask = frame_load.load_mask_array(ctx, cache, well, tp, fov)
         if mask is not None:
             # Where the cell sits is where the saved mask corrections put it (``review.data.mask_source``).
             mask = edit_frame_mask(ctx, well, fov, tp, mask)

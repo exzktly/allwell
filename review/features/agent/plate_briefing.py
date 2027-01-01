@@ -14,7 +14,7 @@ from __future__ import annotations
 import statistics
 from pathlib import Path
 
-from agent import briefings, lab_notes
+from agent import briefings, lab_notes, protocol
 from agent.protocol import PlateBriefing, Refused, jsonable
 from review.core.lazy import lazy
 from review.data.data_loading import df_included_mask, get_rows, get_timepoints_with_rows
@@ -118,8 +118,6 @@ def _what_went_wrong(ctx, about: dict, found: list, not_judged: list) -> None:
 
 
 def _all_wells(name: str):
-    from agent import protocol
-
     return getattr(protocol, name)()
 
 

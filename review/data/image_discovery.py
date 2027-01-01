@@ -33,7 +33,9 @@ from pathlib import Path
 
 from core import debug_flags as _debug_flags
 from review.data.data_loading import extract_well_token as _extract_well_token
-from review.data.memory_budget import note_pressure, pressure_keep_bytes, shortfall_bytes
+from review.data.memory_budget import (
+    note_pressure, pressure_keep_bytes, share_bytes, shortfall_bytes,
+)
 from review.data.image_resolver import (
     find_well_subfolder_path as _find_well_subfolder_path,
     normalize_well_token as _normalize_well_token,
@@ -49,6 +51,8 @@ from review.data.zip_members import (
     merge_partial,
     scan_zip_members as _preview_scan_zip_members,
 )
+from pipeline import zstack
+from pipeline.zstack import read_plane_indices
 
 
 _logger = logging.getLogger("review")
@@ -187,8 +191,6 @@ def _default_max_decode_bytes() -> int:
     Entries are capped too, so a dataset of very small frames can't grow the
     bookkeeping without bound.
     """
-    from review.data.memory_budget import share_bytes
-
     return share_bytes("pixels", minimum=512 * (1 << 20), maximum=2 * (1 << 30))
 
 
@@ -308,10 +310,8 @@ def _is_tiff_name(ref: ImgRef) -> bool:
 
 def _is_stack_bytes(data: bytes) -> bool:
     """Whether ``data`` is a TIFF of more than one plane (a page count, no pixels decoded)."""
-    from pipeline.zstack import page_count
-
     try:
-        return page_count(data) > 1
+        return zstack.page_count(data) > 1
     except (ValueError, OSError) as exc:
         _logger.debug("page count of a member failed (%s); its bytes are not cached", exc)
         return False
@@ -382,14 +382,13 @@ def imgref_page_count(ref: ImgRef | None) -> int:
     """How many planes ``ref``'s member holds, decoding no pixel: 1 for a 2-D or colour image, a PNG, a missing file."""
     if ref is None or not _is_tiff_name(ref):
         return 1
-    from pipeline.zstack import page_count
 
     try:
         if ref.disk_path is not None:
-            return page_count(str(ref.disk_path))
+            return zstack.page_count(str(ref.disk_path))
         read = _member_reader(ref, _source_mtime_ns(ref), cache=True)
         data = read(ref.zip_path, ref.zip_member) if ref.zip_path and ref.zip_member else None
-        return page_count(data) if data else 1
+        return zstack.page_count(data) if data else 1
     except (ValueError, OSError) as exc:
         _logger.warning("Could not count the planes of %s: %s", ref.name, exc)
         return 1
@@ -401,7 +400,6 @@ def imgref_plane_indices(ref: ImgRef | None) -> list[int] | None:
     (timepoints of one dataset may keep different planes)."""
     if ref is None or not _is_tiff_name(ref):
         return None
-    from pipeline.zstack import read_plane_indices
 
     try:
         if ref.disk_path is not None:

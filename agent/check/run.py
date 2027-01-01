@@ -23,14 +23,18 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from agent import jobs
 from agent.check import pictures
 from agent.check.report import NOT_CHECKED, PROBLEM, Section, clock, lasted, worst, write_small
 from agent.check.scrub import Plain, Scrubber
 from agent.check.sections import SECTIONS, Given, hide_host
+from allwell_agent import use_own_state_folder
+from services import remote_config
 from services.subprocess_kill import child_kwargs, kill_tree
 from util.aw_safe import swallow
 from util.json_write import write_json_atomic
 from util.safe_delete import safe_rmtree
+from util.state_dir import SCRATCH_FALLBACK_ENV, STATE_DIR_ENV
 
 REPO = Path(__file__).resolve().parents[2]
 RESULT = "check.json"
@@ -130,9 +134,7 @@ def scrubber(given: Given, out: Path, names: bool) -> Scrubber:
         scrub.hide_path(given.plate_map, "<plate map>")
     scrub.hide(str(REPO), "<All-Well>")
     with swallow("reading the saved connections to leave their names out"):
-        from services.remote_config import load_remotes
-
-        for host in load_remotes().values():
+        for host in remote_config.load_remotes().values():
             hide_host(scrub, host)
     if given.remote:
         scrub.hide(given.remote, "<the remote>")
@@ -166,8 +168,6 @@ def run_section(name: str, work: Path) -> int:
     """The child: look at one section and write what it finds. Its own process, state folder and caches."""
     asked = json.loads((work / "asked.json").read_text(encoding="utf-8"))
     given = Given(**{f.name: _back(f.name, asked["given"][f.name]) for f in dataclasses.fields(Given)})
-    from allwell_agent import use_own_state_folder
-    from util.state_dir import SCRATCH_FALLBACK_ENV
 
     use_own_state_folder(work / STATE)
     os.environ[SCRATCH_FALLBACK_ENV] = str(work / "scratch")
@@ -280,9 +280,6 @@ def _pass_on(lines) -> None:
 
 def _stop_jobs(work: Path) -> None:
     """End what a trial run started, which is in a process of its own and would go on."""
-    from agent import jobs
-    from util.state_dir import STATE_DIR_ENV
-
     before = os.environ.get(STATE_DIR_ENV)
     os.environ[STATE_DIR_ENV] = str(work / STATE)
     try:

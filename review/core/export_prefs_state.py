@@ -53,6 +53,7 @@ class ExportPrefsState:
         styling on every dataset switch. ``style_prefs`` — the publication look
         — was never in scope.
         """
+        # heavy: would load PySide6, matplotlib, matplotlib.backends
         from review.core.plot_style import drop_axis_limits
 
         for fig_prefs in self.axis_prefs.values():

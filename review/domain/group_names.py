@@ -8,6 +8,11 @@ test of ``nanowell.controller.named_groups`` is unchanged.
 
 from __future__ import annotations
 
+from collections import Counter
+import re
+
+from review.domain.selections_model import replicate_display_label, well_display_label
+
 
 def well_names(ctx, wells) -> dict:
     """``well -> what the page's figures call it``, for wells drawn side by side.
@@ -20,10 +25,6 @@ def well_names(ctx, wells) -> dict:
     never given a well it does not need — ``sample_variables.label_for_well`` keeps tokens off ticks for the same
     reason, and already adds them to a partial description.
     """
-    from collections import Counter
-
-    from review.domain.selections_model import well_display_label
-
     labels = {w: str(well_display_label(ctx, w) or "").strip() or w for w in wells}
     shared = Counter(labels.values())
     return {w: _with_well(label, w) if shared[label] > 1 else label for w, label in labels.items()}
@@ -31,8 +32,6 @@ def well_names(ctx, wells) -> dict:
 
 def _with_well(label: str, well: str) -> str:
     """*label* with *well* after it, unless the label is the well or already names it (a partial description)."""
-    import re
-
     if label == well or re.search(rf"(?<![A-Za-z0-9]){re.escape(well)}(?![A-Za-z0-9])", label):
         return label
     return f"{label} ({well})"
@@ -47,8 +46,6 @@ def named_groups(ctx, sets, solo_wells) -> dict:
     :func:`well_names`, over all of them at once so two that share a label are told apart. Two groups still sharing
     a name would merge into one key and be pooled; the later one is told apart by its wells instead.
     """
-    from review.domain.selections_model import replicate_display_label
-
     solo_sets = [members[0] for rset, members in sets if getattr(rset, "solo", False)]
     names = well_names(ctx, [*solo_sets, *solo_wells])
     groups: dict = {}

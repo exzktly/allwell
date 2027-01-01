@@ -6,10 +6,12 @@ import math
 import statistics as _pystats
 from dataclasses import dataclass
 
+from PySide6.QtWidgets import QMessageBox
 import numpy as np
 
 from review.data.data_loading import (
     get_rows,
+    get_timepoints_with_rows,
     is_ratio_key,
 )
 from core.safe import swallow
@@ -20,9 +22,22 @@ from review.features.stats._report import (
     dunnett_lines, effect_size_text, omnibus_lines, paired_lines, two_way_lines,
 )
 from review.domain.stats_compute import ReplicateStat, group_replicate_stats, on_cell_values
-from review.domain.size_classes import class_ratio_not_per_cell, is_class_ratio_column
+from review.domain.size_classes import (
+    class_ratio_not_per_cell, is_class_ratio_column, shape_column_label,
+)
 from widgets.color_mark import ColorMark
 from ui import buttons
+from review.core.channel_state_controller import ratio_label_for
+from review.data.metric_labels import METRIC_LABEL_TO_KEY, split_metric_col
+from review.core.plot_style import style_legend
+from review.domain.stats_tests import bh_adjust, effect_size, omnibus as _omnibus, rank_sum_test
+from review.domain.batch_models import ReplicateSet
+from review.domain.sample_variables import MIXED, roll_up
+from review.domain import stats_tests as _st
+from review.domain.plot_members import plot_replicate_sets_loaded
+from review.core.ui_helpers import refresh_empty_state_pages
+from review.core.population_band import population_line
+from review.domain.metric_registry import channel_supports_metric
 
 
 #: Every entry the Test combo offers, in the order it offers them, with what
@@ -134,9 +149,6 @@ def channel_options(ctx) -> list[str]:
     """Every measurement column the Channel list offers: the fluorescence channels (upper-case, as the rest of the app
     shows them, with a ``(spots)`` entry for an smFISH channel), the ratios, and the shape features; ``["—"]`` when
     the dataset has none."""
-    from review.core.channel_state_controller import ratio_label_for
-    from review.domain.size_classes import shape_column_label
-
     options: list[str] = []
     for ch in list(ctx.state.channel.fluor_channels or []):
         # ``ch`` stays lower-case for the smFISH-channel membership test.
@@ -271,7 +283,6 @@ def _channel_label_for_val_col(val_col: str) -> str:
     """Human-readable channel label for the chart title / status string."""
     if is_ratio_key(val_col):
         return val_col.split(":", 1)[-1]
-    from review.data.metric_labels import split_metric_col
     parts = split_metric_col(val_col)
     if parts is None:
         return val_col
@@ -312,7 +323,6 @@ def draw_ks_cdf(ctx, group_vals: list[tuple[str, list[float]]], tp_str: str, wel
     ax.set_xlabel(_channel_label_for_val_col(val_col) or "value", fontsize=theme.PlotType.small)
     ax.set_ylabel("Cumulative fraction", fontsize=theme.PlotType.small)
     ax.set_title(f"Empirical CDF  —  {timepoint_label(tp_str)}", fontsize=theme.PlotType.body)
-    from review.core.plot_style import style_legend
     style_legend(ax.legend(fontsize=theme.PlotType.small, framealpha=0.0, facecolor="none"), ax)
     ax.tick_params(labelsize=theme.PlotType.caption)
     ax.set_ylim(-0.02, 1.05)
@@ -336,8 +346,6 @@ def _bh_adjust(pair_results) -> dict:
     family: charging the computable pairs for a comparison nobody could make
     inflates every adjusted p beside it.
     """
-    from review.domain.stats_tests import bh_adjust
-
     adjusted = bh_adjust([r[4] for r in pair_results])
     out = {i: float(p) for i, p in enumerate(adjusted) if p is not None}
     return out if len(out) >= 2 else {}
@@ -366,7 +374,6 @@ def _run_pair_tests(group_vals, test, is_ks):
                 # One test under two names, and one routine: exact whenever the
                 # arrangements can be enumerated (``rank_sum_test`` says why
                 # ``ranksums`` and ``mannwhitneyu`` are not used directly).
-                from review.domain.stats_tests import rank_sum_test
                 rank = rank_sum_test(vals_a, vals_b)
                 wilcoxon = test.startswith("Wilcoxon")
                 stat_name = "W" if wilcoxon else "U"
@@ -408,8 +415,6 @@ def _pair_effect_sizes(group_vals):
     and widening it to carry a quantity none of them use is how an index goes
     stale. Same pair order, built from the same list, so ``zip`` is safe.
     """
-    from review.domain.stats_tests import effect_size
-
     return [effect_size(vals_a, vals_b)
             for i, (_na, vals_a) in enumerate(group_vals)
             for _nb, vals_b in group_vals[i + 1:]]
@@ -428,9 +433,6 @@ def collect_group_values_by_variable(ctx, grp, target_t, variable_id, *,
     default bucket, and a value several of the group's wells hold takes their
     mean, because the pairing unit is the *value* and not the well.
     """
-    from review.domain.batch_models import BarGroup as _BarGroup
-    from review.domain.sample_variables import MIXED, roll_up
-
     vset = ctx.state.selection.variables
     variable = vset.by_id(variable_id) if vset is not None else None
     if variable is None:
@@ -447,7 +449,7 @@ def collect_group_values_by_variable(ctx, grp, target_t, variable_id, *,
         if not isinstance(value_id, str) or value_id == MIXED:
             continue
         vals = collect_group_values(
-            ctx, _BarGroup(grp.name, solo_wells=[well]), target_t,
+            ctx, BarGroup(grp.name, solo_wells=[well]), target_t,
             val_col=val_col, threshold=threshold, statistic=statistic,
             use_fov=use_fov)
         if vals:
@@ -664,9 +666,6 @@ def _two_way_rows(ctx, grp, target_t, id_a, id_b, *,
     well are not three replicates of that well's dose — so the caller says so
     above the table rather than letting the residual df imply otherwise.
     """
-    from review.domain.batch_models import BarGroup as _BarGroup
-    from review.domain.sample_variables import MIXED, roll_up
-
     vset = ctx.state.selection.variables
     var_a = vset.by_id(id_a) if vset is not None else None
     var_b = vset.by_id(id_b) if vset is not None else None
@@ -684,7 +683,7 @@ def _two_way_rows(ctx, grp, target_t, id_a, id_b, *,
         if not isinstance(vb, str) or vb == MIXED:
             continue
         for value in collect_group_values(
-                ctx, _BarGroup(grp.name, solo_wells=[well]), target_t,
+                ctx, BarGroup(grp.name, solo_wells=[well]), target_t,
                 val_col=val_col, threshold=threshold, statistic=statistic,
                 use_fov=use_fov):
             rows.append((var_a.display_label(va), var_b.display_label(vb),
@@ -717,8 +716,6 @@ def other_test(ctx, *, spec, groups, group_vals, target_t, val_col, threshold, s
     into three would put three copies of the decline-with-a-reason path in three
     places, and that path is the one §7 cares about.
     """
-    from review.domain import stats_tests as _st
-
     how = {"val_col": val_col, "threshold": threshold, "statistic": statistic, "use_fov": use_fov}
     if spec["kind"] == "dunnett":
         by_name = dict(group_vals)
@@ -965,7 +962,6 @@ def run_stats(ctx, *, collect_group_values_fn, draw_ks_cdf_fn) -> None:
     # block. It never suppresses those results — which comparisons a reader may
     # look at is not this app's policy — but reporting fifteen of them without
     # first asking is the practice a BH adjustment only partly compensates for.
-    from review.domain.stats_tests import omnibus as _omnibus
     lines += omnibus_lines(_omnibus(group_vals, parametric=spec["parametric"]))
 
     # Run every pair, then apply Benjamini-Hochberg FDR across all valid
@@ -1044,7 +1040,6 @@ def _rank_color_rset(ctx, rset) -> str:
 
 def _rep_sets_loaded(ctx):
     """All rep-sets with ≥1 loaded well (incl. hidden), from typed state."""
-    from review.domain.plot_members import plot_replicate_sets_loaded
     return plot_replicate_sets_loaded(ctx)
 
 
@@ -1118,7 +1113,6 @@ def stats_refresh_group_list(ctx) -> None:
     # empty-state stacks a group changed. Nothing else would: Statistics is not
     # on the selection_changed path.
     try:
-        from review.core.ui_helpers import refresh_empty_state_pages
         refresh_empty_state_pages(ctx.window)
     except Exception:
         swallowed()
@@ -1382,8 +1376,6 @@ def stats_resync_from_sample_defs(ctx) -> None:
     user who edited the sample definitions can refresh without rebuilding them by
     hand. Confirm first when existing groups would be discarded.
     """
-    from PySide6.QtWidgets import QMessageBox
-
     rsets = _stats_groups_from_rep_sets(ctx)
     if not rsets:
         ctx.notify.set_status("No sample-definition groups to load — define them on Home → Sample Map → Replicates.")
@@ -1556,8 +1548,6 @@ def _stats_write_result(ctx, text: str) -> None:
 def stats_update_tp_menu(ctx) -> None:
     """Re-read what the dataset offers for the Timepoint and Channel lists, keeping the user's choices where they
     survive, and show it."""
-    from review.data.data_loading import get_timepoints_with_rows
-
     st = _stats_state(ctx)
     if st is None:
         return
@@ -1629,7 +1619,6 @@ def deserialize_stats_groups(ctx, data) -> list:
     reproduced by composition, not dropped). Only wells that still load are kept;
     a member with no loaded wells is dropped. Accepts the legacy name-only member
     format (``members: [name, ...]``) for plots saved before wells were stored."""
-    from review.domain.batch_models import BarGroup, ReplicateSet
     paths = ctx.state.dataset.well_paths
     # One ReplicateSet per selection with >=1 loaded well — the same rule as
     # ``domain.selections_model.replicate_sets_loaded``, inlined off
@@ -1678,7 +1667,6 @@ def stats_refresh_fov_indicator(ctx) -> None:
             if on else
             "Replicates: per-well (enable FOV mode to use FOVs as replicates)")
     # The tests are of the cells the Population layer keeps, like every number in the app, so the line names it.
-    from review.core.population_band import population_line
 
     population = population_line(ctx)
     lbl.setText(f"{text}\n{population}" if population else text)
@@ -1760,8 +1748,6 @@ def stats_draw_ks_cdf_shim(
 
 def on_stats_property_change(ctx, label: str) -> None:
     """The Statistics Property the user chose (its label) → the app's active metric."""
-    from review.data.metric_labels import METRIC_LABEL_TO_KEY
-    from review.domain.metric_registry import channel_supports_metric
     metric = METRIC_LABEL_TO_KEY.get(str(label or ""), "mean_intensity")
     if not channel_supports_metric(metric, ctx.state.channel.active_channel, ctx.state.channel):
         metric = "mean_intensity"

@@ -34,6 +34,8 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QWidget,
 )
+from matplotlib.figure import Figure
+import pandas as pd
 
 from review.core.lazy import lazy as _lazy
 from review.data.dataset_dims import dataset_is_volume
@@ -582,8 +584,6 @@ class NanowellBatchExportPanel(BatchExportPanel):
         return tps[0] if chosen == EARLIEST else tps[-1]
 
     def _new_figure(self):
-        from matplotlib.figure import Figure
-
         return Figure(figsize=(10, 6.5), dpi=300, facecolor=theme.CPub.bg)
 
     def _write_summary(self, path, tables, grp: BarGroup, tableless, settings: dict,
@@ -591,8 +591,6 @@ class NanowellBatchExportPanel(BatchExportPanel):
         """One row per (metric, well, timepoint), the exclusions spelled out per reason, and a row per well of the
         group with no nanowell table or with none of its nanowells in the Subset (*emptied*) — the omission is a row,
         not an absence."""
-        import pandas as pd
-
         if path is None:
             return
         frame = pd.concat(tables, ignore_index=True) if tables else pd.DataFrame()

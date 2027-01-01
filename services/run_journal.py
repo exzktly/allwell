@@ -67,6 +67,7 @@ from util.json_write import try_write_json_atomic
 from util.aw_safe import swallowed
 from util.process_identity import process_started, still_running
 from util.state_dir import adopt_legacy_file, legacy_config_dirs, other_state_dir
+from services.suspend_record import same_dir
 
 _LOG = logging.getLogger(__name__)
 
@@ -822,8 +823,6 @@ def _index_upsert(
     outcome: str | None, mode: str, by: dict | None = None,
 ) -> bool:
     """Replace this output directory's index entry, newest first."""
-    from services.suspend_record import same_dir
-
     keep = [e for e in _load_index()
             if not same_dir(str(e.get("output_dir")), output_dir)]
     entry = {
@@ -857,8 +856,6 @@ def _is_at_work(by: object) -> bool:
 def _load_both_indexes() -> list[dict]:
     """The newest entry of each output directory, of both indexes: an entry says nothing once the other has run the same
     plate since. This index's own is preferred where both have the same run, because a dismissal is written there."""
-    from services.suspend_record import same_dir
-
     kept = _load_index()
     for theirs in _load_other_index():
         ours = next((e for e in kept if same_dir(str(e["output_dir"]), str(theirs["output_dir"]))), None)
@@ -873,8 +870,6 @@ def _opened(entry: dict) -> float:
 
 def run_by_the_other_since(output_dir: Path | str, at: float) -> bool:
     """Whether the other of the two that keep an index (:func:`_load_other_index`) ran *output_dir* after *at*."""
-    from services.suspend_record import same_dir
-
     return any(_opened(e) > at and same_dir(str(e["output_dir"]), str(output_dir)) for e in _load_other_index())
 
 
@@ -923,8 +918,6 @@ def forget(output_dir: Path | str) -> bool:
     For a run there is genuinely nothing more to say about. Dismissing a banner
     is **not** that — see :func:`dismiss`.
     """
-    from services.suspend_record import same_dir
-
     target = str(output_dir)
     keep = [e for e in _load_index()
             if not same_dir(str(e.get("output_dir")), target)]
@@ -953,8 +946,6 @@ def dismiss(output_dir: Path | str) -> bool:
     was about the run that had just been offered, and a later run of the same
     plate is a different thing to be asked about.
     """
-    from services.suspend_record import same_dir
-
     target = str(output_dir)
     # The other index is only read, so the answer about a run of the other's is kept as an entry of this one.
     shown = [e for e in _load_both_indexes() if same_dir(str(e["output_dir"]), target)]

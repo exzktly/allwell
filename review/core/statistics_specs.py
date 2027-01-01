@@ -75,6 +75,7 @@ def write(ctx, path: str, value) -> None:
     """Set a ``stat.*`` path through the one entry point for each setting (``plot_toggles``), which invalidates what
     the setting changes, refreshes every page's controls and redraws every plot. Writing the value already in force
     does nothing: the toggles flip, so they are asked only when the value differs."""
+    # heavy: would load PySide6, matplotlib, matplotlib.backends
     from review.core import plot_toggles
 
     if path == SPREAD_PATH:

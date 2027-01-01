@@ -36,6 +36,8 @@ from PySide6.QtGui import QFontMetrics
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QWidget
 
 from ui import theme
+from ui.buttons import default
+from widgets.icon_button import IconButton
 
 INFORMATION = "information"
 ATTENTION = "attention"
@@ -128,13 +130,11 @@ class Notice(QWidget):
         row.setSpacing(theme.Spacing.sm)
         self._action_btn: QPushButton | None = None
         if action_text:
-            from ui.buttons import default
             self._action_btn = default(action_text, self._buttons)
             self._action_btn.clicked.connect(self.actionTriggered)
             row.addWidget(self._action_btn)
         self._close_btn = None
         if close_tip:
-            from widgets.icon_button import IconButton
             self._close_btn = IconButton("x", parent=self._buttons, tooltip=close_tip)
             self._close_btn.clicked.connect(self.closed)
             row.addWidget(self._close_btn)

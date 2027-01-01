@@ -32,6 +32,8 @@ if TYPE_CHECKING:
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from services import remote_config
+
 # opts["raw"] is the only Path-valued key AnalyzeTabFormMixin._collect_run_options
 # produces (in analyze/form.py) — everything else is already
 # str/int/float/bool/list[str]/None. If a second Path-valued key is ever added
@@ -119,10 +121,9 @@ class RunSpec:
         remote no longer resolves."""
         if self.remote_name is None:
             return None
-        from services.remote_config import get_remote
 
         try:
-            remote = get_remote(self.remote_name)
+            remote = remote_config.get_remote(self.remote_name)
         except (ValueError, OSError) as exc:
             raise RunSpecError(f"Could not load remote {self.remote_name!r}: {exc}") from exc
         if remote is None:

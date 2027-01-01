@@ -23,6 +23,8 @@ from collections.abc import Callable
 
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
+from review.core import inspector_pages
+from review.data import field_quality_cache
 from review.data.fov_selection import (
     available_fovs,
     fov_button_text,
@@ -103,8 +105,7 @@ def refresh_fov_selection_widgets(ctx) -> None:
         return
     text = ""
     if selection is not None:
-        from review.data.field_quality_cache import untrusted_wells
-        text = fov_selection_status(selection, available_fovs(ctx), untrusted_wells(ctx))
+        text = fov_selection_status(selection, available_fovs(ctx), field_quality_cache.untrusted_wells(ctx))
     status.setText(text)
     status.setVisible(bool(text))
 
@@ -132,8 +133,6 @@ def open_fov_menu(ctx, on_apply: Callable) -> None:
     names) has no box, so it is carried through untouched rather than dropped
     by an edit to the boxes that do exist.
     """
-    from review.core.inspector_pages import open_multi_select
-
     btn = ctx.runtime.cell_gating.fov_btn
     if btn is None:
         return
@@ -151,7 +150,7 @@ def open_fov_menu(ctx, on_apply: Callable) -> None:
             applied[0] = set(chosen)
             on_apply(ctx, chosen | absent)
 
-    open_multi_select(ctx, btn, key="cell_gating/fovs", title="Fields of view",
+    inspector_pages.open_multi_select(ctx, btn, key="cell_gating/fovs", title="Fields of view",
                       items=[(f, f"FOV {f}") for f in fovs],
                       checked=[f for f in fovs if f in initial], on_change=_apply,
                       settle_ms=APPLY_SETTLE_MS,

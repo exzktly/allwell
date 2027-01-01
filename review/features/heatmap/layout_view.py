@@ -37,7 +37,7 @@ move as a unit; the well token behind a cell is carried in
 from __future__ import annotations
 
 
-from PySide6.QtCore import QMimeData, QRectF, QSize, Qt
+from PySide6.QtCore import QMimeData, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QDrag, QPalette
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -64,7 +64,11 @@ from core.safe import swallowed
 
 from review.core.dnd import WELL_MIME  # shared drag/drop token
 from ui import theme
-from review.features.heatmap.controller import active_layout, refresh_controls
+from review.features.heatmap.controller import active_layout, redraw_heatmap, refresh_controls
+from review.core import inspector_panels, inspector_service
+from ui.controls.binding import Binder
+from ui.controls.build import ColumnRows, render_rows
+from review.data import data_loading
 
 #: The band toggle's label, and the panel's title: one word for one thing.
 LAYOUT_BUTTON_TEXT = "Layout"
@@ -339,7 +343,6 @@ class _LayoutTable(QTableWidget):
         # drag/drop bookkeeping for this event. Rebuilding the table from
         # inside dropEvent left the dropped cell visually empty on some
         # platforms.
-        from PySide6.QtCore import QTimer
         QTimer.singleShot(0, lambda: self._on_drop("cell", rc, token))
 
     def mouseDoubleClickEvent(self, event) -> None:
@@ -365,7 +368,6 @@ def build_heatmap_layout_editor(ctx, band_parent: QWidget) -> QWidget:
     (``Layout: 8 × 12 ›``), pressing it shows the panel beside the page, and
     pressing it again leaves it. The caller adds the row to the band.
     """
-    from review.core import inspector_panels
     button, content, content_layout = inspector_panels.make_popover_button(
         LAYOUT_BUTTON_TEXT, band_parent, ctx=ctx, tab="data", large=True,
         summary=lambda: grid_summary(ctx))
@@ -392,14 +394,12 @@ def grid_summary(ctx) -> str:
 
 def layout_panel_shown(ctx) -> bool:
     """Whether the Layout panel is the page the inspector is showing."""
-    from review.core import inspector_service
     panel = ctx.widgets.get_or_none("_heatmap_layout_panel")
     return panel is not None and inspector_service.is_showing(ctx, panel.parentWidget())
 
 
 def open_layout_panel(ctx) -> None:
     """Show the Layout panel as a page of the inspector."""
-    from review.core import inspector_panels
     button = ctx.widgets.get_or_none("_heatmap_layout_button")
     if button is not None and not layout_panel_shown(ctx):
         inspector_panels.press(button)
@@ -456,9 +456,8 @@ class _LayoutPanel(QWidget):
         body_l.setSpacing(sp.md)
         root.addWidget(body, 1)
 
+        # cycle: layout_view -> controls -> layout_view
         from review.features.heatmap import controls
-        from ui.controls.binding import Binder
-        from ui.controls.build import ColumnRows, render_rows
 
         binder = ctx.widgets.get_or_none("_heatmap_binder")
         if binder is None:          # the panel built on its own, without the page it belongs to
@@ -508,8 +507,6 @@ class _LayoutPanel(QWidget):
         """``Grid  [rows] × [columns]`` — the grid's size, on one line: *size_specs*, the two number specs of
         ``controls.SPECS``'s ``grid`` group, on the sidebar layout's own size. The caller passes them: it holds the
         specs module already, which imports this one."""
-        from ui.controls.build import render_rows
-
         row = QWidget(body)
         row.setObjectName("HeatmapLayoutRow")
         lay = QHBoxLayout(row)
@@ -707,7 +704,6 @@ def refresh_heatmap_layout_panel(ctx) -> None:
     _refresh_controls(ctx)
     button = ctx.widgets.get_or_none("_heatmap_layout_button")
     if button is not None:
-        from review.core import inspector_panels
         inspector_panels.refresh(button)
 
 
@@ -842,10 +838,8 @@ def _autopopulate_cells(ctx) -> list[list[str]]:
     well, which is the plain-mode behaviour unchanged; ``fallback_to_all=False``
     keeps "nothing selected" meaning an empty plan rather than the whole plate.
     """
-    from review.data.data_loading import plot_group_well_lists
-
     entries = [wells for _name, wells, _rset
-               in plot_group_well_lists(ctx, fallback_to_all=False) if wells]
+               in data_loading.plot_group_well_lists(ctx, fallback_to_all=False) if wells]
     if not entries:
         return []
     if bool(ctx.state.heatmap.repset_avg):
@@ -897,7 +891,6 @@ def _persist_and_redraw(ctx) -> None:
         swallowed()  # was: pass (silent except)
     if ctx.widgets.get_or_none("_heatmap_canvas") is not None:
         try:
-            from review.features.heatmap.controller import redraw_heatmap
             redraw_heatmap(ctx)
         except Exception:
             swallowed()  # was: pass (silent except)

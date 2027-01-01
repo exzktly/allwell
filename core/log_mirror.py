@@ -28,6 +28,7 @@ import logging
 import re
 
 from core.safe import swallowed
+from services.pipeline_runner import classify_log_line
 
 #: The ``asctime  LEVEL`` prefix ``process_microscopy`` writes on every line.
 #: The app log stamps its own time and level, so a forwarded line keeps only
@@ -54,9 +55,6 @@ def severity(text: str, tag: str | None = None) -> str:
         return tag
     if text.lstrip().startswith(_FAILURE_MARK):
         return "ERROR"
-    # Late import: ``services`` is Qt-free and has no reason to load before
-    # the first line arrives.
-    from services.pipeline_runner import classify_log_line
     return classify_log_line(text)
 
 

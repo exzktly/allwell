@@ -11,6 +11,8 @@ output is sized by :func:`pipeline.capacity.estimate_well_output_bytes`.
 
 from __future__ import annotations
 
+from core.local_storage import format_bytes
+from pipeline.capacity import estimate_well_output_bytes
 from pipeline.zstack_volume import (
     MEASURED_ON_GPU, NATIVE_3D_SECONDS_PER_TILE, PEAK_KEY_3D, STITCHED_SECONDS_PER_MEGAPIXEL_PLANE, VOLUME_GPU_PEAK_BYTES,
     VOLUME_PEAK_FACTOR, VolumePlan, VolumeScale, volume_args, cellpose_3d_tiles, cellpose_extra_bytes, fit_workers, measured_pages, peak_key,
@@ -23,8 +25,6 @@ def _plan(method: str) -> VolumePlan:
 
 
 def _bytes(n: int) -> str:
-    from core.local_storage import format_bytes
-
     return format_bytes(int(n))
 
 
@@ -103,7 +103,6 @@ def volume_cost_report(probe, opts: dict, *, available: int | None, cpu_workers:
     Nothing is reported for a plate whose stacks are not known to be deep, nor for a range the run would refuse (a plane
     the stack does not hold, a first plane after the last).
     """
-    from pipeline.capacity import estimate_well_output_bytes
     problems: list[str] = []
     warnings: list[str] = []
     depth = int(probe.planes) if probe is not None and probe.planes else 0

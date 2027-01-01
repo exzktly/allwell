@@ -15,9 +15,8 @@ from collections.abc import Callable
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDoubleSpinBox,
-    QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel,
-    QLineEdit, QMessageBox, QScrollArea, QSpinBox, QVBoxLayout, QWidget,
+    QAbstractButton, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFrame, QHBoxLayout,
+    QInputDialog, QLabel, QLineEdit, QMessageBox, QScrollArea, QSpinBox, QVBoxLayout, QWidget,
 )
 
 from review.features.export.style import (
@@ -27,8 +26,8 @@ from review.features.export.style import (
 )
 from review.core.plot_style import DEFAULT_EXPORT_STYLE_PREFS, apply_export_style_to_current
 from review.core.plot_style import (
-    FIGURE_SCOPED_PREF_KEYS, LOG_BASE_CHOICES,
-    figure_pref_is_set, figure_prefs,
+    FIGURE_SCOPED_PREF_KEYS, LOG_BASE_CHOICES, figure_pref_is_set, figure_prefs,
+    figure_draws_a_legend,
 )
 
 # v2 chrome: this panel is composed from the custom widgets in ``widgets/``
@@ -53,9 +52,13 @@ from review.features.export import controls as style_controls
 from review.features.export._pref_controls import AXIS_KEYS, PER_AXIS_STYLE_KEYS, PHONE_LAYOUT_REASON
 from review.domain.style_facets import FACETS, SHARED, FigureFacets
 from core.safe import swallow, swallowed
-from ui import buttons
+from ui import buttons, text_roles
 from ui.controls.binding import Binder
 from ui.controls.build import adopt, render_action_row, render_rows
+from ui.text_roles import field_label
+from widgets.segmented_control import SegmentedControl
+from widgets.stepper import Stepper
+from review.core import inspector_service
 
 _logger = logging.getLogger("review")
 
@@ -210,7 +213,6 @@ class _SectionGrid:
         """Label on its own row above the widget — for wide controls (e.g.
         three-segment SegmentedControls) that overflow the 2-column grid."""
         grid, r = self._grids[sec]
-        from ui.text_roles import field_label
         lbl = field_label(label)
         grid.addWidget(lbl, r, 0, 1, 2)
         grid.addWidget(widget, r + 1, 0, 1, 2)
@@ -267,8 +269,6 @@ class _SectionRows:
         self._following = False
 
     def add_row(self, caption: str, *widgets: QWidget) -> QWidget:
-        from widgets.segmented_control import SegmentedControl
-
         caption = self._caption or caption
         widgets = (*widgets, *self._extra)
         if self._joiner and len(widgets) == 2:
@@ -298,8 +298,6 @@ class _SectionRows:
         carry their own text) at the label the row drew, so a measured check finds it; have the label follow the
         controls' visibility (it is not a spec widget, so the binder does not reach it); and tell the panel which
         preference keys these are, and the facet that withholds them (``_hidden_keys``)."""
-        from PySide6.QtWidgets import QAbstractButton
-
         kit = self._kit
         facet = self._facet or kit.section_facets[self._section]
         for bound in bounds.values():
@@ -491,7 +489,6 @@ class ExportStyleSidebar(QWidget):
         as one. Once per panel; the widget stays (a page's display options and its figure live and die together)."""
         if self._leading is widget:
             return
-        from ui import text_roles
 
         self._leading = widget
         self._body_layout.insertWidget(0, widget)
@@ -516,8 +513,6 @@ class ExportStyleSidebar(QWidget):
     def _stepper(self, spec_id: str) -> QWidget:
         """The panel's number field (``widgets.stepper.Stepper``: a spin box's own arrows render natively on some
         platforms) over the range, step and decimals its number spec states; the binder fills in the value."""
-        from widgets.stepper import Stepper
-
         spec = style_controls.BY_ID[spec_id]
         return Stepper(minimum=spec.minimum, maximum=spec.maximum, single_step=spec.step, value=spec.minimum,
                        decimals=spec.decimals)
@@ -1218,7 +1213,6 @@ class ExportStyleSidebar(QWidget):
         """A section's header is a row: pressing it shows the section's rows
         as a page of the inspector, so the Appearance tab's first page is a list
         that fits one screen."""
-        from review.core import inspector_service
         ctx = getattr(self._app, "_ctx", None)
         if ctx is None:
             return
@@ -1295,6 +1289,7 @@ class ExportStyleSidebar(QWidget):
             if tab == "Bar Plots":
                 redraw_bars(app._ctx)
             elif tab == "Scatter Plot":
+                # the feature can be removed: a build profile may leave it out
                 from review.features.scatter.tab_view import scatter_redraw_active
                 scatter_redraw_active(app._ctx)
             elif (tab in _FEATURES_THAT_REDRAW_THEMSELVES
@@ -1531,8 +1526,6 @@ class ExportStyleSidebar(QWidget):
         selection yet, still loading) says nothing about what it will hold, and
         reading it as "no legend" would hide the section on every load.
         """
-        from review.core.plot_style import figure_draws_a_legend
-
         fig = self._fig
         axes = list(getattr(fig, "axes", ()) or ())
         drawn = any(getattr(ax, "lines", None) or getattr(ax, "collections", None)

@@ -43,7 +43,10 @@ import zipfile
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 
+from domain.tp_match import tp_close
+from pipeline.nanowell_task import timepoint_hours
 from review.data.nanowell_images import NanowellFrame, metric_baseline, metric_label, montage_channel
 from review.domain.z_view import ZView, is_look_only
 from review.features.nanowell import full_montage_compute as fmc
@@ -59,8 +62,6 @@ _LOCK = threading.Lock()
 
 
 def _hours(label) -> float:
-    from pipeline.nanowell_task import timepoint_hours
-
     try:
         return timepoint_hours(label)
     except (TypeError, ValueError):
@@ -69,8 +70,6 @@ def _hours(label) -> float:
 
 def _timepoint(data, well: str, tp) -> str | None:
     """The run's own label of *well*'s timepoint *tp* (a label, or hours as the Image Table's dropdown spells it)."""
-    from domain.tp_match import tp_close
-
     labels = data.timepoints(well)
     for label in labels:
         if str(label) == str(tp):
@@ -269,8 +268,6 @@ def metric_map(rows, column: str, label: str, geometry, why=None) -> NanowellFra
 
     A nanowell with no value is drawn as its rim alone — an empty ring in the undefined ink — so it differs from a
     value by its shape and not only by a colour a colormap might also hold."""
-    import pandas as pd
-
     left, top, scale, height, width = geometry
     values = np.full((height, width), np.nan, dtype=np.float32)
     undefined = np.zeros((height, width), dtype=bool)

@@ -13,24 +13,23 @@ from widgets.plot_card import follows_theme
 
 import numpy as np
 
-from review.domain.observation import NANOWELLS
+from review.domain.observation import (
+    group_points, NANOWELLS, scoped_counts, well_medians, well_statistic, wells_without_value,
+)
+from review.core.observation_band import (
+    chosen_metric, FOLD_CHANGE_NOT_APPLIED, FOOTER_GID, nanowell_table_for, write_footer,
+)
+from review.core import observation_band
+from review.core.plot_style import show_panel_key, tokens_for
+from review.data.observations import observation_groups
+from review.domain import fold_change as _fc, observation
 
 LEAF = "Line Graphs"
 
 
 def draw(ctx, ax_mean, ax_frac, ax_n, ax_cdf, legend_kw: dict) -> bool:
     """Draw the panels under Nanowells; ``False`` (nothing drawn) when the leaf draws cells."""
-    from review.core.observation_band import (
-        FOLD_CHANGE_NOT_APPLIED, FOOTER_GID, chosen_metric, effective_observations, nanowell_table_for, write_footer,
-    )
-    from review.core.plot_style import show_panel_key, tokens_for
-    from review.data.observations import observation_groups
-    from review.domain import fold_change as _fc
-    from review.domain.observation import (
-        footer_line, group_points, scoped_counts, well_medians, well_statistic, wells_without_value,
-    )
-
-    if effective_observations(ctx, LEAF) != NANOWELLS:
+    if observation_band.effective_observations(ctx, LEAF) != NANOWELLS:
         return False
     groups = observation_groups(ctx)
     wells = [w for _l, ws, _c in groups for w in ws]
@@ -79,7 +78,7 @@ def draw(ctx, ax_mean, ax_frac, ax_n, ax_cdf, legend_kw: dict) -> bool:
         if ax.get_legend_handles_labels()[0]:
             show_panel_key(ax.legend(**legend_kw), shown.get(panel, True))
     used, total, excluded = scoped_counts(table, key, wells)
-    lines = [footer_line(NANOWELLS, used, total, excluded), *table.notes]
+    lines = [observation.footer_line(NANOWELLS, used, total, excluded), *table.notes]
     missing = wells_without_value(medians)
     if missing:
         lines.append("No value, so not in their member's mean or spread: " + ", ".join(missing))

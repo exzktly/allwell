@@ -52,8 +52,32 @@ import dataclasses
 import zipfile
 from collections.abc import Iterable, Sequence
 from pathlib import Path
+import copy
+import json
+import os
 
-from util.well_token import canonical_well_label
+from pipeline import completeness, nanowell_reference as nref, settings_record, tracking_launch
+from pipeline.completeness import nanowell_coverage
+from pipeline.done_groups import DONE_DIRNAME, merge_fetched_done_record, read_done_record
+from pipeline.incremental_keys import read_done_fov_keys
+from pipeline.run_report import (
+    COMPLETE_DIRNAME, finished_wells, read_run_report_block, well_is_whole, well_of_out_zip,
+    well_of_seal,
+)
+from pipeline.settings_record import FRAMES_RULE_KEY, names_frames_rule
+from pipeline.well_skip import (
+    _canonical_force_wells, existing_csv_for_well, out_folder_path, out_zip_path,
+    output_exists_for_well,
+)
+from pipeline.zstack_record import Z_KEYS
+from services.remote_run_id import _parse_argv_flags
+from services.remote_transport import _remote_quote
+from util import json_write
+from util.aw_safe import swallow
+from util.csv_gz import csv_stem, existing_csv, is_csv_name
+from util.nanowell_anchors import wells_with_unused_anchors
+from util.settings_digest import KEY_ALIAS_SEP
+from util.well_token import canonical_well_label, well_archives
 
 
 def tracking_skip_note(n: int, tracked: bool) -> str:
@@ -74,8 +98,6 @@ def untracked_finished_wells(output_dir: Path, finished: Iterable[str], pipeline
     A finished well that already has its tracks was tracked by an earlier run and is not "not tracked"; one outside
     ``--only_wells`` is not part of this run at all.
     """
-    from pipeline.tracking_launch import wells_without_tracks
-
     scope: set[str] | None = None
     argv = [str(a) for a in pipeline_argv]
     if "--only_wells" in argv:
@@ -84,7 +106,7 @@ def untracked_finished_wells(output_dir: Path, finished: Iterable[str], pipeline
             if value.startswith("--"):
                 break
             scope.add(canonical_well_label(value) or value)
-    return wells_without_tracks(output_dir, [w for w in finished if scope is None or w in scope])
+    return tracking_launch.wells_without_tracks(output_dir, [w for w in finished if scope is None or w in scope])
 
 
 def finished_here(output_dir: Path, pipeline_argv: Sequence[str], wells: Iterable[str], *,
@@ -98,10 +120,8 @@ def finished_here(output_dir: Path, pipeline_argv: Sequence[str], wells: Iterabl
     pass ``output_filter is OutputFilter.FULL``): a CSV-only run never fetches an archive, so demanding one called
     every well it had finished unfinished and sent it to the host again. With ``False`` the output is the well's
     non-empty CSV alone; the settings record, the completion seal, the coverage and Force are judged either way."""
+    # heavy: would load numpy
     from pipeline.cli_args import build_parser
-    from pipeline.settings_record import well_settings_allow_reuse
-    from pipeline.well_skip import _canonical_force_wells
-    from pipeline.well_skip import existing_csv_for_well, output_exists_for_well
 
     def output_here(label: str) -> bool:
         if require_archive:
@@ -124,7 +144,6 @@ def finished_here(output_dir: Path, pipeline_argv: Sequence[str], wells: Iterabl
     if args.nanowell_format:
         # A well whose output was made under other anchors than the ones set now is not finished, whatever its
         # timepoints' verdicts: an anchor set since is exactly what can change them.
-        from util.nanowell_anchors import wells_with_unused_anchors
 
         never |= set(wells_with_unused_anchors(_wells_directory(Path(args.input_dir)), output_dir))
     prefix = args.csv_prefix or "measurements"
@@ -136,8 +155,8 @@ def finished_here(output_dir: Path, pipeline_argv: Sequence[str], wells: Iterabl
         if label in never or label in out:
             continue
         if (output_here(label)
-                and (well_settings_allow_reuse(output_dir, label, key)
-                     or (page0_key and well_settings_allow_reuse(output_dir, label, page0_key)))
+                and (settings_record.well_settings_allow_reuse(output_dir, label, key)
+                     or (page0_key and settings_record.well_settings_allow_reuse(output_dir, label, page0_key)))
                 and _whole(records.get(label)) and covered(label)):
             out.append(label)
     return _read_against_the_reference(output_dir, args, wells, out) if args.nanowell_format else out
@@ -149,10 +168,9 @@ def _read_against_the_reference(output_dir: Path, args, wells: Iterable[str], fi
     measures it before any other well, so a well left out here would keep a confluence read against the reference
     as it was (review tracker M7). Unchanged when no reference is named; nothing finished when the options cannot be
     read."""
-    import copy
-
-    from pipeline import nanowell_reference as nref
+    # heavy: would load numpy
     from pipeline.cli_args import nanowell_options_from_args
+    # heavy: would load numpy, tifffile
     from pipeline.nanowell_task import confluence_reference_current, settings_from_kwargs
 
     def refuse(message: str) -> None:
@@ -182,8 +200,8 @@ _OUTPUT_NEUTRAL_FLAG = "--no_auto_threshold"
 def settings_key_either_way(flags: list[str]) -> str:
     """The settings key of *flags*, with the digests of the same run with and without ``--no_auto_threshold``
     joined as aliases (``util.settings_digest.KEY_ALIAS_SEP``), or ``""`` when either cannot be derived."""
+    # heavy: would load numpy
     from pipeline.cli_args import settings_key_from_argv
-    from util.settings_digest import KEY_ALIAS_SEP
 
     plain = [f for f in flags if f != _OUTPUT_NEUTRAL_FLAG]
     keys = [settings_key_from_argv(plain), settings_key_from_argv([*plain, _OUTPUT_NEUTRAL_FLAG])]
@@ -197,8 +215,6 @@ def _page0_key_either_way(flags: list[str], extras: Sequence[str]) -> str:
     keeps it on the host); a client that uploaded it would send what the host will not run. Only the whole-well
     decision takes it, as there — never the per-field coverage. ``""`` when the flags cannot be keyed.
     """
-    from pipeline.zstack_record import Z_KEYS
-
     names = {f"--{k}" for k in Z_KEYS}
     kept: list[str] = []
     skip = False
@@ -215,8 +231,6 @@ def _page0_key_either_way(flags: list[str], extras: Sequence[str]) -> str:
 def _completeness_records(output_dir: Path) -> dict:
     """``{well: record}`` from the sidecar's ``run_report`` block — the completeness the pipeline recorded, merged
     back after every remote fetch."""
-    from pipeline.run_report import read_run_report_block
-
     wells = (read_run_report_block(Path(output_dir) / "pipeline_info.json") or {}).get("wells")
     return wells if isinstance(wells, dict) else {}
 
@@ -224,8 +238,6 @@ def _completeness_records(output_dir: Path) -> dict:
 def _whole(record) -> bool:
     """A well with a completeness record is finished only when it says the well is whole: one wound down part way,
     or with failed groups, writes a CSV and a settings record too. No record (an older run) decides nothing."""
-    from pipeline.run_report import well_is_whole
-
     return record is None or well_is_whole(record)
 
 
@@ -244,8 +256,8 @@ def nanowell_forced(output_dir: Path, pipeline_argv: Sequence[str], sent: Iterab
     part-way well lacks, so the well is analysed again without being forced. A forced well changes the argv the
     run's address is derived from, so forcing every re-sent well would cost a plain re-run the full cache hit (the
     host holding every well already) it is entitled to. ``[]`` under ``--force``."""
+    # heavy: would load numpy
     from pipeline.cli_args import build_parser
-    from util.csv_gz import existing_csv
 
     try:
         args = build_parser().parse_known_args(_flags(pipeline_argv))[0]
@@ -283,9 +295,6 @@ def _nanowell_coverage(output_dir: Path, args):
     """``covered(well)`` for a nanowell run: whether the run reached every timepoint of the well's archive in
     ``--input_dir`` — its grid record holds a verdict for each (``pipeline.completeness.nanowell_coverage``, whose
     ``ok``-only count is Validate's question, not this one). Anything unreadable is not covered."""
-    from pipeline.completeness import nanowell_coverage
-    from util.well_token import well_archives
-
     out = Path(output_dir)
     archives = {canonical_well_label(p.stem): p for p in well_archives(_wells_directory(Path(args.input_dir)))}
 
@@ -323,13 +332,6 @@ def _field_coverage(output_dir: Path, args, key: str):
     finished, and is sent. A well whose input cannot be listed per well (loose images at the input's top level) is
     decided by the other checks alone, as before; images replaced under the same names are not seen here, as a
     local run does not see them either."""
-    from pipeline.completeness import coverage_for_well
-    from pipeline.done_groups import read_done_record
-    from pipeline.incremental_keys import read_done_fov_keys
-    from pipeline.well_skip import out_folder_path, out_zip_path
-    from util.csv_gz import existing_csv
-    from util.well_token import well_archives
-
     out = Path(output_dir)
     where = _wells_directory(Path(args.input_dir))
     archives = {canonical_well_label(p.stem): p for p in well_archives(where)}
@@ -359,7 +361,7 @@ def _field_coverage(output_dir: Path, args, key: str):
         csv = existing_csv(out / f"{prefix}_{well}.csv")
         keys = read_done_fov_keys(csv) if csv is not None else set()
         out_zip, out_folder = out_zip_path(out, well), out_folder_path(out, well)
-        cov = coverage_for_well(well, in_members=members, csv_keys=keys, csv_state="ok",
+        cov = completeness.coverage_for_well(well, in_members=members, csv_keys=keys, csv_state="ok",
                                 out_zip=out_zip if out_zip.exists() else None,
                                 out_folder=out_folder if out_folder.is_dir() else None, schema=schema, sep=sep, fov_field_present="fov" in fields,
                                 skip_hidden=True, done_record=read_done_record(out, well, key))
@@ -384,8 +386,6 @@ def well_of_csv(name: str, csv_prefix: str = "measurements") -> str | None:
     **The** definition of "this is the run's CSV for that well", for the listings and for the local checks that read
     them: a ``*_<well>.csv*`` glob answered it for any prefix at all, so a run with a custom prefix counted (and pulled)
     another run's files that happened to end in the same well."""
-    from util.csv_gz import csv_stem, is_csv_name
-
     head = f"{csv_prefix}_"
     if not name.startswith(head) or not is_csv_name(name):
         return None
@@ -394,8 +394,6 @@ def well_of_csv(name: str, csv_prefix: str = "measurements") -> str | None:
 
 def csv_prefix_from_argv(pipeline_argv: Sequence[str]) -> str:
     """The ``--csv_prefix`` a run's argv names; the pipeline's default when it names none."""
-    from services.remote_run_id import _parse_argv_flags
-
     return _parse_argv_flags(pipeline_argv, multi=set(), single={"--csv_prefix"}).get("--csv_prefix") or "measurements"
 
 
@@ -452,8 +450,6 @@ class RemoteOutputs:
 
     @property
     def finished(self) -> frozenset[str]:
-        from pipeline.run_report import finished_wells
-
         return finished_wells(self.with_output, self.sealed)
 
     @property
@@ -474,9 +470,6 @@ def list_remote_outputs(cache, remote_dir: str) -> RemoteOutputs | None:
     question whose wrong "no" costs a recompute, wrong for every caller that acts on the answer. A directory that
     does not exist is a real, known answer: nothing.
     """
-    from pipeline.run_report import COMPLETE_DIRNAME, well_of_out_zip, well_of_seal
-    from services.remote_transport import _remote_quote
-
     where = _remote_quote(remote_dir)
     script = (f"if [ ! -d {where} ]; then echo {_LISTED}; exit 0; fi\n"
               f"cd {where} || exit 3\n"
@@ -545,13 +538,6 @@ def pull_settings_marker(pull, host, remote_path: str, dest: Path, *, merging: b
     ``settings_record.FRAMES_RULE`` for them, so that is kept only when the local record named it too. Otherwise the
     host's record is pulled beside *dest* and put in place without the rule: installed first and corrected after, a
     full disk or a killed process between the two would leave the rule named for good."""
-    import json
-    import os
-
-    from pipeline.settings_record import FRAMES_RULE_KEY, names_frames_rule
-    from util.aw_safe import swallow
-    from util.json_write import write_json_atomic
-
     if merging and not names_frames_rule(dest):
         staged = dest.with_name(f".{dest.name}.fetched")
         installed = False
@@ -560,7 +546,7 @@ def pull_settings_marker(pull, host, remote_path: str, dest: Path, *, merging: b
                 if names_frames_rule(staged):
                     record = json.loads(staged.read_text(encoding="utf-8"))
                     del record[FRAMES_RULE_KEY]
-                    write_json_atomic(dest, record)
+                    json_write.write_json_atomic(dest, record)
                 else:
                     os.replace(staged, dest)
                 installed = True
@@ -572,7 +558,7 @@ def pull_settings_marker(pull, host, remote_path: str, dest: Path, *, merging: b
         return True
     try:
         dest.parent.mkdir(parents=True, exist_ok=True)
-        write_json_atomic(dest, {"well": dest.stem, "digest": UNKNOWN_SETTINGS})
+        json_write.write_json_atomic(dest, {"well": dest.stem, "digest": UNKNOWN_SETTINGS})
     except OSError:
         dest.unlink(missing_ok=True)
     return False
@@ -595,9 +581,6 @@ def pull_done_record(pull, host, remote_output_dir: str, local_output_dir: Path,
 
     Best-effort and quiet, like the settings marker: a record that cannot be installed leaves the earlier rule.
     """
-    from pipeline.done_groups import DONE_DIRNAME, merge_fetched_done_record
-    from util.aw_safe import swallow
-
     dest = Path(local_output_dir) / DONE_DIRNAME / f"{well}.json"
     staged = dest.with_name(f".{dest.name}.fetched")
     have = False

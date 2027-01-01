@@ -36,6 +36,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from services.remote_delete import exec_sh
 from services.remote_run_id import _parse_argv_flags
 from util.well_token import canonical_well_label
 from util.well_token import background_well_key as _bg_well_key, blank_wells_for_run
@@ -47,7 +48,6 @@ def prune_argv(remote_dir: str, names: list[str]) -> list[str]:
     argv = ["find", remote_dir, "-mindepth", "1", "-maxdepth", "1", "("]
     for name in sorted(set(names)):
         argv += ["!", "-name", name]
-    from services.remote_delete import exec_sh
 
     # Through the delete layer: what find found is removed only if it resolves inside *remote_dir* on the host.
     return argv + [")", *exec_sh(remote_dir), "-o", "-print"]

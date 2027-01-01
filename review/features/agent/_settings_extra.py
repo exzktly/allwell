@@ -10,6 +10,7 @@ from __future__ import annotations
 import copy
 from typing import Any
 
+from review.core.group_by_controller import NO_VARIABLE_LABEL
 from review.core.lazy import lazy, lazy_names
 from review.domain import plot_members
 from review.domain.heatmap_metrics import SIDEBAR_LAYOUT_NAME
@@ -70,8 +71,6 @@ class ExtraStore:
         return bool(plot.fc_vs_control_on) and plot.fc_control_mode == "per_member"
 
     def variables(self) -> list[Option]:
-        from review.core.group_by_controller import NO_VARIABLE_LABEL
-
         vset = self.ctx.state.selection.variables
         return [Option("", NO_VARIABLE_LABEL), *[Option(v.id, v.name) for v in vset.variables]]
 

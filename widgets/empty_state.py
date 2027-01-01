@@ -30,9 +30,12 @@ if _ROOT not in _sys.path:
     _sys.path.insert(0, _ROOT)
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QFont, QFontMetrics
 from PySide6.QtWidgets import (
     QHBoxLayout, QLabel, QProgressBar, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
 )
+
+from widgets.removable_row import removable_row, row_entry, row_remove_button
 
 
 #: The title and the hint each reserve this many lines of their font's height, so the card does not jump when a
@@ -163,7 +166,6 @@ class EmptyState(QWidget):
         self._refresh_glyph()
 
     def _pin_text_heights(self) -> None:
-        from PySide6.QtGui import QFont, QFontMetrics
         _title_f = QFont(self.font())
         _title_f.setPixelSize(theme.Typography.h3_size)
         self._text.setMinimumHeight(QFontMetrics(_title_f).height() * _RESERVED_LINES)
@@ -259,16 +261,12 @@ class EmptyState(QWidget):
         so a change of shape cannot leave them driving the wrapper instead of
         the control.
         """
-        from widgets.removable_row import row_entry
-
         item = self._entries_layout.itemAt(index)
         widget = item.widget() if item is not None else None
         return row_entry(widget) if widget is not None else None
 
     def removeButtonAt(self, index: int):
         """The × on the row at *index*, or ``None`` when the row carries none."""
-        from widgets.removable_row import row_remove_button
-
         item = self._entries_layout.itemAt(index)
         widget = item.widget() if item is not None else None
         return row_remove_button(widget) if widget is not None else None
@@ -318,7 +316,6 @@ class EmptyState(QWidget):
             button.clicked.connect(_slot)
         if not callable(on_remove):
             return button
-        from widgets.removable_row import removable_row
         return removable_row(
             button, on_remove, parent=self._entries,
             object_name="EmptyStateEntryRemove",

@@ -22,6 +22,9 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ui import theme
+from widgets.lut_cmaps import lut_cmap
+
 
 @dataclass(frozen=True)
 class ColourKey:
@@ -48,8 +51,6 @@ def metric_map_background_rgb() -> tuple[int, int, int]:
     """What a metric map draws where no nanowell is: a neutral dark grey, not black, because every colormap's
     darkest end — viridis' deep purple included — all but vanishes on black, and the lowest values with it. A
     montage keeps black: there it is the absence of light, and a stretch puts nothing below it."""
-    from ui import theme
-
     return _rgb(theme.Colors.control)
 
 
@@ -62,6 +63,7 @@ def centred_window(ctx, pooled: list, centre: bool = False) -> tuple[float, floa
     window wider than the data on its shorter side, which is why it is a choice and not the default. A zero ratio has
     no logarithm; it sits at the bottom of the window.
     """
+    # heavy: would load pandas
     from review.data.observations import fold_change_scale, nanowell_metric_for_token
 
     lo, hi, low_pos, chan = pooled
@@ -78,8 +80,6 @@ def centred_window(ctx, pooled: list, centre: bool = False) -> tuple[float, floa
 
 
 def _ramp(cmap: str, n: int) -> np.ndarray:
-    from widgets.lut_cmaps import lut_cmap
-
     t = np.linspace(0.0, 1.0, max(2, n))
     if not cmap or cmap == "Greys":
         grey = (t * 255).astype(np.uint8)
@@ -136,8 +136,6 @@ def key_rgb(keys, *, width_px: int, font, scale: float = 1.0, on_screen: bool = 
     panel and text colours, under the live grid; off, in the publication
     palette (``CPub``), for a saved figure on a white page."""
     from PIL import Image, ImageDraw
-
-    from ui import theme
 
     keys = list(keys)
     if not keys:

@@ -10,10 +10,13 @@ from __future__ import annotations
 import logging
 from typing import NamedTuple
 
+import numpy as np
+
 from review.core.weak_baseline_mark import mark_point
 from review.domain.response_colors import (
     response_color_mode, series_styles,
 )
+from review.domain.time_rescale import format_scaled, rescale_for as _rescale_for
 from review.features.response.collect import empty_reason, omission_caption
 from review.features.response.response_compute import (
     curve_y, ec50_text, shift_text, spans_enough_decades, zero_position,
@@ -76,7 +79,6 @@ def draw_response(ctx, ax, data, *, log_x: bool | None = None,
     # about the axis and not about the clock. Resolved above the empty-state
     # return because that path draws the omission caption too, and that caption
     # names hours whenever a member had no control at one.
-    from review.domain.time_rescale import rescale_for as _rescale_for
     _rescale = _rescale_for(
         getattr(getattr(ctx, "state", None), "plot", None))
     reason = empty_reason(data, variable_chosen=variable_chosen,
@@ -84,6 +86,7 @@ def draw_response(ctx, ax, data, *, log_x: bool | None = None,
     if reason:
         _draw_empty_state(ax, reason, omission_caption(data, rescale=_rescale))
         ax._aw_force_xlog = False
+        # heavy: would load PySide6, matplotlib, matplotlib.backends
         from review.core.plot_style import apply_ax_style
         apply_ax_style(ax, title, "")
         return
@@ -109,6 +112,7 @@ def draw_response(ctx, ax, data, *, log_x: bool | None = None,
         # and therefore leaves the axis alone — which is what keeps the dose
         # ticks below. Setting the scale here by hand left it unstamped, the
         # restyle rebuilt the scale, and the doses came back as decades.
+        # heavy: would load PySide6, matplotlib, matplotlib.backends
         from review.core.plot_style import apply_axis_log_scale
         apply_axis_log_scale(ax, "x", True, log_base)
         _tick_the_doses(ax, positives,
@@ -145,6 +149,7 @@ def draw_response(ctx, ax, data, *, log_x: bool | None = None,
         # theme, invisible on the dark screen one, and untouched by the repaint
         # that flips every other piece of chrome — ``repaint_theme_ink`` walks
         # only the artists carrying that tag.
+        # heavy: would load PySide6, matplotlib, matplotlib.backends
         from review.core.plot_style import follows_theme, tokens_for
         follows_theme(
             ax.text(0.0, -0.18, caption, transform=ax.transAxes,
@@ -153,6 +158,7 @@ def draw_response(ctx, ax, data, *, log_x: bool | None = None,
             muted=True,
         )
 
+    # heavy: would load PySide6, matplotlib, matplotlib.backends
     from review.core.plot_style import apply_ax_style
     apply_ax_style(ax, title, ylabel)
 
@@ -173,8 +179,6 @@ def _scaled_tp(value, rescale) -> str:
     The *marker* is deliberately not here. It belongs once per figure, on the
     title, rather than on every legend entry beside every number.
     """
-    from review.domain.time_rescale import format_scaled
-
     return format_scaled(value, rescale) or f"{value:g}"
 
 
@@ -210,8 +214,6 @@ def _draw_fit_line(ax, fit, xs, use_log: bool, colour) -> None:
     the off-scale column at the left would have the curve passing through the
     axis break as though the vehicle were a dose.
     """
-    import numpy as np
-
     lo, hi = min(xs), max(xs)
     if lo <= 0 or hi <= lo:
         return
@@ -306,6 +308,7 @@ def _draw_empty_state(ax, reason: str, caption: str) -> None:
     On the screen theme that is a message the user cannot read at all, and the
     empty state is the one drawing whose entire job is to be read.
     """
+    # heavy: would load PySide6, matplotlib, matplotlib.backends
     from review.core.plot_style import follows_theme, tokens_for
     _bg, fg, muted, _grid, _spine = tokens_for(ax)
     follows_theme(
@@ -367,8 +370,6 @@ def _tick_the_doses(ax, positives, off_scale_x: float | None,
     sits where the axis says a real concentration is, one decade below the
     lowest dose, and a reader takes it for one.
     """
-    import numpy as np
-
     typed = typed or {}
     doses = sorted(set(positives))
     ticks = list(doses)

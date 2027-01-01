@@ -15,12 +15,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+import zipfile
 
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QFont, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget,
 )
+import numpy as np
 
 from core.worker_bridge import run_off_thread
 from widgets.card import Card
@@ -29,6 +31,16 @@ from ui.nanowell_sites import FUSED_COLOUR, MIN_LABEL_DIAMETER_PX, STATE_COLOURS
 from util.nanowell_anchors import origin_phrase
 from widgets import form_registry
 from ui import buttons, dialog_chrome, theme
+from ui.dash_mask import look_only_dash_mask
+from services.nanowell_preview_job import PreviewFailed, z_job
+from services import nanowell_preview_job
+from analyze.domain import nanowell_fields
+from analyze import nanowell_section
+from analyze.nanowell_preflight import wells_directory
+from util.well_token import canonical_well_label, well_archives
+from util.acquisition_record import AcquisitionRecordError, read_record_file
+from pipeline.incremental_keys import fov_keys_from_member_names
+from util.timepoint import parse_hours
 
 #: Zoom steps offered. Addresses are written only where there is room (``ui.nanowell_sites.MIN_LABEL_DIAMETER_PX``).
 ZOOMS = (("Fit", 0.0), ("50 %", 0.5), ("100 %", 1.0), ("200 %", 2.0), ("400 %", 4.0))
@@ -115,10 +127,7 @@ def render_crop(crop: dict, size: int = 160) -> QPixmap:
 
     Its grey levels are its tile's ``scale``, the range the segmenter normalised the whole tile to, so a nanowell
     the segmenter saw at low contrast is drawn at low contrast; only a crop without one is stretched to its own."""
-    import numpy as np
     from scipy import ndimage
-
-    from ui.dash_mask import look_only_dash_mask
 
     rim = np.asarray(crop["rim"], dtype=float)
     scale = crop.get("scale")
@@ -149,10 +158,8 @@ def _run_preview(job: dict):
     It runs in a child process (:mod:`services.nanowell_preview_job`), never in this one: counting cells loads
     Cellpose and Torch, and a Torch that cannot load on Windows kills the process that imports it outright.
     """
-    from services.nanowell_preview_job import PreviewFailed, run_preview
-
     try:
-        return run_preview(job)
+        return nanowell_preview_job.run_preview(job)
     except PreviewFailed as exc:          # already "Type: message", from the child
         raise _PreviewFailed(str(exc)) from exc
     except Exception as exc:
@@ -272,14 +279,10 @@ class NanowellPreviewWindow(QWidget):
         self._tp_cb.addItems(self._timepoints.get(well, []))
 
     def _job(self) -> dict:
-        from analyze.domain.nanowell_fields import pattern_from_opts
-        from analyze.nanowell_section import settings_from_opts
-        from services.nanowell_preview_job import z_job
-
         opts = self._tab._collect_run_options()
         well = self._well_cb.currentText()
         return {"zip": self._wells[well], "well": well, "timepoint": self._tp_cb.currentText(),
-                "settings": settings_from_opts(opts), "pattern": pattern_from_opts(opts),
+                "settings": nanowell_section.settings_from_opts(opts), "pattern": nanowell_fields.pattern_from_opts(opts),
                 "schema": self._tab._build_schema_arg(),
                 "sep": self._tab._form_state.filename_sep, "phase_token": self._tab._phase_token(),
                 "z": z_job(self._tab._z_option_values())}
@@ -374,10 +377,8 @@ class NanowellPreviewWindow(QWidget):
 
 def _wells_and_timepoints(tab) -> tuple[dict[str, Path], dict[str, list[str]], str]:
     """The wells with an archive in the form's input folder, each well's timepoints from the record, and a problem if any."""
-    from analyze.nanowell_preflight import wells_directory
-    from util.well_token import canonical_well_label, well_archives
+    # heavy: would load tifffile
     from pipeline.nanowell_task import timepoint_order
-    from util.acquisition_record import AcquisitionRecordError, read_record_file
 
     raw = tab._form_state.input_dir.strip()
     if not raw:
@@ -392,9 +393,7 @@ def _wells_and_timepoints(tab) -> tuple[dict[str, Path], dict[str, list[str]], s
     except AcquisitionRecordError as exc:
         return {}, {}, f"The acquisition record cannot be used: {exc}"
     if record is None:
-        from analyze.domain.nanowell_fields import pattern_from_opts
-
-        if pattern_from_opts(tab._collect_run_options()) is None:
+        if nanowell_fields.pattern_from_opts(tab._collect_run_options()) is None:
             return {}, {}, (f"There is no acquisition record ({folder / 'acquisition.json'}); describe the tile grid "
                             "to place the tiles without one.")
         timepoints = {well: _archive_timepoints(path, tab) for well, path in zips.items()}
@@ -405,11 +404,6 @@ def _wells_and_timepoints(tab) -> tuple[dict[str, Path], dict[str, list[str]], s
 
 def _archive_timepoints(path: Path, tab) -> list[str]:
     """A well's timepoints read from its archive's member names, in time, for a dataset with no record."""
-    import zipfile
-
-    from pipeline.incremental_keys import fov_keys_from_member_names
-    from util.timepoint import parse_hours
-
     try:
         with zipfile.ZipFile(path) as zf:
             names = [Path(n).name for n in zf.namelist()]

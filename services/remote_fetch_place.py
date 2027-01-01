@@ -21,6 +21,11 @@ import shutil
 import threading
 from collections.abc import Callable
 from pathlib import Path
+import logging as _logging
+
+from pipeline.error_records import write_note
+from services.remote_run_state import OutputFilter
+from util.disk_space import directory_bytes
 
 #: Downloaded wells allowed to wait for their merge. Each holds about one well's output in the transit directory.
 MAX_PENDING = 2
@@ -78,7 +83,6 @@ class Placer:
             except Exception as exc:
                 # One well's failure must not stop the wells behind it; the well is then not marked fetched, its
                 # remote copy is kept, and the verify step retries it.
-                import logging as _logging
                 _logging.getLogger(__name__).exception("placer: error placing a fetched well; continuing")
                 self._log(f"[remote] ↓ placing a fetched well failed: {exc}; continuing\n")
 
@@ -135,9 +139,6 @@ def local_output_mb(run, well: str) -> float | None:
     folder-input run — its extraction ``<well>_out/``, which a resume of that plate must still count as in place
     rather than download again. Reporting only the zip left a well rescued in either of the others uncoloured.
     """
-    from services.remote_run_state import OutputFilter
-    from util.disk_space import directory_bytes
-
     out_zip, folder = Path(run.local_output_dir) / f"{well}_out.zip", Path(run.local_output_dir) / f"{well}_out"
     try:
         if out_zip.is_file():
@@ -171,7 +172,6 @@ def set_aside_unreadable_zip(target: Path, well: str, *, log: Callable[[str], No
     except OSError as exc:
         message += f" (Setting it aside failed: {exc}.)"
     try:
-        from pipeline.error_records import write_note
         write_note(target.parent, well, f"{well}_local_zip_unreadable.txt", message)
     except OSError as exc:
         log(f"[remote] WARNING {well}: could not record the loss in errors/ ({exc})\n")

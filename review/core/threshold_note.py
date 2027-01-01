@@ -11,6 +11,9 @@ import math
 
 from widgets.plot_card import follows_theme
 from ui import theme
+from review.domain import cutoffs
+from review.domain.metric_registry import CUTOFF_INTENSITY, cutoff_kind_for_column
+from review.core.plot_style import tokens_for
 
 #: The panels' replacement text. Named so tests and both tabs share it.
 ON_CUT_NOT_SET_NOTE = ("ON threshold not set — every cell counts as above it.\n"
@@ -23,14 +26,14 @@ def cut_applies(ctx, val_col: str, *, channel: str | None = None) -> bool:
     False where every included cell is in the ON population: a shape or a nanowell metric has no cutoff, a spot count
     starts at one below any tally, and a channel whose cutoff nobody set may start at one that cuts nothing
     (``on_cut_not_set``). A thresholding gate chooses the cells whatever the column."""
+    # heavy: would load pandas, tifffile
     from review.core.channel_state_controller import on_cut_not_set
-    from review.domain.cutoffs import on_cutoff_for_column
-    from review.domain.metric_registry import CUTOFF_INTENSITY, cutoff_kind_for_column
+    # heavy: would load pandas
     from review.domain.stats_compute import _thresh_on_col
 
     if _thresh_on_col(ctx) is not None:
         return True
-    cutoff = on_cutoff_for_column(ctx, val_col, channel=channel)
+    cutoff = cutoffs.on_cutoff_for_column(ctx, val_col, channel=channel)
     if cutoff_kind_for_column(val_col) != CUTOFF_INTENSITY:
         return cutoff >= 0
     return math.isfinite(cutoff) and not on_cut_not_set(ctx, val_col, channel=channel)
@@ -38,8 +41,6 @@ def cut_applies(ctx, val_col: str, *, channel: str | None = None) -> bool:
 
 def blank_for_unset_cut(*axes) -> None:
     """Clear each axis's plotted artists and write :data:`ON_CUT_NOT_SET_NOTE` across it; titles stay."""
-    from review.core.plot_style import tokens_for
-
     for ax in axes:
         if ax is None:
             continue

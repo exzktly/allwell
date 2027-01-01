@@ -41,7 +41,12 @@ from dataclasses import dataclass
 
 from review.core.app_state import AppState
 from review.core.event_bus import EventBus
+from review.core.figure_saver import FigureService
+from review.core.notifications import NotificationService
+from review.core.selection_coordinator import SelectionCoordinator
 from review.core.widget_registry import WidgetRegistry
+from review.data.image_repository import ImageRepository
+from review.data.well_repository import WellRepository
 
 
 @dataclass(frozen=True)
@@ -101,13 +106,10 @@ class ViewerContext:
         # surfaces are reached as ``ctx.<service>`` objects rather than
         # god-object accessor methods.
         if self.notify is None:
-            from review.core.notifications import NotificationService
             object.__setattr__(self, "notify", NotificationService(self))
         if self.figures is None:
-            from review.core.figure_saver import FigureService
             object.__setattr__(self, "figures", FigureService(self))
         if self.coordinator is None:
-            from review.core.selection_coordinator import SelectionCoordinator
             object.__setattr__(self, "coordinator", SelectionCoordinator(self))
         # Attach the row-access facade (B2) onto the state so callers reach it
         # as ``ctx.state.repo``. Done here — the DI bundle is the natural wiring
@@ -117,7 +119,6 @@ class ViewerContext:
         # a bare object that cannot hold the attribute); production always uses
         # ``AppState``, which accepts it.
         if self.state is not None and getattr(self.state, "repo", None) is None:
-            from review.data.well_repository import WellRepository
             try:
                 self.state.repo = WellRepository(self)
             except (AttributeError, TypeError):
@@ -125,7 +126,6 @@ class ViewerContext:
         # The image-access facade (B5) rides along on the same reasoning: it is
         # the pixel counterpart of ``repo``, reached as ``ctx.state.images``.
         if self.state is not None and getattr(self.state, "images", None) is None:
-            from review.data.image_repository import ImageRepository
             try:
                 self.state.images = ImageRepository(self)
             except (AttributeError, TypeError):

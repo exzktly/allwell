@@ -22,6 +22,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from util.nanowell_address import NanowellAddress, parse_label
+
 #: How many nanowell spacings a focused view shows from its centre to its nearer edge: about nine nanowells across,
 #: enough to see the neighbours an address could have been confused with.
 FOCUS_HALF_PITCHES = 4.0
@@ -36,8 +38,6 @@ _RING = re.compile(r"\d+\.\d+\Z")
 def parse_address(text: str, kind: str = "hex") -> tuple[int, int]:
     """The ``(q, r)`` *text* names: ``q,r`` (``-2,3``, ``(-2, 3)``, ``-2 3``) or a ring label (``3.7``) on a
     lattice of *kind*. Raises ``ValueError`` with the sentence the page shows for anything else."""
-    from util.nanowell_address import parse_label
-
     said = (text or "").strip()
     match = _COORDINATE.fullmatch(said)
     if match:
@@ -154,8 +154,6 @@ HOVER_NAMES_PITCHES = 0.5
 
 def address_text(address, kind: str = "hex") -> str:
     """``q,r · ring R.k``: an address as the page draws it and as the run's tables label it."""
-    from util.nanowell_address import NanowellAddress
-
     q, r = int(address[0]), int(address[1])
     try:
         ring = NanowellAddress(q, r, kind=kind).label

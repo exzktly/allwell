@@ -63,6 +63,7 @@ def build_image_browser_subtab(ctx, idx: int) -> None:
     # directory." for the rest of the session, which is precisely the bug this
     # branch fixed on Spatial and smFISH.
     try:
+        # heavy: would load PySide6
         from review.core.ui_helpers import refresh_plot_empty_states
         refresh_plot_empty_states(ctx.window)
     except Exception:
@@ -78,6 +79,7 @@ def on_image_browser_subtab_changed(ctx, idx: int) -> None:
     the single core ctx→app bridge, so this handler names no god-object.
     """
     build_image_browser_subtab(ctx, idx)
+    # heavy: would load PySide6
     from review.core.tab_controller import image_browser_subtab_app_bridge
     image_browser_subtab_app_bridge(ctx, refresh_active_tab=True)
 

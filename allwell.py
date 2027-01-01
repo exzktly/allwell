@@ -17,6 +17,8 @@ import argparse
 import logging
 import sys
 from pathlib import Path
+import html as _htmllib
+import re
 
 # Startup diagnostics FIRST — before PySide6 — so a silent launch failure (a
 # native crash in the Qt DLL import, a Qt platform-plugin abort, or a cold-cache
@@ -39,10 +41,13 @@ _boot_diag.boot(f"boot log: {_boot_diag.log_path()}")
 
 _boot_diag.boot("importing PySide6 (Qt DLLs) …")
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer, QRectF
-from PySide6.QtGui import QBrush, QColor, QIcon, QPainter, QPen, QPixmap, QRadialGradient
+from PySide6.QtGui import (
+    QBrush, QColor, QDesktopServices, QIcon, QKeySequence, QPainter, QPen, QPixmap, QRadialGradient,
+    QShortcut, QTextDocument,
+)
 from PySide6.QtWidgets import (
-    QApplication, QFileDialog, QFrame, QHBoxLayout, QLabel, QMainWindow,
-    QMessageBox, QTextBrowser, QVBoxLayout, QWidget,
+    QApplication, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QMainWindow, QMessageBox,
+    QStyleOptionComboBox, QTextBrowser, QTextEdit as _QTextEdit, QVBoxLayout, QWidget,
 )
 _boot_diag.boot("PySide6 imported OK")
 
@@ -81,6 +86,7 @@ def _save_review_before_close(review) -> None:
     """Write everything the Review pane holds unsaved, as the window closes (``review/core/window_close.py``)."""
     if review is None or not hasattr(review, "_persistence"):
         return
+    # start-up: deferred so that the program starts sooner
     from review.core.window_close import save_before_close
     save_before_close(review)
 
@@ -154,6 +160,7 @@ def _release_granted_nodes(notice=None) -> None:
     never left billing after the app that asked for it has gone. Run after the Analyze run is stopped, so the run's own
     step is closed first. Does nothing, and shows no notice, when there is no granted node."""
     try:
+        # start-up: deferred so that the program starts sooner
         from services.remote_hold import live_nodes, release_all
 
         if any(n.active for n in live_nodes()):
@@ -187,8 +194,6 @@ def _gh_slug(text: str) -> str:
     em-dash in a heading collapses to the double hyphen GitHub produces), then
     spaces → hyphens.
     """
-    import html as _htmllib
-    import re
     s = _htmllib.unescape(text).strip().lower()
     s = re.sub(r"[^\w\s-]", "", s)
     return s.replace(" ", "-")
@@ -203,8 +208,6 @@ def _render_manual_html(md_text: str) -> str:
     QTextDocument and inject an ``<a name="slug">`` at each heading so anchor
     navigation resolves.
     """
-    import re
-    from PySide6.QtGui import QTextDocument
     doc = QTextDocument()
     doc.setMarkdown(md_text)
     html_text = doc.toHtml()
@@ -229,7 +232,6 @@ def _strip_install_help(md_text: str) -> str:
     """Remove the installation / build sections (and their Contents entries) from
     the in-app help manual. If the app launched it's already installed, so those
     instructions don't belong in the running app's help drawer."""
-    import re
     h1_2 = re.compile(r"^#{1,2} ")
     h2 = re.compile(r"^## (.+?)\s*$")
     toc_head = re.compile(r"^## Contents\s*$", re.IGNORECASE)
@@ -316,6 +318,7 @@ class AllWellApp(QMainWindow):
         # re-polishes every widget alive: three late registrations cost about
         # 11 of a 13-second launch. ``main`` has normally registered them
         # already, before its first ``setStyleSheet``; then this is a no-op.
+        # start-up: deferred so that the program starts sooner
         from review import register_pane_sheets
         register_pane_sheets()
 
@@ -349,6 +352,7 @@ class AllWellApp(QMainWindow):
         theme_v2.apply_app_stylesheet(QApplication.instance(), theme_v2.qss())
 
     def _build_ui(self) -> None:
+        # start-up: deferred so that the program starts sooner
         from analyze.tab import AnalyzeTab
         from datasets.tab import DatasetsTab
         from review import ReviewApp
@@ -389,6 +393,7 @@ class AllWellApp(QMainWindow):
         # window, and switching between them replaces the whole interface. Every
         # segment is a filled control at all times so the bar says that at rest,
         # rather than reading as a third strip of tabs (see widgets/mode_bar.py).
+        # start-up: deferred so that the program starts sooner
         from widgets.mode_bar import ModeBar as _ModeBar
         self._mode_seg = _ModeBar()
         self._mode_seg.addSegment("Review", icon="eye", data="review")
@@ -457,6 +462,7 @@ class AllWellApp(QMainWindow):
         # Analyze footer's "Manage remotes" link is out of sight everywhere
         # else. The dot is green for a node granted, yellow for one asked for
         # and not ready yet, grey for none (ui/remote_node_button.py).
+        # start-up: deferred so that the program starts sooner
         from ui.remote_node_button import RemoteNodeButton
         self._remote_node_btn = RemoteNodeButton()
         # What an AI agent may use and do, and what it is doing: it is about the whole app, so it is here in every mode too.
@@ -507,6 +513,7 @@ class AllWellApp(QMainWindow):
         self._mount_review_actions(header)
         # Window style W1 (ARCHITECTURE.md §8, *The window*): the shell's regions on the window's ground, the page a rounded
         # panel beside them, no dividing lines.
+        # start-up: deferred so that the program starts sooner
         from ui import shell_frame
         shell_frame.install(self._review)
 
@@ -542,6 +549,7 @@ class AllWellApp(QMainWindow):
         _user_activity.install()
 
         # Status bar v2: status / kbd hints / Log tray IconButton.
+        # start-up: deferred so that the program starts sooner
         from widgets.kbd_hint import KbdHint as _KbdHint
         statusbar = QWidget(objectName="StatusBar")
         self._statusbar = statusbar
@@ -592,6 +600,7 @@ class AllWellApp(QMainWindow):
         sb_layout.addWidget(self._log_btn)
         # "!" pip on the log button: raised by a line that arrives while the
         # drawer is shut (_append_log_line), cleared when the drawer opens.
+        # start-up: deferred so that the program starts sooner
         from widgets.notice_badge import NoticeBadge
         self._log_badge = NoticeBadge(self._log_btn)
         rl.addWidget(statusbar)
@@ -605,6 +614,7 @@ class AllWellApp(QMainWindow):
         # One top bar at the desk (window style W1): the mode switch and the ‹ › arrows beside the name, the
         # band they sit in for phone layout hidden. After the phone shell, which counts its own insertions into
         # the band from where these sit in it.
+        # start-up: deferred so that the program starts sooner
         from ui import shell_frame
         shell_frame.lend_to_header(
             self._header_layout, self._header_layout.indexOf(self._version_pill) + 2, review_topbar,
@@ -618,6 +628,7 @@ class AllWellApp(QMainWindow):
         This is the one place that knows where each of them lives, so the
         shell itself imports no pane.
         """
+        # start-up: deferred so that the program starts sooner
         from core.app_settings import app_settings
         from review.core.tab_controller import set_sidebar_collapsed
         import review.core.inspector_service as inspector_service
@@ -657,6 +668,7 @@ class AllWellApp(QMainWindow):
             # Table's and Segmentation's pickers carry their own.
             # Read by its registry key, not through ``rail_plate``: a module
             # inside Review is not imported from out here.
+            # start-up: deferred so that the program starts sooner
             from widgets.well_plate_selector import WellPlateSelector
             widgets = review._ctx.widgets
             slot = widgets.get_or_none("_sidebar_plate_slot")
@@ -770,6 +782,7 @@ class AllWellApp(QMainWindow):
         """Phone layout's side rail (``ui/phone_drawer.py``), told where each
         pane's left panel lives, and registered with Review, whose
         ``apply_sidebar_visibility`` drives it."""
+        # start-up: deferred so that the program starts sooner
         from core import phone_layout
         from review.core.tab_controller import set_sidebar_collapsed
         from ui.phone_drawer import DRAWER_KEY, RailDrawer
@@ -829,8 +842,6 @@ class AllWellApp(QMainWindow):
         key-hints or the help drawer's Keyboard-shortcuts list); keep the two
         in sync so the UI never advertises a binding that isn't wired.
         """
-        from PySide6.QtGui import QKeySequence, QShortcut
-
         QShortcut(QKeySequence("Ctrl+O"), self, activated=self._open_dataset)
         QShortcut(QKeySequence("Ctrl+E"), self, activated=self._export_active_figure)
         QShortcut(QKeySequence("Ctrl+Left"), self, activated=self._tab_history_back)
@@ -870,6 +881,7 @@ class AllWellApp(QMainWindow):
         and page-tab change, whichever control made it — the rail, the page
         menu, a shortcut, code. The desk's ‹ › sit right after the mode bar, at
         the head of the page tabs, like a browser's beside its address."""
+        # start-up: deferred so that the program starts sooner
         from ui.page_history import PageHistory
         review = self._review
         self._history = PageHistory(self, location=self._history_place,
@@ -940,6 +952,7 @@ class AllWellApp(QMainWindow):
         review = getattr(self, "_review", None)
         if review is None:
             return
+        # start-up: deferred so that the program starts sooner
         from review.core.plot_card_actions import PLOT_CARD_ATTRS
         for attr in PLOT_CARD_ATTRS:
             card = getattr(review, attr, None)
@@ -1111,6 +1124,7 @@ class AllWellApp(QMainWindow):
         )
         if self._review is None:
             return
+        # start-up: deferred so that the program starts sooner
         from review.core.plot_card_actions import PLOT_CARD_ATTRS
         for attr in PLOT_CARD_ATTRS:
             card = getattr(self._review, attr, None)
@@ -1124,6 +1138,7 @@ class AllWellApp(QMainWindow):
     def _toggle_help_drawer(self) -> None:
         """Show / hide a v2 Drawer with quick help. Lazy-built on first call."""
         if self._help_drawer is None:
+            # start-up: deferred so that the program starts sooner
             from widgets.drawer import Drawer
             drawer = Drawer(self, width_hint=700)
             # The drawer hosts a single content widget: a short fixed quick-help
@@ -1132,7 +1147,6 @@ class AllWellApp(QMainWindow):
             # own scrollbar so its links can scroll to anchors and its height
             # tracks the viewport exactly — no outer scroll area pinning the
             # browser to its document height (the old source of the trailing gap).
-            import re
 
             content = QWidget(drawer)
             cl = QVBoxLayout(content)
@@ -1222,14 +1236,15 @@ class AllWellApp(QMainWindow):
             # the same reason; this is the other half of that.
             if readme_text:
                 try:
+                    # optional: the build script is not part of every installation
                     from scripts.profile_build import trim_readme_for_profile
+                    # start-up: deferred so that the program starts sooner
                     from core.profile import active_profile
                     _prof = active_profile()
                     readme_text = trim_readme_for_profile(
                         readme_text, _prof.features, _prof.subtabs)
                 except Exception:
-                    import logging as _logging
-                    _logging.getLogger("review").warning(
+                    logging.getLogger("review").warning(
                         "Could not trim the manual to the active feature "
                         "profile; showing the full manual, which may describe "
                         "features this build does not have.", exc_info=True)
@@ -1273,7 +1288,6 @@ class AllWellApp(QMainWindow):
             manual_view.setOpenLinks(False)
 
             def _help_anchor_clicked(url, _mv=manual_view) -> None:
-                from PySide6.QtGui import QDesktopServices
                 frag = url.fragment()
                 if url.scheme() in ("http", "https", "mailto"):
                     QDesktopServices.openUrl(url)
@@ -1349,6 +1363,7 @@ class AllWellApp(QMainWindow):
         if ctx is None:
             return overview
         try:
+            # start-up: deferred so that the program starts sooner
             from review.core.tab_controller import current_centre_tab
             leaf = current_centre_tab(ctx) or ""
         except Exception:
@@ -1364,6 +1379,7 @@ class AllWellApp(QMainWindow):
                 # current *layer* where there is one, since each has a heading
                 # of its own under the tab's — without which the layer entries
                 # in ``SECTION_BY_PAGE`` had no reader at all.
+                # start-up: deferred so that the program starts sooner
                 from review.features.home.controller import current_help_subject
                 sub = current_help_subject(ctx)
                 if sub in pages:
@@ -1438,6 +1454,7 @@ class AllWellApp(QMainWindow):
         bar = getattr(self, "_mode_seg", None)
         if bar is None:
             return
+        # start-up: deferred so that the program starts sooner
         from core import phone_layout
         if phone_layout.is_on():
             # Phone layout: the bar is a control of its own on a band of
@@ -1589,6 +1606,7 @@ class AllWellApp(QMainWindow):
         review = self._review
         if review is None:
             return
+        # start-up: deferred so that the program starts sooner
         from review.core.reset_scopes_view import prompt_reset_view
         prompt_reset_view(review._ctx)
 
@@ -1612,6 +1630,7 @@ class AllWellApp(QMainWindow):
                 self, "No dataset", "Load a dataset before resetting.")
             return
 
+        # start-up: deferred so that the program starts sooner
         from review.core.reset_scopes_view import prompt_reset_analysis
         prompt_reset_analysis(review._ctx, reload_after=self._reload_current_dataset)
 
@@ -1623,6 +1642,7 @@ class AllWellApp(QMainWindow):
         with a fresh survey, rather than building another beside the hidden
         one. It asks which dataset is open each time it lists or clears.
         """
+        # start-up: deferred so that the program starts sooner
         from ui.local_storage_view import StorageDialog
 
         dialog = self._storage_dialog
@@ -1641,6 +1661,7 @@ class AllWellApp(QMainWindow):
     def _open_mcp_window(self) -> None:
         """Show the MCP window (``ui/mcp_window/``): one for this window's life, which stands beside it."""
         if self._mcp is None:
+            # start-up: deferred so that the program starts sooner
             from ui.mcp_window.controller import McpController
             self._mcp = McpController(self)
         self._mcp.open()
@@ -1684,6 +1705,7 @@ class AllWellApp(QMainWindow):
         review = self._review
         if review is None:
             return
+        # start-up: deferred so that the program starts sooner
         from review.core.recipe_view import copy_analysis_menu
         menu = copy_analysis_menu(review._ctx, self,
                                   reload_after=self._reload_current_dataset)
@@ -1698,6 +1720,7 @@ class AllWellApp(QMainWindow):
 
     def _dataset_tools(self) -> list:
         """The commands about the open dataset, in the order they are listed."""
+        # start-up: deferred so that the program starts sooner
         from ui.dataset_tools import Tool
         return [
             Tool("Copy analysis…",
@@ -1726,6 +1749,7 @@ class AllWellApp(QMainWindow):
 
     def _toggle_log_drawer(self) -> None:
         if self._log_drawer is None:
+            # start-up: deferred so that the program starts sooner
             from widgets.drawer import Drawer
             # A wide, horizontal log panel that rises from the bottom edge (log
             # lines are long — a narrow side panel wrapped/clipped them).
@@ -1749,13 +1773,13 @@ class AllWellApp(QMainWindow):
             where.setTextInteractionFlags(Qt.TextSelectableByMouse)
             where.setProperty("textRole", "label")
             bl.addWidget(where)
-            from PySide6.QtWidgets import QTextEdit as _QTextEdit
             self._log_view = _QTextEdit(body)
             self._log_view.setReadOnly(True)
             self._log_view.setObjectName("AppLogView")
             # A plain bar maps up to 500 entries onto the drawer's short track,
             # so a drag on it moved many lines per pixel; this one moves at
             # most one line per pixel of drag (widgets/fine_scroll_bar.py).
+            # start-up: deferred so that the program starts sooner
             from widgets.fine_scroll_bar import FineScrollBar
             view = self._log_view
             view.setVerticalScrollBar(FineScrollBar(
@@ -1816,8 +1840,8 @@ class AllWellApp(QMainWindow):
         drawer is first opened are captured. Idempotent."""
         if getattr(self, "_log_ring_attached", False):
             return
-        import logging as _logging
 
+        # start-up: deferred so that the program starts sooner
         from core.worker_bridge import GuiLogRelay
 
         ring = self._log_ring
@@ -1829,7 +1853,7 @@ class AllWellApp(QMainWindow):
         relay = GuiLogRelay(self._append_log_line)
         self._log_relay = relay
 
-        class _RingHandler(_logging.Handler):
+        class _RingHandler(logging.Handler):
             def emit(self, record):
                 try:
                     line = self.format(record)
@@ -1847,17 +1871,17 @@ class AllWellApp(QMainWindow):
         # Default level is WARNING — that hides every ``logger.info`` call
         # (progress streams, status updates, …). Lower the handler and each
         # target logger to INFO so the user sees what the app is doing.
-        h.setLevel(_logging.INFO)
+        h.setLevel(logging.INFO)
         for _name in ("review", ""):
-            lg = _logging.getLogger(_name)
-            if lg.level == _logging.NOTSET or lg.level > _logging.INFO:
-                lg.setLevel(_logging.INFO)
+            lg = logging.getLogger(_name)
+            if lg.level == logging.NOTSET or lg.level > logging.INFO:
+                lg.setLevel(logging.INFO)
             lg.addHandler(h)
         # Python ``warnings.warn`` calls (numpy, pandas, matplotlib, our own)
         # print to stderr by default, which a double-clicked app does not
         # have. Captured, they arrive on ``py.warnings``, which propagates to
         # the root handler above.
-        _logging.captureWarnings(True)
+        logging.captureWarnings(True)
         self._log_ring_attached = True
 
     def _open_dataset(self) -> None:
@@ -2169,6 +2193,7 @@ class AllWellApp(QMainWindow):
             except Exception:
                 swallowed()  # was: pass (silent except)
         try:
+            # start-up: deferred so that the program starts sooner
             from review.features.barplot.controller import redraw_bars
             redraw_bars(self._review)
         except Exception:
@@ -2187,13 +2212,13 @@ class AllWellApp(QMainWindow):
         event accepted, closing the window having skipped every teardown step
         ``closeEvent`` runs after this question.
         """
+        # start-up: deferred so that the program starts sooner
         from core import phone_layout
         datasets = getattr(self, "_datasets", None)
         jobs = datasets.running_jobs() if datasets is not None else []
         analysis = _analyze_run_busy(self._analyze)
         if not jobs and not (analysis and phone_layout.is_on()):
             return True
-        from PySide6.QtWidgets import QMessageBox
         title, text = _close_question(jobs, analysis)
         try:
             answer = QMessageBox.question(
@@ -2216,6 +2241,7 @@ class AllWellApp(QMainWindow):
         ``ctx.window`` is the review widget and this is the main window that
         contains it.
         """
+        # start-up: deferred so that the program starts sooner
         from core.app_settings import app_settings
         return app_settings()
 
@@ -2249,6 +2275,7 @@ class AllWellApp(QMainWindow):
         # The geometry and splitter sizes saved here are the *desk* layout's.
         # Phone layout's maximized one-column window, or any window on a
         # phone-shaped desktop, would open the next desk launch in that shape.
+        # start-up: deferred so that the program starts sooner
         from core import phone_layout
         screen = self.screen()
         avail = screen.availableGeometry() if screen is not None else None
@@ -2277,8 +2304,7 @@ class AllWellApp(QMainWindow):
         is blocked) plus the wait cursor, painted at once by a single event
         pass, because nothing else will be until the wait is over.
         """
-        from PySide6.QtCore import Qt
-        from PySide6.QtWidgets import QApplication
+        # start-up: deferred so that the program starts sooner
         from widgets.toast import Toast
 
         toast = Toast.show_message(self, text, kind="warn", msec=60_000)
@@ -2317,6 +2343,7 @@ class AllWellApp(QMainWindow):
         # and disconnect the app-global focus watcher on close (audit L3/L4).
         if self._review is not None:
             try:
+                # start-up: deferred so that the program starts sooner
                 from review.runtime_app import teardown_review_pane
                 teardown_review_pane(self._review)
             except Exception:
@@ -2352,7 +2379,6 @@ def _install_combobox_popup_widener() -> None:
     """Patch QComboBox.showPopup so the popup view sizes itself to the
     widest item text instead of inheriting the field's width — dropdown
     items elsewhere in the app were being clipped at the field width."""
-    from PySide6.QtWidgets import QComboBox, QStyleOptionComboBox
     if getattr(QComboBox, "aw_popup_widened", False):
         return
     QComboBox.aw_popup_widened = True
@@ -2388,6 +2414,7 @@ def _phone_layout_at_startup(app) -> bool:
     every widget at the phone's text size, including the ones that freeze a
     size at construction, at no cost; a live switch pays ~6 s for the same.
     """
+    # start-up: deferred so that the program starts sooner
     from core import phone_layout
     from core.app_settings import app_settings
     try:
@@ -2434,6 +2461,7 @@ def use_bundled_fonts(app) -> None:
     # families when the bundled files are unavailable. The CSS-style generics
     # ``sans-serif`` / ``monospace`` are NOT in Qt's font registry, so leaving
     # them there triggers the alias walk on every widget that uses QSS.
+    # start-up: deferred so that the program starts sooner
     from startup.app_fonts import register_qt_fonts as _register_qt_fonts
     _ui_family, _mono_family = _register_qt_fonts()
     try:
@@ -2467,6 +2495,7 @@ def main() -> None:
     # log brackets it, so a stall here is visible as the last-reached milestone.
     _boot_diag.boot("mpl_bootstrap.configure() — limiting matplotlib font scan …")
     try:
+        # start-up: deferred so that the program starts sooner
         from startup import mpl_bootstrap
         mpl_bootstrap.configure()
     except Exception:
@@ -2474,6 +2503,7 @@ def main() -> None:
     _boot_diag.boot("mpl_bootstrap done")
     # The figure settings the plots are laid out against, over any matplotlibrc on the machine
     # (startup/mpl_rc.py): a site file's figure.dpi of 200 doubled every figure's text.
+    # start-up: deferred so that the program starts sooner
     from startup import mpl_rc
     mpl_rc.pin()
 
@@ -2484,11 +2514,13 @@ def main() -> None:
     # X12) instead of letting a mistyped scratch/remotes path fall back
     # silently and only misbehave much later, mid-run.
     try:
+        # start-up: deferred so that the program starts sooner
         from services.env import log_env_validation
         log_env_validation()
     except Exception:
         swallowed()  # diagnostics-only; never block startup
 
+    # start-up: deferred so that the program starts sooner
     from core import debug_flags as _debug_flags
 
     # All ten, not the four that happened to be wired: a flag this file does not
@@ -2527,12 +2559,14 @@ def main() -> None:
     # Apply the palette BEFORE building any widgets, so qss() and every widget's
     # cached inline QSS pick up its tokens: --theme, else ALLWELL_THEME, else the
     # user's stored choice, else the default (ui/palette_setting.py).
+    # start-up: deferred so that the program starts sooner
     from ui.palette_setting import apply_startup_palette
     _active_theme = apply_startup_palette(args.theme)
     _boot_diag.boot(f"theme applied: {_active_theme}")
     _start_phone = _phone_layout_at_startup(app)
     # Every page's rules join the sheet before its first application, so no
     # later registration re-applies it (``AllWellApp.__init__`` says why).
+    # start-up: deferred so that the program starts sooner
     from review import register_pane_sheets
     register_pane_sheets()
     app.setStyleSheet(theme_v2.qss())

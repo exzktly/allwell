@@ -37,6 +37,7 @@ import re
 from collections.abc import Iterable
 
 from review.data.cache_projectors import drop_verdict_column, project_verdict_column
+from review.data import field_quality_cache
 from util.fov import parse_fov, sort_key as fov_sort_key
 
 #: The verdict column this layer owns. 1 = the row's field is in the selection.
@@ -99,6 +100,7 @@ def available_fovs(ctx) -> list[str]:
     not list its FOVs the answer is a walk of every well's summary. The key is
     the dataset directory and its wells, which is everything the answer reads.
     """
+    # heavy: would load numpy, tifffile
     from review.data.dataset_dims import fov_options
 
     ds = ctx.state.dataset
@@ -121,6 +123,7 @@ def fov_selection_input_columns(ctx, label: str | None = None) -> tuple[str, ...
 
 
 def _verdict(df, keys: set):
+    # heavy: would load numpy, pandas
     from domain.text_columns import fov_text
 
     # Decided once per distinct label and mapped back, not once per row: a well
@@ -137,8 +140,6 @@ def apply_fov_selection_to_cache(ctx, label: str | None = None) -> list[str]:
     With no selection every frame loses the column; wells whose FOV labels are
     untrusted carry none either — see the module docstring.
     """
-    from review.data.field_quality_cache import untrusted_wells
-
     selection = selected_fovs(ctx)
     cache = ctx.state.dataset.cache or {}       # a plain attribute, so ``tests/test_row_cache_readers.py`` sees it
     labels = [label] if label is not None else list(cache.keys())
@@ -149,7 +150,7 @@ def apply_fov_selection_to_cache(ctx, label: str | None = None) -> list[str]:
             drop_verdict_column(ctx, lbl, column=FOV_PASS_COLUMN)
         return []
     keys = {fov_match_key(f) for f in selection}
-    skip = set(untrusted_wells(ctx))
+    skip = set(field_quality_cache.untrusted_wells(ctx))
     failed: list[str] = []
     for lbl in labels:
         if lbl in skip:

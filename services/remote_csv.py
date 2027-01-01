@@ -18,6 +18,9 @@ from util.csv_gz import glob_csvs, gz_path, is_gz_csv_name, plain_path
 from util.bounded_run import run_bounded
 from services.remote_delete import refusal
 from services.remote_transport import _remote_quote, guard_script
+from services.remote_finished_wells import well_of_csv
+from util.well_token import canonical_well_label
+from services import remote_listing
 
 
 def compress_remote_csvs(host, remote_output_dir: str, well: str,
@@ -99,9 +102,6 @@ def csvs_of_well(files: list[str] | None, well: str, csv_prefix: str) -> list[st
     """*files* (a listing of ``remote_csv_globs``, which matches any prefix) kept to the ones that are the run's CSV
     for *well* — ``<csv_prefix>_<well>.csv[.gz]`` (``remote_finished_wells.well_of_csv``). ``None`` stays ``None``:
     a listing that failed is unknown, not empty."""
-    from services.remote_finished_wells import well_of_csv
-    from util.well_token import canonical_well_label
-
     if files is None:
         return None
     want = canonical_well_label(well) or well
@@ -112,9 +112,6 @@ def local_csvs_of_well(directory: Path | str, well: str, csv_prefix: str) -> lis
     """The logical CSVs in *directory* that are the run's for *well* — ``<csv_prefix>_<well>.csv[.gz]``, each once, as
     the path that holds it (plain preferred, ``util.csv_gz.glob_csvs``). The local twin of ``csvs_of_well``, on the
     same definition (``remote_finished_wells.well_of_csv``): ``other_A01.csv`` is not ``measurements``'s A01."""
-    from services.remote_finished_wells import well_of_csv
-    from util.well_token import canonical_well_label
-
     want = canonical_well_label(well) or well
     return [p for p in glob_csvs(directory, "*") if well_of_csv(p.name, csv_prefix) == want]
 
@@ -125,9 +122,6 @@ _CSV_FILE_OR_PARTIAL = re.compile(r"\.?(.*?\.csv(?:\.gz)?)(?:\..*)?$", re.IGNORE
 def csv_bytes_landed(directory: Path | str, well: str, csv_prefix: str) -> int:
     """Bytes on disk of the run's CSV files for *well* in *directory*, rsync's partials included (a dot-file named
     ``.<csv>.<random>``, or ``<csv>.part``): the same accounting the zip half of a fetch uses, over several files."""
-    from services.remote_finished_wells import well_of_csv
-    from util.well_token import canonical_well_label
-
     want = canonical_well_label(well) or well
     total = 0
     try:
@@ -147,11 +141,9 @@ def list_remote_csvs(host, remote_output_dir: str, well: str,
     plain ones first when *compress* (the well was never transferred). ``None``
     when the listing itself failed — an ssh that exited non-zero or timed out —
     which is never the same answer as "the well has no CSV" (row A10)."""
-    from services.remote_listing import list_remote_glob
-
     if compress:
         compress_remote_csvs(host, remote_output_dir, well, log)
-    _alias, files, _bytes = list_remote_glob(
+    _alias, files, _bytes = remote_listing.list_remote_glob(
         host, f"{host.ssh_alias}:{remote_csv_globs(remote_output_dir, well)}", timeout=30,
         on_failure=lambda why: log(f"[remote] retry: listing {well} failed: {why}\n"))
     return csvs_of_well(files, well, csv_prefix)

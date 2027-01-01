@@ -28,9 +28,12 @@ from analyze.form_controls import (
 )
 from analyze.form_state import AnalyzeFormState, ChannelState
 from analyze.nanowell_hook import nanowell_modules
+from analyze.qc_controls import shape_options
 from analyze.tracking_hook import local_tracking_module
 from pipeline.zstack_record import handling_phrase
+from services import tracking_env
 from services.remote_batch_step import UPLOAD_AHEAD_CHOICES
+from services.tracking_env import LocalTracking
 from util.channel_roles import LABELFREE_METHODS, guess_channel_role
 from util.well_token import blank_wells_for_run, canonical_well_label
 
@@ -88,8 +91,6 @@ class Settled:
 def fresh_state() -> AnalyzeFormState:
     """The state of an Analyze form just built: its fields' defaults, and the first choice of each pop-up that a widget
     would have put there. ``tests/test_agent_run_settings.py`` holds it to a real form's."""
-    from analyze.qc_controls import shape_options
-
     state = AnalyzeFormState(
         existing_output=EXISTING_OUTPUT_OPTIONS[0][0], remote_upload_ahead=UPLOAD_AHEAD_CHOICES[0][0],
         cellpose_model=CELLPOSE_MODEL_OPTIONS[0][0], classical_foreground=CLASSICAL_FOREGROUND_OPTIONS[0][0],
@@ -383,15 +384,14 @@ def _track_here(form: WindowlessForm, *, asked: bool) -> None:
     tracking_local = local_tracking_module()
     if tracking_local is None:
         return
-    from services.tracking_env import LocalTracking, check_local_tracking, static_problem
 
     state, python = form._form_state, tracking_local.saved_python()
-    result = LocalTracking(python, static_problem(python))
+    result = LocalTracking(python, tracking_env.static_problem(python))
     if result.problem is None and not (asked and state.remote_name is None and not state.nanowell_on):
         state.track_local = "checking"
         return
     if result.problem is None:
-        result = check_local_tracking(python)
+        result = tracking_env.check_local_tracking(python)
     state.track_local, state.track_local_result = tracking_local.state_of(result), result
 
 

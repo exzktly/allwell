@@ -20,6 +20,7 @@ from widgets.page_body import build_page_body
 from review.features.review_csv import controls
 from ui.controls.binding import Binder
 from ui.controls.build import render_actions
+from review.core.ui_helpers import no_selection_reason, wrap_with_empty_state
 
 
 def open_selected_row(ctx) -> None:
@@ -83,7 +84,6 @@ def build_review_csv_tab(ctx, parent: QWidget) -> None:
     )
     table.itemSelectionChanged.connect(binder.refresh)
     binder.refresh()
-    from review.core.ui_helpers import no_selection_reason, wrap_with_empty_state
     layout.addWidget(wrap_with_empty_state(
         ctx.window, table, icon="file-spreadsheet",
         reason=no_selection_reason(

@@ -32,6 +32,7 @@ from core.safe import swallowed
 from pipeline.tiff_codecs import MissingCodecError, codec_error
 from pipeline.zstack import ZSpec, held_planes, open_stack, plane_words, reduce_pages, reduce_stack
 from review.data.image_resolver import classify_filename_kind
+from review.data.zipfile_cache import with_zipfile
 
 
 class _NullContext:
@@ -145,7 +146,6 @@ def read_member_bytes(
     same zip share an open file handle (avoids re-parsing the central
     directory on every read, which dominates latency on network mounts).
     """
-    from review.data.zipfile_cache import with_zipfile
     if "::" in member:
         outer, inner = member.split("::", 1)
         outer_bytes = read_member_bytes(zip_path=zip_path, member=outer, logger=logger)
@@ -235,7 +235,6 @@ def scan_zip_members(
     tophat: ScanResult = ScanResult()
     smfish: ScanResult = ScanResult()
     every = (fluor, overlay, mask, tophat, smfish)
-    from review.data.zipfile_cache import with_zipfile
     try:
         if member_prefix:
             raw = read_member_bytes(zip_path=zip_path, member=member_prefix, logger=logger)
@@ -263,8 +262,7 @@ def scan_zip_members(
             # well, so it filled the log drawer (which shows DEBUG) with
             # thousands of lines about frames the grid was never going to draw.
             # The summary line above and the "Result:" line below always print.
-            from core import debug_flags as _debug_flags
-            trace = _debug_flags.review_image_load_debug_enabled()
+            trace = debug_flags.review_image_load_debug_enabled()
             for info in zf_src.infolist():
                 iname = Path(info.filename).name
                 if not iname or iname.startswith("."):

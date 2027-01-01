@@ -31,6 +31,7 @@ class _ReasonTap(QObject):
             return False
         if not isinstance(obj, QWidget) or obj.isEnabled():
             return False
+        # cycle: reason_tap -> binding -> reason_tap
         from ui.controls.binding import REASON_PROPERTY
 
         reason = obj.property(REASON_PROPERTY)

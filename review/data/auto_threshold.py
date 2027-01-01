@@ -42,6 +42,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 from collections.abc import Callable, Iterable, Sequence
+import json
 
 import numpy as np
 
@@ -58,6 +59,10 @@ from pipeline.zstack_record import outputs_are_stacks, recorded_plane_kept
 from pipeline.threshold_optimize import round_stored_threshold
 from core.safe import swallowed
 from review.data.frame_load import phase_channel
+from review.domain.gating_state import (
+    build_gating_block, COUNT_CUTOFF_BANKS, read_gating_params, read_nuclear_token,
+    save_gating_to_pipeline_info, SET_AT_START_KEY,
+)
 
 
 logger = logging.getLogger("review.data.auto_threshold")
@@ -80,6 +85,7 @@ class _RefBytes:
         self._data = data
 
     def read(self, _name: str) -> bytes:
+        # heavy: would load pandas
         from review.data.image_discovery import read_member_bytes
 
         if self._data is not None:
@@ -170,6 +176,7 @@ def _scan_well_images(
 ):
     """Wrapper around ``review.image_discovery.scan_zip_members`` that
     returns the mask + tophat_fluor dicts for one well + one channel."""
+    # heavy: would load pandas
     from review.data.image_discovery import scan_zip_members
     _g, _ov, mask, tophat, _sm = scan_zip_members(
         zip_path,
@@ -188,6 +195,7 @@ def _input_zip_for(zip_path: Path, in_dir: Path | None) -> Path | None:
     (``image_discovery.find_plain_well_zips_in_dir``)."""
     if in_dir is None or not Path(in_dir).is_dir() or not zip_path.name.endswith("_out.zip"):
         return None
+    # heavy: would load pandas
     from review.data.data_loading import extract_well_token
     from review.data.image_discovery import find_plain_well_zips_in_dir
     token = extract_well_token(zip_path.name[: -len("_out.zip")])
@@ -199,6 +207,7 @@ def _well_of(target) -> str:
     """The well label of a scan target: a ``(label, out_dir, in_dir)`` tuple, or a ``<WELL>_out.zip`` path."""
     if isinstance(target, tuple):
         return str(target[0])
+    # heavy: would load pandas
     from review.data.data_loading import extract_well_token
     stem = Path(target).name
     stem = stem[: -len("_out.zip")] if stem.endswith("_out.zip") else Path(stem).stem
@@ -213,6 +222,7 @@ def _gather_via_zip(zip_path: Path, channels: list[str], pipeline_info,
     well's input archive in *in_dir*, when there is one: a run under
     ``--phase_output reference`` archives no ``_tophat`` for it.
     """
+    # heavy: would load pandas
     from review.data.image_discovery import scan_zip_members
     phase = phase_channel(pipeline_info)
     out: dict[str, tuple[dict, dict]] = {}
@@ -239,6 +249,7 @@ def _gather_via_find(target, channels: list[str], pipeline_info):
     tophat-corrected images (matching the pipeline's behaviour).
     """
     well_label, data_dir, in_dir_path = target
+    # heavy: would load pandas
     from review.data.image_discovery import find_well_images_and_masks
     phase = phase_channel(pipeline_info)
     out: dict[str, tuple[dict, dict]] = {}
@@ -260,7 +271,6 @@ def _gather_via_find(target, channels: list[str], pipeline_info):
 
 def _read_pipeline_info(out_dir: Path) -> dict | None:
     """Load ``pipeline_info.json`` from *out_dir* (or its parent) if present."""
-    import json
     for candidate in (out_dir / "pipeline_info.json",
                       out_dir.parent / "pipeline_info.json"):
         try:
@@ -542,15 +552,6 @@ def apply_auto_thresholds_to_pipeline_info(
 
     Returns the dict of values that were actually written.
     """
-    from review.domain.gating_state import (
-        COUNT_CUTOFF_BANKS,
-        SET_AT_START_KEY,
-        build_gating_block,
-        read_gating_params,
-        read_nuclear_token,
-        save_gating_to_pipeline_info,
-    )
-
     out_dir = Path(out_dir)
     computed = compute_auto_thresholds(
         out_dir,

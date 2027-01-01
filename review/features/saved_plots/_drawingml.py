@@ -17,6 +17,7 @@ it can stay in the units the figure was drawn in.
 
 from __future__ import annotations
 
+import math
 from xml.sax.saxutils import escape, quoteattr
 
 from review.features.saved_plots._svg_shapes import (
@@ -331,8 +332,6 @@ def _text_frame(shape: TextShape, placement: Placement) -> tuple:
     rotated y-axis label lands exactly where the figure drew it rather than a
     frame-width away from it.
     """
-    import math
-
     size = placement.size_pt(shape.size_pt)
     width_pt = max(size, _ADVANCE_FRACTION * size * max(1, len(shape.text)))
     height_pt = _LINE_BOX_FRACTION * size

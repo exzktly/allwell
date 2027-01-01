@@ -26,11 +26,13 @@ theme tokens (mirrors ``ui/theme.py``).
 
 from __future__ import annotations
 
+import re
+
 from PySide6.QtCore import QMimeData, Qt, QTimer
 from PySide6.QtGui import QDrag
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QSizePolicy, QToolButton, QVBoxLayout,
-    QWidget,
+    QApplication, QBoxLayout, QCheckBox, QComboBox, QFormLayout, QFrame, QHBoxLayout, QLabel,
+    QLineEdit, QMenu, QSizePolicy, QToolButton, QVBoxLayout, QWidget,
 )
 
 from ui import theme
@@ -39,9 +41,9 @@ from widgets.color_mark import ColorMark
 
 from core.safe import swallow
 from review.core.ui_helpers import parse_float_edit
-from widgets.flow_layout import FlowLayout
+from widgets.flow_layout import flow_group, FlowLayout
 from widgets.stepper import Stepper
-from widgets.lut_cmaps import resolve_channel_tint
+from widgets.lut_cmaps import lut_cmap, resolve_channel_tint
 from review.features.image_browser.image_table.state import (
     FIXED_ONLY_DIMS, PLANE_MEASURED, ROOT_LABEL, _ROOT_DIMS, Axis, ChannelSpec, plane_token,
     plate_overlays, spec_from_state, transpose_spec,
@@ -55,11 +57,21 @@ from review.features.image_browser.image_table.grid_layout import (
 from review.features.image_browser.image_table.image_compose import (
     LUT_COLOR_NAMES, LUT_COLORS, _is_binary_variant, _is_nuc_seg,
 )
-from review.data.nanowell_images import display_token, is_metric_map as _is_metric_token
+from review.data.nanowell_images import (
+    BASELINE_RULES, baseline_text, baseline_timepoint_code, display_token,
+    is_metric_map as _is_metric_token, is_nanowell_frame, metric_baseline, metric_label,
+    METRIC_MAP_COLORMAP, metric_token, montage_channel,
+)
 from review.features.image_browser.image_table._lut_slider import build_lut_slider, sync_all_lut_sliders
 from ui import buttons
-from widgets import icons
+from widgets import icons, menu_exec
 from widgets.owned_action import owned_action
+from pipeline.zstack_record import handling_words
+from review.data import dataset_dims
+from review.data.observations import fold_change_scale, nanowell_metric_for_token
+from review.data.frame_load import phase_channel
+from widgets.overflow_row import OverflowRow
+from review.core import inspector_pages, inspector_service
 
 # Pixel geometry for this module's controls. Named rather than written
 # inline so the number is stated once and a reader can see what it sizes
@@ -130,11 +142,8 @@ def _root_values(ctx, dim: str) -> list[str]:
 def _plane_choices(ctx) -> list[tuple[str, str]]:
     """The Plane chip's choices as ``(label, stored token)``: the Show strings of the Z bar, then each plane by its
     *number* (from 1) with the 0-based index in the token."""
-    from pipeline.zstack_record import handling_words
-    from review.data.dataset_dims import plane_options
-
     return ([("As measured", PLANE_MEASURED), (handling_words("max"), "max"), (handling_words("mean"), "mean")]
-            + [(label, plane_token("plane", index)) for label, index in plane_options(ctx)])
+            + [(label, plane_token("plane", index)) for label, index in dataset_dims.plane_options(ctx)])
 
 
 def _plane_label(ctx, token) -> str:
@@ -187,7 +196,6 @@ def _default_spec(ctx):
     # map per metric — a dozen and more. Each montage reads every tile of every
     # well shown, so none of them is in the starting table; the phase montage the
     # run stored is, and the rest are a drag from the tray away.
-    from review.data.nanowell_images import is_nanowell_frame, montage_channel
 
     chans = [c for c in chans if not is_nanowell_frame(c) or montage_channel(c) == ""]
     if chans:
@@ -204,9 +212,7 @@ def _fixed_dims(spec, ctx=None) -> list[str]:
     (a 2-D dataset's Fixed area is exactly what it always was)."""
     dims = [d for d in _ROOT_DIMS if spec.rows.root != d and spec.cols.root != d]
     if ctx is not None and FIXED_ONLY_DIMS:
-        from review.data.dataset_dims import dataset_has_stacks
-
-        if dataset_has_stacks(ctx):
+        if dataset_dims.dataset_has_stacks(ctx):
             dims += list(FIXED_ONLY_DIMS)
     return dims
 
@@ -569,15 +575,13 @@ def chip_moves(spec, token: str) -> list[tuple[str, str]]:
 
 def _open_chip_moves(ctx, chip: QWidget) -> None:
     """The menu a pressed chip opens: where it can go, each entry doing what dropping it there does."""
-    from widgets.menu_exec import exec_transient_menu
-
     token = chip._token
     moves = chip_moves(builder_spec(ctx), token)
     if not moves:
         return
     menu = QMenu(chip)
     chosen = {owned_action(menu, label): zone for label, zone in moves}
-    act = exec_transient_menu(menu, chip.mapToGlobal(chip.rect().bottomLeft()))
+    act = menu_exec.exec_transient_menu(menu, chip.mapToGlobal(chip.rect().bottomLeft()))
     zone = chosen.get(act)
     if zone == "tray":
         _on_tray_drop(ctx, token)
@@ -742,8 +746,6 @@ def _cmap_swatch(cmap: str):
 def _ramp_gradient(cmap: str) -> list[str]:
     """*cmap* sampled at five stops as ``#rrggbb`` colours, or ``[]``."""
     with swallow("image table builder: ramp swatch"):
-        from widgets.lut_cmaps import lut_cmap
-
         cm = lut_cmap(cmap)
         return ["#{:02x}{:02x}{:02x}".format(*(int(round(255 * v)) for v in cm(i / 4)[:3])) for i in range(5)]
     return []
@@ -766,10 +768,7 @@ def _default_colormap_for(ctx, name: str) -> str:
     swatch shows *and* what the channel adopts when dragged in — so the colour
     carries through instead of resetting to grey — and it stays fully editable in
     the LUT box below."""
-    from review.data.nanowell_images import METRIC_MAP_COLORMAP, is_metric_map
-    from review.data.observations import fold_change_scale, nanowell_metric_for_token
-
-    if is_metric_map(name):
+    if _is_metric_token(name):
         # A metric is not a fluorophore, even when its name carries one, and a black-based ramp would draw its
         # lowest values in the black of the background (``nanowell_images``). A fold change diverges about "no
         # change", so it gets a diverging map that the pooled window centres there.
@@ -809,9 +808,6 @@ def _is_transmitted(ctx, name: str) -> bool:
     stored montage, or a channel named like one — which is drawn in grey: a tint
     makes it read as a fluorescence channel, and the phase montage drawn green
     sat directly above the GFP montage looking like a second GFP image."""
-    from review.data.frame_load import phase_channel
-    from review.data.nanowell_images import montage_channel
-
     text = str(name or "").strip().lower()
     if montage_channel(text) == "":
         return True
@@ -819,7 +815,6 @@ def _is_transmitted(ctx, name: str) -> bool:
     info = ctx.state.dataset.pipeline_info
     if channel and channel == phase_channel(info):
         return True
-    import re
 
     return any(word in _TRANSMITTED for word in re.split(r"[^a-z0-9]+", channel))
 
@@ -882,8 +877,6 @@ def build_shelf(ctx, parent: QWidget) -> None:
     # for a phone, the header put each on a line of its own. Plate stays; Clear builder goes into the ⋯ menu when it
     # does not fit. Wrap cols is a setting, not a command, and has a line of its own beneath: kept in the row beside
     # Plate it held the Controls sheet 499 px wide on a 374 px phone.
-    from widgets.flow_layout import flow_group
-    from widgets.overflow_row import OverflowRow
     tools = OverflowRow(parent)
 
     # Plate: arrange each well's image in true 96-well-plate positions — rows label
@@ -1038,7 +1031,6 @@ def builder_set_stacked(ctx, stacked: bool) -> None:
     a line of its own, and the shape description — which the zones restate —
     is hidden.
     """
-    from PySide6.QtWidgets import QBoxLayout
     direction = QBoxLayout.TopToBottom if stacked else QBoxLayout.LeftToRight
     for lay in (_rt(ctx).shelf_header,
                 _rt(ctx).axes_row_layout):
@@ -1660,8 +1652,6 @@ def _centre_checkbox(ctx, row, specs) -> QCheckBox | None:
     """A nanowell fold change's **centre on 1** (**centre on 0** for one already on a log scale), or ``None`` for any
     other channel. On, its Auto window is centred on no change (``_colour_key.centred_window``) and a ratio is shown
     on a log scale, so ×2 and ×½ sit the same distance either side; off, Auto is the data's min and max."""
-    from review.data.observations import fold_change_scale, nanowell_metric_for_token
-
     cs0 = specs[0]
     scale = fold_change_scale(nanowell_metric_for_token(ctx, cs0.channel))
     if not scale:
@@ -1762,8 +1752,6 @@ def channel_page(ctx, cs: ChannelSpec, parent: QWidget | None = None) -> QWidget
     """A channel's options as a page: what it is drawn as, the cells' colours,
     the outline, the scale, the colour map — and, for a fold-change map, what
     the fold change is relative to. Each control edits *cs* and re-renders."""
-    from PySide6.QtWidgets import QCheckBox, QComboBox, QFormLayout
-
     page = QWidget(parent)
     page.setObjectName("ImageTableChannelPage")
     form = QFormLayout(page)
@@ -1781,7 +1769,6 @@ def channel_page(ctx, cs: ChannelSpec, parent: QWidget | None = None) -> QWidget
 
     choices = baseline_choices(ctx, cs.channel)
     if choices:
-        from review.data.nanowell_images import metric_baseline, metric_label, metric_token
         label = metric_label(cs.channel)
         form.addRow("Fold change relative to", combo(
             "ITBBaseline", choices, metric_baseline(cs.channel),
@@ -1817,8 +1804,6 @@ def channel_page(ctx, cs: ChannelSpec, parent: QWidget | None = None) -> QWidget
 
 def open_channel_page(ctx, cs: ChannelSpec, anchor: QWidget) -> QWidget | None:
     """Show *cs*'s options as a page of the inspector, from its ⚙."""
-    from review.core import inspector_service
-
     old = getattr(anchor, "_aw_channel_page", None)
     if old is not None and inspector_service.is_showing(ctx, old):
         inspector_service.pop(ctx)                 # the ⚙ is a toggle, as every row is
@@ -1842,9 +1827,6 @@ def baseline_choices(ctx, token: str) -> list[tuple[str | None, str]]:
     """``[(baseline code, menu text)]`` a nanowell fold-change channel can take its fold change from, or ``[]`` for
     any other channel: the Nanowells page's own Baseline (``None``, named with what it is now), the two rules, and
     each timepoint the run recorded, by the run's own label."""
-    from review.data.nanowell_images import BASELINE_RULES, baseline_text, baseline_timepoint_code
-    from review.data.observations import fold_change_scale, nanowell_metric_for_token
-
     if not fold_change_scale(nanowell_metric_for_token(ctx, token)):
         return []
     page = getattr(ctx.state.feature_slice("nanowell"), "baseline", None)
@@ -1903,7 +1885,6 @@ def apply_root_filter(ctx, dim: str, chosen) -> None:
 
 def _open_root_filter(ctx, dim: str, anchor: QWidget) -> None:
     """Show a root's value filter as a page of ticks in the inspector."""
-    from review.core import inspector_pages
     all_vals, checked = root_filter_values(ctx, dim)
     # Anchored on the page, not on the pill's button: the shelf rebuilds
     # its pills on every edit, and a page whose owner was deleted under it

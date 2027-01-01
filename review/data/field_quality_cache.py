@@ -43,9 +43,12 @@ from __future__ import annotations
 
 import logging
 
+from domain.image_identity import normalize_fov
+from pipeline.field_quality_record import gaps_text, shortfall_warning, summarize
 from review.data.cache_projectors import (
     drop_verdict_column, project_verdict_column,
 )
+from review.domain.field_quality_scores import MIN_FIELDS_FOR_SCORING, score_fields, summarise
 
 _logger = logging.getLogger("review")
 
@@ -97,6 +100,7 @@ def exclusion_is_on(ctx) -> bool:
 
 def field_quality_block(ctx) -> dict | None:
     """The ``field_quality`` block for the loaded dataset, or ``None``."""
+    # heavy: would load numpy
     from pipeline.field_quality import FIELD_QUALITY_BLOCK
 
     info = ctx.state.dataset.pipeline_info or {}
@@ -106,6 +110,7 @@ def field_quality_block(ctx) -> dict | None:
 
 def scoring_rows(ctx) -> list[dict]:
     """The loaded dataset's field records as the scorer takes them, each naming its plate in a merged dataset."""
+    # heavy: would load numpy
     from pipeline.field_quality import records_for_scoring
 
     return records_for_scoring(field_quality_block(ctx), ctx.state.dataset.pipeline_info)
@@ -116,7 +121,6 @@ def _not_compared(verdicts, rows) -> str:
     wells = [str(row.get("well") or "") for v, row in zip(verdicts, rows, strict=True) if not v.compared]
     if not wells:
         return ""
-    from review.domain.field_quality_scores import MIN_FIELDS_FOR_SCORING
 
     named = sorted(set(wells))
     shown = ", ".join(named[:4]) + ("…" if len(named) > 4 else "")
@@ -133,9 +137,6 @@ def flagged_fields(ctx) -> tuple[set[tuple], str]:
     gives every field a robust z against a biased median and the number would
     be wrong with nothing saying so.
     """
-    from pipeline.field_quality_record import shortfall_warning, summarize
-    from review.domain.field_quality_scores import score_fields, summarise
-
     block = field_quality_block(ctx)
     if not block:
         return set(), ""
@@ -207,9 +208,6 @@ def field_quality_status(ctx) -> tuple[str, str]:
     not re-derive it (a second derivation is a second chance to describe
     something that did not happen).
     """
-    from review.domain.field_quality_scores import score_fields, summarise
-    from pipeline.field_quality_record import gaps_text, summarize
-
     block = field_quality_block(ctx)
     if not block:
         return ("This dataset was analysed before field quality was recorded, "
@@ -285,8 +283,6 @@ def flagged_detail_by_well(ctx) -> dict[str, tuple[int, str]]:
     :func:`flagged_by_well` is the sentence-only view of this, so the two
     cannot describe different wells.
     """
-    from review.domain.field_quality_scores import score_fields, summarise
-
     block = field_quality_block(ctx)
     if not block:
         return {}
@@ -370,6 +366,7 @@ def _field_pass(df, well: str, flagged: set[tuple]):
     """The per-row 0/1 verdict for one well's frame."""
     import pandas as pd
 
+    # heavy: would load numpy, pandas
     from domain.text_columns import text_column, timepoint_text
 
     if not flagged:
@@ -377,7 +374,7 @@ def _field_pass(df, well: str, flagged: set[tuple]):
     fovs = text_column(df, "fov")
     tps = timepoint_text(df)
     # Both sides in the loader's spelling of a field (``fov_normalised`` says why).
-    from domain.image_identity import normalize_fov
+    # cycle: field_quality_cache -> field_exclusions -> field_quality_cache
     from review.data.field_exclusions import fov_normalised
 
     wanted = fov_normalised(flagged)

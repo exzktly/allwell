@@ -14,6 +14,9 @@ from __future__ import annotations
 import importlib
 from collections.abc import Callable
 
+from ui import theme
+from ui.theme import Metrics
+
 #: The reusable widgets whose rules the application sheet carries: each module's ``qss()`` reads the tokens when
 #: the sheet is built, so the widget follows whichever palette is applied. A widget of ``widgets/`` knows nothing of
 #: the app; the app knowing its widgets' rules is the arrow running the right way.
@@ -42,8 +45,6 @@ def register_pane_sheet(name: str, build: Callable[[], str]) -> None:
 
     app = QApplication.instance()
     if app is not None and app.styleSheet():
-        from ui import theme
-
         theme.apply_app_stylesheet(app, theme.qss())
 
 
@@ -52,8 +53,8 @@ def qss(c, t, r) -> str:
     mono = f"font-family: {t.family_mono};" if t.family_mono else ""
     widgets = "".join(importlib.import_module(name).qss() for name in WIDGET_SHEETS)
     widgets += "".join(build() for build in _PANE_SHEETS.values())
+    # heavy: would load PySide6
     from ui import shell_frame
-    from ui.theme import Metrics
     return widgets + shell_frame.qss(c) + f"""
 /* An inspector page's rows (``ui.controls.build.ColumnRows``) and the phone Controls sheet's
    (``widgets.control_band_form``): a hairline under each, as the design's sheet divides its rows. */

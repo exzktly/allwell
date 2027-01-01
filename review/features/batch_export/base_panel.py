@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
-from review.data.metric_labels import spread_label
+from review.data.metric_labels import (
+    CALCULATED_VAL_LABEL, events_per_fov_title, events_total_title, fraction_title,
+    listable_metric_labels, METRIC_KEY_TO_LABEL, METRIC_LABEL_TO_KEY,
+    spread_label, SYNTHETIC_METRIC_LABEL_TO_KEY, threshold_qualifier,
+)
 
 import copy
 import csv
@@ -17,6 +21,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from collections.abc import Callable
 from typing import NamedTuple
+from importlib import import_module
+import dataclasses
 
 from PySide6.QtWidgets import (
     QFileDialog,
@@ -31,7 +37,9 @@ from PySide6.QtWidgets import (
     QScrollArea,
     QVBoxLayout,
     QWidget,
+    QBoxLayout,
 )
+from matplotlib.figure import Figure as _Figure
 
 from widgets.plate_geometry import PLATE_ALIGNMENT, apply_plate_geometry
 from widgets.well_plate_selector import WellPlateSelector
@@ -50,7 +58,7 @@ from review.features.batch_export._common import (
 from review.features.batch_export.service import save_export_figure
 from review.features.batch_export._cell_rows import write_cell_rows
 from review.features.batch_export._destinations import DestinationSpool
-from review.domain import thread_scoped
+from review.domain import fold_change as _fc, thread_scoped
 from review.features.batch_export._run_mixin import BatchRunMixin, _scroll_into_view, _summarise_notes  # noqa: F401 — re-exported
 from review.features.batch_export.variable_select_panel import VariableSelectMixin
 from review.features.batch_export._panels import (
@@ -76,7 +84,7 @@ from review.domain.cutoffs import (
     on_cutoff_for_column as _on_cutoff_for_column,
 )
 from util.well_token import canonical_well_label
-from review.core.plot_style import plot_style_of
+from review.core.plot_style import apply_time_rescale, plot_style_of
 
 # Pixel geometry for this module's controls. Named rather than written
 # inline so the number is stated once and a reader can see what it sizes
@@ -90,13 +98,32 @@ _LIMIT_EDIT_CHARS = 7
 _OUT_DIR_EDIT_MIN_W = 240
 _PROG_BAR_W = 180
 _TP_LB_MIN_H = 120
-# Sibling-feature ctx forms reached through core.lazy proxies — a call, not an
-# import statement, so no module-load cycle and no deferred-import-budget hit.
 from review.domain.baseline_reliability import unreliable_cell, weak_at
 from review.domain.numeric import is_number
 from review.persistence.member_names import MARK
 from ui import buttons
 from ui import text_roles
+from review.domain.plot_members import plot_replicate_sets_loaded
+from widgets.card import Card
+from ui.page_chrome import PageHeader
+from review.data.dataset_dims import dataset_is_volume
+from review.domain.metric_registry import channel_supports_metric
+from review.domain.ratio_models import is_ratio_key as _is_ratio_key
+from review.domain.control_ref import ControlRef, KIND_SET
+from review.domain.dataset_name import dataset_display_name
+from review.core import statistics_specs
+from review.domain.fold_change_state import FoldChangeState
+from widgets.notice import Notice
+from review.features.batch_export._line_series_runner import collect_line_series_for_group
+from review.core.threshold_note import cut_applies
+from review.domain.fold_change_pairing import build_per_member_controls
+from review.core.plot_annotations import LABEL_FRAC_CAP as _LABEL_FRAC_CAP, value_label_settings
+from review.domain.line_colors import line_color_mode as _line_color_mode
+from review.domain.time_rescale import (
+    axis_label as _time_axis_label, rescale_for as _time_rescale_for,
+)
+from review.core.observation_band import finish_cell_figure
+from review.domain.size_classes import class_ratio_not_per_cell, is_class_ratio_column
 
 
 #: The three answers the scale combos offer, and what each means to
@@ -131,10 +158,11 @@ def _parse_limit(text: str) -> float | None:
 
 def _rep_sets_loaded(ctx):
     """All rep-sets with >=1 loaded well (hidden included), from typed state."""
-    from review.domain.plot_members import plot_replicate_sets_loaded
     return plot_replicate_sets_loaded(ctx)
 
 
+# Sibling-feature ctx forms reached through core.lazy proxies — a call, not an
+# import statement, so no module-load cycle and no deferred-import-budget hit.
 _col_for_scatter_axis = _lazy("review.features.scatter.controller", "col_for_scatter_axis")
 _get_all_profile_names = _lazy("review.features.export.style", "get_all_profile_names_ctx")
 _ensure_custom_export_profiles = _lazy("review.features.export.style", "ensure_custom_export_profiles_ctx")
@@ -488,10 +516,6 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
     def _build_ui(self) -> None:
         """The page (``_page.py``): the title with Sync from app and Export, then the Groups card beside the card
         holding the Output and Plot forms — stacked when the viewport is too narrow for both."""
-        from PySide6.QtWidgets import QBoxLayout
-        from widgets.card import Card
-        from widgets.form_grid import FormGrid
-
         # Sync from app, Clear all and Add group are specs (``controls.SPECS``) kept on the panel by one binder.
         self._cmd_binder = Binder(controls.PanelStore(self))
         page = QVBoxLayout(self)
@@ -535,8 +559,6 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
 
     def _build_page_header(self) -> QWidget:
         """"Batch Export · <mode>", with a quiet Sync from app and the primary Export."""
-        from ui.page_chrome import PageHeader
-
         sync, cancel = render_actions([spec for spec in controls.SPECS if spec.id in ("sync", "cancel_export")],
                                       self._cmd_binder)
         self._cancel_btn = cancel
@@ -564,7 +586,6 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
         width never reflects the narrow window and the flip would never fire. The
         flip point is the panels' real side-by-side minimum, with hysteresis so a
         scrollbar toggling near it doesn't oscillate the orientation."""
-        from PySide6.QtWidgets import QBoxLayout
         if self._use_sidebar_groups or not hasattr(self, "_split_outer"):
             return
         if avail is None:
@@ -603,7 +624,6 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
     def _viewport_width(self) -> int:
         """Width available to the panel: the enclosing QScrollArea's viewport,
         else this widget's own width as a fallback."""
-        from PySide6.QtWidgets import QScrollArea
         g = self.parentWidget()
         while g is not None:
             if isinstance(g, QScrollArea):
@@ -795,14 +815,6 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
         Mirrors :py:meth:`runtime_app.ReviewApp._populate_metric_combo`: a ratio channel collapses to the single
         ``Calculated Val`` entry; a real channel shows the full ``METRIC_ORDER`` set (and, where the row offers them,
         the fraction entries), with ``smFISH Count`` not offered unless the channel is an smFISH one."""
-        from review.data.metric_labels import (
-            CALCULATED_VAL_LABEL, SYNTHETIC_METRIC_LABEL_TO_KEY, listable_metric_labels,
-        )
-        from review.data.dataset_dims import dataset_is_volume
-        from review.data.metric_labels import METRIC_LABEL_TO_KEY
-        from review.domain.metric_registry import channel_supports_metric
-        from review.domain.ratio_models import is_ratio_key as _is_ratio_key
-
         pick = self._picks[attr]
         ratio_key = self._ctx.state.channel.label_to_channel_key.get(pick.channel)
         if ratio_key and _is_ratio_key(ratio_key):
@@ -817,8 +829,6 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
     def _reconcile_metric(self, attr: str) -> None:
         """Keep the pair's Property inside what its channel offers: the one it had if still listed, else the
         shared band's metric (``Mean Intensity`` when that names none)."""
-        from review.data.metric_labels import METRIC_KEY_TO_LABEL
-
         pick = self._picks[attr]
         labels = [label for label, _offered in self._property_items(attr)]
         if pick.metric in labels:
@@ -838,9 +848,6 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
         ``app._app_state.channel.active_metric`` when the combo is missing or shows
         ``Calculated Val`` (ratio path — caller resolves the column via
         :py:meth:`_export_val_col_for`)."""
-        from review.data.metric_labels import (
-            METRIC_LABEL_TO_KEY, SYNTHETIC_METRIC_LABEL_TO_KEY,
-        )
         pick = self._picks.get(channel_attr)
         if pick is None:
             return self._ctx.state.channel.active_metric or "mean_intensity"
@@ -921,6 +928,7 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
         control: ``active_replicate_sets`` skips hidden entries, so nothing
         extra is drawn, and ``resolve_control`` does not, so the control
         resolves."""
+        # replaced by tests: and a guard reads this file for the call by name
         from domain.selections_format import make_selection
         sel = self._ctx.state.selection
         # For the exporting thread only (``review.domain.thread_scoped``): the window keeps seeing, and an autosave keeps
@@ -968,9 +976,8 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
         :meth:`_fold_change_control_refs`, because the answer is not the same
         on every mode — see that method.
         """
-        from review.domain.control_ref import KIND_SET
+        # replaced by tests: and a guard reads this file for the call by name
         from domain.selections_format import make_selection
-
         wanted: list[str] = []
         for ref in self._fold_change_control_refs():
             if ref is None or getattr(ref, "kind", "") != KIND_SET:
@@ -1094,6 +1101,7 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
         Kept on the panel (``_profile_overrides``) and laid over the source plot's style when a figure is drawn
         (:meth:`_batch_style`). It used to be written into the app-wide preferences, which put a batch preset —
         Helvetica 22 at every size — on every plot in the app, and kept it there after the preset was set back."""
+        # the feature can be removed: a build profile may leave it out
         from review.features.export.style import EXPORT_PROFILES
 
         name = str(profile_name or "Custom")
@@ -1756,7 +1764,6 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
         """
         if not self._wants_cell_rows():
             return
-        from importlib import import_module
 
         try:
             scope_module = import_module(self._CELL_SCOPE)
@@ -1825,8 +1832,6 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
         and the run would produce a deck missing exactly the groups that were
         exported before the click.
         """
-        from review.domain.dataset_name import dataset_display_name
-
         return DestinationSpool(
             to_gallery=self._wants_gallery(),
             to_deck=self._wants_deck(),
@@ -1843,11 +1848,6 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
         aligned like Folder / Format. They are the shared Statistics specs
         (``review.core.statistics_specs``) over the app's plot state, not batch state, on this panel's binder: the
         binder follows the state (``statistics_specs.follow``), so the rows stay in sync with the plots' own."""
-        import dataclasses
-
-        from review.core import statistics_specs
-        from ui.controls.build import render_rows
-
         class _SpreadRows:
             """A row of the Plot form per spec; the switch has no caption of its own, and this form calls it Points."""
 
@@ -1941,8 +1941,6 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
         """What the Control list offers beyond *No control*: ``(label, ControlRef)`` for each replicate set and solo
         well of the export groups (plate wells until there are groups), and the inherited per-sample entry first when
         that mode is in force — a statement about the panel's inherited state, not a mode the user can switch into."""
-        from review.domain.control_ref import ControlRef
-
         # Replicate-set names and well tokens are tracked apart. One shared "seen" set made a solo well whose token
         # equalled a group name look like a duplicate of it, so the well vanished from the list entirely — the same
         # collision the plot tab's combo had.
@@ -1998,7 +1996,6 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
         on-screen plot currently has set, so these fields are seeded from
         ``ctx.state.plot`` at construction and never written back.
         """
-        from review.domain.fold_change_state import FoldChangeState
         return FoldChangeState(
             vs_control_on=bool(self._fc_vs_control_on),
             control=self._fc_control,
@@ -2158,7 +2155,6 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
                     self._clear_layout(inner)
 
         if not self._groups:
-            from widgets.notice import Notice
             self._grp_inner_layout.insertWidget(0, Notice(
                 "No export groups yet.", "Add one, or use Quick setup."))
             self._refresh_map()
@@ -2665,7 +2661,6 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
         ``draw(ax)`` is the caller's inner loop that adds series to the axes;
         axis labels, title, grid, legend, and export are applied here.
         """
-        from matplotlib.figure import Figure as _Figure
         fig = _Figure(figsize=(8, 6), dpi=300, facecolor=theme.CPub.bg)
         ax = fig.add_subplot(1, 1, 1)
         draw(ax)
@@ -2859,9 +2854,7 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
             # reads ``active_val_col``.
             with self._app_group_scope(grp), self._app_val_col_scope(_val_col):
                 try:
-                    from review.features.batch_export._line_series_runner import (
-                        collect_line_series_for_group,
-                    )
+                    # the feature can be removed: a build profile may leave it out
                     from review.features.export.service import (
                         _control_cell, figure_names_map,
                         line_metric_fieldnames, line_metric_row,
@@ -3017,12 +3010,6 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
         ``_app_group_scope(grp)`` + ``_app_val_col_scope`` (``_run_group`` does):
         the rep-set stat reads ``active_val_col`` and a rep-set fold-change
         control resolves against the group's scoped selections."""
-        from matplotlib.figure import Figure as _Figure
-        from review.domain import fold_change as _fc
-        from review.features.batch_export._line_series_runner import (
-            collect_line_series_for_group,
-        )
-
         _panel_fc = _fc.coerce_fc_state(fc_state)
         fc_vs_ctrl = _panel_fc.vs_control_on
         fc_vs_t0 = _panel_fc.vs_t0_on
@@ -3049,14 +3036,8 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
                          edgecolor=theme.CPub.spine, labelcolor=theme.CPub.text)
         _ch_key = self._selected_export_channel() or self._ctx.state.channel.active_channel
         _ch = _ch_key.upper()
-        from review.data.metric_labels import (
-            METRIC_KEY_TO_LABEL as _MLB,
-            threshold_qualifier, fraction_title,
-            events_per_fov_title, events_total_title,
-        )
         _metric_key = self._selected_export_metric_key("_line_channel_cb")
-        _metric_label = _MLB.get(_metric_key, "Mean Intensity")
-        from review.core.threshold_note import cut_applies
+        _metric_label = METRIC_KEY_TO_LABEL.get(_metric_key, "Mean Intensity")
         _thr_q = threshold_qualifier(cut_applies(self._ctx, _val_col, channel=self._resolved_channel_key(_ch_key)))
         _fov_active = bool(self._ctx.state.plot.use_fov_replicates)
         # The exported figure's title counts the controls the exported figure
@@ -3064,9 +3045,6 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
         # list and therefore its distinct-control count can differ.
         _fc_controls = None
         if fc_vs_ctrl and _panel_fc.per_member:
-            from review.domain.fold_change_pairing import (
-                build_per_member_controls,
-            )
             _fc_members = (
                 [r.name for r in grp.members] + list(grp.solo_wells))
             _fc_controls = build_per_member_controls(
@@ -3098,16 +3076,6 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
         # panels are well-separated by hspace, so each reads as its own graph.
         # Same rescale the on-tab Line figure applies, for the same reason: two
         # figures of the same series must not print two different time axes.
-        from review.core.plot_annotations import (
-            LABEL_FRAC_CAP as _LABEL_FRAC_CAP,
-            value_label_settings,
-        )
-        from review.domain.line_colors import (
-            line_color_mode as _line_color_mode,
-        )
-        from review.core.plot_style import apply_time_rescale
-        from review.domain.time_rescale import axis_label as _time_axis_label
-        from review.domain.time_rescale import rescale_for as _time_rescale_for
         _value_labels, _value_label_fmt = value_label_settings(self._ctx)
         _time_rescale = _time_rescale_for(self._ctx.state.plot)
         _time_lbl = _time_axis_label("Time (hours)", _time_rescale)
@@ -3166,7 +3134,6 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
                 for text, count in ((ax.title, True), (ax.yaxis.label, False)):
                     text.set_text(text.get_text().replace(_fc_suffix, _fc_words(counted, count)))
         # The unset-cutoff sentence and a nanowell plate's cells footer, as the Line Graphs tab draws them.
-        from review.core.observation_band import finish_cell_figure
         finish_cell_figure(self._ctx, fig, ax_frac, ax_n, _val_col, grp.wells)
         return fig
 
@@ -3174,6 +3141,4 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
 def _class_ratio_cdf_msg(val_col) -> str | None:
     """The batch Line figure's CDF-panel sentence for a size-class ratio (``size_classes.class_ratio_not_per_cell``),
     which has no per-cell values to draw; ``None`` — the panel's usual nothing — for any other column."""
-    from review.domain.size_classes import class_ratio_not_per_cell, is_class_ratio_column
-
     return class_ratio_not_per_cell(val_col) if is_class_ratio_column(val_col) else None

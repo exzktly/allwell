@@ -9,17 +9,22 @@ from __future__ import annotations
 
 from core.safe import swallowed
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
+from review.core import saved_selections
+from review.core.rail_plate import mount_rail_plate
+from review.core.saved_selections import build_plot_groups_drawer
+from review.core.ui_helpers import well_plate_tooltip_provider
 from review.features.image_browser.image_table.controller import image_table_active_wells
 from review.features.image_browser.image_table.controller import image_table_clear_active
 from review.features.image_browser.image_table.controller import image_table_refresh_picker
 from review.features.image_browser.image_table.controller import image_table_select_all
 from ui import theme
+from widgets.plate_geometry import apply_plate_geometry, PLATE_ALIGNMENT
+from widgets.selection_footer import SelectionFooter
+from widgets.well_plate_selector import WellPlateSelector
 
 
 def build_image_table_picker(ctx, parent: QWidget) -> None:
     """Compact plate-map picker for the Image Table tab sidebar."""
-    from widgets.well_plate_selector import WellPlateSelector
-
     layout = parent.layout()
     if layout is None:
         layout = QVBoxLayout(parent)
@@ -35,14 +40,11 @@ def build_image_table_picker(ctx, parent: QWidget) -> None:
     plate.setDragSelectEnabled(True)
     plate.setRowColumnSelectable(True)
     plate.setEnabledWells([])               # nothing selectable until a dataset loads
-    from review.core.ui_helpers import well_plate_tooltip_provider
     plate.setWellTooltipProvider(well_plate_tooltip_provider(ctx))
     # The app-wide plate geometry (widgets/plate_geometry.py): same caps, same
     # cell scale and same centring as every other plate map in the app. The
     # "rail" role hides the built-in action row — the selection footer below
     # carries All / None.
-    from review.core.rail_plate import mount_rail_plate
-    from widgets.plate_geometry import PLATE_ALIGNMENT, apply_plate_geometry
     apply_plate_geometry(plate, role="rail")
     mount_rail_plate(ctx, parent, plate, alignment=PLATE_ALIGNMENT,
                      fallback_layout=layout)
@@ -65,7 +67,6 @@ def build_image_table_picker(ctx, parent: QWidget) -> None:
     # The selection footer — count, **All**, **None** — the same widget and the
     # same words as under the plotting pages' plate. It is also the count label
     # ``image_table_refresh_picker`` writes to.
-    from widgets.selection_footer import SelectionFooter
     footer = SelectionFooter(
         parent,
         all_tooltip="Select every loaded well for the table.",
@@ -92,7 +93,6 @@ def build_image_table_picker(ctx, parent: QWidget) -> None:
     # saved group to drive the Image Table grid, without leaving the tab. The
     # drawer's Add uses its own name field (see build_plot_groups_drawer), so it
     # doesn't collide with the main sidebar's Add.
-    from review.core.saved_selections import build_plot_groups_drawer
     # build_plot_groups_drawer is a shared core sidebar builder; it takes ctx
     # (drawer registry on ctx.runtime.plot_groups, widgets via ctx.widgets).
     #
@@ -114,7 +114,6 @@ def build_image_table_picker(ctx, parent: QWidget) -> None:
     # has registered itself — otherwise the first paint of the sidebar
     # shows an empty group list even when groups exist in ctx state.
     try:
-        from review.core.saved_selections import refresh_plot_groups_sidebar
-        refresh_plot_groups_sidebar(ctx)
+        saved_selections.refresh_plot_groups_sidebar(ctx)
     except Exception:
         swallowed("image table picker: saved selections refresh on build")

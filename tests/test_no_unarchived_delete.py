@@ -45,7 +45,9 @@ from __future__ import annotations
 import ast
 from functools import lru_cache
 
-from tests._repo_scan import parse_source, python_sources, rel
+import pytest
+
+from tests._repo_scan import REPO_ROOT, parse_source, python_sources, rel
 
 #: Writing an archive. ``atomic_zip`` is the one publisher every well-archive
 #: path in the app goes through (ARCHITECTURE §6.5).
@@ -119,15 +121,29 @@ def _imported_names(tree: ast.AST) -> set[str]:
     """Every name this module binds with ``from X import name``.
 
     The binding is what licenses following a writer across a module boundary.
-    A bare ``import X`` binds only ``X``, and the call then reads as
-    ``X.name`` — whose attribute this guard already collects — so both
-    spellings are covered without following an unbound name anywhere.
+    A call spelled ``module.name(...)`` binds only ``module``:
+    :func:`_reached_through_a_module` licenses those.
     """
     out: set[str] = set()
     for n in ast.walk(tree):
         if isinstance(n, ast.ImportFrom):
             out.update(a.asname or a.name for a in n.names)
     return out
+
+
+def _reached_through_a_module(tree: ast.AST) -> dict[str, tuple[str, str]]:
+    """``name -> (module, name)`` for each ``alias.name(...)`` whose alias is a module of this repository the file imports."""
+    modules: dict[str, str] = {}
+    for n in ast.walk(tree):
+        if isinstance(n, ast.ImportFrom) and n.module and not n.level:
+            modules.update({a.asname or a.name: f"{n.module}.{a.name}" for a in n.names})
+        elif isinstance(n, ast.Import):
+            modules.update({a.asname or a.name: a.name for a in n.names})
+    ours = {alias: module for alias, module in modules.items()
+            if REPO_ROOT.joinpath(*module.split(".")).with_suffix(".py").is_file()}
+    return {n.func.attr: (ours[owner], n.func.attr) for n in ast.walk(tree)
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+            and (owner := ast.unparse(n.func.value)) in ours}
 
 
 def repo_archive_writers() -> frozenset[str]:
@@ -166,7 +182,7 @@ def _repo_archive_writers(sources) -> frozenset[str]:
         mod = rel(path)[:-3].replace("/", ".")
         for name, callees in _definitions(tree).items():
             defs[(mod, name)] = callees
-        binding: dict[str, tuple[str, str]] = {}
+        binding: dict[str, tuple[str, str]] = _reached_through_a_module(tree)
         for n in ast.walk(tree):
             if isinstance(n, ast.ImportFrom) and n.module and not n.level:
                 for a in n.names:
@@ -230,7 +246,7 @@ def _offenders_in_tree(tree, path, extra_writers):
     local = {}
     for (_lineno, name), callees in calls.items():
         local.setdefault(name, set()).update(callees)
-    bound = set(local) | _imported_names(tree)
+    bound = set(local) | _imported_names(tree) | set(_reached_through_a_module(tree))
 
     writers = set(_ARCHIVE_WRITERS) | (set(extra_writers) & bound)
     while True:
@@ -276,6 +292,15 @@ def offenders() -> list[str]:
         for file, lineno, name in _pairings()
         if (file, name) not in _SCRATCH_DIR_ALLOWLIST
     ]
+
+
+@pytest.mark.parametrize("source", [
+    "from pipeline.io import merge_images_into_zip\ndef f(a, b):\n    merge_images_into_zip(a, b)\n    shutil.rmtree(a)\n",
+    "from pipeline import io\ndef f(a, b):\n    io.merge_images_into_zip(a, b)\n    shutil.rmtree(a)\n",
+    "import pipeline.io\ndef f(a, b):\n    pipeline.io.merge_images_into_zip(a, b)\n    shutil.rmtree(a)\n",
+])
+def test_a_wrapper_that_writes_an_archive_is_followed_however_it_is_called(source):
+    assert offenders_in(source, "probe.py", repo_archive_writers()) == ["probe.py:2 f()"]
 
 
 def test_no_function_writes_an_archive_and_removes_a_directory():

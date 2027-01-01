@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
-from review.data.metric_labels import spread_label
+from review.data.metric_labels import (
+    events_per_fov_title, events_total_title, fraction_title, spread_label, threshold_qualifier,
+)
 
 import math
 from dataclasses import dataclass, field
 
+from matplotlib.lines import Line2D
+from matplotlib.ticker import MaxNLocator
 import numpy as np
 
 from review.domain.baseline_reliability import NONE_WEAK, BaselineCheck
@@ -43,7 +47,7 @@ from review.domain.fold_change_pairing import (
 )
 from review.domain import plot_members as _members
 from review.domain.cutoffs import get_all_fluor_gates, on_cutoff_for_column
-from review.data.data_loading import get_rows
+from review.data.data_loading import df_included_mask, get_rows
 from review.core.empty_state_copy import NO_DATASET_MESSAGE
 from core.safe import swallowed
 from review.core.plot_annotations import (
@@ -52,13 +56,18 @@ from review.core.plot_annotations import (
     annotate_series,
     value_label_settings,
 )
-from review.core.plot_style import apply_export_style_to_current, apply_time_rescale, show_panel_key
+from review.core.plot_style import (
+    apply_export_style_to_current, apply_time_rescale, follows_theme, show_panel_key, tokens_for,
+)
 from review.domain.time_rescale import axis_label as time_axis_label
 from review.domain.time_rescale import rescale_for as time_rescale_for
 from review.core.weak_baseline_mark import mark_point, marked, note_weak_baselines
 from review.features.lineplot import _observations as _nw_lines
 from ui import theme
 from util.timepoint import hours_label
+from review.core.threshold_note import blank_for_unset_cut, cut_applies
+from review.core import selection_controller
+from review.core.observation_band import stamp_cells_footer
 
 
 #: Written onto an otherwise-empty figure so an *exported* copy states its
@@ -745,7 +754,6 @@ def _capped_legend(ax, legend_kw: dict, legend_max: int | None):
     handles, labels = ax.get_legend_handles_labels()
     if legend_max is None or len(handles) <= legend_max:
         return ax.legend(**legend_kw)
-    from matplotlib.lines import Line2D
 
     hidden = len(handles) - legend_max
     handles = list(handles[:legend_max])
@@ -820,7 +828,6 @@ def _finalize_line_axes(
         if not fov_active and not fc_active:
             # Raw counts → integer ticks. Under fold change the N panel shows a
             # ratio, so let matplotlib pick fractional ticks.
-            from matplotlib.ticker import MaxNLocator
             ax_n.yaxis.set_major_locator(MaxNLocator(integer=True))
     if any_ts:
         if _has_labeled(ax_mean):
@@ -985,8 +992,6 @@ def _nuclei_counted(ctx, selected) -> str:
     Counted over the frames the row cache holds, without reading an evicted well from disk; a well that is not held
     has its rows in the total from its summary, and the line says the included count does not cover it rather than
     guessing."""
-    from review.data.data_loading import df_included_mask
-
     dataset = ctx.state.dataset
     summaries = dataset.summaries or {}
     included = total = 0
@@ -1070,8 +1075,7 @@ def redraw_line_plots(
     fc_misses: set = set()
     # Theme-aware chrome colors (track the active PlotCard's Publication/Screen
     # state) — the renderer's *trace* colours stay rank-based.
-    from review.core.plot_style import tokens_for as _tokens_for_ax
-    _bg, _title_fg, _muted_fg, _grid, _spine = _tokens_for_ax(ax_mean)
+    _bg, _title_fg, _muted_fg, _grid, _spine = tokens_for(ax_mean)
     # framealpha=0 keeps the legend frame transparent so whatever sits behind
     # the box (gridlines, curves) shows through correctly — fixes the wrong
     # legend background in non-default themes.
@@ -1079,8 +1083,6 @@ def redraw_line_plots(
 
     _ch = ctx.state.channel.active_channel.upper()
     _fc_suffix = _fc.fold_change_suffix_for(ctx, "line")
-    from review.data.metric_labels import threshold_qualifier, fraction_title, events_per_fov_title, events_total_title
-    from review.core.threshold_note import cut_applies
     _thr_q = threshold_qualifier(cut_applies(ctx, ctx.state.channel.active_val_col, channel=ctx.state.channel.active_channel))
     apply_ax_style(ax_mean, f"{_ch} {metric_label}{_thr_q} ± {band_lbl}{_fc_suffix}", metric_label + _fc_suffix)
     apply_ax_style(ax_frac, f"{fraction_title(ctx.state.channel.active_metric)}{_fc_suffix}", "Fraction" + _fc_suffix)
@@ -1137,17 +1139,16 @@ def redraw_line_plots(
             ax.set_title("")
             ax.cla()
             ax.set_facecolor(_bg)
-            ax.text(0.5, 0.5, NO_DATA_MSG, transform=ax.transAxes,
-                    ha="center", va="center", color=_muted_fg, fontsize=theme.PlotType.emph)
+            follows_theme(ax.text(0.5, 0.5, NO_DATA_MSG, transform=ax.transAxes,
+                                  ha="center", va="center", color=_muted_fg, fontsize=theme.PlotType.emph), muted=True)
             ax.set_axis_off()
         canvas.draw_idle()
         ctx.notify.set_status("No data loaded.")
         return
-    from review.core.selection_controller import has_plottable_selection
     # One answer to "is there anything to draw?", in core, next to the state
     # it reads: the four renderers each spelled the condition out and could
     # therefore disagree with the placeholder drawn over them.
-    if not has_plottable_selection(ctx):
+    if not selection_controller.has_plottable_selection(ctx):
         # The words are the tab's shared empty-state placeholder, which covers
         # this canvas. What is left to do here is make sure the figure *behind*
         # it is genuinely empty: Export ▾ / Save figure / per-panel Copy read the
@@ -1164,9 +1165,9 @@ def redraw_line_plots(
         # One line, on the first panel only. Invisible on screen (the tab's
         # shared placeholder is in front of this canvas) but present in anything
         # exported from the figure, which carries no placeholder with it.
-        ax_mean.text(0.5, 0.5, EMPTY_SELECTION_EXPORT_NOTE,
-                     transform=ax_mean.transAxes, ha="center", va="center",
-                     color=_muted_fg, fontsize=theme.PlotType.emph)
+        follows_theme(ax_mean.text(0.5, 0.5, EMPTY_SELECTION_EXPORT_NOTE,
+                                   transform=ax_mean.transAxes, ha="center", va="center",
+                                   color=_muted_fg, fontsize=theme.PlotType.emph), muted=True)
         canvas.draw_idle()
         return
 
@@ -1223,13 +1224,12 @@ def redraw_line_plots(
     )
     retitle_fallbacks(ctx, axes, series_list, _fc_suffix, fov_active=_fov_active)
 
+    # heavy: would load tifffile
     from review.core.channel_state_controller import on_cut_not_set
     if on_cut_not_set(ctx, ctx.state.channel.active_val_col, channel=ctx.state.channel.active_channel):
         # The Fraction / Events panels of a cutoff that cuts nothing are 1.0 and the cell count by construction.
-        from review.core.threshold_note import blank_for_unset_cut
         blank_for_unset_cut(ax_frac, ax_n)
 
-    from review.core.observation_band import stamp_cells_footer
     stamp_cells_footer(ctx, fig, selected)
     note_weak_baselines(fig)
 

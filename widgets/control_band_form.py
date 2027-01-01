@@ -81,6 +81,11 @@ from PySide6.QtWidgets import (
     QStylePainter, QToolButton, QVBoxLayout, QWidget,
 )
 
+from ui import theme
+from widgets.labelled_field import LabelledField
+from widgets.list_row import make_list_row, painter_of, ring_the_row, text_width, undo_list_row
+from widgets.summary_button import CHEVRON, has_summary, plain_text, summary_of
+
 #: The sections, in the order they are laid out: the page's settings, then its
 #: commands.
 SECTIONS = ("Data", "Actions")
@@ -126,8 +131,6 @@ _QWIDGETSIZE_MAX = 16_777_215
 def _ceiling_now(w: QWidget, held: int) -> int:
     """The width ceiling to give *w* back on leaving the form: a desk ceiling (``theme.DESK_CEILING``) at the scale in
     force now, since the type may have changed while the field sat in the form; otherwise the one it had."""
-    from ui import theme
-
     px = w.property(theme.DESK_CEILING)
     return theme.desk_ceiling(int(px)) if px else held
 
@@ -174,7 +177,6 @@ class _ValueOnly(QObject):
 
     def value(self, text: str) -> str:
         button = self.parent()
-        from widgets.summary_button import CHEVRON, has_summary, summary_of
 
         if isinstance(button, QAbstractButton) and has_summary(button):
             _caption, value = summary_of(button)
@@ -303,8 +305,6 @@ class _NameWidth(QObject):
         self._fit()
 
     def _fit(self) -> None:
-        from widgets.list_row import text_width
-
         needed = text_width(self._cap.font(), self._cap.text())
         width = min(self._column, needed)
         # A name that fits is never wrapped: at its exact width a wrapping label broke "Color & split" in two.
@@ -341,9 +341,6 @@ class _CutValue(QObject):
         return False
 
     def _check(self) -> None:
-        from widgets.list_row import painter_of
-        from widgets.summary_button import plain_text
-
         button = self._button
         cut = painter_of(button) is not None and painter_of(button).value_cut(button)
         tip = "\n\n".join(t for t in (plain_text(button.text()), self._tip) if t) if cut else self._tip
@@ -390,7 +387,6 @@ class _HeldRow(QObject):
         self._button = button
         presser = _PressThrough(self._row, button)          # the whole row opens the page
         self._row.installEventFilter(presser)
-        from widgets.list_row import ring_the_row
 
         self._undo.append(lambda p=presser: (self._row.removeEventFilter(p), p.deleteLater()))
         self._undo.append(ring_the_row(self._row, button))
@@ -542,7 +538,6 @@ class BandForm:
         if isinstance(face, QAbstractButton) and face.property(PANEL_PROPERTY) == PANEL_ROW:
             presser = _PressThrough(row, face)      # the whole row opens the page
             row.installEventFilter(presser)
-            from widgets.list_row import ring_the_row
 
             self._undo.append(ring_the_row(row, face))
         if isinstance(label, QLabel):       # the page's own caption, moved
@@ -573,8 +568,6 @@ class BandForm:
         field, so a sheet sets every label one way. Left as the band had them, a group's labels stood above its
         fields among rows whose labels stood beside theirs, and a field the desk band holds under a ceiling stayed
         that narrow ("DAPI …" in a column 110 px wide)."""
-        from widgets.labelled_field import LabelledField
-
         lay = item.layout()
         parts = [c for c in item.findChildren(LabelledField, options=Qt.FindDirectChildrenOnly)]
         if not isinstance(lay, QBoxLayout) or len(parts) < 2:
@@ -697,8 +690,6 @@ class BandForm:
         if item.property(PANEL_PROPERTY) == PANEL_ROW:
             # A row that opens a page: its title in the label column, the button drawn as a list row — its value
             # at the right in the secondary ink, then › — which every later ``setText`` the page makes still feeds.
-            from widgets.list_row import make_list_row, undo_list_row
-            from widgets.summary_button import summary_of
 
             title, _value = summary_of(item)
             if not title:
@@ -712,7 +703,6 @@ class BandForm:
                 undo_list_row(i), i.setSizePolicy(p), i.setMinimumWidth(w)))
             undo.append(_CutValue(item).release)
             return title
-        from widgets.summary_button import has_summary, summary_of
 
         parts = summary_of(item) if has_summary(item) else split_labelled_text(item.text())
         if parts is not None:

@@ -20,7 +20,10 @@ import logging
 from pathlib import Path
 from typing import NamedTuple
 
+from PySide6.QtGui import QCursor
+from PySide6.QtWidgets import QToolTip
 import numpy as np
+from scipy import ndimage as ndi
 
 import process_microscopy as pm
 # The dataset's option lists and the frame loader are the data layer's, not the
@@ -29,6 +32,7 @@ import process_microscopy as pm
 from review.data.dataset_dims import (
     channel_options as _channel_options,
     fov_options as _fov_options,
+    stated_pixel_size_um,
     timepoint_options as _timepoint_options,
     well_options as _well_options,
 )
@@ -59,12 +63,26 @@ from review.features.image_browser.playground import (
     nanowell_compute as _nanowell_compute,
     nanowell_view as _nanowell_view,
 )
-from pipeline.background import DEFAULT_BACKGROUND_METHOD
+from pipeline.background import DEFAULT_BACKGROUND_METHOD, default_background_radius
 from pipeline.io import load_2d_gray, load_2d_reduced
 from pipeline.zstack import ZSpec, plane_number
 from review.domain.z_view import ZRead, is_look_only, ragged_text
 from review.features.image_browser.playground import zbar_view as _zbar
 from review.features.image_browser.playground import _side_views as _side
+from review.domain.acquisition_time import read_acquisition_record
+from domain.selections_format import well_rank
+from review.core import selection_controller
+from pipeline.stardist import parse_threshold
+from review.core.ui_helpers import set_widget_text
+from pipeline import zstack
+from core.safe import swallowed
+from services.frame_preview import model_prob_threshold
+from review.domain.threshold_sweep import curve_from_counts, NOT_SWEPT_FLAT, sweep_grid
+from pipeline.field_quality_record import FOCUS_COLUMN
+from review.domain.focus_distribution import distribution_from_values, NO_CELLS
+from pipeline.field_quality import cell_focus_by_label
+from core import worker_bridge
+from domain.image_identity import load_schema
 
 
 def _st(ctx):
@@ -74,9 +92,6 @@ def _st(ctx):
 def _dataset_pixel_size_um(ctx) -> float | None:
     """The open dataset's XY pixel size in micrometres, in the order a run states it (``dataset_dims.stated_pixel_size_um``):
     the one the run was given, else the acquisition record's, else ``None``."""
-    from review.data.dataset_dims import stated_pixel_size_um
-    from review.domain.acquisition_time import read_acquisition_record
-
     dataset = ctx.state.dataset
     data_dir = dataset.data_dir
     return stated_pixel_size_um((dataset.pipeline_info or {}).get("z"),
@@ -89,8 +104,6 @@ def settle_default_radius(ctx) -> None:
     ``background_radius`` block, the segmentation channel's); otherwise the rule a run applies
     (``pipeline.background.default_background_radius``) with the dataset's pixel size. Called when the dock is built, when a
     dataset is loaded and when the method changes."""
-    from pipeline.background import default_background_radius
-
     st = _st(ctx)
     if st.radius_typed:
         return
@@ -148,7 +161,6 @@ def playground_first_selected_well(ctx):
     """Lowest-plate-rank well in the current sidebar selection (``None`` if the
     selection is empty). The Playground is single-well, so on entry from a
     multi-well tab this picks a stable, well-ordered representative."""
-    from domain.selections_format import well_rank
     wells = [w for w in ctx.state.selection.selected_wells
              if w in ctx.state.dataset.well_paths]
     return min(wells, key=well_rank) if wells else None
@@ -182,8 +194,7 @@ def playground_activate(ctx) -> None:
     keep = opening_well(ctx)
     sel = ctx.state.selection
     if keep is not None and sel.selected_wells != {keep}:
-        from review.core.selection_controller import set_selected_wells
-        set_selected_wells(ctx, {keep}, commit=False)
+        selection_controller.set_selected_wells(ctx, {keep}, commit=False)
     _st(ctx).well = keep
     playground_on_change(ctx)
 
@@ -217,7 +228,6 @@ def apply_seg_texts(st) -> None:
     not quietly treated as blank: silently segmenting with a different threshold
     than the one on screen is the substitution this codebase keeps banning.
     """
-    from pipeline.stardist import parse_threshold
     errors: list[str] = []
     for text, field, label in (
         (st.seg_prob_text, "seg_prob_thresh", "Probability"),
@@ -261,12 +271,10 @@ def _resolve_lut(ctx, arr):
 
 
 def _set_status(win, text: str) -> None:
-    from review.core.ui_helpers import set_widget_text
     set_widget_text(win, "_playground_status", text)
 
 
 def _set_count(win, text: str) -> None:
-    from review.core.ui_helpers import set_widget_text
     set_widget_text(win, "_playground_count", text)
 
 
@@ -510,13 +518,11 @@ def _loose_stack_depth(path: str) -> int:
     Only the page count is read, never a pixel. A PNG, a colour TIFF or a corrupt file answers 1 here and goes down
     the single-image read, which names its own failure.
     """
-    from pipeline.zstack import page_count
     try:
-        return page_count(Path(path))
+        return zstack.page_count(Path(path))
     except Exception as exc:
         # Deliberately broad, for the reason _load_loose_frame's read is: any imaging library raises its own type
         # for "not a TIFF". Not silent — logged, and the single-image read that follows says what it could not open.
-        from core.safe import swallowed
         swallowed(f"playground: could not count the planes of {path!r}: {exc}", level=logging.DEBUG)
         return 1
 
@@ -563,7 +569,6 @@ def _load_loose_frame(ctx, path: str, read: ZRead | None = None) -> np.ndarray |
         # read" (tifffile's TiffFileError descends straight from Exception, not
         # OSError). Not silent — it is logged here and named in the status line
         # by the caller, so a file that will not open says so.
-        from core.safe import swallowed
         swallowed(f"playground: could not read loose image {path!r}: {exc}")
         return None
     cache[key] = arr
@@ -921,7 +926,9 @@ def _effective_threshold(ctx) -> float:
     if st.threshold is not None:
         return float(st.threshold)
     try:
+        # name: only this function may reach the raw cutoff (tests/test_on_cutoff_sweep.py), so the module does not bind it
         from review.domain.cutoffs import get_thresh_frac_on
+
         return float(get_thresh_frac_on(ctx, (st.channel or "").lower()))
     except Exception:
         return 0.0
@@ -960,7 +967,6 @@ def _cells_above(arr, mask, threshold: float) -> set | None:
     ids = ids[ids > 0]
     if ids.size == 0:
         return set()
-    from scipy import ndimage as ndi
     means = np.atleast_1d(ndi.mean(np.asarray(arr, dtype=np.float32),
                                    labels=center, index=ids))
     return {int(i) for i, m in zip(ids, means) if float(m) > threshold}
@@ -1406,8 +1412,7 @@ def _sweep_subject(ctx) -> str:
     """
     st = _st(ctx)
     if st.loose_image_path:
-        from pathlib import Path as _Path
-        return _Path(st.loose_image_path).name
+        return Path(st.loose_image_path).name
     parts = [st.channel, st.well,
              f"FOV {st.fov}" if st.fov else None, st.timepoint]
     return " · ".join(str(p) for p in parts if p)
@@ -1466,10 +1471,6 @@ def playground_sweep_now(ctx) -> None:
     The result is a curve, never a recommendation — see
     :mod:`review.domain.threshold_sweep` for the measurement behind that.
     """
-    from services.frame_preview import model_prob_threshold
-    from review.domain.threshold_sweep import (
-        NOT_SWEPT_FLAT, curve_from_counts, sweep_grid,
-    )
     st = _st(ctx)
     win = ctx.window
     if st.sweep_running:
@@ -1703,8 +1704,6 @@ def playground_hover(ctx, event) -> None:
     text = pixel_text(a, px, py)
     if text is None:
         return
-    from PySide6.QtGui import QCursor
-    from PySide6.QtWidgets import QToolTip
     QToolTip.showText(QCursor.pos(), text)
 
 
@@ -1757,8 +1756,6 @@ def _focus_caveats(ctx) -> tuple[str, ...]:
     Neither is a refusal. Both curves are real measurements, and the tab is
     entitled to draw them; what is qualified is what may be concluded.
     """
-    from pipeline.field_quality_record import FOCUS_COLUMN
-
     st = _st(ctx)
     out: list[str] = []
 
@@ -1771,6 +1768,7 @@ def _focus_caveats(ctx) -> tuple[str, ...]:
             f"differ — do not carry this number across without checking it "
             f"against {nuclear.upper()}.")
 
+    # heavy: would load pandas
     from review.data.focus_gate import focus_measured_on
 
     measured_on = focus_measured_on(ctx)
@@ -1819,10 +1817,6 @@ def playground_focus_now(ctx) -> None:
     uniformly defocused one's bad ones, with nothing able to tell the two
     apart.
     """
-    from review.domain.focus_distribution import (
-        NO_CELLS, distribution_from_values,
-    )
-
     st = _st(ctx)
     win = ctx.window
     # Same re-render as the sweep and Segment paths: the pixels measured must
@@ -1841,8 +1835,6 @@ def playground_focus_now(ctx) -> None:
                                         declined=NO_CELLS)
         _focus_view.show_focus_distribution(ctx, dist)
         return
-
-    from pipeline.field_quality import cell_focus_by_label
 
     values = list(cell_focus_by_label(arr, mask).values())
     params = ctx.state.qc.params
@@ -1878,8 +1870,6 @@ def _set_nanowell_busy(ctx, busy: bool) -> None:
 
 def _start_nanowell_search(ctx, job, what: str) -> None:
     """Run *job()* (returning a ``NanowellSuggestion``) off the GUI thread and show the result."""
-    from core.worker_bridge import run_off_thread
-
     if ctx.runtime.playground.nanowell_running:
         _set_status(ctx.window, "A nanowell search is already running.")
         return
@@ -1897,12 +1887,13 @@ def _start_nanowell_search(ctx, job, what: str) -> None:
         _set_status(ctx.window, f"The nanowell search failed: {message}")
 
     # Held on the runtime slice: a collected bridge never delivers.
-    ctx.runtime.playground.nanowell_bridge = run_off_thread(job, on_done=_done, on_failed=_failed)
+    ctx.runtime.playground.nanowell_bridge = worker_bridge.run_off_thread(job, on_done=_done, on_failed=_failed)
 
 
 def playground_nanowell_archive_dir(ctx) -> tuple[str, str]:
     """``(folder, file)`` to open the archive picker at: the loaded dataset's ``in/``, on the selected well's
     archive when it has one; ``("", "")`` with no dataset."""
+    # heavy: would load pandas
     from review.data.image_discovery import find_plain_well_zips_in_dir
 
     in_dir = ctx.state.dataset.in_dir
@@ -1915,8 +1906,6 @@ def playground_nanowell_archive_dir(ctx) -> tuple[str, str]:
 
 def playground_nanowell_from_archive(ctx, path: str) -> None:
     """Stitch the well archive at *path* and suggest the Nanowells settings for its array."""
-    from domain.image_identity import load_schema
-
     nc = _nanowell_compute
 
     path = Path(path)

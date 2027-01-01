@@ -144,7 +144,7 @@ FEATURE_PREFIX = "review.features"
 # is a load deferral, not a cycle, and the count above already includes it. The 3-D view's other imports are at module scope:
 # the window takes the controller's three callbacks (``check``, ``picked``, ``set_channel``) instead of importing it back.
 # 65 -> 57: the bar plot's controller, renderer and draw modules import one another at module scope.
-MAX_DEFERRED_FEATURE_IMPORTS = 57
+MAX_DEFERRED_FEATURE_IMPORTS = 42
 
 
 def _is_feature_import(node: ast.ImportFrom) -> bool:

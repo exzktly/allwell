@@ -20,6 +20,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QWidget
 
 from ui import theme
+from widgets import icons
 
 
 class FocusChip(QFrame):
@@ -47,7 +48,6 @@ class FocusChip(QFrame):
             self._button.setToolTip(tooltip)
         self._button.clicked.connect(lambda _=False: self.activated.emit())
         lay.addWidget(self._button)
-        from widgets import icons
         self._close = QPushButton(self)
         self._close.setIcon(icons.make_icon("x", 12))
         self._close.setAccessibleName("Stop focusing this cell")

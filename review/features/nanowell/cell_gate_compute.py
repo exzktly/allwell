@@ -52,6 +52,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
+from review.data import fov_selection
 from review.features.nanowell import size_class_compute
 from review.features.nanowell.collect import CELL_VOLUME, FIELD_EXCLUDED, VOLUME_METRIC, volume_column_of
 
@@ -154,19 +155,17 @@ def excluded_fields(sites: pd.DataFrame, *, excluded=(), flagged=(), chosen_fovs
     *excluded* and *flagged* are ``(well, fov, timepoint)`` keys — QC triage's exclusions, and the run's flagged
     fields when their exclusion is on; *chosen_fovs* the FOV labels chosen on Cell Gating (``None``: every field);
     *untrusted* the wells whose FOV labels cannot be joined on, which are never filtered."""
-    from review.data.fov_selection import fov_match_key
-
     if not len(sites) or "owner" not in sites.columns:
         return frozenset()
     named = {tuple(str(v) for v in key) for key in (*excluded, *flagged)}
-    chosen = None if chosen_fovs is None else {fov_match_key(f) for f in chosen_fovs}
+    chosen = None if chosen_fovs is None else {fov_selection.fov_match_key(f) for f in chosen_fovs}
     skip = {str(w) for w in untrusted}
     keys = sites[["well", "owner", "timepoint"]].dropna().astype(str).drop_duplicates()
     out = set()
     for well, owner, tp in keys.itertuples(index=False):
         if well in skip:
             continue
-        if (well, owner, tp) in named or (chosen is not None and fov_match_key(owner) not in chosen):
+        if (well, owner, tp) in named or (chosen is not None and fov_selection.fov_match_key(owner) not in chosen):
             out.add((well, owner, tp))
     return frozenset(out)
 

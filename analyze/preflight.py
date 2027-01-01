@@ -55,6 +55,7 @@ from __future__ import annotations
 import threading
 import time
 from pathlib import Path
+import json
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
@@ -70,6 +71,9 @@ from pipeline import completeness
 from pipeline.zstack_record import focus_cut_override_set, handling_changed, read_prior_z_block, rescale_sentence
 from core.safe import swallow, swallowed
 from ui import buttons
+from services.suspend_record import same_dir
+from analyze.pinfo import AnalyzePipelineInfoMixin
+from services.remote_runner import input_well_containers
 
 #: How long the input field must stay still before anything touches the disk.
 #: ``textChanged`` fires on every keystroke, so a path typed rather than picked
@@ -709,7 +713,6 @@ class AnalyzePreflightMixin:
 # ── module-level helpers, kept out of the widget so they can be run ─────────
 
 def _same(a: str, b: str) -> bool:
-    from services.suspend_record import same_dir
     return same_dir(a, b)
 
 
@@ -752,13 +755,11 @@ def _previous_settings(out_dir: Path) -> tuple[dict, str]:
         return _as_sidecar_polarity(opts), "run journal"
     info_path = out_dir / "pipeline_info.json"
     if info_path.is_file():
-        import json
         try:
             info = json.loads(info_path.read_text())
         except (OSError, ValueError):
             return {}, ""
         if isinstance(info, dict):
-            from analyze.pinfo import AnalyzePipelineInfoMixin
             return AnalyzePipelineInfoMixin._pinfo_flat(info), "pipeline_info.json"
     return {}, ""
 
@@ -782,8 +783,7 @@ def _field_quality_line(output_dir: Path) -> str:
     Module-level and taking a plain path, like ``_scan_coverage`` beside it,
     so it can be exercised without a widget.
     """
-    import json
-
+    # heavy: would load numpy
     from pipeline.field_quality import FIELD_QUALITY_BLOCK, summarize
 
     info_path = output_dir / "pipeline_info.json"
@@ -810,9 +810,6 @@ def _scan_coverage(input_dir: Path, output_dir: Path, opts: dict) -> dict | None
     Module-level and taking plain paths so it can be exercised directly,
     without a widget and without a thread.
     """
-    from pipeline.completeness import scan_run
-    from services.remote_runner import input_well_containers
-
     schema = [f.strip() for f in str(opts.get("filename_schema") or "").split(":")
               if f.strip()]
     if not schema or not output_dir.is_dir():
@@ -822,7 +819,7 @@ def _scan_coverage(input_dir: Path, output_dir: Path, opts: dict) -> dict | None
     # "which entries are wells" would not raise — it would quietly produce a
     # fraction nobody could reproduce.
     containers = input_well_containers(input_dir)
-    return scan_run(
+    return completeness.scan_run(
         in_containers=containers,
         output_dir=output_dir,
         schema=schema,

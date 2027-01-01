@@ -34,6 +34,7 @@ import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 from collections.abc import Callable
+import logging as _logging
 
 from services.remote_config import (
     RemoteHost,
@@ -55,7 +56,7 @@ from pipeline.field_quality_record import (
     merge_fetched_field_quality,
     read_field_quality_block,
 )
-from pipeline.completeness import run_reached_its_end
+from pipeline.completeness import record_run_check, run_reached_its_end
 # Stdlib-only: the failure records in errors/ (pipeline.io is imported lazily, by its writers alone).
 from pipeline.error_records import mirror_retirements, retire_force_notes
 from pipeline.run_report import (
@@ -160,8 +161,6 @@ def _classify_fetched_wells(
     well. Module-level and pure, so the report can be exercised without an ssh
     connection or a live run.
     """
-    from services import run_journal
-
     journal = run_journal.read_journal(local_output_dir)
     recorded = journal.wells if journal is not None else {}
     # Every journal state gets a bucket, plus the one outcome the journal has
@@ -291,7 +290,7 @@ def run_client_side_completeness_check(
     out_dir = Path(local_output_dir)
     info_path = out_dir / "pipeline_info.json"
     try:
-        from pipeline.completeness import record_run_check
+        # heavy: would load numpy, tifffile
         from pipeline.io import _safe_atomic_text_write
 
         info = json.loads(info_path.read_text()) if info_path.exists() else {}
@@ -607,7 +606,6 @@ class Fetcher:
                 # bare "error on 'A01'" is what made a storage fault look like a
                 # transfer bug. ``volume_hint`` names the protocol behind the
                 # errno when it recognises one.
-                import logging as _logging
                 _logging.getLogger(__name__).exception(
                     "fetcher: error downloading %r; continuing", item)
                 hint = volume_hint(exc)
@@ -787,8 +785,6 @@ class Fetcher:
         fetched, and its output on disk is still the authoritative record of
         that.
         """
-        from services import run_journal
-
         try:
             run_journal.record_well(
                 self.run.local_output_dir, well, state, reason=reason)
@@ -1125,6 +1121,7 @@ class Fetcher:
         property of the merge, not of the remote runner. Returns the names of
         the partials that did not merge, so the caller can keep the well.
         """
+        # heavy: would load numpy, tifffile
         from pipeline.io import merge_fetched_csvs
 
         failed: list[str] = []
@@ -1211,6 +1208,7 @@ class Fetcher:
         Returns True on a successful merge, False if the partial zip couldn't be
         extracted (so the caller won't mark the well fetched / delete the remote
         copy — audit X2)."""
+        # heavy: would load numpy, tifffile
         from pipeline.io import merge_images_into_zip
 
         if not _zip_is_complete(target := dest / f"{well}_out.zip"):   # nothing (whole) to merge into: place it
@@ -1855,8 +1853,6 @@ class FetchedOutputVerifier:
         So this is handed the list verify produced and reads the wells out of
         it, rather than going back to the files itself.
         """
-        from services import run_journal
-
         run = self._run
         if run is None or not attempted:
             return

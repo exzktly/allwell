@@ -22,6 +22,7 @@ sets — is a computed fact and renders as itself.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 
 from pipeline import completeness
 from pipeline.zstack_record import (
@@ -30,6 +31,11 @@ from review.core.lazy import lazy
 from core.safe import swallow
 from review.domain.dataset_name import dataset_display_name
 from util.timepoint import hours_label
+from util.acquisition_record import dataset_z
+from util.settings_digest import radius_was_scaled
+from util.well_token import parse_background_well_map, split_background_wells
+from review.domain.selections_model import LABEL_FROM_TOKEN, well_display_label_and_source
+from review.domain.gating_state import read_gating_params
 
 # Saved Plots is removable, so this is a proxy rather than an import: it resolves
 # on first call and only in a build that ships the feature. The guard above every
@@ -714,8 +720,8 @@ def _measured_on_row(info: dict, execution: dict, acquisition: dict | None = Non
     kept at page 0 and others not: Pipeline info's row appends the clause ``12 wells on plane 1 (earlier version)`` and this
     receipt row does not, because Home says it in its own next-step notice (:func:`z_mixed_notice`, R15), one place per page.
     """
+    # heavy: would load numpy, tifffile
     from review.domain.z_view import _all_page0
-    from util.acquisition_record import dataset_z
     block = info.get("z") if isinstance(info.get("z"), dict) else {}
     value = measured_on_words(block, execution, import_state=dataset_z(acquisition),
                               all_page0=_all_page0(block, wells))
@@ -751,8 +757,6 @@ def _per_channel(qc: dict, execution: dict, nuclear_key: str, fluor_key: str,
 def _radius_value(qc: dict, execution: dict, scaled_from) -> str:
     """The background radius as the receipt says it: ``297 px``, and for a radius the run scaled from the pixel size (the
     sidecar's ``background_radius`` block, *scaled_from*) ``297 px (60 µm, from the pixel size)``."""
-    from util.settings_digest import radius_was_scaled
-
     value = _per_channel(qc, execution, "tophat_radius_nir", "tophat_radius_fluor", "px")
     block = scaled_from if isinstance(scaled_from, dict) else {}
     if not all(radius_was_scaled(block, c) for c in ("nir", "fluor")):
@@ -778,8 +782,10 @@ def _correction_parameter_rows(method: str, qc: dict, execution: dict, *,
     the pipeline in at import time.
     """
     if which == "flatfield":
+        # heavy: would load numpy
         from pipeline.flatfield import flatfield_params_used as params_used
     else:
+        # heavy: would load numpy
         from pipeline.background import background_params_used as params_used
 
     rows = []
@@ -800,7 +806,6 @@ def _correction_parameter_rows(method: str, qc: dict, execution: dict, *,
                          "value": _number(qc.get("mesh_sigma",
                                                  execution.get("mesh_sigma")))})
         elif name == "background_well":
-            from util.well_token import split_background_wells
             wells = split_background_wells(
                 qc.get("background_well", execution.get("background_well")))
             label = ("Reference well(s)" if which == "flatfield"
@@ -815,7 +820,6 @@ def _correction_parameter_rows(method: str, qc: dict, execution: dict, *,
                 rows.append({"label": label, "severity": "warn",
                              "value": "none named — the correction did not run"})
         elif name == "background_well_map":
-            from util.well_token import parse_background_well_map
             with swallow("reading the empty-well pairing for the receipt"):
                 # A map this reader cannot parse is a map the run was refused
                 # for, so a receipt for a completed run cannot hold one — but a
@@ -1003,11 +1007,6 @@ def wells_named_on_figures(ctx) -> int:
     Labels tab to find an editor holding none of them. This is the derived
     fact the *nudge* needs, and it is derived where the nudge reads it.
     """
-    from review.domain.selections_model import (
-        LABEL_FROM_TOKEN,
-        well_display_label_and_source,
-    )
-
     loaded = dict(ctx.state.dataset.well_paths or {})
     return sum(1 for well in loaded
                if well_display_label_and_source(ctx, well)[1] != LABEL_FROM_TOKEN)
@@ -1023,10 +1022,6 @@ def z_rescale_notice(ctx) -> dict | None:
     ``ctx.state.qc.focus_cut_reset_from`` for this session, and the notice says the cut was reset. A document saved before
     the stamps existed has none, and is never told anything.
     """
-    from pathlib import Path
-
-    from review.domain.gating_state import read_gating_params
-
     dataset = ctx.state.dataset
     z = (dataset.pipeline_info or {}).get("z")
     block = None
@@ -1055,6 +1050,7 @@ def z_mixed_wells(ctx) -> tuple[str, ...]:
 
     One list for the notice's count and for what ``Show wells`` selects, so the sentence and the selection cannot differ.
     """
+    # heavy: would load numpy, tifffile
     from review.domain.z_view import mixed_wells
 
     dataset = ctx.state.dataset
@@ -1064,6 +1060,7 @@ def z_mixed_wells(ctx) -> tuple[str, ...]:
 
 def z_mixed_notice(ctx) -> dict | None:
     """The next step that says some wells were measured by an earlier version at plane 1 and the rest another way, or ``None``."""
+    # heavy: would load numpy, tifffile
     from review.domain.z_view import mixed_sentence, rest_handling_words
 
     old = z_mixed_wells(ctx)

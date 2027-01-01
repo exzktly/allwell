@@ -31,6 +31,7 @@ import os
 import threading
 import time
 from dataclasses import dataclass
+import sys
 
 import numpy as np
 
@@ -39,6 +40,8 @@ import numpy as np
 # (tests/test_launch_loads_no_analysis_library.py).
 
 from pipeline.background import _isotropic_disk_tophat
+from pipeline.zstack_link import link_planes
+from util.aw_safe import swallowed
 
 # Log under the pipeline's logger name so diagnostic lines (e.g. the per-FOV
 # ``seg-input`` line, the last thing printed before a ClipperLib abort) are
@@ -245,7 +248,6 @@ def quiet_frozen_tf_logging() -> None:
     from source keep full TF logging. Imports TF only when frozen, so the
     module-import-is-TF-free invariant above is preserved.
     """
-    import sys
     if not getattr(sys, "frozen", False):
         return
     logging.getLogger("tensorflow").setLevel(logging.ERROR)
@@ -254,7 +256,6 @@ def quiet_frozen_tf_logging() -> None:
         tf.get_logger().setLevel(logging.ERROR)
         tf.autograph.set_verbosity(0)
     except Exception:
-        from util.aw_safe import swallowed
         swallowed("quiet_frozen_tf_logging: TF import/config failed")
 
 
@@ -703,8 +704,6 @@ def _segment_stardist_seeded_watershed_cell(
 def _nuclei_by_plane(nir_stack: np.ndarray) -> np.ndarray:
     """The StarDist nuclei of every plane of *nir_stack*, linked into 3-D nuclei by overlap
     (:func:`pipeline.zstack_link.link_planes`): a ``ZYX`` label image whose nucleus keeps one id on every plane it spans."""
-    from pipeline.zstack_link import link_planes
-
     return link_planes([_segment_stardist_nuclei(plane) for plane in nir_stack])
 
 

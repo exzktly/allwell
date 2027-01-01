@@ -6,6 +6,7 @@ reach plate geometry without importing the GUI monolith.
 
 from __future__ import annotations
 
+from review.domain.viewer_state import parse_rc
 from ui import theme
 
 PLATE_ROWS = list("ABCDEFGH")
@@ -79,7 +80,5 @@ def wells_in_fill_lines(wells, axis: str = FILL_ALONG_ROWS) -> list[list[str]]:
 
 def _rc(token: str):
     """``(row_letter, column)`` for *token*, or ``None`` when it is not a well."""
-    from review.domain.viewer_state import parse_rc
-
     row, col = parse_rc(str(token))
     return None if row is None else (row, col)

@@ -103,10 +103,12 @@ def test_the_pipeline_s_well_workers_watch_their_parent_first():
     pool = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_well_pool")
     assert "initializer=_worker_init" in ast.unparse(pool)
     init = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_worker_init")
-    calls = [n.func.id for n in ast.walk(init) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)]
-    assert calls.index("_exit_with_parent") < calls.index("_install_suspend")
+    # Bare (``name(...)``) or through its module (``module.name(...)``).
+    calls = [getattr(n.func, "id", getattr(n.func, "attr", "")) for n in ast.walk(init) if isinstance(n, ast.Call)]
+    assert calls.index("_exit_with_parent") < calls.index("install_handlers")
     tf = [n.lineno for n in ast.walk(init) if isinstance(n, (ast.Import, ast.ImportFrom))
           and "tensorflow" in ast.unparse(n)]
+    assert tf
     watch = next(n.lineno for n in ast.walk(init) if isinstance(n, ast.Call)
                  and isinstance(n.func, ast.Name) and n.func.id == "_exit_with_parent")
     assert all(watch < line for line in tf)

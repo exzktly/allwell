@@ -71,7 +71,7 @@ from pipeline.explode_common import (
     wells_to_convert,
     worker_groups,
 )
-from pipeline.converter_record import discard_record
+from pipeline.converter_record import discard_record, publish_record
 from pipeline.io import first_2d_plane
 from pipeline.zstack import running_max
 from util.filename_token import safe_token
@@ -1240,6 +1240,7 @@ def _agreed_z_step(ome_xml) -> "float | None":
 
     An image of one plane has no spacing to state, so it neither agrees nor disagrees.
     """
+    # cycle: ome_explode -> ome_acquisition -> ome_explode
     from pipeline.ome_acquisition import ome_tile_sources
     steps = {s.z_step_um for s in ome_tile_sources(ome_xml).values() if (s.z_planes or 1) > 1}
     return next(iter(steps)) if len(steps) == 1 else None
@@ -1835,7 +1836,7 @@ def _publish_record(ome_path: Path, out_in_dir: Path, layout: OmeLayout, well_la
     A multi-image file's tile is ``(Image pos, TheT ti)``; a single-image file's is frame
     ``_frame_index(pos, ti, …)`` of its one Image — the same arithmetic the planes were read with.
     """
-    from pipeline.converter_record import publish_record
+    # cycle: ome_explode -> ome_acquisition -> ome_explode
     from pipeline.ome_acquisition import ome_tile_sources, tile_source
 
     n_positions, n_timepoints, frame_order = frames

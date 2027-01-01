@@ -18,12 +18,15 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QDialog, QHBoxLayout, QLabel, QStackedWidget, QVBoxLayout, QWidget
 
 from core.safe import swallow
+from core.weak_slot import connect_for_window_life
+from review.core.cell_focus import focused_cell, focused_nucleus_in, same_frame
 from review.core.page_follow import follow_timer
 from review.features.view_3d import controls
 from review.features.view_3d import volume_compute as vc
 from ui import buttons, theme
 from ui.controls.binding import Binder
 from ui.controls.build import render_rows
+from widgets import form_registry
 from widgets.overflow_row import OverflowRow
 
 _logger = logging.getLogger("review")
@@ -178,9 +181,6 @@ class View3dWindow(QDialog):
         self.pages.addWidget(view)
 
 
-        from core.weak_slot import connect_for_window_life
-        from widgets import form_registry
-
         connect_for_window_life(ctx, ctx.bus.focused_cell_changed, self._focus_changed)
         # The page's Stage is compared while the window is shown, as the cell inspector card follows the page.
         self._follow = follow_timer(self, self._follow_stage)
@@ -287,6 +287,7 @@ class View3dWindow(QDialog):
     def _ensure_canvas(self) -> None:
         if self.canvas is not None:
             return
+        # optional: needs an optional package
         from review.features.view_3d.canvas_view import VolumeCanvas
 
         self.canvas = VolumeCanvas(self.canvas_host, on_pick=self._picked, on_frame=self._frame,
@@ -296,6 +297,7 @@ class View3dWindow(QDialog):
     # ── the lines under the canvas ───────────────────────────────────────────────────────────────────────────────
 
     def _scale(self) -> tuple[float, float, float]:
+        # heavy: would load tifffile
         from review.data.dataset_dims import dataset_scale
 
         um_px, um_plane = dataset_scale(self.ctx)
@@ -304,6 +306,7 @@ class View3dWindow(QDialog):
 
     def lines(self) -> list[str]:
         """Every line under the canvas, each present only when it applies (R18's S-W lines)."""
+        # heavy: would load tifffile
         from review.data.dataset_dims import dataset_scale
 
         out: list[str] = []
@@ -329,16 +332,12 @@ class View3dWindow(QDialog):
         self.info.setText("\n".join(self.lines()))
 
     def _elsewhere(self) -> str:
-        from review.core.cell_focus import focused_cell, same_frame
-
         cell = focused_cell(self.ctx)
         if cell is None or self.src is None or same_frame(cell, self.src.well, self.src.fov, self.src.tp):
             return ""
         return vc.elsewhere_line(cell.well, cell.fov, cell.tp)
 
     def focused_here(self) -> int | None:
-        from review.core.cell_focus import focused_nucleus_in
-
         if self.src is None:
             return None
         return focused_nucleus_in(self.ctx, self.src.well, self.src.fov, self.src.tp)

@@ -21,13 +21,13 @@ from __future__ import annotations
 
 import shiboken6
 from PySide6.QtWidgets import (
-    QAbstractSpinBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel,
-    QMenu, QProgressBar, QScrollArea, QToolButton, QVBoxLayout, QWidget,
+    QAbstractSpinBox, QApplication, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu,
+    QProgressBar, QScrollArea, QToolButton, QVBoxLayout, QWidget,
 )
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QEvent, Qt, QTimer
 
 from review.core.crop_view import CropTool
-from review.core.ui_helpers import btn_primary
+from review.core.ui_helpers import btn_primary, make_plot_area
 from widgets import form_registry
 from widgets.separator import build_hline_separator
 from widgets.page_body import build_bandless_body
@@ -68,6 +68,11 @@ from review.features.image_browser.image_table._cell_controls import build_cell_
 from ui import metrics, theme
 from widgets.owned_action import owned_action
 from ui import buttons
+from widgets.flow_layout import flow_group
+from widgets.overflow_row import OverflowRow
+from review.core.channel_state_controller import refresh_thresh_frac_quick_edit
+from review.core.inspector_panels import make_popover_button
+from widgets.empty_state import EmptyState as _EmptyState
 
 # Pixel geometry for this module's controls. Named rather than written
 # inline so the number is stated once and a reader can see what it sizes
@@ -150,8 +155,6 @@ def show_the_table(scroll: QScrollArea, heading: QWidget) -> None:
         return
     # The table just generated has asked for its layout but not had it: until it has, the page is still the old
     # height and the scroll bar's range stops short of the heading.
-    from PySide6.QtCore import QEvent
-    from PySide6.QtWidgets import QApplication
     QApplication.sendPostedEvents(None, QEvent.LayoutRequest)
     top = heading.mapTo(scroll.widget(), heading.rect().topLeft()).y()
     scroll.verticalScrollBar().setValue(max(0, top - theme.Spacing.xs))
@@ -253,7 +256,6 @@ def build_image_table_tab(ctx, parent: QWidget) -> None:
             on_change=lambda: image_table_generate(ctx),
         )
 
-    from review.core.ui_helpers import make_plot_area
     body_area, body_layout = make_plot_area(body)
 
     scroll = QScrollArea(body_area)
@@ -288,8 +290,6 @@ def build_image_table_tab(ctx, parent: QWidget) -> None:
     # and pages that do not fit (Split View, a phone) are a ⋯ menu at its end. It wrapped onto three lines on a phone.
     # The ON threshold, a setting rather than a command, is a line of its own beneath it: kept on the strip with
     # Generate and the zoom, the three were wider than a phone's Controls sheet.
-    from widgets.flow_layout import flow_group
-    from widgets.overflow_row import OverflowRow
     action_row = QWidget(inner)
     _action_lines = QVBoxLayout(action_row)
     _action_lines.setContentsMargins(0, 0, 0, 0)
@@ -421,9 +421,6 @@ def build_image_table_tab(ctx, parent: QWidget) -> None:
         # picked channel decides caption, range, decimals and suffix as well as
         # the value, and a bare setValue would clamp a -1 count cutoff to the
         # intensity range's 0 — a different population, shown as if deliberate.
-        from review.core.channel_state_controller import (
-            refresh_thresh_frac_quick_edit,
-        )
         refresh_thresh_frac_quick_edit(ctx)
     thresh_chan_cb.currentTextChanged.connect(_sync_thresh_for_channel)
     _thr_line = QHBoxLayout()
@@ -492,7 +489,6 @@ def build_image_table_tab(ctx, parent: QWidget) -> None:
 
     # The table's style (spacing, label fonts, scale bar, cell labels) is the first page of the inspector's
     # Appearance tab; the button sits at the action strip's end.
-    from review.core.inspector_panels import make_popover_button
     style_btn, style_panel, style_l = make_popover_button(
         "Appearance", action_row, ctx=ctx, tab="appearance", root=True)
     style_btn.setToolTip("Show / hide the table's style: spacing, label fonts, "
@@ -511,7 +507,6 @@ def build_image_table_tab(ctx, parent: QWidget) -> None:
     # EmptyState placeholder shown until the controller populates the grid.
     # ``image_table_generate`` hides this and reveals the render host once the
     # first table is produced.
-    from widgets.empty_state import EmptyState as _EmptyState
     empty_state = reg.register("_image_table_empty_state", _EmptyState(
         "No image table generated",
         icon="image",

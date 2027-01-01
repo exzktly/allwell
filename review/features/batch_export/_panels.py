@@ -35,6 +35,8 @@ from __future__ import annotations
 import copy
 from dataclasses import dataclass, field
 
+from matplotlib.figure import Figure
+
 
 @dataclass(frozen=True)
 class Panel:
@@ -240,8 +242,6 @@ def panel_axes(fig, panels: tuple[Panel, ...], spec: AxesSpec, *,
     of them that survived the user's selection, so unticking the top panel does
     not leave the rest sharing against an axis that is not on the figure.
     """
-    from matplotlib.figure import Figure
-
     drawn = spec.drawn_keys() or tuple(p.key for p in panels)
     axes: dict = {}
     scratch = None

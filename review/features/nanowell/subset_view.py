@@ -18,9 +18,10 @@ from __future__ import annotations
 from dataclasses import replace
 from types import SimpleNamespace
 
+from PySide6.QtCore import QTimer
+from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
-    QComboBox, QFrame, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout,
-    QWidget,
+    QComboBox, QFrame, QHBoxLayout, QLabel, QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
 )
 
 from review.core import inspector_pages, inspector_panels, inspector_service
@@ -32,13 +33,15 @@ from review.features.nanowell import _subset_controls as subset_controls
 from review.features.nanowell._subset_controls import UNSAVED_LABEL, SubsetDraft, SubsetStore  # noqa: F401
 from ui.page_chrome import ActionRow
 from ui import theme
-from widgets.list_row import literal_ampersands
+from widgets.list_row import literal_ampersands, make_list_row
 from widgets.summary_button import set_summary
 from ui.controls.binding import Binder
 from ui.controls.build import ColumnRows, build_control
 from widgets.spin_box import DoubleSpinBox
 from ui import text_roles
 from ui import buttons
+from review.core.ui_helpers import make_action_menu_button
+from widgets import touch_glyph
 
 #: The combo's entries: the Starting cells presets as the band names them, then the editor.
 _PRESET_LABELS = {"any": "All nanowells", "occupied": "Starting cells ≥1 (occupied)",
@@ -200,7 +203,6 @@ class _ConditionRow(QWidget):
         page.addLayout(foot)
         page.addStretch(1)
         # The row on the Conditions page: the rule as its caption and value, pressed to open this page.
-        from widgets.list_row import make_list_row
 
         self.summary = make_list_row(buttons.default(""))
         self.summary.clicked.connect(lambda _=False: self.open())
@@ -482,11 +484,6 @@ class SubsetEditor(QFrame):
         binder keeps greyed with its reason (``_subset_controls``) and which is never placed on the page: the entry
         copies the button's state — enabled, and its tooltip, which says why while it is greyed — after every refresh,
         and pressing the entry presses the button, so the command is the one the button always ran."""
-        from PySide6.QtGui import QAction
-
-        from review.core.ui_helpers import make_action_menu_button
-        from widgets import touch_glyph
-
         button, menu = make_action_menu_button("⋯", self, tooltip=_NAMES_TIP)
         touch_glyph.mark(button)                         # one glyph wide, so a thumb wide on a phone
         menu.setToolTipsVisible(True)                    # a greyed entry says why, as the greyed button did
@@ -676,9 +673,6 @@ class SubsetEditor(QFrame):
     def _reveal(self, row: QWidget) -> None:
         """Scroll the page the editor is shown as so *row*, a condition's summary row, is on screen (once it has been
         laid out)."""
-        from PySide6.QtCore import QTimer
-        from PySide6.QtWidgets import QScrollArea
-
         def go() -> None:
             node = self.parentWidget()
             while node is not None and not isinstance(node, QScrollArea):

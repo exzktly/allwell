@@ -33,6 +33,7 @@ from __future__ import annotations
 from html import escape
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QTextDocument
 from PySide6.QtWidgets import (
     QComboBox,
     QHBoxLayout,
@@ -235,8 +236,6 @@ class VariableSelectMixin:
 
     def _vsel_status_text(self) -> str:
         """The status line as plain text — what a test or a screen reader gets."""
-        from PySide6.QtGui import QTextDocument
-
         label = getattr(self, "_vsel_status", None)
         if label is None or not label.text():
             return ""

@@ -762,6 +762,7 @@ def delete_remote_paths(host: "RemoteHost", paths: Iterable[str], *,
     # Through the delete layer: each path's directory quoted, its last component a plain name or ``*`` pattern, every
     # target strictly inside the staging directory -- checked here and again on the host (``remote_delete``). The
     # paths used to be joined unquoted, so a space or a ``*`` in a directory name changed what was removed.
+    # cycle: remote_transport -> remote_delete -> remote_transport
     from services.remote_delete import command
 
     try:

@@ -43,6 +43,7 @@ import logging
 from pathlib import Path
 
 from core.safe import swallow
+from review.domain.viewer_state import resolve_pipeline_info_path
 from util.provenance_log import append_event, block_digest
 
 _logger = logging.getLogger("review")
@@ -106,7 +107,6 @@ def log_directory(path: Path) -> Path:
     """
     if path.name == "pipeline_info.json":
         return path.parent
-    from review.domain.viewer_state import resolve_pipeline_info_path
     return resolve_pipeline_info_path(path.parent).parent
 
 
@@ -173,7 +173,6 @@ def record_event(ctx, event: str, *, source: str, detail: dict) -> bool:
     data_dir = ctx.state.dataset.data_dir
     if not data_dir:
         return False
-    from review.domain.viewer_state import resolve_pipeline_info_path
     directory = resolve_pipeline_info_path(Path(data_dir)).parent
     return append_event(directory, event, source=source, detail=detail)
 

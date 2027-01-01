@@ -57,7 +57,9 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
+from pipeline.run_report import COMPLETE_DIRNAME, well_of_seal
 from util.aw_safe import swallow
+from util.well_token import canonical_well_label
 
 ERRORS_DIRNAME = "errors"
 SUPERSEDED_DIRNAME = "superseded"
@@ -113,6 +115,7 @@ def _utc_now() -> str:
 
 
 def _safe_token(text: str) -> str:
+    # heavy: would load numpy, tifffile
     from pipeline.io import _safe_well
     return _safe_well(str(text))
 
@@ -206,7 +209,6 @@ class ErrorRecord:
 
 
 def _canonical(well: str) -> str:
-    from util.well_token import canonical_well_label
     return canonical_well_label(str(well)) or ""
 
 
@@ -346,8 +348,6 @@ def mirror_retirements(output_dir: Path | str) -> int:
 
 def _seal_times(output_dir: Path | str) -> dict[str, float]:
     """``{canonical well: mtime}`` of every completion seal in *output_dir*."""
-    from pipeline.run_report import COMPLETE_DIRNAME, well_of_seal
-
     times: dict[str, float] = {}
     folder = Path(output_dir) / COMPLETE_DIRNAME
     if not folder.is_dir():

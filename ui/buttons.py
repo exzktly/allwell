@@ -27,6 +27,9 @@ from collections.abc import Callable
 
 from PySide6.QtWidgets import QPushButton, QToolButton, QWidget
 
+from core.safe import swallow
+from widgets import icons, touch_glyph
+
 PRIMARY = "primary"
 DEFAULT = "default"
 QUIET = "quiet"
@@ -44,8 +47,6 @@ def button(text: str, kind: str = DEFAULT, parent: QWidget | None = None, *,
     b = QPushButton(text, parent)
     b.setProperty("variant", kind)
     if icon:
-        from core.safe import swallow
-        from widgets import icons
         with swallow("button icon"):
             dpr = b.devicePixelRatioF() or 1.0
             b.setIcon(icons.make_icon(icon, 14, dpr=dpr))
@@ -100,7 +101,6 @@ def icon_button(name: str, tooltip: str, parent: QWidget | None = None, *, kind:
 def set_icon(b, name: str, size: int = 14) -> None:
     """Show the drawn icon *name* on *b* in place of any text it had: a one-glyph button, held a thumb wide on a phone
     (``widgets.touch_glyph``)."""
-    from widgets import icons, touch_glyph
     touch_glyph.mark(b)
     b.setText("")
     b.setIcon(icons.make_icon(name, size, dpr=b.devicePixelRatioF() or 1.0))

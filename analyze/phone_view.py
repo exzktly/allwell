@@ -45,11 +45,12 @@ pane).
 from __future__ import annotations
 
 from PySide6.QtCore import QCoreApplication, QEvent, QObject, QSize, Qt, QTimer
-from PySide6.QtWidgets import QFrame, QScrollArea, QSizePolicy, QSplitter, QWidget
+from PySide6.QtWidgets import QFrame, QScrollArea, QSizePolicy, QSplitter, QTextEdit, QWidget
 
 from core import phone_layout
 from core.panes import PANEL_IS_PAGE
 from core.safe import swallowed
+from widgets.plate_geometry import apply_plate_geometry
 
 SETTINGS = "Settings"
 PROGRESS = "Progress"
@@ -249,7 +250,6 @@ class AnalyzePhoneView:
         re-anchors a scrolled-up reader slightly off (the trim fix-up counts a
         block as one line; ARCHITECTURE §6.1); reading the end of an error line
         on a phone is worth that."""
-        from PySide6.QtWidgets import QTextEdit
         log = self._tab._log
         if log is not None:
             log.setLineWrapMode(QTextEdit.WidgetWidth if on else QTextEdit.NoWrap)
@@ -595,5 +595,4 @@ class AnalyzePhoneView:
         if dash.isStacked():
             plate.setMaximumSize(_QWIDGETSIZE_MAX, _QWIDGETSIZE_MAX)
         else:
-            from widgets.plate_geometry import apply_plate_geometry
             apply_plate_geometry(plate, role="status")

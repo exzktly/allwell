@@ -585,6 +585,7 @@ def from_block(block: Any, *, tok_to_label: Any = None,
     well_labels = _clean_labels(block.get("well_labels"))
     notes_raw = block.get("notes", "")
     notes = notes_raw if isinstance(notes_raw, str) else ""
+    # cycle: selections_format -> plot_groups -> selections_format
     from domain.plot_groups import validate_repair_plot_groups
     plot_groups = validate_repair_plot_groups(block.get("plot_groups"))
     return selections, current_id, well_labels, notes, plot_groups
@@ -599,6 +600,7 @@ def to_block(selections: Sequence[dict], well_labels: Any = None, notes: Any = "
     key of ``pipeline_info.json`` while preserving every other key verbatim.
     """
     sels = validate_repair(list(selections or []))
+    # cycle: selections_format -> plot_groups -> selections_format
     from domain.plot_groups import validate_repair_plot_groups
     return {
         "schema_version": SCHEMA_VERSION,

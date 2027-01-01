@@ -22,11 +22,21 @@ claimed.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from util.timepoint import sort_key as tp_sort_key
-from review.data.frame_load import MONTAGE_TOKEN, NUC_SEG_TOKEN, base_channel, binary_variant, norm_token
-from review.data.nanowell_images import is_nanowell_frame
+from review.data.frame_load import (
+    MONTAGE_TOKEN, NUC_SEG_TOKEN, base_channel, binary_variant, norm_token, phase_channel,
+)
+from review.data.nanowell_images import is_nanowell_frame, metric_token, montage_token
 from review.domain.viewer_state import parse_rc
-from review.domain.z_view import is_volume_block
+from review.domain.z_view import is_volume_block, measured_planes, NOT_MEASURED_SUFFIX
+from util.acquisition_record import (
+    dataset_z, effective_z_step, recorded_pixel_size_um, um_per_plane_index,
+)
+from pipeline.zstack import plane_index, plane_number
+from pipeline.zstack_record import first_member_depth
+from review.data.image_repository import ImageRepository
 
 
 def dataset_is_volume(ctx) -> bool:
@@ -82,6 +92,7 @@ def channel_options(ctx) -> list[str]:
     seg_tok = (ctx.state.channel.seg_channel_token or "").strip()
     if not seg_tok:
         seg_tok = (info.get("nuclear_token") or "").strip()
+    # heavy: would load pandas
     from review.domain.qc_params import is_nanowell_run
     if is_nanowell_run(info):
         # A nanowell run writes no segmentation overlay — NUC+SEG would be "(no image)" in every cell — and keeps
@@ -113,8 +124,6 @@ def _nanowell_montages(ctx, info: dict, chans: list[str]) -> list[str]:
     """``MONTAGE <CH>`` for every fluorescence channel the run read — the phase channel's montage is ``MONTAGE``."""
     if not _nanowell_frames_in_build(ctx):
         return []
-    from review.data.frame_load import phase_channel
-    from review.data.nanowell_images import montage_token
 
     phase = phase_channel(info)
     return [montage_token(c) for c in chans if c and c != phase]
@@ -124,7 +133,7 @@ def _nanowell_metric_maps(ctx) -> list[str]:
     """``NW: <metric>`` for every per-nanowell metric of the dataset (read from the tables' header rows only)."""
     if not _nanowell_frames_in_build(ctx):
         return []
-    from review.data.nanowell_images import metric_token
+    # heavy: would load pandas
     from review.data.observations import nanowell_metric_specs
 
     specs = nanowell_metric_specs(ctx, list(ctx.state.dataset.well_paths or {})) or ()
@@ -140,6 +149,7 @@ def cache_column_tokens(ctx, column: str) -> list[str]:
     wells and their rows present them, as the scan of the cached frames did.
     """
     seen: dict[str, None] = {}
+    # heavy: would load pandas
     from review.data.well_summary import well_summaries
 
     for summary in well_summaries(ctx.state.dataset):
@@ -197,7 +207,6 @@ def planes_of_record(record: dict | None) -> tuple[tuple[int, ...] | None, int |
     """``(kept, total)`` of an acquisition *record* already in hand, as :func:`source_planes` reads the dataset's loaded copy: ``(None, None)`` for no record or one that does not describe a cut."""
     if record is None:
         return None, None
-    from util.acquisition_record import dataset_z
 
     z = dataset_z(record)
     kept = z["kept"]
@@ -211,8 +220,6 @@ def stated_pixel_size_um(z_block: dict | None, record: dict | None) -> float | N
     """The XY pixel size in micrometres, in the order a run states it (``pipeline.zstack_volume.stated_scale``): the one the
     run was given (the sidecar's ``z`` block, when a whole-volume run was entered one), else the acquisition *record*'s, else
     ``None``."""
-    from util.acquisition_record import recorded_pixel_size_um
-
     stated = (z_block or {}).get("pixel_size_um")
     if isinstance(stated, (int, float)) and not isinstance(stated, bool) and stated > 0:
         return float(stated)
@@ -226,8 +233,6 @@ def dataset_scale(ctx) -> tuple[float | None, float | None]:
     is made with) times the acquired planes between neighbouring stored ones (a file a converter cut: 1 when none is cut, and
     ``None`` for a cut whose kept planes are not evenly spaced, which no one number describes). The acquisition record is the
     dataset's loaded copy (:func:`source_planes`)."""
-    from util.acquisition_record import effective_z_step, um_per_plane_index
-
     info = ctx.state.dataset.pipeline_info or {}
     z_block = info.get("z") or {}
     record = ctx.state.dataset.acquisition_record
@@ -244,7 +249,6 @@ def original_numbers(kept: tuple[int, ...] | None, depth: int) -> tuple[int, ...
     is the acquisition's (no cut, or a cut whose record does not describe a file of this depth)."""
     if kept is None or len(kept) != depth:
         return None
-    from pipeline.zstack import plane_number
 
     return tuple(plane_number(i) for i in kept)
 
@@ -293,9 +297,6 @@ def plane_options(ctx) -> list[tuple[str, int]]:
     out. A best-focus run measured a different plane in each field, so a plane is marked only when no field could have been measured
     on it: one outside the run's range or stride (``plane_indices``).
     """
-    from pipeline.zstack import plane_index, plane_number
-    from review.domain.z_view import NOT_MEASURED_SUFFIX, measured_planes
-
     info = ctx.state.dataset.pipeline_info or {}
     z_block = info.get("z")
     depth = (z_block or {}).get("planes_total")
@@ -347,12 +348,9 @@ def _first_image_depth(ctx) -> int:
     the run's ``planes_total`` cannot name two different members of one archive. A dataset with no input archive (an output-only or
     loose-file layout) has no run to agree with, and the first image the repository offers for its first well is counted.
     """
-    from pathlib import Path
-
-    from pipeline.zstack_record import first_member_depth
+    # heavy: would load pandas
     from review.data.data_loading import extract_well_token
     from review.data.image_discovery import find_plain_well_zips_in_dir
-    from review.data.image_repository import ImageRepository
 
     in_dir = ctx.state.dataset.in_dir
     wells = well_options(ctx)

@@ -13,7 +13,11 @@ when they are in, otherwise from the tables the page has loaded: a well with any
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 
+from core import worker_bridge
+from pipeline.nanowell_identity import audit, NOT_CHECKED, summary_lines
+from review.data.nanowell_focus_gate import nanowell_dir
 from review.features.nanowell import _qc_controller as qcc
 from review.features.nanowell import controller as nwc
 from review.features.nanowell.identity_compute import RUN_CHECK_LABEL as LABEL
@@ -51,8 +55,6 @@ def unchecked_wells(ctx) -> list[str]:
     on every refresh of the page's controls. A well the last run on this dataset could not check (a grid record with
     no sites table) is left out: running the check again cannot change it, so offering it would offer the button for
     good."""
-    from pipeline.nanowell_identity import NOT_CHECKED
-
     st = ctx.state.feature_slice("nanowell")
     if st is None:
         return []
@@ -81,10 +83,6 @@ def label(ctx) -> str:
 
 def _find_out_dir(data_dir: str):
     """The output folder holding ``nanowells/`` — on the worker, since it asks the disk."""
-    from pathlib import Path
-
-    from review.data.nanowell_focus_gate import nanowell_dir
-
     folder = nanowell_dir(data_dir) if data_dir else None
     if folder is None:
         raise RuntimeError("this dataset has no nanowell tables")
@@ -93,8 +91,6 @@ def _find_out_dir(data_dir: str):
 
 def run(ctx) -> bool:
     """Run the check on a worker over :func:`unchecked_wells`; ``False`` when there was nothing to run it on."""
-    from core.worker_bridge import run_off_thread
-
     st = ctx.state.feature_slice("nanowell")
     if st is None or checking(ctx):
         return False
@@ -106,8 +102,6 @@ def run(ctx) -> bool:
     token = (data_dir, object())
 
     def job():
-        from pipeline.nanowell_identity import audit, summary_lines
-
         out_dir = known if known is not None else _find_out_dir(data_dir)
         verdicts = audit(out_dir, wells)
         return summary_lines(verdicts), sorted(w for w, payload in verdicts.items() if not payload)
@@ -142,7 +136,7 @@ def run(ctx) -> bool:
         _reload(ctx)
 
     st.identity_checking = token
-    st.identity_check_bridge = run_off_thread(job, on_done=done, on_failed=failed)
+    st.identity_check_bridge = worker_bridge.run_off_thread(job, on_done=done, on_failed=failed)
     nwc._call(ctx, "_nw_refresh_controls")
     nwc.redraw(ctx)
     return True

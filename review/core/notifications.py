@@ -67,6 +67,7 @@ class NotificationService:
 
     def _current_tab(self) -> str | None:
         try:
+            # heavy: would load PySide6
             from review.core.tab_controller import current_centre_tab
 
             return current_centre_tab(self._ctx) or None

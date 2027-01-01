@@ -21,7 +21,13 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from core.safe import swallow
+from review.core import decoration_specs, inspector_panels
+from review.core.group_by_controller import (
+    decoration_summary, fill_group_by_combo, refresh_decoration_combos, refresh_group_by_combo,
+    set_decoration_variable, set_group_by_variable,
+)
 from review.features.nanowell import controller as nwc
+from ui.controls.binding import Binder
 from widgets.labeled_combo import unlabelled
 
 _GROUP_BY_TIP = ("Pool the page's wells by a sample variable (Home → Sample Map → Variables) instead of by your "
@@ -41,17 +47,12 @@ def build_variable_controls(ctx, band) -> SimpleNamespace:
     page's ``refresh_controls`` calls it, so a change made on the plotting band is on these combos the next time
     the page draws.
     """
-    from review.core import decoration_specs, inspector_panels
-    from ui.controls.binding import Binder
-
     reg = ctx.widgets
     group_cb = reg.register("_nw_groupby_cb", unlabelled("Group by"))
     group_cb.setToolTip(_GROUP_BY_TIP)
     group_cb.currentIndexChanged.connect(lambda _i: on_group_by(ctx, group_cb.currentData() or ""))
     group_grp = reg.register("_nw_groupby_grp", band.add_scope("Group by", group_cb))
     group_grp.setVisible(False)
-
-    from review.core.group_by_controller import decoration_summary
 
     # *Colour by*, *Split by* and *Then by* are specs on a binder of their own (``review/core/decoration_specs.py``),
     # whose choice goes through ``on_decoration``; the page is built for the inspector each time the row opens.
@@ -65,8 +66,6 @@ def build_variable_controls(ctx, band) -> SimpleNamespace:
     button.setVisible(False)
 
     def refresh(view: str) -> None:
-        from review.core.group_by_controller import fill_group_by_combo
-
         has_variables = fill_group_by_combo(ctx, group_cb)
         decoration_specs.settle(ctx)
         binder.refresh()
@@ -87,8 +86,6 @@ def on_group_by(ctx, variable_id: str) -> None:
     there last. ``nw_on_selection_changed`` rather than a bare redraw: a grouping can bring wells onto the page
     whose tables have not been read, and that handler reads them.
     """
-    from review.core.group_by_controller import refresh_group_by_combo, set_group_by_variable
-
     with swallow("apply Group by from the Nanowells page"):
         set_group_by_variable(ctx, variable_id)
         refresh_group_by_combo(ctx)
@@ -97,8 +94,6 @@ def on_group_by(ctx, variable_id: str) -> None:
 
 def on_decoration(ctx, field: str, variable_id: str) -> None:
     """Apply *Colour by*, *Split by* or *Then by* from the page: the shared setting, the band's combos, the page."""
-    from review.core.group_by_controller import refresh_decoration_combos, set_decoration_variable
-
     with swallow("apply a decoration from the Nanowells page"):
         set_decoration_variable(ctx, field, variable_id)
         refresh_decoration_combos(ctx)

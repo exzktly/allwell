@@ -24,6 +24,8 @@ overriding.
 
 from __future__ import annotations
 
+import numpy as np
+
 
 from core.safe import swallowed
 
@@ -36,6 +38,7 @@ from review.features.spatial.collect import (
     CENTROID_COL_COL, CENTROID_ROW_COL, CENTROID_Z_UM_COL, position_columns,
 )
 from review.features.spatial.state import LEVEL_SUMMARY
+from review.data import data_loading
 
 
 def cell_scope(ctx) -> CellScope | None:
@@ -114,11 +117,9 @@ def cell_scope(ctx) -> CellScope | None:
 def _positions(ctx, wells, unreadable: list[str]) -> tuple[str, str, str]:
     """The position columns the tab placed these wells' cells with (``collect.position_columns``): the well
     frame in µm on a nanowell run, the field centroid in pixels otherwise."""
-    from review.data.data_loading import get_rows
-
     for well in wells:
         try:
-            df = get_rows(ctx, well)
+            df = data_loading.get_rows(ctx, well)
         except Exception:
             swallowed(f"spatial scope: rows for {well!r}")
             if well not in unreadable:
@@ -137,14 +138,10 @@ def _first_timepoint(ctx, wells, unreadable: list[str]) -> float | None:
     drawing — ``timepoint_hours``, else the ``timepoint`` label read as hours — so the export has to ask the same question of the same rows
     rather than falling back to "all", which is a different figure.
     """
-    import numpy as np
-
-    from review.data.data_loading import get_rows
-
     best: float | None = None
     for well in wells:
         try:
-            df = get_rows(ctx, well)
+            df = data_loading.get_rows(ctx, well)
         except Exception:
             swallowed(f"spatial scope: rows for {well!r}")
             if well not in unreadable:

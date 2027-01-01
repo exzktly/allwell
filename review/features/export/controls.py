@@ -38,6 +38,7 @@ from typing import Any, NamedTuple
 
 from core.safe import swallow, swallowed
 from review.core import statistics_specs
+from review.data.metric_labels import gate_axes_label
 from review.domain.bar_colors import bar_color_mode
 from review.domain.line_colors import line_color_mode
 from review.domain.response_colors import response_color_mode
@@ -394,14 +395,13 @@ class StyleStore:
         """``(name, caption)`` for each typed scatter gate: the name to edit, and the metric pair it was drawn on. A gate is
         a rectangle in one specific (x, y) pair — the same box means something different once the axis combos move — so
         the list says which pair, not just the gate's name."""
-        from review.data.metric_labels import gate_axes_label
-
         return [(str(g.get("name") or ""), gate_axes_label(g.get("x_col"), g.get("y_col")) or "") for g in self._gates()]
 
     def _write_gate_names(self, pairs) -> None:
         """Rename the gates whose name now differs; a name the gating module refuses (blank or taken) leaves the old one,
         which the binder's refresh then puts back in the field. The sidebar is told a rename is under way, so the
         notification it causes does not rebuild the field being edited."""
+        # the feature can be removed: a build profile may leave it out
         from review.features.scatter.gating import rename_gate
 
         sidebar = self.sidebar

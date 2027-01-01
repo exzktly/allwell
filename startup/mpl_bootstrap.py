@@ -48,6 +48,11 @@ import sys as _sys
 import tempfile
 import types
 from contextlib import contextmanager, nullcontext
+import hashlib
+
+from startup import boot_diag
+from util import json_write
+from util.state_dir import FONT_CACHE_SUBDIR
 
 # The font path below is resolved against the *repository root* (the bundle root
 # in a frozen build), not against this file's own directory: `assets/fonts` is
@@ -85,14 +90,9 @@ def _cache_root() -> str:
     launch. A frozen build's key is stable across launches: it hashes the
     bundle's *relative* font folder, not the per-launch ``_MEIPASS`` path.
     """
-    import hashlib
-
-    from startup.boot_diag import user_state_dir
-    from util.state_dir import FONT_CACHE_SUBDIR
-
     where = "frozen" if _frozen() else _FONTS_DIR
     key = hashlib.sha1(where.encode("utf-8")).hexdigest()[:10]
-    return os.path.join(str(user_state_dir()), FONT_CACHE_SUBDIR, key)
+    return os.path.join(str(boot_diag.user_state_dir()), FONT_CACHE_SUBDIR, key)
 
 
 def _frozen() -> bool:
@@ -187,8 +187,7 @@ def _import_reads_a_placeholder(matplotlib, version: int):
     try:
         try:
             tmp = tempfile.mkdtemp(prefix="allwell-mplfonts-")
-            from util.json_write import write_json_atomic
-            write_json_atomic(os.path.join(tmp, f"fontlist-v{version}.json"),
+            json_write.write_json_atomic(os.path.join(tmp, f"fontlist-v{version}.json"),
                               placeholder, durable=False)
             matplotlib.get_cachedir = lambda: tmp
         except OSError:

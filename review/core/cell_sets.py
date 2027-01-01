@@ -17,7 +17,9 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from domain.image_identity import CellKey
 from review.domain.cell_set import CellSet
+from review.persistence.cell_overrides import well_zip_fingerprints
 
 
 def _state(ctx):
@@ -108,9 +110,6 @@ def add_set(ctx, cells, *, source: str = "", note: str = "", name: str = "") -> 
     Returns the set, or ``None`` for no cells. Each well's archive fingerprint
     is taken now, so a later re-segmentation is noticed.
     """
-    from domain.image_identity import CellKey
-    from review.persistence.cell_overrides import well_zip_fingerprints
-
     keys = frozenset(CellKey.from_row({"fov": f, "timepoint": t, "nucleus_id": n}, well=w).as_tuple()
                      for w, f, t, n in cells)
     if not keys:
@@ -166,8 +165,10 @@ def set_excluded(ctx, name: str | None) -> None:
     if st.exclude == name:
         return
     st.exclude = name
+    # heavy: would load numpy, pandas
     from review.data.saved_cells_gate import apply_saved_cells_gate_to_cache
     apply_saved_cells_gate_to_cache(ctx)
+    # heavy: would load PySide6
     from review.core.selection_controller import invalidate_stats_cache
     invalidate_stats_cache(ctx)
     _changed(ctx)

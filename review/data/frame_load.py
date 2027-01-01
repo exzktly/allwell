@@ -56,13 +56,15 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    import numpy as np
 
     from review.data.image_discovery import ImgRef
 
 import logging
 from dataclasses import dataclass
 from pathlib import Path
+import re as _re
+
+import numpy as np
 
 from review.data import nanowell_images as _nanowell_images
 from review.data.image_resolver import normalize_numeric_token
@@ -77,6 +79,12 @@ from review.domain.z_view import (  # noqa: F401  (measured_read is re-exported:
     resolve,
 )
 from domain.tp_match import tp_close
+from review.data.zip_members import ZReadError
+from util.well_token import canonical_well_label
+from review.data import field_quality_cache
+from review.data.image_repository import ImageRepository
+from pipeline.zstack import best_focus_index, held_planes, ZSpec
+from review.domain.z_view import chip_text, label_token, volume_default_plane
 
 logger = logging.getLogger(__name__)
 
@@ -190,6 +198,7 @@ def numeric_token(value: object) -> float | None:
 
     Returns ``None`` when nothing parsable is found.
     """
+    # heavy: would load pandas
     from review.data.data_loading import parse_timepoint_hours
     s = str(value or "").strip()
     if not s:
@@ -197,7 +206,6 @@ def numeric_token(value: object) -> float | None:
     parsed = parse_timepoint_hours(s)
     if parsed is not None:
         return float(parsed)
-    import re as _re
     m = _re.search(r"\d+", s)
     if not m:
         return None
@@ -285,6 +293,7 @@ def load_well_channel(
     flag rides on the cached inventory and every cell drawn from it is equally
     affected.
     """
+    # heavy: would load pandas
     from review.data.image_discovery import find_well_images_and_masks
 
     is_overlay = chan_lower == NUC_SEG_TOKEN.lower()
@@ -592,6 +601,7 @@ def load_frame_array(ctx, cache: dict, well: str, chan_upper: str, tp: str,
     # raise, not read as a frame that failed to decode.
     z = None
     if not is_nuc_seg(chan_upper) and plane is not None:
+        # cycle: frame_load -> dataset_dims -> frame_load
         from review.data.dataset_dims import source_planes
 
         z = measured_read(ZRead("plane", int(plane)), source_planes(ctx)[0])
@@ -603,8 +613,8 @@ def load_frame_array(ctx, cache: dict, well: str, chan_upper: str, tp: str,
             logger.info("frame_load: %s (well=%r tp=%r fov=%r)", NO_FOCUS_RECORD, well, tp, fov)
             return None
     try:
+        # heavy: would load pandas
         from review.data.image_discovery import open_imgref_as_array
-        from review.data.zip_members import ZReadError
         # Overlay PNGs are RGB — load them in colour so the segmentation
         # outline survives. Fluor channels load greyscale as before.
         greyscale = not is_nuc_seg(chan_upper)
@@ -637,8 +647,6 @@ def find_field_record(block: dict | None, well: str, fov, tp) -> dict | None:
     The one lookup of a field's record: the well is matched exactly, then by its canonical label (a run that
     keyed ``A01`` is found by ``A1``), and the field and timepoint tokens as the rest of Review matches them (``1`` /
     ``001``)."""
-    from util.well_token import canonical_well_label
-
     wells = (block or {}).get("wells") or {}
     record = wells.get(well)
     if record is None:
@@ -653,9 +661,7 @@ def find_field_record(block: dict | None, well: str, fov, tp) -> dict | None:
 
 def field_record(ctx, well: str, fov, tp) -> dict | None:
     """The field-quality record of one ``(well, fov, timepoint)`` of the loaded dataset, or ``None`` when the run recorded none."""
-    from review.data.field_quality_cache import field_quality_block
-
-    return find_field_record(field_quality_block(ctx), well, fov, tp)
+    return find_field_record(field_quality_cache.field_quality_block(ctx), well, fov, tp)
 
 
 def read_for_field(ctx, z_view: ZView, well: str, chan_lower: str, tp, fov) -> ZRead | None | bool:
@@ -674,6 +680,7 @@ def read_for_field(ctx, z_view: ZView, well: str, chan_lower: str, tp, fov) -> Z
     if read == ZRead("plane", 0):
         return None
     if z_view.kind == "measured" and z_block.get("handling") is not None and well not in (z_block.get("page0_wells") or []):
+        # cycle: frame_load -> dataset_dims -> frame_load
         from review.data.dataset_dims import source_planes
 
         read = measured_read(read, source_planes(ctx)[0])
@@ -684,10 +691,6 @@ def field_stack(ref, *, convert=None) -> np.ndarray | None:
     """*ref*'s whole stack as ``ZYX``, each page decoded through the decode door (one page at a time, so the decode cache holds
     the planes the Z bar steps through), each passed through *convert* when given; ``None`` when a page does not decode or the
     member holds none. The one reader of a member's every plane: the label stack and the side views' intensity stack."""
-    import numpy as np
-
-    from review.data.image_repository import ImageRepository
-
     pages = []
     for page in range(ImageRepository.page_count(ref)):
         arr = ImageRepository.array(ref, greyscale=True, z=ZRead("plane", page))
@@ -713,9 +716,8 @@ def reference_array(ctx, ref, *, chan_lower: str, blank: bool) -> np.ndarray | N
     Raises what :func:`reference_read` raises. A dataset with no Z handling, and a member of one page, are decoded as they
     always were.
     """
-    from pipeline.zstack import held_planes
+    # cycle: frame_load -> dataset_dims -> frame_load
     from review.data.dataset_dims import source_planes
-    from review.data.image_repository import ImageRepository
 
     # getattr: written for a caller that passes no context, or a partial one.
     info = getattr(getattr(getattr(ctx, "state", None), "dataset", None), "pipeline_info", None) or {}
@@ -738,11 +740,6 @@ def reference_array(ctx, ref, *, chan_lower: str, blank: bool) -> np.ndarray | N
 def _sharpest_read(ref, z_block: dict, depth: int, kept) -> ZRead:
     """The plane of *ref*'s member that is sharpest among the planes the run considered: the member's own, which the
     run chose as ``load_2d_reduced`` does, by ``best_focus_index`` over the considered planes (ties to the lowest)."""
-    import numpy as np
-
-    from pipeline.zstack import ZSpec, best_focus_index
-    from review.data.image_repository import ImageRepository
-
     planes = ZSpec.from_block(z_block).with_kept(kept).planes(depth)
     reads = [measured_read(ZRead("plane", i), kept) for i in planes]
     stack = np.stack([np.asarray(ImageRepository.array(ref, greyscale=True, z=r)) for r in reads])
@@ -785,7 +782,6 @@ def resolve_frame(ctx, *, well: str, fov, tp, chan_lower: str, depth: int, phase
     if handling == "volume":
         # No single measured image, so no plane the run measured the field on: the bar opens on the plane a volume opens on
         # (``z_view.volume_default_plane``), which the Segmentation page makes the shown view.
-        from review.domain.z_view import volume_default_plane
 
         page, numbers, total = numbered_page(ctx, depth, volume_default_plane(z_block))
         return FrameZ(depth, page, record, phase, numbers, total)
@@ -800,6 +796,7 @@ def numbered_page(ctx, depth: int, index: int | None) -> tuple[int | None, tuple
     converter cut (``dataset_dims.source_numbering``, asked only of a stack) and the page that plane is in it
     (``dataset_dims.measured_page``), ``None`` for no plane or a plane the member does not hold. The one numbering step every
     reader of a field's planes takes (:func:`resolve_frame`, :func:`plane_view`)."""
+    # cycle: frame_load -> dataset_dims -> frame_load
     from review.data.dataset_dims import measured_page, source_numbering
 
     numbers, total = source_numbering(ctx, depth) if depth > 1 else (None, None)
@@ -810,6 +807,7 @@ def acquisition_plane(page: int, numbers: tuple[int, ...] | None) -> int | None:
     """The acquisition plane index of page *page* of a member whose pages are numbered *numbers* (:func:`numbered_page`'s, ``None``
     when the member's own order is the acquisition's): what a chip's plane names, as a label stack is read by it. The one
     page-to-plane step of the Image Table's mask, Tracking's frames and Segmentation's raw read."""
+    # heavy: would load pandas
     from review.data.volume_mask import shown_plane
 
     return shown_plane(ZRead("plane", page), numbers)
@@ -845,6 +843,7 @@ def dataset_has_z(ctx) -> bool:
     earlier version is listed, or the dataset's images are stacks (:func:`~review.data.dataset_dims.dataset_offers_z_bar`,
     asked once per dataset). The one gate of every caller that would otherwise open an image per call (the Scatter popup, the
     Image Table's labels and tooltips), so a dataset of 2-D images costs them nothing."""
+    # cycle: frame_load -> dataset_dims -> frame_load
     from review.data.dataset_dims import dataset_offers_z_bar
 
     # getattr: written for a caller that passes no context, or a partial one.
@@ -858,8 +857,6 @@ def member_depth(ctx, cache: dict, well: str, chan_lower: str, fov, tp) -> int |
     no such member. What a viewer passes :func:`field_chip` / :func:`field_label` as *depth*, so channels of different depths
     each number by their own cut, and what the Scatter popup and the Image Table both ask. *cache* is the caller's
     :func:`load_well_channel` cache. ``None`` without a page count for a dataset of 2-D images (:func:`dataset_has_z`)."""
-    from review.data.image_repository import ImageRepository
-
     if not dataset_has_z(ctx):
         return None
     fluor = load_well_channel(ctx, cache, well, chan_lower, use_tophat=False)
@@ -879,6 +876,7 @@ def dataset_depth(ctx, z_block: dict | None = None) -> int:
     (``dataset_dims.plane_options``), taken once per loaded dataset. ``0`` when
     nothing says; an image that cannot be counted counts as one plane, so no note claims a count."""
     global _depth_memo
+    # cycle: frame_load -> dataset_dims -> frame_load
     from review.data import dataset_dims
 
     # getattr: written for a caller that passes no context, or a partial one.
@@ -941,8 +939,6 @@ def field_chip(ctx, view: ZView, *, well: str, fov=None, tp=None, channel: str =
     a whole-volume run as the plane a cell's tile is centred on (``Centre plane 7 of 11 · measured as a whole volume``). ``""`` for a 2-D dataset, and
     for a ``z`` block the decode door refuses (a ``plane`` run with no plane, a whole-volume run), said once in the log.
     Every chip and note in Review is this call; ``review.domain.z_view.chip_text`` is its words."""
-    from review.domain.z_view import chip_text
-
     def make(view, z_block, frame, depth):
         return chip_text(view, z_block=z_block, field_record=frame.record, stage=stage, well=well, phase=frame.phase,
                          numbers=frame.numbers, source_total=frame.total, depth=depth, centre=centre)
@@ -956,8 +952,6 @@ def field_label(ctx, view: ZView, *, well: str, fov=None, tp=None, channel: str 
     so the label, the chip and the bar's readout name the same plane of the same acquisition. A stack from before the
     ``z`` block was measured on its first plane and is labelled so (``Z:1/11``), where the chip reads ``As measured · plane 1 of
     11``. *centre* labels a plane view as the plane a whole-volume cell tile is centred on (``Z:center 6/11``)."""
-    from review.domain.z_view import label_token
-
     def make(view, z_block, frame, depth):
         return label_token(view, z_block=z_block, field_record=frame.record, well=well, phase=frame.phase,
                            numbers=frame.numbers, source_total=frame.total, depth=depth, centre=centre)
@@ -982,8 +976,6 @@ def _load_nanowell_frame(ctx, cache: dict, well: str, token: str, tp: str,
     A montage is memoised: it is made of files, like every other frame here. A metric map is asked for every time,
     because its values follow the Nanowells page's Baseline, rim-focus rule and Cell Gating, none of which this key
     could see; the feature memoises the rows it is painted from on all of them, so asking again is cheap."""
-    import numpy as np
-
     key = _frame_key(well, token, tp, z_view)
     if key not in cache or _nanowell_images.is_metric_map(token):
         # getattr: written for a caller that passes no context, or a partial one.
@@ -1042,10 +1034,12 @@ def load_mask_array(ctx, cache, well, tp, fov, decode_errors: set | None = None,
         return None
     try:
         import numpy as _np
+        # heavy: would load pandas
         from review.data.image_discovery import open_imgref_as_array
         if plane is not None:
+            # cycle: frame_load -> dataset_dims -> frame_load
             from review.data.dataset_dims import source_planes
-            from review.data.zip_members import ZReadError
+            # heavy: would load pandas
             from review.data.volume_mask import plane_slice
 
             try:

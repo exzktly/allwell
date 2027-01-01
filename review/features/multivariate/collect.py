@@ -18,17 +18,27 @@ import logging
 from typing import Any
 
 import numpy as np
+import pandas as pd
 
 from review.core.cell_picking import identity_arrays
 
-from review.data.observations import is_nanowell_cell_column, with_nanowell_columns
-from review.data.data_loading import df_included_mask, resolve_value_series, get_rows
+from review.data.observations import (
+    available_observations as _available, is_nanowell_cell_column, nanowell_cell_column,
+    nanowell_cell_label, nanowell_observations, with_nanowell_columns,
+)
+from review.data.data_loading import (
+    df_included_mask, resolve_value_series, get_rows, detect_shape_features,
+)
 from review.data.narrow_rows import narrow_rows, value_inputs
 from review.domain.metric_registry import METRIC_BY_KEY
 from review.domain.viewer_state import parse_rc
 from review.domain.plot_members import plot_replicate_sets
 from review.domain.selections_model import color_for_replicate_set, color_for_well
 from domain.tp_match import tp_close_mask
+from pipeline.shape_features import is_shape_column
+from review.domain.size_classes import shape_column_label
+from review.domain import metric_registry
+from review.domain.observation import NANOWELLS
 
 _logger = logging.getLogger(__name__)
 
@@ -44,12 +54,9 @@ def column_display_label(ctx, col: str) -> str:
     ``<channel>_<metric>`` intensity/count columns (channel upper-cased + the
     metric registry's label).
     """
-    from pipeline.shape_features import is_shape_column
     if is_shape_column(col):
-        from review.domain.size_classes import shape_column_label
         return shape_column_label(col)
     if is_nanowell_cell_column(col):
-        from review.data.observations import nanowell_cell_label
         return nanowell_cell_label(col)
     ratio_index = ctx.state.channel.ratio_index or {}
     if col in ratio_index:
@@ -128,7 +135,6 @@ def collect_feature_matrix(
         if df is None or df.empty or "timepoint_hours" not in df.columns:
             return
         mask = df_included_mask(df, include_gate=include_gate).to_numpy(copy=True)
-        import pandas as pd
         tp = pd.to_numeric(df["timepoint_hours"], errors="coerce").to_numpy()
         finite_tp = np.isfinite(tp)
         if target_arr is not None:
@@ -219,9 +225,6 @@ def available_feature_columns(ctx, well_label: str | None = None) -> dict[str, l
     ``{"Intensity": [...], "Shape": [...], "Ratios": [...]}`` with display order
     preserved; empty families are omitted by the caller.
     """
-    from review.data.data_loading import detect_shape_features
-    from review.domain.metric_registry import METRICS
-
     families: dict[str, list[str]] = {"Intensity": [], "Shape": [], "Ratios": []}
 
     # Sample a loaded well's DataFrame to read the actual columns present.
@@ -244,13 +247,13 @@ def available_feature_columns(ctx, well_label: str | None = None) -> dict[str, l
         # Fall back to inferring channel tokens from the intensity columns present.
         inferred = set()
         for col in present:
-            for m in METRICS:
+            for m in metric_registry.METRICS:
                 suffix = f"_{m.key}"
                 if col.endswith(suffix):
                     inferred.add(col[: -len(suffix)])
         channels = sorted(inferred)
     for ch in channels:
-        for m in METRICS:
+        for m in metric_registry.METRICS:
             col = f"{ch}_{m.key}"
             if col in present:
                 families["Intensity"].append(col)
@@ -261,9 +264,6 @@ def available_feature_columns(ctx, well_label: str | None = None) -> dict[str, l
     families["Ratios"] = list(ratio_index.keys())
 
     # On a nanowell plate, each cell's own nanowell's metrics (in a build with the Nanowells feature).
-    from review.data.observations import nanowell_cell_column, nanowell_observations
-    from review.data.observations import available_observations as _available
-    from review.domain.observation import NANOWELLS
     if NANOWELLS in _available(ctx):
         sample = label or next(iter(ctx.state.dataset.well_paths), None)
         table = nanowell_observations(ctx, [sample]) if sample else None

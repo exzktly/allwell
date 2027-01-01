@@ -25,6 +25,7 @@ from review.features.tracking._page_reads import Chosen, TrackingReads, channel_
 from review.features.tracking._lineage_reads import field_options, lineage_of_field, lineage_options
 from review.features.tracking.lineage_compute import parse_key
 from review.features.tracking.time_compute import steps_from_hours
+from review.core.channel_state_controller import metric_disabled_reason, metric_options
 
 
 #: Paths whose change collects again: only the column the cells' values are read from. Every other control is a choice
@@ -126,15 +127,11 @@ def _channel_options(s: TrackingStore) -> list[Option]:
 
 
 def _metric_options(s: TrackingStore) -> list[Option]:
-    from review.core.channel_state_controller import metric_options
-
     channel = s.chosen.channel
     return metric_options(s.ctx, channel_entry=channel, smfish_channel=channel)
 
 
 def _metric_disabled(s: TrackingStore) -> str | None:
-    from review.core.channel_state_controller import metric_disabled_reason
-
     return metric_disabled_reason(s.ctx, channel_entry=s.chosen.channel)
 
 

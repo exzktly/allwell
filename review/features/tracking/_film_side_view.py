@@ -25,13 +25,17 @@ import numpy as np
 import shiboken6
 from PySide6.QtCore import QRectF
 from PySide6.QtGui import QImage
-from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
+from review.core.side_views_load import StackReader
+from review.core.z_bar_view import ONE_PLANE
+from review.data import dataset_dims
 from review.domain import side_views as sv
 from review.features.tracking import _film_side, film_compute
 from ui import theme
 from ui.controls import spec as k
-from ui.controls.build import fit_to_row
+from ui.controls.binding import Binder
+from ui.controls.build import fit_to_row, render_rows
 from ui.controls.spec import ControlSpec, Option
 from widgets.flow_layout import FlowLayout
 
@@ -102,8 +106,6 @@ def _offered(store: _Store) -> bool:
 
 
 def _one_plane(store: _Store) -> str | None:
-    from review.core.z_bar_view import ONE_PLANE
-
     return ONE_PLANE if store.views.one_plane() else None
 
 
@@ -140,8 +142,6 @@ class _Rows:
             for label in item.findChildren(QLabel):
                 label.setWordWrap(True)
         else:
-            from PySide6.QtWidgets import QHBoxLayout
-
             item = QWidget(self.parent)
             row = QHBoxLayout(item)
             row.setContentsMargins(0, 0, 0, 0)
@@ -157,8 +157,6 @@ class SideViews:
     """One viewer's side views: its controls, the windows read, and the drawing of the figure into the viewer's frame label."""
 
     def __init__(self, viewer, min_xy_px: int) -> None:
-        from review.core.side_views_load import StackReader
-
         self.viewer = viewer
         self.min_xy_px = min_xy_px
         self.reader = StackReader(keep=WINDOW_CACHE_MAX)
@@ -172,9 +170,6 @@ class SideViews:
     # ── building ────────────────────────────────────────────────────────────────────────────────────────────
 
     def _build(self, viewer) -> QWidget:
-        from ui.controls.binding import Binder
-        from ui.controls.build import render_rows
-
         section = QWidget(viewer)
         lay = QVBoxLayout(section)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -277,15 +272,15 @@ class SideViews:
     def show(self, native: QImage, loaded, caption: str, tooltip: str, short: str) -> None:
         """Draw the figure for the frame on show into the frame label. *native* is the film's own picture of the frame at the window's
         size (the same pixels, outline and ink as without side views)."""
+        # heavy: would load matplotlib, matplotlib.backends
         from review.core import side_views_figure as fig
-        from review.data.dataset_dims import dataset_scale, source_planes
 
         v = self.viewer
         frame, z, label = loaded.frame, v._z, v._frame
         side = v._side
         centre = side // 2
         rgb = rgb_of(native)
-        message = sv.uneven_planes(source_planes(v.ctx)[0])
+        message = sv.uneven_planes(dataset_dims.source_planes(v.ctx)[0])
         window = None if message else self._window(frame)
         if isinstance(window, str):
             message, window = window, None
@@ -294,7 +289,7 @@ class SideViews:
         region = sv.whole(side, side)
         cuts = (sv.side_cuts(window.stack, centre, centre, region, self.mode, window.labels)
                 if window is not None else None)
-        um_px, um_plane = dataset_scale(v.ctx)
+        um_px, um_plane = dataset_dims.dataset_scale(v.ctx)
         aspect = sv.plane_aspect(um_px, um_plane)
         depth = window.stack.shape[0] if window is not None else max(1, z.depth)
         dpr = label.devicePixelRatioF()

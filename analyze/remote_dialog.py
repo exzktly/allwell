@@ -50,7 +50,7 @@ from services.remote_config import (
     write_remote,
 )
 from services import remote_config
-from services import ssh_key_setup
+from services import input_resolution_service, remote_runner, ssh_key_setup
 from services.subprocess_kill import signal_subprocess
 from services.remote_srun_retry import redirect_words_message, stray_words_message
 from services.scheduler_probe import ProbeRun
@@ -65,6 +65,9 @@ from widgets.spin_box import SpinBox
 from ui import buttons, dialog_chrome, text_roles
 from widgets.card import Card
 from widgets.form_grid import FormGrid
+from core import app_settings as core_app_settings
+from widgets.two_line_delegate import DETAIL_ROLE, TwoLineDelegate
+from widgets.overflow_row import OverflowRow
 
 
 def _say(label: QLabel, text: str, tone: str | None = None) -> None:
@@ -84,8 +87,8 @@ _PROBE_POLL_MS = 120
 # How long one bootstrap-log drain slice may hold the GUI thread, and how many
 # lines it may carry — the same pair, for the same reason, as
 # ``analyze.tab._POLL_BUDGET_S`` / ``_POLL_MAX_LINES``. Restated rather than
-# imported: ``analyze.tab`` imports this module (lazily, from the Manage…
-# button), so importing it back would close the cycle.
+# imported: ``analyze.tab`` imports this module, for the Manage…
+# button, so importing it back would close the cycle.
 _POLL_BUDGET_S = 0.015
 _POLL_MAX_LINES = 500
 # The gap between slices when the queue has run dry. A slice that stopped
@@ -1016,8 +1019,7 @@ class RemoteFormDialog(QDialog):
     # ── geometry persistence ──────────────────────────────────────────────
 
     def _settings(self) -> QSettings:
-        from core.app_settings import app_settings
-        return app_settings()
+        return core_app_settings.app_settings()
 
     def _restore_geometry(self) -> None:
         geom = self._settings().value("dialog/remote_form_geometry")
@@ -1314,8 +1316,7 @@ class SSHKeyWizardDialog(QDialog):
     # ── geometry persistence ──────────────────────────────────────────────
 
     def _settings(self) -> QSettings:
-        from core.app_settings import app_settings
-        return app_settings()
+        return core_app_settings.app_settings()
 
     def closeEvent(self, event) -> None:  # Qt override
         self._settings().setValue(
@@ -1399,16 +1400,14 @@ class BootstrapLogDialog(QDialog):
     # ── lifecycle ────────────────────────────────────────────────────────
 
     def _spawn(self) -> None:
-        from services.input_resolution_service import build_bootstrap_cmd
         # The repository root is asked for, never derived from this module's own
         # location: ``__file__.parent`` was the root only while this file sat at
         # the top level, and answered ``analyze/`` the moment it moved into a
         # package — pointing the bootstrap at a path that has never existed.
         # ``remote_runner.repo_root`` is the one definition of it, shared with
         # the bootstrap script's own helpers.
-        from services.remote_runner import repo_root
 
-        bootstrap = repo_root() / "services" / "remote_bootstrap.py"
+        bootstrap = remote_runner.repo_root() / "services" / "remote_bootstrap.py"
         # Source runs invoke the interpreter on the ``.py`` path, so it must
         # exist; the frozen build re-execs the .app binary via the
         # ``--run-bootstrap`` sentinel and never touches this path.
@@ -1416,7 +1415,7 @@ class BootstrapLogDialog(QDialog):
             self._append(f"[error] bootstrap script not found at {bootstrap}\n")
             self._mark_finished(2)
             return
-        cmd = build_bootstrap_cmd(bootstrap, self._alias)
+        cmd = input_resolution_service.build_bootstrap_cmd(bootstrap, self._alias)
         self._append(f"$ {' '.join(cmd)}\n")
         self._started_at = time.monotonic()
         kwargs: dict = {
@@ -1547,8 +1546,7 @@ class BootstrapLogDialog(QDialog):
     # ── geometry persistence ──────────────────────────────────────────────
 
     def _settings(self) -> QSettings:
-        from core.app_settings import app_settings
-        return app_settings()
+        return core_app_settings.app_settings()
 
     def _restore_geometry(self) -> None:
         geom = self._settings().value("dialog/bootstrap_log_geometry")
@@ -1598,7 +1596,6 @@ class ManageRemotesDialog(QDialog):
         servers = Card("Remote servers", self)
         self._list = QListWidget(servers)
         # Each server a two-line list row: its name, then its address in small secondary text.
-        from widgets.two_line_delegate import TwoLineDelegate
         self._list.setItemDelegate(TwoLineDelegate(self._list))
         self._list.itemSelectionChanged.connect(self._refresh_button_state)
         servers.body().addWidget(self._list, 1)
@@ -1611,7 +1608,6 @@ class ManageRemotesDialog(QDialog):
         servers.body().addWidget(self._left_out_lbl)
 
         # The selected server's commands, shown once a server is selected; Delete, the destructive one, last.
-        from widgets.overflow_row import OverflowRow
         (self._edit_btn, self._test_btn, self._bootstrap_btn, self._storage_btn, self._delete_btn) = render_actions(
             [dc.MANAGE_EDIT, dc.MANAGE_TEST, dc.MANAGE_BOOTSTRAP, dc.MANAGE_STORAGE, dc.MANAGE_DELETE], self._binder)
         # One line at any width: the commands that do not fit are a ⋯ menu at the end, Delete the first to go there.
@@ -1676,7 +1672,6 @@ class ManageRemotesDialog(QDialog):
         remotes = loaded or {}
         left_out = {} if loaded is None else left_out_remotes()      # an unreadable file was reported just now
         for name, host in remotes.items():
-            from widgets.two_line_delegate import DETAIL_ROLE
             item = QListWidgetItem(name, self._list)
             item.setData(Qt.UserRole, name)
             item.setData(DETAIL_ROLE, f"ssh: {host.ssh_alias}")
@@ -1858,6 +1853,7 @@ class ManageRemotesDialog(QDialog):
                 f"Remote '{name}' has been deleted from the file.")
             self._reload()
             return
+        # cycle: remote_dialog -> remote_storage_dialog -> remote_dialog
         from analyze.remote_storage_dialog import RemoteStorageDialog
         dlg = RemoteStorageDialog(self, host)
         dlg.host_changed.connect(lambda _host: (self._reload(), self.remotes_changed.emit()))
@@ -1869,8 +1865,7 @@ class ManageRemotesDialog(QDialog):
     # ── geometry persistence ──────────────────────────────────────────────
 
     def _settings(self) -> QSettings:
-        from core.app_settings import app_settings
-        return app_settings()
+        return core_app_settings.app_settings()
 
     def _restore_geometry(self) -> None:
         geom = self._settings().value("dialog/manage_remotes_geometry")

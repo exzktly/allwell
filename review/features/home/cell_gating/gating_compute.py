@@ -48,6 +48,10 @@ from review.domain.metric_registry import metric_column_exists_here
 # Browser ask the same function, so a cell is inside a gate everywhere or nowhere.
 from review.domain.gates import compute_gate_inclusion
 from util.timepoint import hours_label
+from review.data.narrow_rows import value_inputs
+from review.domain.observation import is_nanowell_cell_column
+from review.domain import fold_change
+from pipeline.threshold_optimize import OBJECTIVE_SUPPORTED
 
 
 # ── Inclusion counts (the Cell Gating tab's readout) ─────────────────────────
@@ -68,8 +72,6 @@ def inclusion_counts(frames) -> tuple[int, int, int]:
 
     Pure: DataFrames in, three ints out. ``None`` / empty frames are skipped.
     """
-    from review.data.data_loading import df_included_mask
-
     included = total = qc_failed = 0
     for df in frames or ():
         if df is None or getattr(df, "empty", True):
@@ -326,9 +328,6 @@ def gating_input_columns(ctx, label: str | None = None) -> set[str] | None:
     when an axis cannot be resolved to columns — an unknown ratio — so the read
     takes the whole frame.
     """
-    from review.data.narrow_rows import value_inputs
-    from review.domain.observation import is_nanowell_cell_column
-
     config = ctx.state.cell_gating.applied_gating
     if not config:
         return set()
@@ -432,8 +431,6 @@ def scan_fc_fractions(
     curve and the chosen threshold. Magnitude is sign-safe and, for the
     non-negative raw / ratio cases, identical to the old ``max(fa, fb)``.
     """
-    from review.domain.fold_change import scale_bar_value
-
     fa = frac_curve(values_a, thresholds)
     fb = frac_curve(values_b, thresholds)
 
@@ -444,13 +441,13 @@ def scan_fc_fractions(
         fbase_a = frac_curve(base_values_a, thresholds) if base_values_a is not None else None
         fbase_b = frac_curve(base_values_b, thresholds) if base_values_b is not None else None
         for i in range(len(thresholds)):
-            fa[i], _ = scale_bar_value(
+            fa[i], _ = fold_change.scale_bar_value(
                 fa[i], 0.0,
                 control_mean=(fctrl[i] if fctrl is not None else None),
                 t0_mean=(fbase_a[i] if fbase_a is not None else None),
                 op_ctrl=op_ctrl, op_t0=op_t0, order=order,
             )
-            fb[i], _ = scale_bar_value(
+            fb[i], _ = fold_change.scale_bar_value(
                 fb[i], 0.0,
                 control_mean=(fctrl[i] if fctrl is not None else None),
                 t0_mean=(fbase_b[i] if fbase_b is not None else None),
@@ -730,8 +727,6 @@ def format_optimizer_result(result, well_a: str, well_b: str, *, taken: str = "a
     as though the scan had found a peak is the false precision this line exists
     to avoid. *taken* is what became of the reported cut: the window applies it.
     """
-    from pipeline.threshold_optimize import OBJECTIVE_SUPPORTED
-
     if result.objective == OBJECTIVE_SUPPORTED:
         arms = (f"{well_a} {result.k_a:,}/{result.n_a:,} ON ({100 * result.frac_a:.1f}%), "
                 f"{well_b} {result.k_b:,}/{result.n_b:,} ON ({100 * result.frac_b:.2f}%)")

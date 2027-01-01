@@ -25,8 +25,12 @@ from __future__ import annotations
 import json
 import shutil
 from pipeline.plate_sources import PLATE_SOURCES_BLOCK
+from util.acquisition_record import (
+    AcquisitionRecordError, read_record_file, RECORD_FILENAME, validate_record_paths,
+)
 from util.aw_safe import swallow
 from util.json_write import write_json_atomic
+from util.well_token import well_archives
 from pathlib import Path
 
 #: Sidecar keys written by the Review side and owned by the user. Anything that
@@ -142,6 +146,7 @@ def install_provisional_sidecar(tmp: Path, dest: Path, *, run_id: str) -> None:
             "sidecar replaces this file at the end of the run."
         ),
     }
+    # heavy: would load numpy, tifffile
     from pipeline.io import _safe_atomic_text_write
 
     if dest.exists():              # a re-run's own sidecar, or Review's saves
@@ -180,13 +185,9 @@ def preserve_existing_user_blocks(p, info, *, logger):
 
 def check_acquisition_inputs(input_dir, schema, sep):
     """Read and check acquisition metadata before local or remote image work."""
-    from util.acquisition_record import (
-        AcquisitionRecordError, RECORD_FILENAME, read_record_file, validate_record_paths,
-    )
     record = read_record_file(Path(input_dir) / RECORD_FILENAME)
     if record is None:
         return
-    from util.well_token import well_archives
 
     # The archives the run reads (X28): an AppleDouble sidecar or an upper-case suffix must not fail a run the
     # pre-flight passed.

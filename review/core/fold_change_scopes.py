@@ -18,6 +18,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 from collections.abc import Callable
+import logging
+
+from core.safe import swallowed
+from review.core.plot_failure import show_redraw_failed
 
 
 @dataclass(frozen=True)
@@ -115,7 +119,6 @@ def _visible_tab_names(ctx) -> frozenset[str]:
             if tabs:
                 return frozenset(tabs)
         except Exception:
-            from core.safe import swallowed
             swallowed("fold_change_scopes: _visible_centre_tabs failed")
     single = getattr(app, "_current_centre_tab", None)
     if callable(single):
@@ -130,7 +133,6 @@ def _visible_tab_names(ctx) -> frozenset[str]:
             # fold-change redraw never happens. Returning it silently made a
             # failed lookup indistinguishable from a window with no visible
             # tab, which is a legitimate state.
-            from core.safe import swallowed
             swallowed("fold_change_scopes: _current_centre_tab failed")
     return frozenset()
 
@@ -157,8 +159,6 @@ def _call_redraw(ctx, scope: FoldChangeScope) -> None:
     let one scope's failure crash the app, but we make sure it's visible.
     """
     app = ctx.window
-    import logging
-    from core.safe import swallowed
     try:
         scope.redraw(app)
     except Exception as exc:
@@ -168,7 +168,6 @@ def _call_redraw(ctx, scope: FoldChangeScope) -> None:
         # The figure still shows the drawing from before; say on it that it is
         # not current (the status line below is one slot, soon overwritten).
         try:
-            from review.core.plot_failure import show_redraw_failed
             show_redraw_failed(ctx, scope.tab_names, exc)
         except Exception:
             swallowed("fold_change_scopes: mark the failed plot")

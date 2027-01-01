@@ -33,7 +33,12 @@ from pathlib import Path
 import pandas as pd
 
 from domain.text_columns import text_column, timepoint_text
+from review.data import data_loading, parquet_cache
+from review.data.data_loading import parse_timepoint_hours
 from review.data.image_resolver import normalize_numeric_token
+from review.data.parquet_cache import (
+    cache_path, cached_column_names, keep_locally, own_cache_dir, read_paths, source_fingerprint,
+)
 from review.domain.fov_integrity import FovIntegrity, check_fov_labels
 
 _logger = logging.getLogger("review")
@@ -122,8 +127,6 @@ def _ordered_tokens(values) -> tuple[str, ...]:
 
 def summarize_frame(df: pd.DataFrame, columns=None) -> WellSummary:
     """A :class:`WellSummary` of *df*; *columns* names the full frame's columns when *df* is a subset."""
-    from review.data.data_loading import parse_timepoint_hours
-
     if df is None:
         return WellSummary()
     names = tuple(c for c in (columns if columns is not None else df.columns) if c not in PROJECTED_COLUMNS)
@@ -159,8 +162,6 @@ def summarize_frame(df: pd.DataFrame, columns=None) -> WellSummary:
 
 def summary_path(csv_path: Path) -> Path:
     """Where *csv_path*'s summary is written: beside its Parquet cache (``parquet_cache.cache_dir``)."""
-    from review.data.parquet_cache import cache_path
-
     return cache_path(csv_path).with_suffix(".summary.json")
 
 
@@ -170,12 +171,9 @@ def _stamp(fingerprint: str) -> str:
 
 def read_summary(csv_path: Path) -> WellSummary | None:
     """The stored summary for *csv_path* if it still describes the file, else ``None``."""
-    from review.data.parquet_cache import source_fingerprint
-
     fingerprint = source_fingerprint(csv_path)
     if fingerprint is None:
         return None
-    from review.data.parquet_cache import read_paths
 
     # The dataset's own cache folder first, then this machine's (``parquet_cache.read_paths``).
     for path in read_paths(csv_path, ".summary.json"):
@@ -198,8 +196,6 @@ def write_summary(csv_path: Path, summary: WellSummary, fingerprint: str | None)
     the new file's identity would be served as current for ever. A failure to
     write costs a recompute next open and is never raised.
     """
-    from review.data.parquet_cache import keep_locally, own_cache_dir, source_fingerprint
-
     current = source_fingerprint(csv_path)
     if fingerprint is None or current != fingerprint:
         return False
@@ -238,19 +234,16 @@ def _write_text_through_staging(path: Path, text: str) -> None:
 
 def well_summary(csv_path: Path) -> WellSummary:
     """*csv_path*'s summary: stored, else from a column read of the Parquet cache, else from a parse."""
-    from review.data.data_loading import read_well_frame
-    from review.data.parquet_cache import cached_column_names, read_cached, source_fingerprint
-
     stored = read_summary(csv_path)
     if stored is not None:
         return stored
     fingerprint = source_fingerprint(csv_path)
     names = cached_column_names(csv_path)
-    subset = read_cached(csv_path, columns=list(SUMMARY_COLUMNS)) if names is not None else None
+    subset = parquet_cache.read_cached(csv_path, columns=list(SUMMARY_COLUMNS)) if names is not None else None
     if subset is not None:
         summary = summarize_frame(subset, columns=names)
     else:
-        summary = summarize_frame(read_well_frame(Path(csv_path)))
+        summary = summarize_frame(data_loading.read_well_frame(Path(csv_path)))
     write_summary(csv_path, summary, fingerprint)
     return summary
 

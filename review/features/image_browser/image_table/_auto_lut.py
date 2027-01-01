@@ -7,6 +7,8 @@ Centring a nanowell fold change's window on "no change", when its LUT row asks, 
 
 from __future__ import annotations
 
+import numpy as _np
+
 from core.safe import swallowed
 from review.features.image_browser.image_table._colour_key import centred_window
 from review.features.image_browser.image_table.grid_layout import _find_ratio_for_channel
@@ -34,8 +36,6 @@ def _compute_auto_luts(ctx, cells, cache, crop_tool) -> None:
     export). The map is cleared first, so ``_parse_lut`` still reports the
     pre-pooling (Auto) state while we decide which cells qualify. Binary / mask /
     NUC+SEG / overlay / pre-rendered-RGB cells carry no LUT and are skipped."""
-    import numpy as _np
-
     st = ctx.state.image_table
     st.auto_lut_by_channel = {}
     st.data_range_by_channel = {}

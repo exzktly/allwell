@@ -57,14 +57,15 @@ import sys
 
 from PySide6.QtCore import QCoreApplication, QMargins, QObject, QRect, QSize, Qt
 from PySide6.QtWidgets import (
-    QAbstractButton, QBoxLayout, QColorDialog, QDialogButtonBox, QErrorMessage, QFileDialog,
-    QFontDialog, QHBoxLayout, QInputDialog, QLayout, QMainWindow, QMessageBox, QProgressDialog,
-    QPushButton, QScrollArea, QVBoxLayout, QWidget,
+    QAbstractButton, QApplication, QBoxLayout, QColorDialog, QDialogButtonBox, QErrorMessage,
+    QFileDialog, QFontDialog, QHBoxLayout, QInputDialog, QLayout, QMainWindow, QMessageBox,
+    QProgressDialog, QPushButton, QScrollArea, QVBoxLayout, QWidget,
 )
 
 from core import phone_layout
 from ui import phone_fit
 from ui import buttons as ui_buttons
+from widgets import form_registry
 
 #: The property ``PhoneShell`` sets on the window it rearranges itself, which
 #: is never given a phone form here.
@@ -148,7 +149,6 @@ def form_of(w: QWidget) -> _PhoneForm | None:
 
 def fitted_windows() -> list[QWidget]:
     """Every window that carries a phone form."""
-    from PySide6.QtWidgets import QApplication
     out = []
     for w in QApplication.topLevelWidgets():
         try:
@@ -188,8 +188,6 @@ def _hand_the_mode(window: QWidget, on: bool) -> None:
     """A window that registered a form of its own (``form_registry.register`` — Test detection puts its picture first
     on a phone) is handed the mode as it is fitted and as it is given back: a separate window is not one of the
     widgets the shell adapts when the layout changes."""
-    from widgets import form_registry
-
     apply = form_registry.custom_apply(window)
     if apply is not None:
         apply(on)

@@ -177,6 +177,7 @@ def display_token(token) -> str:
 
 
 def _hours(token) -> float:
+    # heavy: would load tifffile
     from pipeline.nanowell_task import timepoint_hours
 
     try:

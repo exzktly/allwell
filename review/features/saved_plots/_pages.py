@@ -23,6 +23,7 @@ import re
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
+import io
 
 import numpy as np
 
@@ -127,8 +128,6 @@ def _pixels(source) -> tuple[np.ndarray, float]:
 
 def unreadable(png: bytes) -> str:
     """Why *png* is no picture to show, or ``""``: the check a redraw makes before it is listed as drawn."""
-    import io
-
     try:
         pixels, _dpi = _pixels(io.BytesIO(png))
     except (OSError, SyntaxError, ValueError) as exc:

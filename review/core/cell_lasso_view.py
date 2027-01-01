@@ -17,8 +17,11 @@ import numpy as np
 from PySide6.QtWidgets import QToolButton
 
 from review.core.cell_picking import cells_of
+from review.core.cell_sets import add_set
 from review.domain.cell_set import CellSet
 from ui import buttons
+from ui.controls import reason_tap
+from ui.controls.binding import REASON_PROPERTY
 
 
 def cells_inside(cells, verts) -> np.ndarray:
@@ -33,8 +36,6 @@ def cells_inside(cells, verts) -> np.ndarray:
 
 def save_lassoed(ctx, cells, verts, *, source: str) -> CellSet | None:
     """Save the cells inside *verts* as a new set; return it (or ``None`` for none)."""
-    from review.core.cell_sets import add_set
-
     idx = cells_inside(cells, verts)
     if not len(idx):
         return None
@@ -112,9 +113,6 @@ NO_CELLS_DRAWN = "This plot draws no individual cells to lasso."
 def follow_the_figure(btn: QToolButton, figure) -> None:
     """Enable *btn* while *figure* has an axes drawing cells (``core/cell_picking``); greyed with the reason (tooltip,
     and a tap on a phone: ``ui/controls/reason_tap``) while it has none. An armed lasso is left alone."""
-    from ui.controls import reason_tap
-    from ui.controls.binding import REASON_PROPERTY
-
     if btn.isChecked():
         return
     draws_cells = any(cells_of(ax) for ax in figure.axes)

@@ -21,6 +21,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from review.domain.variable_series import band_order, legend_entries, member_bands, member_inks
+
 
 @dataclass
 class Decoration:
@@ -119,8 +121,6 @@ def decoration_for(ctx, groups: dict) -> Decoration:
     nothing (``variable_series`` answers ``{}``), so a stale setting draws the undecorated figure rather than a
     half-decorated one.
     """
-    from review.domain.variable_series import band_order, legend_entries, member_bands, member_inks
-
     plot = getattr(getattr(ctx, "state", None), "plot", None)
     colour_id = str(getattr(plot, "colour_by_variable", "") or "")
     split_id = str(getattr(plot, "split_by_variable", "") or "")

@@ -43,10 +43,16 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
+from review.domain.dataset_name import dataset_display_name
 from review.domain.recipe_compute import (
     PERSISTENCE, PIPELINE_INFO, DatasetBlocks, RECIPE_SCOPES, blocks_from_document,
     recipe_document, scope_by_key,
 )
+from review.domain.viewer_state import resolve_pipeline_info_path
+from review.persistence import _doc, _io
+from review.persistence._doc import PERSISTENCE_FILENAME, SCHEMA_VERSION
+from util import json_write
+from util.provenance_log import append_event
 
 _logger = logging.getLogger("review")
 
@@ -94,9 +100,6 @@ def _channels(info: dict) -> frozenset[str]:
 def read_dataset_blocks(folder: Path | str, *, label: str = "",
                         wells=()) -> DatasetBlocks:
     """Every recipe block the dataset at *folder* holds, read from disk."""
-    from review.domain.viewer_state import resolve_pipeline_info_path
-    from review.persistence._doc import PERSISTENCE_FILENAME, SCHEMA_VERSION
-
     data_dir = data_dir_of(folder)
     info, info_refusal = _read_json(resolve_pipeline_info_path(data_dir))
     doc, doc_refusal = _read_json(data_dir / PERSISTENCE_FILENAME)
@@ -114,7 +117,6 @@ def read_dataset_blocks(folder: Path | str, *, label: str = "",
         for file_name, key in scope.blocks:
             source = info if file_name == PIPELINE_INFO else doc
             blocks[(file_name, key)] = (source or {}).get(key)
-    from review.domain.dataset_name import dataset_display_name
     return DatasetBlocks(label=label or dataset_display_name(data_dir),
                          root=str(folder), blocks=blocks,
                          channels=_channels(info or {}), wells=frozenset(wells),
@@ -128,17 +130,16 @@ def write_recipe_file(source: DatasetBlocks, path: Path | str) -> Path:
     written from an unreadable sidecar would carry nothing for its scopes and
     read back as a dataset that has no gating, which is not what is true.
     """
-    from util.json_write import write_json_atomic
-
     if source.refused:
         raise ValueError("; ".join(f"{name} could not be read ({why})"
                                    for name, why in sorted(source.refused.items())))
     try:
+        # optional: the caller handles a failed import
         from version import __version__ as app_version
     except ImportError:
         app_version = None
     path = Path(path)
-    write_json_atomic(path, recipe_document(source, app_version=app_version))
+    json_write.write_json_atomic(path, recipe_document(source, app_version=app_version))
     return path
 
 
@@ -187,10 +188,6 @@ def _apply_scope(ctx, scope, source: DatasetBlocks, written: list[str]) -> int:
 
     Each block that lands is appended to *written* as it does.
     """
-    from review.domain.viewer_state import resolve_pipeline_info_path
-    from review.persistence import _doc
-    from review.persistence._io import update_json_atomic
-
     data_dir = Path(ctx.state.dataset.data_dir)
     writes_doc = any(f == PERSISTENCE and source.blocks.get((f, k)) is not None
                      for f, k in scope.blocks)
@@ -214,7 +211,7 @@ def _apply_scope(ctx, scope, source: DatasetBlocks, written: list[str]) -> int:
                 existing[_k] = _v
                 return existing
 
-            if not update_json_atomic(info_path, _set):
+            if not _io.update_json_atomic(info_path, _set):
                 raise OSError(f"{info_path.name} is missing or could not be updated")
             written.append(key)
             continue
@@ -269,8 +266,6 @@ def apply_recipe(ctx, source: DatasetBlocks, keys) -> ApplyResult:
             continue
         result.applied.append(key)
     if result.applied or result.failed:
-        from review.domain.viewer_state import resolve_pipeline_info_path
-        from util.provenance_log import append_event
         directory = resolve_pipeline_info_path(Path(ctx.state.dataset.data_dir)).parent
         append_event(directory, "recipe_applied", source="review", detail={
             "source": source.label,

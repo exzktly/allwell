@@ -39,6 +39,7 @@ from pathlib import Path
 from PySide6.QtCore import QTimer
 
 from analyze.domain.fields import _nanowell_option_errors, _numeric_option_errors
+from core.safe import swallow
 from services.remote_config import UNCHOSEN, why_unusable
 
 #: How often the continuous check runs while the pane is on screen. Fast enough
@@ -233,7 +234,6 @@ class AnalyzeRunProblemsMixin:
     def _live_run_check(self) -> None:
         if not self.isVisible() or getattr(self, "_running", False):
             return
-        from core.safe import swallow
         with swallow("checking the Analyze form"):
             problems = self._run_problems(live=True)
             # What only Run could ask stays until Run asks again or the input

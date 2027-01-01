@@ -16,6 +16,7 @@ import logging
 import math
 import textwrap
 
+import matplotlib
 import numpy as np
 
 from review.core.cell_picking import PlottedCells, attach_cells, ring_focused
@@ -29,6 +30,10 @@ from review.domain.selections_model import figure_names_map
 from review.features.spatial import distances_compute as sp_dist
 from review.features.spatial import state as sp_state
 from util.timepoint import hours_label
+from review.core.population_band import stamp_population_footer
+from review.core import plot_style
+from core.safe import swallowed
+from review.domain.spatial_compute import SUMMARY_METRICS, summary_units
 
 _logger = logging.getLogger("review")
 
@@ -78,17 +83,14 @@ def render_spatial(ctx) -> None:
         _logger.exception("Spatial render failed")
         _draw_message(fig, f"Render failed: {exc}")
     # Its numbers are of the cells the Population layer keeps, like every view's, so the figure names the population.
-    from review.core.population_band import stamp_population_footer
 
     stamp_population_footer(ctx, fig)
     canvas = ctx.widgets.get_or_none("_sp_canvas")
     # Re-apply the Export-Style / Properties sidebar prefs (title, font sizes,
     # grid, legend, …) so toggling them in the panel survives a recompute.
     try:
-        from review.core.plot_style import apply_export_style_to_current
-        apply_export_style_to_current(ctx, fig, canvas)
+        plot_style.apply_export_style_to_current(ctx, fig, canvas)
     except Exception:  # pragma: no cover - defensive
-        from core.safe import swallowed
         swallowed()
     ring_focused(ctx, fig)
     if canvas is not None:
@@ -174,7 +176,6 @@ def _render_frames_grid(fig, st) -> None:
         fig.set_layout_engine("tight")
         setattr(fig, "_aw_tight_layout", True)
     except Exception:  # pragma: no cover - defensive
-        from core.safe import swallowed
         swallowed()
 
 
@@ -340,7 +341,6 @@ def _render_spatial_map(ax, payload, st) -> None:
 
 
 def _scatter_by_colony(ax, pts, labels) -> None:
-    import matplotlib
     if labels is None or labels.shape[0] != pts.shape[0]:
         ax.scatter(pts[:, 0], pts[:, 1], s=8, color=_OBSERVED_COLOR, edgecolors="none")
         return
@@ -364,7 +364,6 @@ def _overlay_hulls(ax, pts, labels) -> None:
         from scipy.spatial import ConvexHull
     except ImportError:  # pragma: no cover
         return
-    import matplotlib
     cmap = matplotlib.colormaps[_COLONY_CMAP]
     for cid in sorted({int(v) for v in labels if int(v) >= 0}):
         block = pts[labels == cid]
@@ -373,7 +372,6 @@ def _overlay_hulls(ax, pts, labels) -> None:
         try:
             hull = ConvexHull(block)
         except Exception:
-            from core.safe import swallowed
             swallowed()
             continue
         verts = block[hull.vertices]
@@ -479,7 +477,6 @@ def _render_colony_metric_dist(ax, payload) -> None:
                 xlabel="Colony (ordered by median)", ylabel=metric_col)
     bg, title_fg, muted, _grid, _spine = _tokens(ax)
 
-    import matplotlib
     cmap = matplotlib.colormaps[_COLONY_CMAP]
     parts = ax.violinplot(data, positions=positions, showmeans=False,
                            showmedians=True, showextrema=False)
@@ -631,8 +628,7 @@ def _summary_metric_label(key: str) -> tuple[str, str]:
 
 
 def sp_state_metric_catalog():
-    """Local import to avoid a module-scope cycle."""
-    from review.domain.spatial_compute import SUMMARY_METRICS
+    """The summary metrics a reader may choose from."""
     return SUMMARY_METRICS
 
 
@@ -653,7 +649,6 @@ def _render_summary_panel(fig, st, rescale=tr_OFF, *, names=None) -> None:
         _draw_message(fig, "The summary produced no wells or timepoints.")
         return
     label, units = _summary_metric_label(key)
-    from review.domain.spatial_compute import summary_units
     units = in_unit(summary_units(key, units, 3 if payload.get("distances") == sp_dist.DISTANCES_3D else 2), payload)
     ylabel = f"{label} ({units})" if units else label
 
@@ -725,7 +720,6 @@ def _render_summary_lines(fig, matrix, wells, tps, ylabel: str,
     # Real timepoint values on this one, so the labels are rescaled by the tick
     # formatter rather than written out.
     apply_time_rescale(ax, rescale)
-    import matplotlib
     cmap = matplotlib.colormaps["tab20"]
     for i, w in enumerate(wells):
         y = matrix[i]

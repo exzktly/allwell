@@ -12,12 +12,17 @@ than the result (CLAUDE.md §7.4 #1).
 from __future__ import annotations
 
 import math
+import textwrap
 
 import numpy as np
 
+from review.domain import selections_model
+from review.domain.selections_model import color_for_well
+from review.domain.significance import significance_stars
 from review.features.nanowell import statistics_compute as sc
 from review.features.nanowell.renderer import _PREF_PT, GRID_TYPE_SCALE, _ink, _inks, _no_offset, _prepare_axes
 from ui import theme
+from ui.theme import WELL_COLORS_TUPLE
 
 #: The report's type size, and the smallest it is shrunk to before lines are left out (and counted) instead.
 REPORT_PT, REPORT_MIN_PT = theme.PlotType.small, theme.PlotType.caption
@@ -37,18 +42,13 @@ _Y_AXIS_PT = _PREF_PT * GRID_TYPE_SCALE * (1.2 + 5 * 0.6) + 12.0
 
 def _colour(i: int, sample, unit: str) -> str:
     """A sample's colour as every plot tab colours it: a well's rank colour; a group's, its lowest well's."""
-    from review.domain.selections_model import color_for_well, color_for_wells
-    from ui.theme import WELL_COLORS_TUPLE
-
     if unit == sc.NANOWELLS:
         return color_for_well(sample.name)
-    return color_for_wells(list(sample.wells)) if sample.wells else WELL_COLORS_TUPLE[i % len(WELL_COLORS_TUPLE)]
+    return selections_model.color_for_wells(list(sample.wells)) if sample.wells else WELL_COLORS_TUPLE[i % len(WELL_COLORS_TUPLE)]
 
 
 def _wrap(lines, width: int) -> list[tuple[str, str]]:
     """*lines* wrapped to *width* characters, each continuation indented and keeping its line's gid."""
-    import textwrap
-
     out = []
     for gid, text in lines:
         parts = textwrap.wrap(text, width=max(20, width), subsequent_indent="    ") or [""]
@@ -162,8 +162,6 @@ def _boxes(ax, result, ink, muted) -> None:
 
 
 def _brackets(ax, result, positions, ink) -> None:
-    from review.domain.significance import significance_stars
-
     hits = sorted((c for c in result.comparisons if c.ok and c.p_used is not None and c.p_used < 0.05),
                   key=lambda c: abs(positions[c.a] - positions[c.b]))[:MAX_BRACKETS]
     if not hits:

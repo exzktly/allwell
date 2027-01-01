@@ -28,6 +28,7 @@ from __future__ import annotations
 import subprocess
 from dataclasses import dataclass
 
+from services.remote_jobs import _only_my_job
 from services.remote_transport import _remote_quote, pack_for_login_shell
 from services.slurm_ids import hold_check_shell, is_step, squeue_listing
 from services.subprocess_text import TEXT_UTF8
@@ -138,8 +139,6 @@ def cancel_pending(host, job_id: str, *, timeout_s: float = PROBE_TIMEOUT_S) -> 
     connection gone it does not. Owner-checked like every cancel this app sends
     (``remote_jobs._only_my_job``), and only for a job still waiting.
     """
-    from services.remote_jobs import _only_my_job
-
     if not job_id.isdigit():
         return False
     # Never a granted node's own job: a run's teardown must not release the node (services/slurm_ids.py). The id

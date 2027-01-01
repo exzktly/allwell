@@ -33,10 +33,11 @@ import math
 from dataclasses import replace
 
 from review.domain import plot_members as _members
-from review.domain import ratio_of_ratios as rr
+from review.domain import fold_change, ratio_of_ratios as rr
 from review.domain.baseline_reliability import NONE_WEAK, below_its_sem
 from review.domain.fold_change import resolve_control_wells
 from review.domain.numeric import is_number
+from review.domain.sample_variables import MIXED, roll_up
 from review.domain.significance import p_phrase
 from review.domain.stats_compute import group_replicate_stats
 from review.domain.stats_tests import bh_adjust, contrast_t_test
@@ -76,8 +77,7 @@ def relative_suffix(ctx) -> str:
     name, label, _within = _rule_text(vset, slice_)
     if not name:
         return ""
-    from review.domain.fold_change import parse_fc_op_ctrl
-    return rr.suffix(name, label, parse_fc_op_ctrl(ctx))
+    return rr.suffix(name, label, fold_change.parse_fc_op_ctrl(ctx))
 
 
 def apply_relative_to(ctx, collector, items: list) -> list:
@@ -237,8 +237,6 @@ def _not_crossed(vset, slice_, x_wells, x_ctrl, base_ctrl, x_ctrl_name: str,
     number on the same axis that answers a different question — one control
     shared by every bar cancels out entirely, leaving ``X / B``.
     """
-    from review.domain.sample_variables import MIXED, roll_up
-
     if not x_ctrl or not base_ctrl:
         return "it or its baseline has no per-sample control"
     rel_id = slice_.rel_variable_id

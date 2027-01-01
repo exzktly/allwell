@@ -20,9 +20,17 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import NamedTuple
+import zipfile
+from types import SimpleNamespace
 
+from util import schema_infer
+from util.acquisition_record import dataset_z, read_record_file, RECORD_FILENAME
 from util.aw_safe import swallow, swallowed
+from util.image_exts import is_run_input_member
 from util.json_write import write_json_atomic
+from util.schema import channel_slot
+from util.schema_infer import sample_names
+from util.settings_digest import settings_key_for
 from util.z_words import lower_first, ordinal, planes_range
 
 #: The four options that say which pixels a measurement is made on. Each defaults to ``None``, which the settings
@@ -54,8 +62,6 @@ def page0_settings_key(opts: dict) -> str:
 
     Legacy aliases are included, because it goes through ``settings_key_for`` like the run's own key.
     """
-    from util.settings_digest import settings_key_for
-
     return settings_key_for({**opts, **{k: None for k in Z_KEYS}})
 
 
@@ -162,6 +168,7 @@ def measured_on_words(block: dict | None, execution: dict | None = None, *, impo
     ``max projection at import (11 planes)`` for stacks the converter collapsed (*import_state*, the dataset's ``z_import``
     and ``z_planes`` from its acquisition record); ``None`` when nothing says the dataset held stacks.
     """
+    # heavy: would load numpy, tifffile
     from pipeline.zstack import plane_number
     block = block if isinstance(block, dict) else {}
     execution = execution if isinstance(execution, dict) else {}
@@ -338,14 +345,10 @@ def _first_image_of_each_channel(names) -> list[str]:
     name; only its names are grouped, so a folder of a whole plate is probed as its first well is. Names the schema cannot
     place, or no schema with a channel position, leave the one first image of them all, so a plate whose names say
     nothing about channels is probed as one."""
-    from util.image_exts import is_run_input_member
-    from util.schema import channel_slot
-    from util.schema_infer import infer_schema, sample_names
-
     images = sorted(n for n in set(names) if is_run_input_member(n))
     if not images:
         return []
-    schema = infer_schema(sample_names([Path(n).stem for n in images]))
+    schema = schema_infer.infer_schema(sample_names([Path(n).stem for n in images]))
     slot = channel_slot(schema.fields) if schema is not None else None
     if slot is None:
         return images[:1]
@@ -369,10 +372,8 @@ def probe_first_member(source) -> FirstMember:
     that sorts before five-plane fluorescence stacks does not make the plate read as flat, and every probe of a plate's
     depth, run-side or Review-side, names the same member. A member that is not a TIFF holds no stack and is not opened.
     """
-    import zipfile
-
+    # heavy: would load numpy, tifffile
     from pipeline.zstack import page_count
-    from util.image_exts import is_run_input_member
 
     found: tuple[str | None, int] = (None, 1)
     failed = False
@@ -460,8 +461,6 @@ def _wells_of(value) -> list[str]:
 def read_input_record(input_dir) -> dict | None:
     """The acquisition record in *input_dir* (the run's ``in`` folder), or ``None`` (none, or an unreadable one, which is
     said in the log). The one reader of it: the readers below take what it returns."""
-    from util.acquisition_record import RECORD_FILENAME, read_record_file
-
     record = None
     with swallow(f"reading the acquisition record of {input_dir}"):
         record = read_record_file(Path(input_dir) / RECORD_FILENAME)
@@ -471,8 +470,6 @@ def read_input_record(input_dir) -> dict | None:
 def z_step_of(record) -> float | None:
     """The Z step in micrometres *record* states, or ``None`` (no record, or timepoints that disagree:
     ``util.acquisition_record.dataset_z`` answers ``None`` for those). A value that is not a number is ``None`` too."""
-    from util.acquisition_record import dataset_z
-
     step = dataset_z(record)["z_step_um"] if record else None
     return float(step) if isinstance(step, (int, float)) and not isinstance(step, bool) else None
 
@@ -481,8 +478,6 @@ def kept_of(record) -> tuple[int, ...] | None:
     """The acquisition indices *record* says every member's pages hold, or ``None`` (every plane kept, no record, or
     timepoints that cut the stack differently: ``dataset_z`` answers ``None`` for those, and a member's own recorded
     indices then decide)."""
-    from util.acquisition_record import dataset_z
-
     return dataset_z(record)["kept"] if record else None
 
 
@@ -513,8 +508,7 @@ def plate_kept(well_zips, input_dir) -> tuple[int, ...] | None:
 def first_member_kept(zip_path) -> tuple[int, ...] | None:
     """The plane indices the member of *zip_path* that decided the plate's depth records for itself
     (:func:`probe_first_member`: the deepest channel's first image), or ``None`` (none recorded, or unreadable)."""
-    import zipfile
-
+    # heavy: would load numpy, tifffile
     from pipeline.zstack import read_plane_indices
 
     kept = None
@@ -552,8 +546,6 @@ PLANES_DIFFER = f"{planes_differ_note(None)} {PLANES_DIFFER_ACTION}"
 def recorded_planes_differ(input_dir) -> bool:
     """Whether the acquisition record in *input_dir* says the timepoints keep different planes: some timepoint keeps only
     some planes and no single list describes the dataset."""
-    from util.acquisition_record import RECORD_FILENAME, dataset_z, read_record_file
-
     differ = False
     with swallow(f"reading the kept planes from the acquisition record of {input_dir}"):
         record = read_record_file(Path(input_dir) / RECORD_FILENAME)
@@ -565,6 +557,7 @@ def run_z_spec(args, input_dir, refuse):
     """The run's ``ZSpec``: the flags as given, with the acquisition record's kept planes. A plane, a narrowed range or a
     stride on a dataset whose timepoints keep different planes is passed to *refuse* (``parser.error``) with
     :data:`PLANES_DIFFER`, before any well is run."""
+    # heavy: would load numpy, tifffile
     from pipeline.zstack import ZSpec
 
     spec = ZSpec.from_args(args)
@@ -596,6 +589,7 @@ def z_block_for_run(opts: dict, *, planes_total: int | None, z_step_um: float | 
     states them (``outputs`` is ``"stacks"``). ``pipeline.zstack`` is imported here, so the module stays importable without numpy (the
     remote client imports it).
     """
+    # heavy: would load numpy, tifffile
     from pipeline.zstack import ZSpec
 
     handling = opts.get("z_handling")
@@ -625,8 +619,6 @@ def z_block_for_run(opts: dict, *, planes_total: int | None, z_step_um: float | 
 
 def _namespace(opts: dict):
     """*opts* as an attribute namespace, for the readers that take parsed arguments."""
-    from types import SimpleNamespace
-
     return SimpleNamespace(**opts)
 
 
@@ -720,6 +712,7 @@ def outputs_are_stacks(output_dir) -> bool:
 
     The sidecar is the first that exists of *output_dir*'s own and its parent's (a later run's own sidecar wins over an
     earlier run's at the dataset root)."""
+    # heavy: would load numpy, scipy, skimage
     from pipeline.auto_threshold_pass import _sidecar_path       # the tree's rule: the folder's own sidecar, else its parent's
 
     path = _sidecar_path(Path(output_dir))

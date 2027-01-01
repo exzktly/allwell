@@ -21,6 +21,7 @@ from __future__ import annotations
 import re
 
 from pipeline.tile_grid import ScanPattern, scan_cells
+from util.acquisition_record import new_record, new_timepoint
 
 #: ``--nanowell_scan`` spellings: ``<corner>-<row|column>`` with an optional ``-serpentine``.
 CORNERS = ("top-left", "top-right", "bottom-left", "bottom-right")
@@ -65,8 +66,6 @@ def record_from_pattern(well: str, fields_by_timepoint: dict, tile_size_px: dict
     Fields are dealt onto the scan in the order of their names, numerically, so a name that encodes a cell
     (``r0c1``) is not read as one: it is dealt like any other.
     """
-    from util.acquisition_record import new_record, new_timepoint
-
     rows, cols = pattern["grid"]
     cells = scan_cells(rows, cols, parse_scan(pattern["scan"]))
     overlap = float(pattern["overlap_percent"])

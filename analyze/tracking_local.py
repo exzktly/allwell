@@ -13,6 +13,7 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from core import app_settings as core_app_settings
 from core.worker_bridge import run_off_thread
 from services import tracking_env
 from services.tracking_env import LocalTracking, Problem, fact
@@ -42,17 +43,12 @@ _STATE_OF_CODE = {"unsupported": "unsupported", "unset": "unset"}
 
 def saved_python() -> str:
     """The interpreter chosen for local tracking on this computer, or ``""``."""
-    # Imported here: tests patch ``core.app_settings.app_settings``, and a name bound at the top would miss the patch.
-    from core.app_settings import app_settings
-
-    return str(app_settings().value(SETTING, "") or "")
+    return str(core_app_settings.app_settings().value(SETTING, "") or "")
 
 
 def save_python(path: str) -> None:
     """Remember *path* as this computer's tracking interpreter; an empty one forgets it."""
-    from core.app_settings import app_settings
-
-    settings = app_settings()
+    settings = core_app_settings.app_settings()
     if path:
         settings.setValue(SETTING, path)
     else:

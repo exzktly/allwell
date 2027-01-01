@@ -51,12 +51,20 @@ Positions in micrometres are in the frame where pixel ``i`` covers
 from __future__ import annotations
 
 from collections import OrderedDict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from importlib.metadata import PackageNotFoundError, version
 import json
 import math
+import os
+from pathlib import Path
 import threading
+import warnings
 
 import numpy as np
+
+from pipeline import cellpose_masks, nanowell_masks
+from pipeline.shape_features import Z_END_COLUMN
+import pipeline.shape_features as sfc
 
 #: Cells sit inside the rim: a site's interior for counting and confluence is this share of its radius.
 INTERIOR_FRACTION = 0.9
@@ -267,8 +275,6 @@ def as_fallback(earliest: Template | None) -> Template | None:
     indices, so the caller read them as this timepoint's — an ``IndexError`` when there were fewer crops here, and
     the wrong nanowells silently otherwise (found with tracker C16).
     """
-    from dataclasses import replace
-
     return None if earliest is None else replace(earliest, source=SOURCE_EARLIEST, used=())
 
 
@@ -338,9 +344,6 @@ def save_template(path, template: Template, timepoint: str) -> None:
     block. Kept beside them, a resumed or incremental run can still fall back to the earliest template when a
     later timepoint has too few empty nanowells to build its own.
     """
-    import os
-    from pathlib import Path
-
     path = Path(path)
     tmp = path.with_name(path.name + ".tmp.npz")
     np.savez(tmp, array=np.asarray(template.array, dtype=np.float64), half=template.half, source=template.source,
@@ -352,8 +355,6 @@ def save_template(path, template: Template, timepoint: str) -> None:
 
 def load_template(path) -> tuple[Template, str] | None:
     """``(template, timepoint)`` from :func:`save_template`, or ``None`` when absent or unreadable."""
-    from pathlib import Path
-
     path = Path(path)
     if not path.is_file():
         return None
@@ -401,7 +402,6 @@ def crop_levels(crops, half: int) -> tuple[np.ndarray, np.ndarray]:
     site = half / (TEMPLATE_HEADROOM * SUPPRESSION_RADIUS)
     floor = np.asarray(crops[:, r <= FLOOR_RADIUS * site], dtype=np.float64)
     surround = np.asarray(crops[:, r >= SURROUND_RADIUS * site], dtype=np.float64)
-    import warnings
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)                # an all-NaN region is a NaN level, by design
@@ -982,11 +982,13 @@ def cellpose_segmenter(diameter_px: float = 0.0, **options):
     ``pipeline.cellpose._segment_cellpose`` (``model_type``: ``nanowell_run.CELLPOSE_MODELS``).
     """
     def segment(image, lowhigh=None, max_size_fraction=None):
+        # replaced by tests: or by the app, at the module that defines the name
         from pipeline.cellpose import _segment_cellpose
         return _segment_cellpose(image, diameter=diameter_px, lowhigh=lowhigh, max_size_fraction=max_size_fraction,
                                  **options)
 
     def segment_many(images, lowhigh, max_size_fraction=None):
+        # replaced by tests: in sys.modules
         from pipeline.cellpose import _segment_cellpose_many
         return _segment_cellpose_many(images, diameter=diameter_px, lowhigh=lowhigh,
                                       max_size_fraction=max_size_fraction, **options)
@@ -1004,15 +1006,14 @@ def cellpose_segmenter(diameter_px: float = 0.0, **options):
         then the precision the built model records (``cellpose.built_precision``), which differs only when a
         bfloat16 model's first pass failed and it was rebuilt in float32. The store asks again after each segmenter
         call (``MaskStore.wrap``), so masks made by such a model are written under the precision they were made in."""
+        # replaced by tests: in sys.modules
         from pipeline import cellpose
 
         if not identity:
             import torch
 
-            from pipeline import cellpose, cellpose_masks
-            from pipeline.nanowell_masks import code_digest
-
-            from importlib.metadata import PackageNotFoundError, version
+            # replaced by tests: in sys.modules
+            from pipeline import cellpose
 
             try:
                 cellpose_version = version("cellpose")
@@ -1021,7 +1022,7 @@ def cellpose_segmenter(diameter_px: float = 0.0, **options):
             device = cellpose._cellpose_device()[0]
             identity.append(({"diameter_px": float(diameter_px), "options": options,
                               "cellpose": cellpose_version, "torch": torch.__version__, "device": device.type,
-                              "code": code_digest(cellpose, cellpose_masks)},
+                              "code": nanowell_masks.code_digest(cellpose, cellpose_masks)},
                              cellpose.planned_precision(device)))
         base, planned = identity[0]
         precision = cellpose.built_precision(options.get("model_type")) or planned
@@ -1045,6 +1046,7 @@ def cellpose_volume_segmenter(diameter_px: float, plan, **options):
     :func:`cellpose_segmenter`'s attributes, and its ``cache_identity`` adds the anisotropy and whether the labelling is
     native 3-D to what the 2-D one holds, so the kept masks (``pipeline.nanowell_masks``) never answer a 3-D crop with a
     2-D, a stitched or another scale's labels."""
+    # replaced by tests: in sys.modules
     from pipeline import cellpose
 
     scale = plan.scale
@@ -1427,7 +1429,7 @@ def volume_cell_columns(measure: VolumeMeasure | None) -> list[str]:
     that touches the first or last plane. ``[]`` for a 2-D run, which writes none of them."""
     if measure is None:
         return []
-    from pipeline.shape_features import Z_END_COLUMN
+    # heavy: would load scipy
     from pipeline.zstack_quantify import volume_column_names
 
     return [*volume_column_names(measure.scale, measure.z_index_um), Z_END_COLUMN]
@@ -1496,7 +1498,7 @@ def _volume_cell_values(labels, kept, voxels, volume: VolumeMeasure, footprints)
     """One ``{column: value}`` per counted cell of the ``(Z, Y, X)`` *labels* (*kept*, ascending): the volume, Z position and
     Z extent of ``pipeline.zstack_quantify.voxel_geometry_columns``, the first/last-plane flag, and ``footprint_px`` (the
     footprint's pixel count, which the caller turns into ``area_um2`` and does not write)."""
-    import pipeline.shape_features as sfc
+    # heavy: would load scipy
     from pipeline.zstack_cells import cell_footprints
     from pipeline.zstack_quantify import voxel_geometry_columns
 

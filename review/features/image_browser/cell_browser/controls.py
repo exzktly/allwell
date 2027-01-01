@@ -19,6 +19,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from PySide6.QtGui import QColor
+
 from review.features.image_browser.cell_browser import controller as ctl
 from review.features.image_browser.cell_browser.collect import cell_browser_channels
 from ui import theme
@@ -26,6 +28,8 @@ from widgets.lut_cmaps import resolve_channel_tint
 from ui.controls import spec as k
 from ui.controls.spec import ControlSpec, Option
 from review.features.image_browser.cell_browser.tiles_compute import CENTRE, PLANES, SIDE, TILE_MODES
+from review.data import volume_mask
+from review.core.cell_focus import focused_cell
 
 SOURCE_TIP = ("Image stage cropped for each cell:\n"
               "• Raw — unprocessed fluorescence.\n"
@@ -76,14 +80,10 @@ class CellBrowserStore:
         return getattr(self.st, field)
 
     def is_volume(self) -> bool:
-        from review.data.volume_mask import is_volume
-
-        return is_volume(self.ctx)
+        return volume_mask.is_volume(self.ctx)
 
     def _channel_value(self, path: str) -> Any | None:
         """A channel's shared display range (``(low, high)``, ``(None, None)`` for Auto) or its colour as ``#rrggbb``."""
-        from PySide6.QtGui import QColor
-
         kind, _dot, channel = path.removeprefix("cell_browser.").partition(".")
         iv = self.ctx.state.image_view
         if kind == "lut":
@@ -99,8 +99,6 @@ class CellBrowserStore:
             _apply_cell_browser_lut(self.ctx, path.rpartition(".")[2], _cb_fmt(low), _cb_fmt(high))
             return
         if path.startswith("cell_browser.tint."):
-            from PySide6.QtGui import QColor
-
             iv = self.ctx.state.image_view
             colour = QColor(value)
             if iv is not None and colour.isValid():
@@ -127,8 +125,6 @@ class CellBrowserStore:
 
     def inspect_cell(self) -> None:
         """Open the focused cell in the Cell Inspector."""
-        from review.core.cell_focus import focused_cell
-
         cell = focused_cell(self.ctx)
         if cell is not None:
             self.ctx.features.query("cell_inspector.open", self.ctx, cell, default=False)
@@ -136,8 +132,6 @@ class CellBrowserStore:
 
 def _can_inspect_focused(s: CellBrowserStore) -> bool:
     """A cell is focused and the open dataset is one the Cell Inspector draws (a whole volume, in a build that has it)."""
-    from review.core.cell_focus import focused_cell
-
     return focused_cell(s.ctx) is not None and bool(
         s.ctx.features.query("cell_inspector.can_inspect", s.ctx, default=False))
 

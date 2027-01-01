@@ -26,6 +26,7 @@ from . import full_montage_compute as fmc
 from . import qc_compute as qc
 from ._agent_anchor_view import Shown
 from .state import ArrayLayers
+from .image_compute import read_montage
 
 #: A choice this many nanowells from the middle of the stitched image is said to be unusual: the square is near it (R27).
 UNUSUALLY_FAR = 3.0
@@ -141,8 +142,6 @@ def _compared(ctx, shown: Shown, at: tuple[float, float]) -> dict:
 
 
 def _extent(shown: Shown) -> tuple[float, float, float, float]:
-    from .image_compute import read_montage
-
     montage, why = read_montage(shown.data, shown.well, shown.timepoint)
     if montage is None:
         raise Refused(f"There is no stitched image of this timepoint, so no square can have been seen. {why}")

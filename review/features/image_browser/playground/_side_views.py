@@ -44,13 +44,15 @@ from pathlib import Path
 
 import numpy as np
 import shiboken6
-from PySide6.QtWidgets import QLabel
+from PySide6.QtWidgets import QApplication, QLabel, QToolTip
+from PySide6.QtGui import QCursor
 
 from core.safe import swallow
 from review.core.lazy import lazy
-from review.core.side_views_load import weakly
+from review.core.side_views_load import StackReader, SUPERSEDED, weakly
 from review.domain import side_views as sv
-from widgets.canvas import set_hosted_visible
+from widgets import form_registry
+from widgets.canvas import make_canvas, scroll_host, set_hosted_visible
 
 _logger = logging.getLogger("review")
 
@@ -115,6 +117,7 @@ def offered(ctx) -> bool:
 
 def unavailable_reason(ctx) -> str | None:
     """Why the **Side views** box is greyed (a field of one plane has nothing to cut), else ``None``."""
+    # heavy: would load tifffile
     from review.core.z_bar_view import ONE_PLANE
 
     z = ctx.state.playground.z_frame
@@ -129,8 +132,6 @@ def active(ctx) -> bool:
 
 def reader(ctx):
     """The tab's one stack reader (made on first use: the state module holds it as an object, and imports nothing)."""
-    from review.core.side_views_load import StackReader
-
     st = ctx.state.playground
     if st.side_reader is None:
         st.side_reader = StackReader()
@@ -140,8 +141,6 @@ def reader(ctx):
 def corr_reader(ctx):
     """The reader of the corrected stack (made on first use), kept apart from the raw one so a slider that changes the correction
     re-corrects the stack already held instead of reading the field again."""
-    from review.core.side_views_load import StackReader
-
     st = ctx.state.playground
     if st.side_corr_reader is None:
         st.side_corr_reader = StackReader()
@@ -175,9 +174,6 @@ def build(ctx, *, column_layout, scroll, parent, note_parent, note_layout) -> No
     """Build the canvas (in *column_layout* just under *scroll*, the XY scroll area it replaces while on) and the phone's note (in
     *note_layout*, the dock's)."""
     from matplotlib.figure import Figure
-
-    from widgets import form_registry
-    from widgets.canvas import make_canvas, scroll_host
 
     reg = ctx.widgets
     canvas = make_canvas(Figure(), parent)
@@ -261,6 +257,7 @@ def _field(ctx) -> _Field | None:
 
 def _key(f: _Field) -> tuple:
     """Everything that makes the stack read different: the member and its stamp, and the field (a loose file: its path and stamp)."""
+    # heavy: would load pandas, tifffile
     from review.data.image_discovery import source_stamp
 
     if f.path is not None:
@@ -277,10 +274,13 @@ def _assemble(f: _Field) -> tuple | None:
     """Worker thread: ``(stack, z_step_um)``: every plane through the decode door (``frame_load.field_stack``; a loose file is a
     reference to its path, with the Z step the file records, read from its metadata alone, else ``None``). ``None`` when the planes
     do not decode."""
+    # heavy: would load tifffile
     from review.data.frame_load import field_stack
 
     if f.path is not None:
+        # heavy: would load tifffile
         from pipeline.zstack import open_stack
+        # heavy: would load pandas, tifffile
         from review.data.image_discovery import ImgRef
 
         stack = field_stack(ImgRef(disk_path=Path(f.path)))
@@ -338,9 +338,8 @@ def _correct_stack(stack: np.ndarray, settings: tuple, superseded=lambda: False)
     """Worker thread: ``(corrected,)``, *stack* with ``process_microscopy.correct_single_frame`` applied to every plane, with the
     settings the live frame was corrected with — what the XY image is for the one plane shown, for each plane of the strips. Between
     planes it asks *superseded* and gives up (``SUPERSEDED``) once a newer setting is wanted."""
+    # heavy: would load matplotlib, matplotlib.backends, scipy
     import process_microscopy as pm
-
-    from review.core.side_views_load import SUPERSEDED
 
     ff_mode, bg_method, radius, fft_small, mesh_ratio, mesh_sigma, ff, bg = settings
     out = np.empty(stack.shape, np.float32)
@@ -378,7 +377,9 @@ def _corrected(ctx, f: _Field, stack: np.ndarray, loose: bool) -> tuple:
 
 def _inputs(ctx) -> tuple | None:
     """``(SideInputs, Region)`` for the shown frame, or ``None`` when the image is not drawn."""
+    # heavy: would load matplotlib, matplotlib.backends
     from review.core.side_views_figure import SideInputs
+    # heavy: would load tifffile
     from review.data.dataset_dims import dataset_scale, source_planes
     st = ctx.state.playground
     rgb = st.base_rgb
@@ -429,6 +430,7 @@ def sentence(ctx) -> str:
 def redraw(ctx) -> dict | None:
     """Draw the side-views figure from the tab's current image and state. Returns what the figure drew
     (``review.core.side_views_figure.draw_side_views``), ``None`` when side views are off or there is nothing to draw."""
+    # heavy: would load matplotlib, matplotlib.backends
     from review.core.side_views_canvas import hold_readable
     from review.core.side_views_figure import draw_side_views
 
@@ -455,8 +457,6 @@ def redraw(ctx) -> dict | None:
 def _drag_distance() -> int:
     """How far the pointer may move between press and release for the press to be a click (which moves the crosshair) rather than a
     drag (which moves the shown region): the platform's own drag threshold, ``QApplication.startDragDistance``."""
-    from PySide6.QtWidgets import QApplication
-
     return int(QApplication.startDragDistance())
 
 
@@ -504,9 +504,6 @@ def _on_motion(ctx, event) -> None:
         return
     text = pixel_text(st.display_arr, int(event.xdata + 0.5), int(event.ydata + 0.5))
     if text is not None:
-        from PySide6.QtGui import QCursor
-        from PySide6.QtWidgets import QToolTip
-
         QToolTip.showText(QCursor.pos(), text)
         canvas._side_hover = text
 
@@ -527,6 +524,7 @@ def _on_release(ctx, event) -> None:
 
 def _on_scroll(ctx, event) -> None:
     """Shift + wheel steps the plane (as over the image); the plain wheel zooms."""
+    # heavy: would load tifffile
     from review.core.z_bar_view import scrub_from_scroll, shift_held
     if event.button not in ("up", "down"):
         return

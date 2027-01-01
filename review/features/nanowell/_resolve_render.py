@@ -7,6 +7,8 @@ and dashed, so the square under it stays visible: it marks a place to look, not 
 
 from __future__ import annotations
 
+from ui.theme import Colors
+
 #: The ring's radius, in figure pixels: wider than a nanowell at the walk's opening zoom, so the square sits inside.
 TARGET_RADIUS_PX = 26
 
@@ -14,8 +16,6 @@ TARGET_RADIUS_PX = 26
 def draw_resolve_target(ax, region, size_px, point_um) -> None:
     """Ring *point_um* (well frame) on the Array view's *ax*, which shows *region* at *size_px* pixels."""
     from matplotlib.patches import Ellipse
-
-    from ui.theme import Colors
 
     if point_um is None or region is None or not size_px or not size_px[0] or not size_px[1]:
         return

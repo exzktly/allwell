@@ -15,6 +15,7 @@ import zipfile
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+import copy
 
 from util.image_exts import is_run_input_member
 from util.json_write import write_json_atomic
@@ -749,7 +750,6 @@ def filter_record_to_archives(dataset_dir, payload, *, schema=DEFAULT_SCHEMA, se
 
 def filter_record_to_paths(paths, payload, *, schema=DEFAULT_SCHEMA, sep=DEFAULT_SEP):
     paths = tuple(paths)
-    import copy
     fields = parse_schema(schema)
     actual = set()
     issues = []
@@ -790,7 +790,6 @@ def filter_record_to_planes(record, kept) -> dict:
     (``None`` stays ``None``). A cut that leaves a timepoint no plane is refused. A timepoint whose depth cannot
     be known at all keeps no claim about its step: ``z_step_um`` is ``None`` and says why.
     """
-    import copy
     wanted = {int(i) for i in kept}
     result = copy.deepcopy(record)
     for token, metadata in (result.get("timepoints") or {}).items():
@@ -895,7 +894,6 @@ def z_record_differences(first, second, *, depths=None, step_at=None) -> list[st
 
 def merge_plate_records(first, second, well_map) -> dict | None:
     """Combine wells only when their shared timepoint metadata agrees."""
-    import copy
     if first is None and second is None:
         return None
     if first is None or second is None:
@@ -972,7 +970,6 @@ def concatenate_records(first, second, *, relabel, offset_hours: float, gap_hour
     them. Both records or neither: with one missing the merged timepoints
     could not all be described, so the caller says so and writes none.
     """
-    import copy
     if first is None and second is None:
         return None
     if first is None or second is None:

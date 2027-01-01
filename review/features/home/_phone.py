@@ -33,10 +33,11 @@ destroyed, and this page rebuilds its rows on every repaint
 from __future__ import annotations
 
 from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QBoxLayout, QScrollArea
+from PySide6.QtWidgets import QBoxLayout, QScrollArea, QSizePolicy
 
 from core import phone_layout
 from core.safe import swallow
+from ui import phone_fit
 
 #: Object name of every Overview row that sits side by side at the desk and
 #: stacks in phone layout.
@@ -84,6 +85,7 @@ def apply(ctx, *, repaint: bool = True) -> None:
         if row.direction() != want:
             row.setDirection(want)
     if repaint:
+        # heavy: would load numpy, pandas
         from .controller import repaint_grids
         repaint_grids(ctx)
     fit_page(area)
@@ -97,7 +99,6 @@ def fit_page(area: QScrollArea) -> None:
     was repainted or turned wider is fitted from scratch rather than stacking
     on top of the last pass.
     """
-    from ui import phone_fit
     with swallow("home: fit the overview to the phone"):
         phone_fit.unfit(area)
         area.setProperty(_P_FITTED_AT, None)
@@ -118,9 +119,6 @@ def fit_placeholder(ctx) -> None:
     placeholder stops counting towards the stack's width (an ``Ignored``
     horizontal policy) and its rows are fitted to the width the stack has.
     """
-    from PySide6.QtWidgets import QSizePolicy
-
-    from ui import phone_fit
     stack = ctx.widgets.get_or_none("_home_empty_stack")
     placeholder = getattr(stack, "_empty_placeholder", None) if stack else None
     if placeholder is None:

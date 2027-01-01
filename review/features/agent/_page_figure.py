@@ -20,6 +20,7 @@ from importlib import import_module
 from typing import Any
 
 from matplotlib import rcParams
+import numpy as np
 
 from agent.protocol import CellRules, Group, ListSettings, Refused, jsonable, need
 from agent.settings import REQUEST, Settings, Source
@@ -392,8 +393,6 @@ def common(page: PageFigure, view: str, timepoints: list[float], *, prints_corre
 
 def over_wells(values: list[float | None]) -> dict:
     """A group's own number: over the values of its wells, each once."""
-    import numpy as np
-
     have = [v for v in values if v is not None and np.isfinite(v)]
     return {"wells": len(have), "mean_of_wells": float(np.mean(have)) if have else None,
             "sd_between_wells": float(np.std(have, ddof=1)) if len(have) > 1 else None}

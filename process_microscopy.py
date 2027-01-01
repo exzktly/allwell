@@ -55,10 +55,15 @@ from functools import partial
 from collections.abc import Callable
 from pathlib import Path
 import multiprocessing as mp
-from concurrent.futures import ProcessPoolExecutor, as_completed
+from concurrent.futures import (
+    ProcessPoolExecutor, as_completed, ThreadPoolExecutor,
+)
+import sys as _sys
+import ssl as _ssl
 
 import tifffile                                      # noqa: F401  (side-effects)
 import numpy as np
+from skimage.measure import regionprops_table
 from util.channel_roles import LABELFREE_METHODS, phase_role_conflicts, quantified_channel_tokens
 from util.fov import sort_key as _fov_sort_key
 from pipeline.cli_args import (
@@ -198,6 +203,10 @@ from pipeline.nanowell_task import (
     reference_well_first, replaced_wells,
 )
 from pipeline.zip_members import ZipMemberReader
+from util import frozen_io
+import pipeline.shape_features as sfc
+from pipeline.suspend import exit_with_parent as _exit_with_parent
+from pipeline import nanowell_task
 
 
 def _report_worker_failure(well_label: str, output_dir: Path | None, exc: BaseException) -> None:
@@ -299,8 +308,7 @@ def _ensure_pipeline_io_ready() -> None:
     grouping subprocess (which has the identical frozen-windowed stdio
     problem) via :func:`util.frozen_io.ensure_std_streams`.
     """
-    from util.frozen_io import ensure_std_streams
-    ensure_std_streams()
+    frozen_io.ensure_std_streams()
 
 
 _ensure_pipeline_io_ready()
@@ -571,9 +579,6 @@ def compute_shape_features(
     Qt-free catalog shared with the viewer). Returns ``{}`` when there are no
     labels. Channel-independent: no intensity image is needed.
     """
-    import pipeline.shape_features as sfc
-    from skimage.measure import regionprops_table
-
     props = sfc.regionprops_properties(selected_keys)  # base regionprop names (incl. centroid)
     if not props or labels is None or not np.any(labels):
         return {}
@@ -928,6 +933,7 @@ def _segment_image_group(
         # Deferred import so a StarDist-only build (Cellpose profiled out) can
         # omit pipeline/cellpose.py entirely; the error only surfaces here, when
         # a Cellpose method is actually selected.
+        # replaced by tests: or by the app, at the module that defines the name
         from pipeline.cellpose import _segment_cellpose, nucleus_channel
         nucleus_image = nucleus_channel(cellpose_nuclei_channel, fluor_tokens, fluor_raws)
         labels = _segment_cellpose(
@@ -1380,10 +1386,8 @@ def _worker_init(force_cpu: bool = False, threads_per_worker: int = 0,
     just CUDA) so we must NOT call it on macOS unless --cpu_only is set.
     On all other platforms we default to CPU to avoid unexpected CUDA usage.
     """
-    import sys as _sys
-    from pipeline.suspend import exit_with_parent as _exit_with_parent, install_handlers as _install_suspend
     _exit_with_parent()         # a killed run must not leave its workers behind
-    _install_suspend()          # a group signal reaches every worker
+    _suspend.install_handlers()          # a group signal reaches every worker
     os.environ["TF_CPP_MIN_LOG_LEVEL"] = "3"
 
     # Determine effective device policy before any TF import.
@@ -1400,6 +1404,7 @@ def _worker_init(force_cpu: bool = False, threads_per_worker: int = 0,
         os.environ["TF_NUM_INTRAOP_THREADS"] = t
         os.environ["TF_NUM_INTEROP_THREADS"] = t
 
+    # start-up: the environment or sys.path is set first
     from pipeline.worker_env import raise_open_file_limit
     raise_open_file_limit()         # macOS's 256 is exceeded by TF + StarDist + tifffile on a large well
 
@@ -1421,20 +1426,19 @@ def _worker_init(force_cpu: bool = False, threads_per_worker: int = 0,
     # to be repointed at the live stream so the worker's logs actually
     # reach the parent's pipe.
     try:
-        import sys as _sys2
-        if _sys2.stderr is not None and not getattr(_sys2.stderr, "closed", False):
-            _sys2.stderr.write("")
-            _sys2.stderr.flush()
+        if _sys.stderr is not None and not getattr(_sys.stderr, "closed", False):
+            _sys.stderr.write("")
+            _sys.stderr.flush()
         else:
             raise OSError("sys.stderr is None or closed")
     except (OSError, AttributeError):
         try:
             import os as _os2
             _os2.dup2(1, 2)
-            _sys2.stderr = _sys2.stdout
+            _sys.stderr = _sys.stdout
             for _h in list(logging.getLogger().handlers):
                 if isinstance(_h, logging.StreamHandler):
-                    _h.stream = _sys2.stdout
+                    _h.stream = _sys.stdout
         except Exception:
             swallowed()  # was: pass (silent except)
 
@@ -1499,7 +1503,6 @@ def _worker_init(force_cpu: bool = False, threads_per_worker: int = 0,
     # code in the worker is affected. _load_stardist_pretrained additionally
     # recovers from a truncated cache left by an interrupted earlier run (it
     # purges the corrupt weights and re-downloads once).
-    import ssl as _ssl
     _orig_ssl_ctx = _ssl._create_default_https_context
     _ssl._create_default_https_context = _ssl._create_unverified_context
     try:
@@ -1595,8 +1598,6 @@ def _process_groups_in_worker(
     A subsequent invocation against the same partly-finished well loads
     those checkpoints and skips the corresponding FOVs entirely.
     """
-    from concurrent.futures import ThreadPoolExecutor, as_completed as _as_completed
-
     fov_threads = shared_kwargs.pop("_fov_threads", fov_threads)
     fov_threads = max(1, min(fov_threads, len(groups), os.cpu_count() or 1))
     kwargs = {k: v for k, v in shared_kwargs.items() if not k.startswith("_")}
@@ -1746,7 +1747,7 @@ def _process_groups_in_worker(
                 tex.submit(_process_or_resume, nuc, fluors): nuc
                 for nuc, fluors in groups if not _suspend.is_suspended()
             }
-            for fut in _as_completed(future_map):
+            for fut in as_completed(future_map):
                 nuclear_path = future_map[fut]
                 try:
                     all_records.extend(fut.result())
@@ -1924,8 +1925,7 @@ def process_well_zip_task(
     try:
         try:
             if shared_kwargs_template.get("_nanowell"):
-                from pipeline.nanowell_task import run_zip_task
-                return run_zip_task(well_label, zip_path, output_dir, shared_kwargs_template, nuclear_token,
+                return nanowell_task.run_zip_task(well_label, zip_path, output_dir, shared_kwargs_template, nuclear_token,
                                     fluor_tokens, csv_prefix, schema, sep, settings_key,
                                     grouper=find_image_groups_in_zip, parse=parse_filename,
                                     incremental=incremental, incremental_prior_dir=incremental_prior_dir,
@@ -2942,7 +2942,6 @@ def main() -> None:
     # partly-successful run keeps its thresholds; the exit code reflects the
     # failures.
     if failed_wells:
-        import sys as _sys
         log.error(
             "%d well(s) failed or produced partial output — exiting non-zero. "
             "See the per-well breakdown above; a partial well (marked '!' on "

@@ -24,10 +24,14 @@ from __future__ import annotations
 import logging
 from collections.abc import Mapping
 
+import numpy as np
+import pandas as pd
+
 from review.data.data_loading import df_included_mask, get_rows
 from domain.image_identity import (
     NUCLEUS_ID_COLUMN_NAMES, frame_token_series, normalize_fov, normalize_tp, resolve_identity_column,
 )
+from review.data import narrow_rows as data_narrow_rows
 
 _logger = logging.getLogger("review")
 
@@ -93,9 +97,6 @@ _NOTHING_EXCLUDED = FrameExclusions({})
 
 def _build_excluded_map(df, well: str) -> FrameExclusions:
     """``{(fov, tp): {nucleus ids the analysis drops}}`` for one well's rows."""
-    import numpy as np
-    import pandas as pd
-
     mask = df_included_mask(df).to_numpy()
     # The common case by far: nothing is excluded, so the frame tokens — the
     # expensive part, a per-row normalisation — are never computed at all.
@@ -142,11 +143,9 @@ def _rows_for_inclusion(ctx, well: str):
     cost about a second per well on a 1.5M-cell well and pushed the frame into
     the row cache, evicting a well some plot was using.
     """
-    from review.data.narrow_rows import narrow_rows
-
     if ctx.state.repo is None:
         return get_rows(ctx, well)
-    return narrow_rows(ctx, well, ())
+    return data_narrow_rows.narrow_rows(ctx, well, ())
 
 
 def excluded_nids_by_frame(ctx, well: str) -> Mapping[tuple[str, str], frozenset]:
@@ -237,7 +236,6 @@ def drop_excluded_labels(labels, excluded):
     """
     if labels is None or not excluded:
         return labels
-    import numpy as np
     arr = np.asarray(labels)
     if arr.size == 0 or arr.dtype.kind not in "iu":
         return labels

@@ -22,7 +22,7 @@ from typing import Any
 
 from agent.protocol import Refused
 from agent.settings import Settings, Source
-from review.core import decoration_specs
+from review.core import decoration_specs, plot_style
 from review.core.lazy import lazy
 from review.domain.qc_params import default_exclude_soft_nanowells
 from ui.controls import spec as k
@@ -35,6 +35,7 @@ from . import exclude_view as ev
 from ._layers_controls import colour_spec, layer_spec
 from .series_compute import EARLIEST, baseline_timepoint
 from .state import NanowellState
+from review.core.plot_style import mark_style_view, set_pref_scope
 
 PAGE = "Nanowells"
 _VALUES_OVER_TIME = {"Baseline", "Cohort", "Smoothing", "Wells"}
@@ -168,15 +169,11 @@ class AskedPage:
 
     def style(self, fig) -> None:
         """What the page does to a figure it has drawn: the Appearance settings saved for this view of it."""
-        from review.core.plot_style import apply_export_style_to_current
-
         ctx = self          # the app's own functions take the request's page for their context
-        apply_export_style_to_current(ctx, self.takes(fig))
+        plot_style.apply_export_style_to_current(ctx, self.takes(fig))
 
     def takes(self, fig):
         """*fig* as the page's figure, showing this view, so that its saved Appearance settings are found."""
-        from review.core.plot_style import mark_style_view, set_pref_scope
-
         ctx = self          # the app's own functions take the request's page for their context
         self.widgets.figure = fig
         set_pref_scope(ctx, fig, "" if self.st.view == "distribution" else self.st.view)

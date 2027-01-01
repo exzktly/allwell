@@ -42,6 +42,7 @@ import numpy as np
 
 from domain.image_identity import normalize_fov
 from review.data import effective_mask, track_store
+from review.data.data_loading import load_and_project
 from review.domain.viewer_state import resolve_pipeline_info_path
 from review.features.tracking import _remeasure_reads as reads
 from review.features.tracking import _smfish_overlay as smfish_overlay
@@ -371,8 +372,6 @@ def refresh_well(ctx, well: str, *, keep_plan: bool = False) -> Any:
     (:func:`plan_for`, which is judged against the files it was built from, so it cannot be stale), and dropping it here
     would re-measure on the thread that called this, which is the window's. Only the held frame is dropped and read again.
     """
-    from review.data.data_loading import load_and_project
-
     dataset = ctx.state.dataset
     out_dir = Path(dataset.data_dir)
     if not keep_plan:

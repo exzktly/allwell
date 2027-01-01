@@ -51,6 +51,9 @@ from typing import Callable
 from datasets.core.nanowell_rim import site_address as _address
 from datasets.core.nanowell_rim import step_against_roster
 from pipeline.nanowell_frames import SHIFT, TIE, choose_frame
+from util import json_write
+from util.csv_gz import existing_csv
+from util.nanowell_anchors import origin_phrase
 
 NANOWELL_DIRNAME = "nanowells"
 #: Where the originals of every relabelled well are copied before the rewrite, under a folder named for the time.
@@ -233,8 +236,6 @@ def _finding_of(plan: WellPlan) -> tuple[str, str, str]:
 
 
 def _cells_tables(out_dir: Path, well: str, csv_prefixes) -> list[Path]:
-    from util.csv_gz import existing_csv
-
     found = []
     for prefix in csv_prefixes:
         path = existing_csv(out_dir / f"{prefix}_{well}.csv")
@@ -244,6 +245,7 @@ def _cells_tables(out_dir: Path, well: str, csv_prefixes) -> list[Path]:
 
 
 def _ring(q: int, r: int, kind) -> int | None:
+    # heavy: would load numpy
     from pipeline.nanowell_run import lattice_ring
 
     return lattice_ring(q, r, kind)
@@ -377,8 +379,6 @@ def relabel_well(out_dir, plan: WellPlan, csv_prefixes, backup_root: Path,
 def _rewrite_well(plan: WellPlan, grid: dict, grid_path: Path, sites_path: Path, cells_paths, columns, rows, counts,
                   roster: set, kinds: dict, origins: dict, progress, say) -> None:
     """:func:`relabel_well`'s rewrites, each written beside its table as ``<name>.part`` and none put in place."""
-    from util.nanowell_anchors import origin_phrase
-
     blocks = grid["timepoints"]
     unplaced: dict = {}
     for path in cells_paths:
@@ -416,9 +416,8 @@ def _rewrite_well(plan: WellPlan, grid: dict, grid_path: Path, sites_path: Path,
             f"Addresses relabelled by ({int(shift[0])}, {int(shift[1])}) lattice steps onto {plan.reference}'s by "
             f"{RELABELLED_BY} on {stamp}: its own origin ({origin_phrase(block.get('origin_method'))}) had landed "
             f"a site off. {tail}")
-    from util.json_write import write_json_atomic
 
-    write_json_atomic(_part(grid_path), grid, indent=2)       # staged like the tables; relabel_well renames it
+    json_write.write_json_atomic(_part(grid_path), grid, indent=2)       # staged like the tables; relabel_well renames it
 
 
 def relabel_dataset(out_dir, plans: dict, csv_prefixes, progress: Callable[[str], None] | None = None) -> list[str]:

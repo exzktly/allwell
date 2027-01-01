@@ -25,6 +25,7 @@ import json
 from pathlib import Path
 
 from core.safe import swallow
+from review.domain.viewer_state import resolve_pipeline_info_path
 
 
 def resync_run_check(ctx) -> bool:
@@ -45,8 +46,6 @@ def resync_run_check(ctx) -> bool:
         return False
     before = info.get("run_check")
     with swallow("completeness record resync"):
-        from review.domain.viewer_state import resolve_pipeline_info_path
-
         path = resolve_pipeline_info_path(Path(data_dir))
         on_disk = json.loads(path.read_text())
         if not isinstance(on_disk, dict):

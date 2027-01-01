@@ -40,6 +40,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QWidget,
 )
+from matplotlib.figure import Figure as _Figure
 
 from review.core.lazy import lazy as _lazy
 from review.core.threshold_note import cut_applies
@@ -60,6 +61,13 @@ from ui.controls.build import render_rows
 from review.features.batch_export.base_panel import (
     BatchExportPanel, SkippedJob, _AttrRegistry, _FormRows,
 )
+from review.core.timepoint_sync import plottable_timepoints
+from review.domain.sample_variables import NUMBER
+from review.data.metric_labels import FRACTION_METRIC_KEY
+from review.domain.time_rescale import (
+    figure_timepoints_label as _tp_label, rescale_for as _rescale_for,
+)
+from review.core.plot_style import DEFAULT_LOG_BASE
 
 # Response Curves is a removable feature, so every symbol comes through a lazy
 # proxy — a call, not an ``import`` statement, so a build without the feature
@@ -256,8 +264,6 @@ class ResponseBatchExportPanel(BatchExportPanel):
         that loses least is all of them; the All / None buttons above the list
         are one click either way.
         """
-        from review.core.timepoint_sync import plottable_timepoints
-
         try:
             timepoints = [float(t) for t in plottable_timepoints(self._ctx)]
         except Exception:
@@ -282,8 +288,6 @@ class ResponseBatchExportPanel(BatchExportPanel):
 
     def _numeric_variables(self) -> list:
         """The plate's Number variables — the only ones with an axis."""
-        from review.domain.sample_variables import NUMBER
-
         vset = self._variable_set()
         return [v for v in (getattr(vset, "variables", ()) or [])
                 if getattr(v, "kind", "") == NUMBER]
@@ -515,8 +519,6 @@ class ResponseBatchExportPanel(BatchExportPanel):
         return (pick.metric if pick is not None else "") or "Mean Intensity"
 
     def _draws_fraction(self, metric_key: str) -> bool:
-        from review.data.metric_labels import FRACTION_METRIC_KEY
-
         return metric_key == FRACTION_METRIC_KEY
 
     def _y_metric(self, metric_key: str) -> str:
@@ -542,11 +544,6 @@ class ResponseBatchExportPanel(BatchExportPanel):
         The group's name leads, because that is what distinguishes this figure
         from the others in the folder; on the tab there is only ever one.
         """
-        from review.domain.time_rescale import (
-            figure_timepoints_label as _tp_label,
-            rescale_for as _rescale_for,
-        )
-
         parts = [grp.name, _measurement_title(
             data, channel=channel, metric_label=metric_label,
             draws_fraction=draws_fraction, use_sem=use_sem,
@@ -574,9 +571,6 @@ class ResponseBatchExportPanel(BatchExportPanel):
         *only* ever read later, so it is exactly the figure that must carry what
         it left out rather than leaving it in a status line.
         """
-        from matplotlib.figure import Figure as _Figure
-        from review.core.plot_style import DEFAULT_LOG_BASE
-
         fig = _Figure(figsize=(8, 6), dpi=300, facecolor=theme.CPub.bg)
         ax = fig.add_subplot(1, 1, 1)
         _draw_response(

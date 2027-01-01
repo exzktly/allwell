@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+from util.acquisition_record import dataset_z, UNEVEN_KEPT_PLANES
+
 #: Why a 3-D option is greyed (the run would fall back to plane linking). Each is the answer to one reason of
 #: ``plan_volume``'s fallback.
 NEEDS_Z_STEP_AND_PIXEL = "Needs the Z step and pixel size."
@@ -40,9 +42,10 @@ def stride_of(text) -> int:
 
 def three_d_blocked(form) -> str:
     """Why a 3-D option cannot run on *form* (an ``AnalyzeFormState``) as it reads, in the card's words, or ``""`` when it can."""
+    # heavy: would load numpy, tifffile
     from pipeline.zstack import plane_index
+    # heavy: would load numpy
     from pipeline.zstack_volume import NO_PIXEL_SIZE, kept_spacing, plan_volume, stated_scale
-    from util.acquisition_record import UNEVEN_KEPT_PLANES, dataset_z
 
     held = form.z_range
     depth = form.z_stacks

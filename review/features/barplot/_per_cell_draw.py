@@ -41,7 +41,7 @@ from review.domain.stats_compute import aggregate_well
 from review.domain.time_rescale import format_scaled as _rescale_tp
 from review.domain.time_rescale import rescale_for as _time_rescale_for
 from review.domain import fold_change_pairing as _pairing_mod
-from review.domain import plot_members as _members
+from review.domain import fold_change as _fc, plot_members as _members, stats_compute
 from review.features.barplot import _annotations as _rel_annotations
 from review.features.barplot import renderer as _draw
 from review.features.barplot._annotations import label_bar
@@ -52,6 +52,10 @@ from review.features.barplot._pooled import release_previous as _release_previou
 from review.features.barplot.collect import bar_err_settings, cluster_x_for_group_keys
 from ui import theme
 from util.timepoint import label as timepoint_label
+from review.domain.column_histogram import clamp_bins
+from review.domain.metric_registry import CUTOFF_COUNT, cutoff_kind_for_column
+from review.domain.size_classes import class_ratio_not_per_cell, is_class_ratio_column
+from core import debug_flags as _debug_flags
 
 _logger = logging.getLogger(__name__)
 
@@ -131,8 +135,6 @@ def draw_histogram(
     its own); *log* spaces the bins in log space for a log value axis. A count metric bins on whole numbers unless a
     fold change rescales it. *cell_scale* and *pool_groups* are as for :func:`draw_violin`.
     """
-    from review.domain.column_histogram import clamp_bins
-
     bins = clamp_bins(ctx.state.bar.hist_bins if bins is None else bins)
     _draw_column_shapes(ctx, ax_mean, ax_frac, wells, colors, xlabels, target_t, tp_str, threshold,
                         xs=xs, group_keys=group_keys, cell_scale=cell_scale, pool_groups=pool_groups,
@@ -150,7 +152,6 @@ def _draw_column_shapes(ctx, ax_mean, ax_frac, wells, colors, xlabels, target_t,
     # Properties → Colours. Resolved here rather than by each caller because
     # both the tab and the Batch Export panel reach these renderers with a
     # real ``ctx``, so one line covers both surfaces.
-    from review.domain.metric_registry import CUTOFF_COUNT, cutoff_kind_for_column
 
     colors = apply_bar_color_mode(ctx.state.plot, colors)
 
@@ -189,7 +190,6 @@ def _draw_column_shapes(ctx, ax_mean, ax_frac, wells, colors, xlabels, target_t,
             # operator / order / baseline-tp of the bars (audit S1) at this
             # column's own timepoint (S3).
             if cell_scale is not None:
-                from review.domain import fold_change as _fc
                 spec = cell_scale(lbl, col_tp)
                 if spec.missing:
                     # Baseline unresolved — render a blank slot instead of
@@ -247,7 +247,6 @@ def _draw_column_shapes(ctx, ax_mean, ax_frac, wells, colors, xlabels, target_t,
     _draw.clamp_fraction_axis(ax_frac)
     mark_time_rescale(ax_mean, ax_frac, rescale=_time_rescale_for(ctx.state.plot))
     _draw.set_panel_ylabel(ax_frac, "Fraction")
-    from review.domain import fold_change as _fc
     _metric_label = _MLB.get(ctx.state.channel.active_metric, "Mean Intensity")
     _fc_suffix, _fc_label = _cell_words(ctx, used, cell_scale, fc_words)
     _tp_suffix = timepoint_title(target_ts_per_col, tp_str)
@@ -395,7 +394,6 @@ def draw_beeswarm(
             # / baseline-tp (audit S1) at this column's timepoint (S3).
             skipped_scale = False
             if cell_scale is not None:
-                from review.domain import fold_change as _fc
                 spec = cell_scale(lbl, col_tp)
                 if spec.missing:
                     skipped_scale = True
@@ -436,7 +434,6 @@ def draw_beeswarm(
     _draw.clamp_fraction_axis(ax_frac)
     mark_time_rescale(ax_mean, ax_frac, rescale=_time_rescale_for(ctx.state.plot))
     _draw.set_panel_ylabel(ax_frac, "Fraction")
-    from review.domain import fold_change as _fc
     _metric_label = _MLB.get(ctx.state.channel.active_metric, "Mean Intensity")
     _thr_q = threshold_words(ctx)
     _fc_suffix, _fc_label = _cell_words(ctx, used, cell_scale, fc_words)
@@ -490,8 +487,6 @@ def _cell_words(ctx, used: list, cell_scale, fc_words) -> tuple[str, str]:
     *fc_words*, ``(fallbacks, count) -> str``, is Batch Export's: its figure is drawn under the panel's own Fold
     change and the group's own controls, not the tab's.
     """
-    from review.domain import fold_change as _fc
-
     if not cell_scale:
         return "", ""
     counted = _fc.baseline_fallbacks(ctx, used)
@@ -507,8 +502,6 @@ def column_scaling(ctx, columns, *, fc_state, threshold: float, member_wells, me
     timepoint as the bars, and with per-sample controls the control each
     column's bar uses (*member_wells* and *member_rsets* say what a column is).
     """
-    from review.domain import fold_change as _fc
-
     controls = None
     if fc_state.vs_control_on and fc_state.per_member:
         pairing = _pairing_mod.build_per_member_controls(
@@ -553,8 +546,6 @@ def _drop_hidden_columns(ctx, wells, colors, short, full, pool_groups):
 
 def _hidden_per_cell_members(ctx) -> frozenset:
     """Members the ``Controls: hide from plot`` toggle removes, for this tab."""
-    from review.domain import fold_change as _fc
-
     fc = _fc.fold_change_state(ctx)
     if not (fc.vs_control_on and fc.per_member and fc.control_render == "hidden"):
         return frozenset()
@@ -571,8 +562,6 @@ def _class_ratio_has_no_cells(ctx, ax_mean) -> bool:
     """For a size-class ratio channel, which is one number per set of cells: under Violin or Beeswarm say there are no
     per-cell values to draw and answer True (the per-cell mode drew its figure); under "Show: All points" answer
     False, so the bars — which carry the ratio — are drawn without the per-cell dots it cannot have."""
-    from review.domain.size_classes import class_ratio_not_per_cell, is_class_ratio_column
-
     val_col = ctx.state.channel.active_val_col
     if not is_class_ratio_column(val_col) or not per_cell_mode(ctx.state.bar):
         return False
@@ -591,9 +580,6 @@ def draw_per_cell_bar_mode(
     tp_str: str,
     threshold: float,
 ) -> bool:
-    from core import debug_flags as _debug_flags
-    from review.domain import fold_change as _fc
-
     # The Properties "Show: All points" option also routes here so per-cell
     # dots overlay the bars, reusing the beeswarm path.
     show_mode = str(ctx.state.plot.bar_show_mode or "mean_spread")
@@ -799,7 +785,6 @@ def draw_per_well_n_bars(
     …". ``draw_violin`` and ``draw_beeswarm`` re-title the two panels they draw
     for the same reason.
     """
-    from review.domain.stats_compute import aggregate_group
     fluor_gates = get_all_fluor_gates(ctx)
     per_fov_spread = ctx.state.plot.use_fov_replicates
     use_sem = bool(ctx.state.plot.use_sem)
@@ -828,7 +813,7 @@ def draw_per_well_n_bars(
         col_tp = target_ts_per_col[i] if i < len(target_ts_per_col) else target_ts_per_col[0]
         xi = xs[i] if i < len(xs) else i
         if pool_groups is not None and lbl in pool_groups:
-            pts = aggregate_group(ctx,
+            pts = stats_compute.aggregate_group(ctx,
                 pool_groups[lbl], threshold=threshold, use_sem=use_sem,
                 val_col=ctx.state.channel.active_val_col,
                 fluor_gates=fluor_gates,

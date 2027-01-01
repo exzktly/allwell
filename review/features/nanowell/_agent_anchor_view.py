@@ -20,6 +20,8 @@ import io
 import math
 from pathlib import Path
 
+from matplotlib.patheffects import withStroke
+from matplotlib.transforms import Bbox
 import numpy as np
 import pandas as pd
 
@@ -34,6 +36,7 @@ from . import controller as nwc
 from .collect import load_nanowell_data
 from .image_compute import read_montage
 from .state import ArrayLayers
+from ui.theme import Colors, PlotType
 
 #: What the central nanowell looks like, unlike the round ones. The run looks for a square and knows no other shape
 #: (``nanowell_detect.square_score``); another would get its own line here and its own search there.
@@ -190,10 +193,6 @@ def _drawn(shown: Shown, params: NanowellAnchorView, montage, region):
 def _write_names(drawn, places: dict[str, tuple[float, float]], image) -> dict[str, list[int]]:
     """Each name in the picture, written between its nanowell and the one below, and where it is.
     One off the stitched *image* (left, top, right, bottom) has nothing over it to look at and gets none."""
-    from matplotlib.patheffects import withStroke
-
-    from ui.theme import Colors, PlotType
-
     x0, y0 = max(drawn.region[0], image[0]), max(drawn.region[1], image[1])
     x1, y1 = min(drawn.region[2], image[2]), min(drawn.region[3], image[3])
     pitch = min(math.dist(a, b) for i, a in enumerate(places.values()) for b in list(places.values())[i + 1:i + 2])
@@ -207,8 +206,6 @@ def _write_names(drawn, places: dict[str, tuple[float, float]], image) -> dict[s
 
 def _png(fig, ax) -> str:
     """The picture alone, without the figure's title and footer, which speak of the run's result."""
-    from matplotlib.transforms import Bbox
-
     box = ax.get_window_extent().transformed(fig.dpi_scale_trans.inverted())
     out = io.BytesIO()
     with rc_overrides():        # a setting another figure's save has changed would reach this one

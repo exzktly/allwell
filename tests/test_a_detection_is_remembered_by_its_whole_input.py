@@ -134,10 +134,9 @@ def test_a_stand_in_for_what_a_detection_does_not_use_is_no_input_of_it(counted,
 
 
 def test_nothing_a_detection_uses_imports_a_module_left_out_of_the_check():
-    """``locate_timepoint``'s own imports, followed: what makes leaving the measuring modules out of the key safe."""
+    """What ``locate_timepoint`` uses, followed: what makes leaving the measuring modules out of the key safe."""
     tree = parse_source(REPO_ROOT / "pipeline" / "nanowell_run.py")
-    locate = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "locate_timepoint")
-    todo, seen = _pipeline_imports(locate), set()
+    todo, seen = _used_by(tree, "locate_timepoint"), set()
     assert "pipeline.nanowell_detect" in todo
     while todo:
         name = todo.pop()
@@ -146,6 +145,35 @@ def test_nothing_a_detection_uses_imports_a_module_left_out_of_the_check():
             seen.add(name)
             todo |= _pipeline_imports(parse_source(path))
     assert seen and not seen & set(_located_once._NOT_LOCATING), sorted(seen)
+
+
+def _used_by(tree: ast.Module, function: str) -> set[str]:
+    """The pipeline modules *function* uses: those it imports itself, and those the file imports whose names it, or a
+    function of the file it calls, reads."""
+    functions = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
+    out, todo, read = set(), [function], set()
+    while todo:
+        name = todo.pop()
+        if name in read or name not in functions:
+            continue
+        read.add(name)
+        out |= _pipeline_imports(functions[name])
+        read_here = {n.id for n in ast.walk(functions[name]) if isinstance(n, ast.Name)}
+        todo += read_here
+        for top in tree.body:
+            if isinstance(top, (ast.Import, ast.ImportFrom)) and {a.asname or a.name for a in top.names} & read_here:
+                out |= _pipeline_imports(ast.ImportFrom(top.module, [a for a in top.names if (a.asname or a.name) in read_here], 0)
+                                         if isinstance(top, ast.ImportFrom) else top)
+    return out
+
+
+def test_what_a_function_uses_is_followed_through_the_file():
+    tree = ast.parse("from pipeline import near, far\nfrom pipeline.deep import one, two\nimport pipeline.whole as w\n"
+                     "def helper():\n    return one(), w.x\n"
+                     "def locate_timepoint():\n    from pipeline.own import thing\n    return near.f(), helper(), thing\n"
+                     "def other():\n    return far, two\n")
+    assert _used_by(tree, "locate_timepoint") == {"pipeline", "pipeline.near", "pipeline.deep", "pipeline.deep.one",
+                                                  "pipeline.whole", "pipeline.own", "pipeline.own.thing"}
 
 
 def _pipeline_imports(node: ast.AST) -> set[str]:

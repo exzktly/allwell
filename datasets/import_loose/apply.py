@@ -64,7 +64,7 @@ from datasets.core.concurrency import pick_workers
 from datasets.core.containers import WellFraction
 from datasets.core.convert_marker import converted_wells
 from datasets.core.dataset_paths import DatasetPaths, destination_has_content
-from datasets.import_loose import leftovers, resume
+from datasets.import_loose import leftovers, resume, zipper
 from datasets.import_loose.archived import well_archives
 from domain.unfinished_dataset import stopped_in_place
 from datasets.import_loose.import_loose_compute import (
@@ -81,6 +81,7 @@ from datasets.import_loose.import_loose_compute import (
     some,
     stack_problem,
 )
+from util import zip_append
 
 
 def _null_log(_message: str) -> None:
@@ -732,14 +733,11 @@ def convert_in_place(
     grouping half at all. A well therefore sits at an empty dial while it is
     being grouped, then fills as it is zipped.
     """
-    from datasets.import_loose.zipper import run_zipper
-    from util.zip_append import pending_journals
-
     emit = log or _null_log
     report = progress or _null_progress
     # The zipper writes <well>.zip beside archives an in-place append may not
     # have committed; the next open of the dataset undoes that append first.
-    pending = pending_journals(Path(search_dir))
+    pending = zip_append.pending_journals(Path(search_dir))
     if pending:
         raise ValueError(
             f"{search_dir} holds an unfinished in-place addition "
@@ -785,7 +783,7 @@ def convert_in_place(
     before = held()
     put_mark_back = resume.begin_in_place(searched, filename_schema, filename_sep)
     try:
-        run_zipper(
+        zipper.run_zipper(
             Path(search_dir), Path(search_dir),
             log_fn=emit, progress_fn=_on_grouped, filename_schema=filename_schema,
             filename_sep=filename_sep, proc_hook=proc_hook,

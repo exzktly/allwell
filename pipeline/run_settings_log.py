@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pipeline.background import background_params_used
 import pipeline.stardist as _stardist
 
 #: The segmentation methods that run StarDist, whose thresholds the log states.
@@ -12,8 +13,6 @@ def background_radius_line(args) -> str | None:
     """The sentence stating the radius the run settled and where it came from, from the ``background_radius`` block
     ``pipeline.zstack_volume.resolve_background_radius`` set on *args*: typed, scaled from the pixel size (with the micrometres
     and the pixel size), or the 100 px fallback. ``None`` for a method that takes no radius."""
-    from pipeline.background import background_params_used
-
     block = getattr(args, "background_radius", None)
     if not isinstance(block, dict) or "radius" not in background_params_used(block.get("method")):
         return None

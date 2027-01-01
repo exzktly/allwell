@@ -25,6 +25,8 @@ from core.safe import swallowed
 from analyze.domain.fields import positive_number
 from analyze.storage_options import restore_storage_options
 from services.remote_batch_step import upload_ahead_mode
+from pipeline.zstack_record import z_setting
+from util.settings_digest import radius_was_scaled
 
 
 
@@ -145,10 +147,6 @@ class AnalyzePipelineInfoMixin:
     def _restored_focus_cut_setting(d: dict) -> dict:
         """The Z setting a restored cut was set for: the one the run recorded beside it (a JSON string or a dict), else
         the setting the run itself measured on."""
-        import json
-
-        from pipeline.zstack_record import z_setting
-
         raw = d.get("focus_min_z_setting")
         if isinstance(raw, str) and raw:
             try:
@@ -263,8 +261,6 @@ class AnalyzePipelineInfoMixin:
         """Fill the two radius boxes from a sidecar. A radius the run scaled from the pixel size was never typed: its box stays
         blank so that this form scales it again (from its own input's pixel size) rather than pinning the old run's pixels as a
         number somebody chose."""
-        from util.settings_digest import radius_was_scaled
-
         block = info.get("background_radius") or d.get("background_radius")
         for channel, key, attr in (("nir", "tophat_radius_nir", "_tophat_radius_nir_edit"),
                                    ("fluor", "tophat_radius_fluor", "_tophat_radius_fluor_edit")):

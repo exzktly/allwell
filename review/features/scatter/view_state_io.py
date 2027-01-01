@@ -20,6 +20,7 @@ import logging
 from typing import Any
 
 from core.safe import swallow, swallowed
+from review.core.cell_sets import find, set_highlighted
 from review.features.scatter import _axes
 from review.features.scatter.controls import LAYOUTS
 
@@ -58,7 +59,6 @@ def _combo_text(ctx, attr: str) -> str | None:
 
 def _restore_highlight(ctx, name) -> None:
     """Restore the highlighted saved-cell set; a set deleted since is named, not dropped."""
-    from review.core.cell_sets import find, set_highlighted
     sets = ctx.state.cell_sets
     if sets is None:
         return

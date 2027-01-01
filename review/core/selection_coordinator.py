@@ -30,6 +30,7 @@ class SelectionCoordinator:
 
     def rebuild_all(self) -> None:
         """Run the master redraw fan-out after a data/selection change."""
+        # heavy: would load PySide6
         from review.core.selection_controller import rebuild_all
         rebuild_all(self._ctx)
 

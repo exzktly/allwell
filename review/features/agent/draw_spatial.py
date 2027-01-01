@@ -25,6 +25,7 @@ from ._page_figure import (
     VIEW_NOTE, About, PageFigure, a_few_wells, check_groups, common, message_on, need_page, over_wells, page_figure, said_on,
     the_timepoint, view_to_list,
 )
+from domain.tp_match import tp_close, tp_close_mask
 
 _recompute, _refresh, _frame_wells, _summary_wells, _panels_at_most = lazy_names(
     "review.features.spatial.controller", "sp_recompute", "refresh_pickers", "_frame_wells", "_summary_wells", "frame_panels_at_most")
@@ -249,8 +250,6 @@ def _need_few_in_a_field(ctx, wells: set[str], state) -> None:
 
 def _in_a_field(ctx, well: str, state) -> list[int]:
     """How many cells count in each field of *well*, at each timepoint the view draws."""
-    from domain.tp_match import tp_close_mask
-
     table = get_rows(ctx, well)
     hours = _hours_of(table)
     here = df_included_mask(table, include_gate=True).to_numpy(copy=True)
@@ -312,8 +311,6 @@ def _panels(page: PageFigure, placed: set[str]) -> tuple[list[Panel], list[dict]
 
 def _why_empty(ctx, payload: dict) -> str:
     """For a well with cells of which none counts, which the page says as it says that there are none."""
-    from domain.tp_match import tp_close_mask
-
     there = int(np.count_nonzero(tp_close_mask(_hours_of(get_rows(ctx, payload["well"])), payload["timepoint"])))
     if there and not _counted(ctx, payload["well"], payload["timepoint"]):
         return f"None of its {there} cells at that timepoint counts, by the rules in cells_counted."
@@ -322,15 +319,11 @@ def _why_empty(ctx, payload: dict) -> str:
 
 def _counted(ctx, well: str, timepoint: float) -> int:
     """The cells of *well* that count at *timepoint*, placed or not."""
-    from domain.tp_match import tp_close_mask
-
     table = get_rows(ctx, well)
     return int(np.count_nonzero(df_included_mask(table, include_gate=True).to_numpy() & tp_close_mask(_hours_of(table), timepoint)))
 
 
 def _need_as_asked(page: PageFigure, panels: list[Panel], timepoint: float | None) -> None:
-    from domain.tp_match import tp_close
-
     asked = {w for _name, wells in page.groups for w in wells}
     for panel in panels:
         if panel.well not in asked or timepoint is not None and not tp_close(panel.payload["timepoint"], timepoint):
@@ -443,8 +436,8 @@ def _measured(panel: Panel) -> dict:
 
 def _read_summary(page: PageFigure, view: str, placed: set[str]) -> tuple[dict, list[str]]:
     """Every timepoint of every well, a number each: the page's matrix, checked against what is drawn of it."""
+    # the feature can be removed: the module goes with Spatial
     from review.domain.spatial_compute import SUMMARY_METRICS, summary_units
-
     state, payload = page.state, page.state.last_result
     key, wells, hours, summaries = state.summary_metric_key, payload["wells"], payload["timepoints"], payload["summaries"]
     asked = {w for _name, ws in page.groups for w in ws}

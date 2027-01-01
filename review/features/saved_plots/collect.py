@@ -18,6 +18,8 @@ from review.data.observations import NANOWELLS
 from review.core import view_state_controller as view_state
 
 from . import _describe
+from review.core.z_note import figure_wells, measured_on_line
+from review.domain.gating_state import build_gating_block, count_cutoff_values
 
 logger = logging.getLogger(__name__)
 
@@ -66,7 +68,6 @@ def capture_params(ctx, tab: str) -> tuple[dict, dict]:
 
     # What the figure was measured on (a Z-stack dataset), stored so a plot restored on another dataset still says it.
     # Absent for a 2-D dataset, so a record of one is unchanged.
-    from review.core.z_note import figure_wells, measured_on_line
     z_line = measured_on_line(ctx, figure_wells(ctx, tab))
     if z_line:
         params["z_measured_on"] = z_line
@@ -106,6 +107,7 @@ def what_a_value_is(ctx, tab: str) -> dict:
     *Observations* only for a plot that offers it, and as it was drawn: a dataset without nanowells draws cells whatever
     the switch says. The metric is kept with the words the figure used, for the caption.
     """
+    # heavy: would load PySide6, matplotlib, matplotlib.backends
     from review.core.observation_band import OWN_AXES_LEAVES, drawn_metric, effective_observations, leaf_observations
 
     out: dict[str, Any] = {"pool_replicates": bool(ctx.state.plot.bar_pool_replicates)}
@@ -122,8 +124,6 @@ def _capture_gating_block(ctx) -> dict:
     """The non-default gating block (gate values + scatter-gate config) for the
     live ``ctx.state.cell_gating`` slice — mirrors ``cell_gating_controller.save_to_pipeline_info``, plus whether a channel with no
     cutoff was cut at its starting one, which a sidecar has no use for (``cell_gating_controller.restore_gating_block``)."""
-    from review.domain.gating_state import build_gating_block, count_cutoff_values
-
     cg = ctx.state.cell_gating
 
     def _sorted_or_none(s):

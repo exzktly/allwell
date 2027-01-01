@@ -20,6 +20,7 @@ IN_PLACE = "Not used: the originals are grouped where they sit."
 def _folder_picker(prompt: str) -> Callable[..., str]:
     """The window that asks for a folder. An agent's worker reads these controls and has no Qt, so it is found when pressed."""
     def pick(current: str, parent=None) -> str:
+        # heavy: would load PySide6
         from widgets.path_field import folder_picker
 
         return folder_picker(prompt)(current, parent)

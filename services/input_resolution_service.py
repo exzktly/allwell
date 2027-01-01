@@ -17,9 +17,9 @@ from domain.unfinished_dataset import stopped_in_place, unfinished_note
 from util.dir_scan import files_in
 from util.image_exts import is_run_input_member
 from util.z_words import step_clause
-from util.well_token import canonical_well_label, is_well_archive, well_archives
+from util.well_token import canonical_well_label, is_valid_well_name, is_well_archive, well_archives
 from util.aw_safe import swallowed
-from pipeline.zstack_record import handling_phrase
+from pipeline.zstack_record import handling_phrase, probe_first_member
 from pipeline.input_layout import (
     PLANNER_MAX_FOLDERS,
     NonZipInput,
@@ -29,6 +29,8 @@ from pipeline.input_layout import (
     planes_as_files_sentence,
 )
 from util.schema import DEFAULT_SCHEMA, DEFAULT_SEP, parse_schema
+from util.acquisition_record import dataset_z, read_record
+from pipeline import parallelism
 
 
 def build_bootstrap_cmd(bootstrap: Path, alias: str) -> list[str]:
@@ -48,7 +50,6 @@ def build_bootstrap_cmd(bootstrap: Path, alias: str) -> list[str]:
 
 def _is_well_named(p: Path) -> bool:
     """Match `A1` / `A01` … `H12` against the well-token canonicaliser."""
-    from util.well_token import is_valid_well_name
     return is_valid_well_name(p.stem)
 
 
@@ -242,8 +243,6 @@ _NO_PROBE = ZProbe(None, 0, False, None, None)
 def _dataset_record(input_dir: Path) -> tuple[dict | None, bool]:
     """``(record, unreadable)``: the dataset's acquisition record, ``None`` when it is absent or unreadable, *unreadable* set only
     for a record that is there and could not be read."""
-    from util.acquisition_record import read_record
-
     dataset = input_dir.parent if input_dir.name.lower() == "in" else input_dir
     try:
         return (read_record(dataset) or None), False
@@ -259,8 +258,6 @@ def _z_of_record(record: dict | None, unreadable: bool) -> tuple[int | None, flo
     is there and could not be read. *planes_kept* is the kept acquisition indices where every timepoint agrees, and
     *planes_subset* is whether any timepoint kept only some planes.
     """
-    from util.acquisition_record import dataset_z
-
     if unreadable:
         return None, None, None, True, None, False
     if not record:
@@ -286,8 +283,6 @@ def _archive_depth(archive: Path) -> tuple[int | None, bool]:
     stands for the plate. Pages are counted without decoding pixels (``pipeline.zstack.page_count``), which still reads
     most of a deflated member.
     """
-    from pipeline.zstack_record import probe_first_member
-
     first = probe_first_member(archive)
     if first.unreadable:
         return 0, False                   # probe_first_member has already logged why
@@ -296,9 +291,7 @@ def _archive_depth(archive: Path) -> tuple[int | None, bool]:
 
 def _gpu_free() -> tuple[int, ...]:
     """Each visible GPU's free bytes (``nvidia-smi``, so only from the scan, which is off the interface thread)."""
-    from pipeline.parallelism import visible_gpu_free_bytes
-
-    return tuple(visible_gpu_free_bytes())
+    return tuple(parallelism.visible_gpu_free_bytes())
 
 
 def probe_z_stacks(input_dir: Path, *, sample_wells: int = 3, read_gpus: bool = False) -> ZProbe:
@@ -336,6 +329,7 @@ def probe_z_stacks(input_dir: Path, *, sample_wells: int = 3, read_gpus: bool = 
     planes = max(depths) if depths else record_planes
     member_bytes = plane_shape = None
     if deepest is not None and deepest[0] > 1:
+        # heavy: would load numpy
         from pipeline.zstack_volume import group_shape
 
         shape = group_shape(deepest[1])      # the run's own header read, every page, one channel

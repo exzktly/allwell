@@ -42,8 +42,12 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 from pathlib import Path
+import tempfile
+import shutil
+from datetime import datetime
 
 from review.core.lazy import lazy as _lazy
+from widgets import fig_clipboard
 
 _logger = logging.getLogger("review")
 
@@ -181,7 +185,6 @@ class DestinationSpool:
         """
         if not self.wanted:
             return
-        import tempfile
 
         out = Path(stage_under)
         out.mkdir(parents=True, exist_ok=True)
@@ -195,8 +198,6 @@ class DestinationSpool:
         run reports after this has run, and a report that counted the list
         would say a committed run had produced nothing.
         """
-        import shutil
-
         if self._dir is not None:
             shutil.rmtree(self._dir, ignore_errors=True)
         self._dir = None
@@ -220,7 +221,6 @@ class DestinationSpool:
         """
         if not self.wanted or self._dir is None:
             return
-        from datetime import datetime
 
         index = len(self._captures)
         stem = f"{index:04d}"
@@ -239,9 +239,7 @@ class DestinationSpool:
             return
         svg_written: Path | None = None
         try:
-            from widgets.fig_clipboard import render_figure_svg
-
-            svg_bytes = render_figure_svg(fig, bbox_inches="tight",
+            svg_bytes = fig_clipboard.render_figure_svg(fig, bbox_inches="tight",
                                           facecolor=facecolor)
             if svg_bytes:
                 svg_path.write_bytes(svg_bytes)

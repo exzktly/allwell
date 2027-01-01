@@ -27,6 +27,9 @@ from . import _gl_still, controller
 from . import probe_compute as pc
 from . import volume_compute as vc
 from .collect import Prepared, prepare
+from services.subprocess_text import TEXT_UTF8
+from util import bounded_run
+from util.state_dir import gui_temp_dir
 
 _png_base64 = lazy("review.features.agent._field_picture", "png_base64")
 _images = lazy("review.features.agent.field_image", "_Images")
@@ -131,10 +134,6 @@ def still_argv(folder: Path) -> list[str]:
 
 
 def _draw(prepared: Prepared, src, scale: tuple, params: VolumeImage) -> np.ndarray:
-    from services.subprocess_text import TEXT_UTF8
-    from util.bounded_run import run_bounded
-    from util.state_dir import gui_temp_dir
-
     meshes = prepared.meshes
     surfaces = {} if meshes is None else {"vertices": meshes.vertices, "faces": meshes.faces, "face_label": meshes.face_label}
     with tempfile.TemporaryDirectory(prefix="allwell_still_", dir=str(gui_temp_dir())) as scratch:
@@ -142,7 +141,7 @@ def _draw(prepared: Prepared, src, scale: tuple, params: VolumeImage) -> np.ndar
         np.savez(folder / _gl_still.FIELD, image=prepared.image, clim=prepared.clim, tint=src.tint, scale=scale, show=params.show,
                  angle=(params.azimuth, params.elevation), cell_colour=theme.Colors.cell_outline, **surfaces)
         try:
-            done = run_bounded(still_argv(folder), capture_output=True, timeout=DRAW_S, env=screen_env(), check=False, **TEXT_UTF8)
+            done = bounded_run.run_bounded(still_argv(folder), capture_output=True, timeout=DRAW_S, env=screen_env(), check=False, **TEXT_UTF8)
         except subprocess.TimeoutExpired:
             raise Refused(f"Drawing this stack took longer than {DRAW_S:g} s and was stopped. {_graphics_words(src)}") from None
         made = folder / _gl_still.PICTURE

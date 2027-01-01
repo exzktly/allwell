@@ -65,6 +65,7 @@ from review.domain.selections_model import (
 from review.data.data_loading import get_rows as _get_rows
 
 from review.domain.selections_model import color_for_replicate_set
+from review.data import data_loading
 
 
 def _rank_color_rset(ctx, rset) -> str:
@@ -145,13 +146,12 @@ def collect_line_series_for_group(
         if not (include_cdf and wells) or is_class_ratio_column(val_col):
             # A size-class ratio has no per-cell values to draw a CDF of (``size_classes``).
             return np.empty(0, dtype=float)
-        from review.data.data_loading import _all_fluor_values_filtered
         parts: list = []
         for lbl in wells:
             df = _get_rows(ctx, lbl)
             if df is None or df.empty:
                 continue
-            parts.append(_all_fluor_values_filtered(
+            parts.append(data_loading._all_fluor_values_filtered(
                 df, val_col=val_col, fluor_gates=fluor_gates,
                 ratios=ctx.state.channel.ratio_index,
             ))

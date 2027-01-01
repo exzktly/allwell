@@ -14,6 +14,7 @@ feature.
 
 from __future__ import annotations
 
+from review.core import selection_controller
 from review.data.dataset_dims import dataset_is_volume
 from review.features.nanowell import controller as nwc
 from review.features.nanowell import subset_compute as ss
@@ -108,9 +109,7 @@ def show_nanowell(ctx, well: str, q: int, r: int, timepoint: str = "") -> bool:
         return False
     selected = set(ctx.state.selection.selected_wells)
     if well not in selected:
-        from review.core.selection_controller import set_selected_wells
-
-        set_selected_wells(ctx, selected | {well})
+        selection_controller.set_selected_wells(ctx, selected | {well})
     st.selected_sites = [[str(well), int(q), int(r)]]
     nwc.show_selected_in_popout(ctx)                 # the pop-out shows this nanowell, not the window's
     if timepoint:

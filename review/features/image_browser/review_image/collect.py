@@ -35,6 +35,22 @@ from util.well_token import split_background_wells as _split_background_wells
 # imports nothing back, so this is a plain module-scope dependency, not a cycle.
 from review.features.crop.region import centroids_inside, has_centroid_columns
 from review.domain.gating_state import active_fluor_gates
+from domain.image_identity import (
+    cell_key_tuples_for_dataframe, cell_keys_for_dataframe, map_distinct, normalize_nucleus_id,
+    normalize_tp, NUCLEUS_ID_COLUMN_NAMES, resolve_identity_column,
+)
+import pipeline.flatfield as ffc
+from review.data.image_repository import ImageRepository
+from review.domain import cutoffs, side_views as sv
+from core import worker_bridge
+from domain import image_identity
+from review.data import narrow_rows as data_narrow_rows
+from domain.text_columns import as_text
+from review.domain.qc_params import SIZE_COLS, size_unit
+from review.domain.size_classes import area_column, classify, UNCLASSIFIED
+from review.domain.cutoffs import get_all_fluor_gates
+from review.data.narrow_rows import value_inputs
+from util.fov import sort_key as _fov_sort_key
 
 _logger = logging.getLogger(__name__)
 
@@ -55,7 +71,6 @@ def review_row_keys_series(ctx, df: pd.DataFrame) -> pd.Series | None:
     and the curation projector use — no more drift between the review-image
     overrides side (used to use ``:g`` float format) and the smFISH writer side
     (used to strip only). ``ctx`` is unused and kept for the call shape."""
-    from domain.image_identity import cell_key_tuples_for_dataframe
     return cell_key_tuples_for_dataframe(df)
 
 
@@ -112,7 +127,7 @@ def _load_arrays_from_refs(ctx, refs, *, limit: int, chan_lower: str, blank: boo
 
     When *tp* is given, only frames whose timepoint normalizes to the same key
     are decoded (per-timepoint empty-well field); otherwise all frames pool."""
-    from domain.image_identity import normalize_tp
+    # heavy: would load tifffile
     from review.data.frame_load import reference_array
     want = normalize_tp(tp) if tp is not None else None
     out = []
@@ -146,6 +161,7 @@ def _preview_blank_wells(ctx, well: str | None) -> list[str]:
     ``pipeline_info.json``. The two readers of the same parse in the run receipt
     and the Analyze form already fall back this way.
     """
+    # heavy: would load tifffile
     from pipeline.empty_well import BlankGroups
 
     mapping = _flatfield_qc(ctx, "background_well_map", "")
@@ -168,7 +184,6 @@ def _flatfield_key(ctx, mode: str, chan: str, tp, well):
 
     ``basic`` is built from the well on screen's own frames, so the well is part of its key; the empty-well field is built from
     the blanks (in the key), and is the same for every well they serve."""
-    from domain.image_identity import normalize_tp
     tp_key = normalize_tp(tp) if (mode == "empty_well" and tp is not None) else ""
     blanks = _preview_blank_wells(ctx, well) if mode == "empty_well" else []
     return (chan, mode, tp_key, tuple(blanks), (well or "") if mode == "basic" else ""), blanks
@@ -179,6 +194,7 @@ def _flatfield_jobs(ctx, mode: str, blanks, channel: str, well, stack_ref=None, 
     estimate, which may run on a worker, must not touch). A stack's Gaussian field (:func:`_stack_gaussian_key`) decodes
     ``[(stack_ref, z block, the dataset's kept planes, the read the run measured the field by)]``."""
     if mode == "gaussian":
+        # heavy: would load tifffile
         from review.data.dataset_dims import source_planes
 
         return [(stack_ref, dict(ctx.state.dataset.pipeline_info.get("z") or {}), source_planes(ctx)[0], measured)]
@@ -194,7 +210,6 @@ def _flatfield_jobs(ctx, mode: str, blanks, channel: str, well, stack_ref=None, 
 
 def _estimate_flatfield(ctx, mode: str, chan: str, tp, jobs, blanks) -> tuple:
     """``(field, reason)``: the mean-1 field built from *jobs*, or ``None`` and why it could not be. Safe off the GUI thread."""
-    import pipeline.flatfield as _ffc
     try:
         if mode == "gaussian":
             return _stack_gaussian_field(*jobs[0])
@@ -214,7 +229,7 @@ def _estimate_flatfield(ctx, mode: str, chan: str, tp, jobs, blanks) -> tuple:
                                                    chan_lower=chan, blank=blank))
         if not arrs:
             return None, "none of the frames could be read"
-        field = _ffc.estimate_basic_flatfield(arrs)
+        field = ffc.estimate_basic_flatfield(arrs)
         return (field, "") if field is not None else (None, "the frames do not give a flat-field")
     except Exception as exc:  # a failed preview field falls back to raw, and says so
         _logger.exception("flat-field preview recompute failed (mode=%s)", mode)
@@ -230,11 +245,9 @@ def _stack_gaussian_field(ref, z_block: dict, kept, measured=None) -> tuple:
     with no handling) and divided it by that frame's own estimate (``process_microscopy``'s ``estimate_gaussian_flatfield(img)``),
     so the field here is the estimate of the frame *measured* reads (``frame_load.read_for_field``, the read the XY image's
     measured view decodes). Decodes the member: a worker's job."""
-    import pipeline.flatfield as ffc
+    # heavy: would load tifffile
     from pipeline.zstack import held_planes
     from review.data.frame_load import field_stack
-    from review.data.image_repository import ImageRepository
-    from review.domain import side_views as sv
 
     if (z_block or {}).get("handling") != "volume":
         if measured is False:               # a best-focus field with no recorded plane: no frame of the run's to estimate from
@@ -256,8 +269,8 @@ def _stack_gaussian_key(ctx, chan: str, stack_ref, measured=None) -> tuple | Non
     """The cache key of the Gaussian field the run divided *stack_ref*'s field by (:func:`_stack_gaussian_field`), or ``None`` when
     there is no stack to build it from: no ref, or a member of one page (whose field is its frame's own, made at once). A whole
     volume's field is the stack's; any other run's is the frame *measured* reads, which is part of the key."""
+    # heavy: would load tifffile
     from review.data.image_discovery import source_stamp
-    from review.data.image_repository import ImageRepository
 
     z_block = (ctx.state.dataset.pipeline_info or {}).get("z") or {}
     if stack_ref is None or ImageRepository.page_count(stack_ref) <= 1:
@@ -299,7 +312,6 @@ def _flatfield_setup(ctx, channel: str, fluor_arr, tp, well, stack_ref=None, mea
     reads), built and cached as the reference-frame methods are. With no
     *fluor_arr* and no such stack a ``gaussian`` mode answers ``(None,)`` for *immediate* (the caller makes each frame's own),
     and the rest is as for a frame."""
-    import pipeline.flatfield as _ffc
     mode = _flatfield_qc(ctx, "flatfield", "none").lower()
     if mode in ("", "none"):
         return (None,), None, mode, "", []
@@ -309,7 +321,7 @@ def _flatfield_setup(ctx, channel: str, fluor_arr, tp, well, stack_ref=None, mea
         if key is not None:
             return None, key, mode, chan, []
         # Self-referential (one image) — cheap, recomputed per frame.
-        return ((_ffc.estimate_gaussian_flatfield(fluor_arr) if fluor_arr is not None else None),), None, mode, "", []
+        return ((ffc.estimate_gaussian_flatfield(fluor_arr) if fluor_arr is not None else None),), None, mode, "", []
     key, blanks = _flatfield_key(ctx, mode, chan, tp, well)
     return None, key, mode, chan, blanks
 
@@ -383,8 +395,6 @@ def flatfield_field_async(ctx, channel: str, fluor_arr, tp, well, on_ready, owne
     if key in ri.flatfield_field_cache:
         return _flatfield_apply(ctx, ri.flatfield_field_cache[key]), False
     if key not in ri.flatfield_building:
-        from core.worker_bridge import run_off_thread
-
         jobs = _flatfield_jobs(ctx, mode, blanks, channel, well, stack_ref, measured)
         # The worker reads the dataset's z block, folder and acquisition record (which planes its files hold) while it runs; it
         # gets the ones of *this* moment, so a build that spans a dataset load decodes old refs against the old block, and
@@ -415,7 +425,7 @@ def flatfield_field_async(ctx, channel: str, fluor_arr, tp, well, on_ready, owne
         def _failed(message):
             _landed((None, str(message)))
 
-        bridge = run_off_thread(lambda: _estimate_flatfield(snapshot, mode, chan, tp, jobs, blanks),
+        bridge = worker_bridge.run_off_thread(lambda: _estimate_flatfield(snapshot, mode, chan, tp, jobs, blanks),
                                 on_done=_landed, on_failed=_failed)
         ri.flatfield_bridges.append(bridge)
         _flatfield_say(ctx, "Building flat-field preview…")
@@ -565,16 +575,13 @@ class _FrameRows:
 
 def _read_frame_rows(ctx, well: str, fov: str, tp: str, want):
     """:func:`_frame_rows` without the memo."""
-    from domain.image_identity import frame_token_series
-
     if want is None or getattr(ctx.state, "repo", None) is None:
         df = get_rows(ctx, well)
     else:
-        from review.data.narrow_rows import narrow_rows
-        df = narrow_rows(ctx, well, want)
+        df = data_narrow_rows.narrow_rows(ctx, well, want)
     if df is None or df.empty:
         return None, None
-    fov_n, tp_n = frame_token_series(df)
+    fov_n, tp_n = image_identity.frame_token_series(df)
     in_frame = df.loc[((fov_n == fov) & (tp_n == tp)).to_numpy()]
     keys = review_row_keys_series(ctx, in_frame)
     if keys is None:
@@ -677,29 +684,18 @@ def _mfi_rows(ctx, well: str, col: str) -> tuple | None:
 
     Returns ``None`` when the well has no rows, no *col*, or no nucleus id column.
     """
-    from review.data.narrow_rows import narrow_rows
-
-    return _frame_id_values(narrow_rows(ctx, well, {col}), col)
+    return _frame_id_values(data_narrow_rows.narrow_rows(ctx, well, {col}), col)
 
 
 def _frame_id_values(df, col: str) -> tuple | None:
     """:func:`_mfi_rows`' arrays from a frame already read: ``(fov, tp, nid, value)`` of *col* for every row that
     names a cell, or ``None`` without rows, *col* or a nucleus id column."""
-    from domain.image_identity import (
-        NUCLEUS_ID_COLUMN_NAMES,
-        frame_token_series,
-        map_distinct,
-        normalize_nucleus_id,
-        resolve_identity_column,
-    )
-    from domain.text_columns import as_text
-
     if df is None or df.empty or col not in df.columns:
         return None
     nid_col = resolve_identity_column(df, *NUCLEUS_ID_COLUMN_NAMES)
     if nid_col is None:
         return None
-    fov_n, tp_n = frame_token_series(df)
+    fov_n, tp_n = image_identity.frame_token_series(df)
     raw_ids = df[nid_col]
     if pd.api.types.is_numeric_dtype(raw_ids) and not pd.api.types.is_bool_dtype(raw_ids):
         # The pipeline writes nucleus ids as numbers, and every id in a well is
@@ -784,13 +780,9 @@ def review_build_size_class_map(
     incomplete, or the well has no rows, no area column or no nucleus id column, so the picture's legend can say
     which it is. Only nuclei present in *mask_arr* are reported.
     """
-    from review.data.narrow_rows import narrow_rows
-    from review.domain.qc_params import SIZE_COLS, size_unit
-    from review.domain.size_classes import UNCLASSIFIED, area_column, classify
-
     if rule is None or not rule.active():
         return None
-    df = narrow_rows(ctx, well, set(SIZE_COLS))
+    df = data_narrow_rows.narrow_rows(ctx, well, set(SIZE_COLS))
     col = area_column(df.columns) if df is not None else None
     if col is not None and rule.unit_text != size_unit(col):
         return None          # bounds typed in another unit than the table's size column: nothing classified
@@ -856,16 +848,15 @@ def _binary_gate_columns(ctx, channel=None):
     tab last displayed. Which cutoff applies follows the column: an
     ``smfish_count`` readout is cut against the spot tally, not a brightness.
     """
-    from review.domain.cutoffs import on_cutoff_for_column
     if channel is not None:
         img_chan = str(channel).strip().lower()
     else:
         img_chan = str(ctx.state.channel.active_image_channel or "").strip()
     if img_chan:
         col = f"{img_chan}_{ctx.state.channel.active_metric}"
-        return (col, on_cutoff_for_column(ctx, col, channel=img_chan))
+        return (col, cutoffs.on_cutoff_for_column(ctx, col, channel=img_chan))
     val_col = ctx.state.channel.active_val_col
-    return (val_col, on_cutoff_for_column(ctx, val_col))
+    return (val_col, cutoffs.on_cutoff_for_column(ctx, val_col))
 
 
 def review_build_threshold_map(
@@ -892,7 +883,6 @@ def review_build_threshold_map(
     dict now means only what it says, that the cells were measured and none
     passed.
     """
-    from review.domain.cutoffs import get_all_fluor_gates
     center = _np.asarray(mask_arr)
     fluor_gates = get_all_fluor_gates(ctx)
     # Gate against the channel being viewed on the Segmentation tab, not the
@@ -902,7 +892,6 @@ def review_build_threshold_map(
     above_by_nid: dict[int, bool] = {
         int(nid): False for nid in _np.unique(center) if int(nid) > 0
     }
-    from review.data.narrow_rows import value_inputs
     inputs = value_inputs(val_col, ratios)
     want = None if inputs is None else inputs | {"area_px"} | {
         f"{chan}_mean_intensity" for chan in active_fluor_gates(fluor_gates)}
@@ -1146,7 +1135,6 @@ def review_filter_values(ctx, labels, *, unreadable: list[str] | None = None) ->
                 if norm and norm not in seen_tps:
                     seen_tps.add(norm)
                     tps.append(norm)
-    from util.fov import sort_key as _fov_sort_key
 
     return (sorted(fovs, key=_fov_sort_key),
             sorted(tps, key=_review_tp_sort_key))
@@ -1294,8 +1282,6 @@ def collect_region_delete_targets(
     least one target), ``wells`` (likewise for wells), ``scanned_wells``,
     ``no_centroid_wells`` and ``unreadable_wells``.
     """
-    from domain.image_identity import cell_keys_for_dataframe
-
     targets: list[tuple[str, str, str, str]] = []
     stats = {
         "frames": 0,

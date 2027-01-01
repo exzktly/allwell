@@ -30,7 +30,9 @@ from ui import buttons
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer
 from PySide6.QtWidgets import QToolButton, QWidget
 
-from review.core import desk_data_band, inspector_service
+from review.core import (
+    appearance_tab, desk_data_band, inspector_panels, inspector_service, split_view,
+)
 from widgets.control_band import ControlBand, ControlBandSlot, band_of
 from widgets.control_band_form import ROLE_PROPERTY
 from widgets.page_tabs import PageTabs
@@ -86,8 +88,6 @@ def _share_placeholder(parent: QWidget) -> QToolButton:
 
 def _ctx_of(widget: QWidget):
     """The window context a page's display or style button carries, or ``None``."""
-    from review.core import inspector_panels
-
     panel = inspector_panels.panel_of(widget)
     if panel is not None and panel.ctx is not None:
         return panel.ctx
@@ -188,8 +188,6 @@ def _press(band: ControlBand, key: str) -> None:
 
 def _available(ctx, key: str) -> bool:
     """Whether the page on screen has something for tab *key*."""
-    from review.core import appearance_tab, inspector_panels
-
     if key == "appearance":
         return appearance_tab.available(ctx)
     if key == "data":
@@ -238,7 +236,6 @@ def page_actions(ctx) -> ControlBand | None:
     bands = [b for b in list(_finished)
              if shiboken6.isValid(b) and window.isAncestorOf(b) and _on_screen(b, window)]
     if len(bands) > 1 and ctx.runtime.split.active:
-        from review.core import split_view
         bands = [b for b in bands if split_view._resolve_focused_pane(ctx, b) == ctx.runtime.split.focused]
     return bands[0] if bands else None
 

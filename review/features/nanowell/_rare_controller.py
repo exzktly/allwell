@@ -46,6 +46,7 @@ module.
 from __future__ import annotations
 
 import math
+import re
 
 import pandas as pd
 
@@ -255,8 +256,6 @@ CONTROL_WORDS = frozenset({"control", "controls", "ctrl", "ctl", "dmso", "vehicl
 def guess_control(names: list) -> str:
     """The one group among *names* whose name says it is a control (:data:`CONTROL_WORDS`, any case, as a word:
     ``DMSO 0.1%``, ``Ctrl-A``), or ``""`` when none or several do — a guess between two is no guess."""
-    import re
-
     hits = [n for n in names if CONTROL_WORDS & set(re.split(r"[^a-z0-9]+", str(n).lower()))]
     return hits[0] if len(hits) == 1 else ""
 

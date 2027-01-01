@@ -41,6 +41,11 @@ import math
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+import os
+import argparse
+
+from util.nanowell_anchors import anchors_path, AnchorsFileError, read_anchors
+from util.well_token import canonical_well_label
 
 #: The launcher's dispatch argument for this command in the packaged app, where ``python -m`` cannot run.
 FROZEN_SENTINEL = "--run-square-calibration"
@@ -106,8 +111,6 @@ def _pair(value) -> tuple[float, float] | None:
 
 def read_grids(out_dir) -> dict[str, dict]:
     """``well -> {timepoint -> grid block}`` from every readable ``nanowells/<well>_grid.json``."""
-    from util.well_token import canonical_well_label
-
     out = {}
     for path in sorted((Path(out_dir) / NANOWELL_DIR).glob("*_grid.json")):
         try:
@@ -124,6 +127,7 @@ def read_grids(out_dir) -> dict[str, dict]:
 
 def _identity_entries(out_dir, well: str) -> dict:
     """The well's identity-check entries by timepoint, from a current sidecar; empty without one."""
+    # heavy: would load numpy
     from pipeline.nanowell_identity import read_sidecar
 
     payload = read_sidecar(out_dir, well)
@@ -133,6 +137,7 @@ def _identity_entries(out_dir, well: str) -> dict:
 
 def _identity_label(block: dict, entry) -> str | None:
     """What the identity check says about a square the run accepted itself: RIGHT, WRONG, or ``None``."""
+    # heavy: would load numpy
     from pipeline.nanowell_identity import CONFIRMED, CONTRADICTED, SQUARE_AGREEMENT_PITCHES
 
     if block.get("status") != "ok" or block.get("origin_method") != "fiducial" or not isinstance(entry, dict):
@@ -221,6 +226,7 @@ def recommend(examples, current: tuple[float, float]) -> Tally | None:
 
 
 def _current() -> tuple[float, float]:
+    # heavy: would load numpy
     from pipeline.nanowell_run import FIDUCIAL_MARGIN, FIDUCIAL_RATIO
 
     return float(FIDUCIAL_MARGIN), float(FIDUCIAL_RATIO)
@@ -302,6 +308,7 @@ def survey(out_dir) -> Survey:
     identity sidecar the way Review does (``nanowell_identity.verdict_in``, the stage flag overruling the image) and
     *not checked* without one; ``why`` is the identity summary's short code for a verdict that is not good
     (``nanowell_identity._WHY``). A timepoint the run did not address has no verdict: its status says it all."""
+    # heavy: would load numpy
     from pipeline.nanowell_identity import _WHY, GOOD, INCONCLUSIVE, NOT_CHECKED, PARTIAL, read_sidecar, verdict_in
 
     counts: dict[tuple[str, str, str], int] = {}
@@ -420,8 +427,6 @@ def csv_rows(examples, current: tuple[float, float]) -> list[dict]:
 
 def _listing(folder: Path) -> tuple[list[str] | None, str]:
     """``(names, "")`` of *folder*'s entries, or ``(None, why)`` when it cannot be listed."""
-    import os
-
     try:
         return sorted(os.listdir(folder)), ""
     except PermissionError:
@@ -463,10 +468,6 @@ def find_output_dir(given) -> tuple[Path | None, str]:
 def main(argv=None) -> int:
     """Print the calibration of *output folder*; exit 2 when it is not an analysed nanowell dataset or its anchors
     file cannot be read, 0 otherwise."""
-    import argparse
-
-    from util.nanowell_anchors import AnchorsFileError, anchors_path, read_anchors
-
     parser = argparse.ArgumentParser(description="Compare the central-square search's scores with the anchors set by "
                                                  "hand and the identity check, and suggest acceptance thresholds.")
     parser.add_argument("output_dir")

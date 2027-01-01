@@ -23,6 +23,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QSizePolicy, QSpacerItem, QWidget
 
 from ui import theme
+from widgets import form_registry
 
 
 
@@ -68,7 +69,6 @@ class FormGrid(QWidget):
         # help note or None) or ("wide", widget).
         self._entries: list[tuple] = []
         self._phone = False
-        from widgets import form_registry
         form_registry.register(self, self._arrange)
 
     def add_row(self, label: str, *controls: QWidget, help: str = "") -> QLabel:  # noqa: A002 — the word a reader uses

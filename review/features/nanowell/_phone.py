@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import weakref
 
+from .crop_grid_compute import strip_columns
 from core import phone_layout
 from ui import theme
 
@@ -48,8 +49,6 @@ def inset_status_line(line) -> None:
 def strip_columns_for(fig, crops) -> int:
     """The crop strip's columns: one row at a desk (``0``), and in phone layout as many rows as make each crop
     largest in the strip's own figure (``crop_grid_compute.strip_columns``)."""
-    from .crop_grid_compute import strip_columns
-
     if not crops or not on_phone():
         return 0
     width, height = fig.get_size_inches()

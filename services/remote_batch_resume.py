@@ -40,10 +40,20 @@ import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
+import functools
+import hashlib
 
 from pipeline.nanowell_reference import DIR_NAME as _REFERENCE_DIR
-from pipeline.run_report import COMPLETE_DIRNAME, cross_build_note, finished_wells, well_of_out_zip, well_of_seal
+from pipeline.run_report import (
+    COMPLETE_DIRNAME, cross_build_note, finished_wells, well_of_out_zip, well_of_seal,
+    WITHDRAWN_SUFFIX,
+)
+from services import run_journal
+from services.remote_commands import scratch_word
+from services.remote_fetch_nanowells import release_batch
+from services.remote_run_id import _forced_from_argv, remote_run_dir
 from services.remote_transport import _remote_quote
+from util.settings_digest import settings_key_aliases, settings_key_for
 from util.well_token import canonical_well_label
 
 _BATCH_DIR = re.compile(r"b\d+")
@@ -247,8 +257,6 @@ def mark_part_way(cache, found: Leftovers, *, own_output_dir: str, log: Callable
     listing has already decided these wells are not finished, so it says so where the host will look.
     Best-effort: a note that cannot be written leaves the host's own evidence to decide.
     """
-    from pipeline.run_report import WITHDRAWN_SUFFIX
-
     wells = sorted(w for w, where in found.part_way.items() if where == own_output_dir)
     if not wells:
         return
@@ -316,9 +324,6 @@ def take_from_remote(proc, zips: list, *, force: bool) -> tuple[list, list[str]]
     Called once, after the local-completion filter and before the plate is sliced. The listing is kept on
     *proc* for :func:`stage_leftovers`, which runs once the batches are known.
     """
-    from services import run_journal
-    from services.remote_run_id import _forced_from_argv, remote_run_dir
-
     proc._leftovers = Leftovers()
     keys = proc._journal_keys
     if keys is None or not zips:            # an object built without __init__ (a unit test of another path)
@@ -396,8 +401,6 @@ _DISCREPANCY_TEXT = {
 
 
 def _say_what_the_journal_expected(proc, zips: list, found: Leftovers) -> None:
-    from services import run_journal
-
     try:
         states = run_journal.previous_well_states(proc._local_output_dir)
     except OSError:
@@ -429,10 +432,6 @@ def download_adopted(proc) -> None:
     For a nanowell run the release that frees them is queued behind them as well — these wells are in no batch of
     this run, so no later re-anchoring re-runs them.
     """
-    import functools
-
-    from services.remote_fetch_nanowells import release_batch
-
     adopted, proc._adopted_pending = list(proc._adopted_pending or ()), []
     for well in adopted:
         proc._fetcher.observe(remote_done_marker(well))
@@ -468,8 +467,6 @@ def reattach_output_dir(runner, local_output_dir, keys: dict, legacy_digests, *,
     alone are redone in place). Returns *fresh*
     whenever anything is in doubt: a lookup or a probe that fails costs a recomputed well, never a wrong one.
     """
-    from services import run_journal
-
     if forced:
         return fresh
     try:
@@ -503,7 +500,6 @@ def note_remote_scratch(proc, line: str) -> None:
     if not m:
         return
     proc._scratch_noted = True
-    from services import run_journal
 
     try:
         run_journal.record_remote_scratch(proc._local_output_dir, m.group(1))
@@ -528,8 +524,6 @@ def background_aliases(proc, run_dir: str, has_blank: bool) -> list[str]:
     journal records each attempt's run directory (its input directory's parent), and the re-attached output
     directory names the first; the pipeline accepts a digest computed with any of these in place of its own.
     """
-    from services import run_journal
-
     keys, run = proc._journal_keys, proc._runner._run
     if not has_blank or keys is None:
         return []
@@ -563,8 +557,6 @@ def _remote_argv(proc) -> list[str]:
 def _blank_argv(proc) -> list[str]:
     """The blank's ``--background_dir`` and its earlier paths, as ``_start_driver`` will pass them — part of the
     settings the checkpoints were stamped with."""
-    from services.remote_run_id import remote_run_dir
-
     if not proc._blank_stems:
         return []
     run_dir = remote_run_dir(proc._runner.host, proc._run_id)
@@ -574,10 +566,8 @@ def _blank_argv(proc) -> list[str]:
 def _settings_stamps(pipeline_argv: list[str]) -> tuple[str, ...]:
     """The settings stamps this run's checkpoint directories may carry — the current digest's and the earlier
     builds' — derived the way the pipeline derives its settings key (``pipeline.cli_args.run_options_from_argv``), or ``()`` when the argv cannot be parsed."""
-    import hashlib
-
+    # heavy: would load numpy
     from pipeline.cli_args import run_options_from_argv
-    from util.settings_digest import settings_key_aliases, settings_key_for
 
     try:
         start = next(i for i, a in enumerate(pipeline_argv) if str(a).startswith("--"))
@@ -604,10 +594,6 @@ def report_resumable_checkpoints(runner, run, wells: list[str], *, scratch: str,
     disk kept its checkpoints there, out of sight of this probe, and the line says so. Informational: a probe that
     fails says nothing, and the pipeline decides for itself.
     """
-    import hashlib
-
-    from services.remote_commands import scratch_word
-
     if not wells:
         return
     probe = runner._cache._ssh_script(

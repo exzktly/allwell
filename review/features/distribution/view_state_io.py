@@ -13,6 +13,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from review.core.timepoint_sync import set_focus_tp
 from review.features.distribution import controller as dc
 from review.features.distribution.controls import LAYOUTS, MODES
 from review.features.distribution.state import MAX_BINS, MIN_BINS, DistributionState
@@ -36,8 +37,6 @@ def snapshot_distribution(ctx) -> dict:
 def apply_distribution(ctx, state: dict) -> None:
     """Restore *state* into the page's state; what the saved view names that this dataset or build does not offer —
     a timepoint the plate lacks, a mode no longer listed — is left as it is."""
-    from review.core.timepoint_sync import set_focus_tp
-
     dist = ctx.state.feature_slice("distribution")
     if dist is None:
         return

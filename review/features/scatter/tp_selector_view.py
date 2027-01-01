@@ -34,6 +34,7 @@ def open_timepoint_selector(
     *refresh_display* and *redraw* are the tab's own ``(ctx) -> None`` callbacks,
     run once after every change — a tick, All, or None.
     """
+    # heavy: would load PySide6
     from review.core.inspector_pages import open_multi_select
 
     current = selections()

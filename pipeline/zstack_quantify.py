@@ -16,6 +16,10 @@ from __future__ import annotations
 import numpy as np
 from scipy import ndimage as ndi
 
+from pipeline.field_quality import cell_focus_by_label
+from pipeline.field_quality_record import FOCUS_COLUMN
+from pipeline.region_areas import dominant_component_areas, region_components
+import pipeline.shape_features as sfc
 from pipeline.zstack_cells import (
     cell_centroids_3d, cell_footprints, footprint_union, measured_centre_plane, acquisition_position, z_extents)
 
@@ -62,7 +66,6 @@ def footprint_shapes(footprints, selected_keys) -> dict[int, dict]:
     pass (``process_microscopy.compute_shape_features``, "as seen from above"), read per cell on its own crop because
     footprints overlap in projection. ``shape_area`` is therefore the footprint's pixel count, and the centroid is the
     footprint's, in the crop's own coordinates (the caller replaces it with the voxel mean on the frame)."""
-    import pipeline.shape_features as sfc
     from skimage.measure import regionprops_table
 
     keys = sfc.qc_shape_keys(selected_keys)
@@ -78,8 +81,6 @@ def region_areas_of_footprints(nir_corr: np.ndarray, labels: np.ndarray, footpri
     nuclear stack (``pipeline.region_areas.region_components``, anchored by the union of the footprints) that holds most of
     the cell's footprint. A cell with no region is absent, and the caller writes ``None``: a computed-as-zero default would
     pass the QC gate's "region too large" test as a measurement."""
-    from pipeline.region_areas import dominant_component_areas, region_components
-
     components, areas = region_components(nir_corr.max(axis=0), footprint_union(labels))
     ids, comps = [], []
     for nid, (ys, xs, footprint) in footprints.items():
@@ -98,8 +99,6 @@ def centre_plane_focus(nir_corr: np.ndarray, labels: np.ndarray, ids: np.ndarray
     Not a 3-D edge width: the axial point-spread is several times the lateral one, so a width measured across Z would mix
     the Z step into a number the plate-wide focus score compares across wells (a rule the plate-wide score shares across wells). A cell that has
     no voxel on its own centre plane (a cell with a gap in Z) is ``None``, not a neighbouring plane's reading."""
-    from pipeline.field_quality import cell_focus_by_label
-
     out: dict[int, float | None] = {}
     centre_planes = np.asarray(centre_planes)
     for z in np.unique(centre_planes):
@@ -115,8 +114,6 @@ def volume_column_names(scale, z_index_um: float | None) -> tuple[str, str, str]
     µm³ only when all three lengths are known (else in voxels), the Z position in µm only when the physical spacing of one
     acquisition plane index is (else as that index). The one rule :func:`voxel_geometry_columns` and every header that must
     name the columns before a row exists (an empty well's CSV) share."""
-    import pipeline.shape_features as sfc
-
     by_key = sfc.BY_KEY
     sized = scale is not None and None not in (scale.z_um, scale.y_um, scale.x_um)
     return (by_key["volume" if sized else "volume_vox"].column,
@@ -129,8 +126,6 @@ def voxel_geometry_columns(labels: np.ndarray, ids: np.ndarray, voxels, *, scale
     the Z extent, named and valued by the rules :func:`quantify_volume` states for them. *voxels* is each cell's voxel
     count; *indices* the acquisition index of each measured plane. Shared by the per-field volume rows and a nanowell
     run's cell rows, so a cell's volume and Z are one definition."""
-    import pipeline.shape_features as sfc
-
     volume, position, extent = volume_column_names(scale, z_index_um)
     in_um3 = volume == sfc.BY_KEY["volume"].column
     z_position = acquisition_position(labels, ids, indices)
@@ -173,9 +168,6 @@ def quantify_volume(labels: np.ndarray, fluor_stacks, fluor_tokens, *, meta: dic
     * ``qc_region_area``: :func:`region_areas_of_footprints`, ``None`` where no region was found.
     * ``qc_edge_focus`` (only with *measure_focus*): :func:`centre_plane_focus`, ``None`` where it could not be read.
     """
-    import pipeline.shape_features as sfc
-    from pipeline.field_quality_record import FOCUS_COLUMN
-
     ids = np.asarray(np.unique(labels), dtype=np.int32)
     ids = ids[ids != 0]
     if len(ids) == 0:

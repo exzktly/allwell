@@ -16,6 +16,7 @@ from PySide6.QtWidgets import QLabel
 from core.safe import swallow
 from core.weak_slot import weak_ctx_slot
 from ui import buttons
+from widgets import form_registry
 
 BUTTON_KEY = "_review_image_3d_btn"
 NOTE_KEY = "_review_image_3d_note"
@@ -32,8 +33,6 @@ NOT_OPENED = "This field could not be opened in the 3-D view."
 
 def build(ctx, *, tools_row, band, parent) -> None:
     """The button and the phone line, when this build has the 3-D view."""
-    from widgets import form_registry
-
     if ctx.features.service("view_3d.open") is None:
         return
     reg = ctx.widgets
@@ -75,6 +74,7 @@ def _phone_form(ctx, _phone: bool) -> None:
 def sync(ctx, zf) -> None:
     """Offer the button on a dataset of stacks at a desk, disable it for a field of one plane, and show the phone line instead of
     it in phone layout (called with each refresh's ``ZFrame``, and on a switch of layout)."""
+    # heavy: would load numpy, tifffile
     from review.core.z_bar_view import ONE_PLANE
 
     btn = ctx.widgets.get_or_none(BUTTON_KEY)

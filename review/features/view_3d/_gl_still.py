@@ -9,21 +9,21 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 if __name__ == "__main__":      # run by path: Python then looks for modules beside this file, and not in the app's root
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+
+from review.core.lazy import lazy
 
 FIELD, PICTURE = "field.npz", "picture.npy"
 
 
 def draw(folder: Path) -> None:
-    from types import SimpleNamespace
-
     import numpy as np
     from PySide6.QtWidgets import QApplication
 
     app = QApplication.instance() or QApplication(sys.argv[:1])
-    from review.core.lazy import lazy
 
     volume_canvas = lazy("review.features.view_3d.canvas_view", "VolumeCanvas")     # vispy, once there is an application
 

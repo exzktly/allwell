@@ -15,6 +15,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from agent import jobs
 from agent.mcp_server.detach import detached_kwargs
 from agent.protocol import Refused
 from util.aw_safe import swallowed
@@ -69,8 +70,6 @@ def open_first(folder: Path) -> None:
 
 def open_for(job_id: str) -> str:
     """Open the window of a job, unless it is open. In words, what came of it: the work goes on without one."""
-    from agent import jobs
-
     folder = jobs.jobs_dir() / job_id
     asked = jobs.asked(job_id)
     if asked["kind"] not in SHOWN:

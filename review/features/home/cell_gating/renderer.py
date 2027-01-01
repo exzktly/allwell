@@ -13,6 +13,7 @@ from review.domain.qc_params import dataset_size_unit, get_qc_params
 
 from ui import theme
 from core.safe import swallowed
+from review.domain import cutoffs
 
 
 #: The most vertices a CDF is drawn through. Above it the curve is drawn through
@@ -79,11 +80,9 @@ def _effective_thresh_frac_on(ctx, channel: str) -> float | None:
     channel's default, among others — and a line on the axis edge claiming to
     be a threshold is worse than no line.
     """
-    from review.domain.cutoffs import on_cutoff_for_column
-
     token = str(channel or "").strip().lower()
     try:
-        value = float(on_cutoff_for_column(
+        value = float(cutoffs.on_cutoff_for_column(
             ctx, f"{token}_mean_intensity", channel=token))
     except (TypeError, ValueError):
         return None
@@ -235,6 +234,7 @@ def _cell_gating_plot_cdf(ctx) -> None:
     fig.tight_layout(pad=1.3)
     # The page is not taken through the style pass, so its titles are fitted here: on a phone each panel is
     # narrower than its title. Laid out again for the fitted titles.
+    # heavy: would load PySide6, matplotlib, matplotlib.backends
     from review.core.plot_style import fit_titles_to_axes
     fit_titles_to_axes(fig)
     # Tight layout as the figure's engine, not once: it runs again on every

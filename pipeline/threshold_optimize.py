@@ -25,18 +25,15 @@ Stdlib + numpy only, and listed in
 
 from __future__ import annotations
 
-# Names used only in annotations. Under ``from __future__ import
-# annotations`` these are never evaluated, so importing them for real would
-# add startup cost and, for several of these, an import cycle.
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from pathlib import Path
-
 import math
 from dataclasses import dataclass
+import csv
+from pathlib import Path
 
 import numpy as np
+
+from util.csv_gz import csv_stem, existing_csv, glob_csvs, GZ_READ_ERRORS, open_csv_text
+from util.well_token import canonical_well_label
 
 
 # Bounds on the linspace grid, which now has exactly one user: the Cell Gating
@@ -770,10 +767,6 @@ def read_channel_values(csv_path, channel: str) -> np.ndarray:
     nothing parseable — every one of which the caller treats the same way, by
     skipping the channel rather than recording a guess.
     """
-    import csv
-
-    from util.csv_gz import GZ_READ_ERRORS, open_csv_text
-
     # The pipeline writes the column as ``tok.lower()`` but the token arrives in
     # whatever case was typed on the command line, so match case-insensitively.
     want = f"{str(channel).strip().lower()}_mean_intensity"
@@ -807,12 +800,7 @@ def find_well_csv(output_dir, csv_prefix: str, well: str) -> Path | None:
     Tries the exact spelling first, then falls back to canonicalising both sides
     so a user who typed ``b3`` still matches ``<prefix>_B03.csv``.
     """
-    from pathlib import Path
-
-    from util.well_token import canonical_well_label
-
     output_dir = Path(output_dir)
-    from util.csv_gz import csv_stem, existing_csv, glob_csvs
 
     exact = existing_csv(output_dir / f"{csv_prefix}_{well}.csv")
     if exact is not None:

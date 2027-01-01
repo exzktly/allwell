@@ -46,6 +46,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from review.core.plot_style import (
+    AXIS_LIMIT_PREF_KEYS,
     DEFAULT_EXPORT_STYLE_PREFS,
     drop_bucket_limits,
     layout_engine_is_the_phone_s,
@@ -215,8 +216,6 @@ class PrefStore:
     def clear_limits(self) -> None:
         """Blank the bound limit fields and drop the limit keys of every axis bucket (the half of Auto scale that is
         state; the sidebar redraws)."""
-        from review.core.plot_style import AXIS_LIMIT_PREF_KEYS
-
         self.route({key: DEFAULT_EXPORT_STYLE_PREFS[key] for key in AXIS_LIMIT_PREF_KEYS if key in self.keys})
         drop_bucket_limits(self.sidebar._axis_buckets)
 

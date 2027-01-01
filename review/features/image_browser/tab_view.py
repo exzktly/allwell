@@ -15,6 +15,7 @@ from __future__ import annotations
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
+from review.core.app_shell_view import mirror_tab_widget
 from review.features.image_browser import controller as ctl
 from widgets.page_stack import LeastOfCurrentPageTabs
 
@@ -81,7 +82,6 @@ def build_image_browser_tab(ctx, parent: QWidget) -> None:
     # not above this tab's body. ``mirror_tab_widget`` hides this widget's own
     # bar and drives it from one up there, so every reader of the QTabWidget's
     # API (the controller, view-state, the tests) is untouched.
-    from review.core.app_shell_view import mirror_tab_widget
     mirror_tab_widget(ctx.window, "Image Browser", sub_tabs)
 
     # Eagerly build the initial sub-tab so it's ready on open, plus the

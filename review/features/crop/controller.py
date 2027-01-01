@@ -14,17 +14,23 @@ Mirrors :mod:`review.features.qc.controller`.
 
 from __future__ import annotations
 
+from PySide6.QtWidgets import QMessageBox
+
 
 from .region import (
-    CropRegion, FrameScope, compute_crop_pass, frame_in_scope, normalize_region,
+    CropRegion, FrameScope, compute_crop_pass, frame_in_scope, normalize_region, CENTROID_COL_COL,
+    CENTROID_ROW_COL, crop_effect_for_df,
 )
 from review.core.frame_scope import (
     ScopeSpec, describe_scope, refresh_scope_button,
 )
 from core.safe import swallowed
-from review.core import inspector_service
+from review.core import inspector_service, selection_controller
 from review.data.cache_projectors import project_verdict_column
 from review.data.data_loading import held_wells_note
+from review.core.notifications import report_verdict_failures
+from review.data import data_loading
+from review.core.reset_scopes import clear_curation
 
 # The three ``DatasetState`` fields the crop scope is spread over, in the order
 # the popover stacks them. One list so the view, the persistence block and the
@@ -57,8 +63,6 @@ def get_crop_scope(ctx) -> FrameScope:
 def crop_input_columns(ctx, label: str | None = None) -> tuple[str, ...]:
     """The columns :func:`apply_crop_to_cache`'s verdict reads beyond the identity
     columns (the scope's field and timepoint), for ``narrow_rows``."""
-    from .region import CENTROID_COL_COL, CENTROID_ROW_COL
-
     if get_crop_region(ctx) is None:
         return ()
     return (CENTROID_ROW_COL, CENTROID_COL_COL)
@@ -110,15 +114,13 @@ def recompute_crop_all(ctx) -> str:
     ``qc.controller.recompute_qc_all``, whose caller writes no status of its own
     and therefore needs no such thread-through.
     """
-    from review.core.notifications import report_verdict_failures
-    from review.core.selection_controller import invalidate_stats_cache
     failed = apply_crop_to_cache(ctx, None)
     # A well whose Crop_Pass had to be dropped is now cropped by nothing, while
     # the outline on the canvas says otherwise.
     warning = report_verdict_failures(
         ctx, layer="Crop", column="Crop_Pass", failed=failed)
     try:
-        invalidate_stats_cache(ctx)  # clears stats cache + bumps override_version
+        selection_controller.invalidate_stats_cache(ctx)  # clears stats cache + bumps override_version
     except Exception:
         swallowed()  # was: pass (silent except)
     return warning
@@ -127,6 +129,7 @@ def recompute_crop_all(ctx) -> str:
 def _save_redraw_refresh(ctx) -> None:
     """Persist the crop section (debounced), redraw the active view, and refresh
     the segmentation overlay so cropped cells dim immediately."""
+    # heavy: would load matplotlib, matplotlib.backends
     from review.core.plot_orchestrator import redraw_app
     try:
         if ctx.persistence is not None:
@@ -144,6 +147,7 @@ def _save_redraw_refresh(ctx) -> None:
         # crop). review_image.controller imports crop.controller, so this stays
         # function-local to break that cycle (counted by the deferred-import
         # ratchet in tests/test_deferred_imports.py).
+        # the feature can be removed: a build profile may leave it out
         from review.features.image_browser.review_image.display_view import refresh_review_image_ctx
         refresh_review_image_ctx(ctx)
     except Exception:
@@ -172,7 +176,6 @@ def set_crop_region(ctx, region: CropRegion | None) -> None:
     where = f"{c1 - c0}×{r1 - r0}px @ ({c0},{r0})"
     scoped = " (scoped)" if get_crop_scope(ctx).is_armed else ""
     if n_wells and not has_centroids:
-        from PySide6.QtWidgets import QMessageBox
         QMessageBox.warning(
             ctx.window, "Crop can't filter cells",
             "This dataset has no per-cell centroid columns "
@@ -204,8 +207,6 @@ def _crop_effect_counts(ctx):
     semantics as :func:`region.crop_effect_for_df`, summed over loaded wells
     (``has_centroids`` is True when *any* loaded well carries the columns).
     """
-    from .region import crop_effect_for_df
-
     region = get_crop_region(ctx)
     scope = get_crop_scope(ctx)
     removed = total_incl = n_wells = 0
@@ -312,14 +313,13 @@ def crop_covers_frame(ctx, well: str, fov, tp) -> bool:
     scope, and the well's own rows — instead of from a second comparison of the
     same tokens, which disagreed with the verdict in both directions.
     """
-    from review.data.data_loading import get_rows
     scope = get_crop_scope(ctx)
     if not scope.is_armed:
         return True
     df = None
     if well and well in ctx.state.dataset.well_paths:
         try:
-            df = get_rows(ctx, well)
+            df = data_loading.get_rows(ctx, well)
         except Exception:
             # A well whose rows will not load still deserves its outline drawn;
             # ``frame_in_scope`` falls back to the tokens when it gets nothing.
@@ -365,6 +365,7 @@ def set_crop_edit_mode(ctx, enabled: bool) -> None:
     # One deferred import for both review-image touches (keeps the crop↔
     # review_image cycle broken without adding a second deferred-import hit —
     # see the note in _save_redraw_refresh).
+    # the feature can be removed: a build profile may leave it out
     from review.features.image_browser.review_image.display_view import (
         apply_review_image_cursor, set_review_image_include_mode,
     )
@@ -400,8 +401,6 @@ def toggle_crop_edit_mode(ctx) -> None:
 
 def reset_crop_and_overrides(ctx) -> None:
     """Confirm, then run :func:`reset_crop_and_overrides_now`. Dataset-wide."""
-    from PySide6.QtWidgets import QMessageBox
-
     resp = QMessageBox.question(
         ctx.window,
         "Reset crop and curation",
@@ -431,15 +430,12 @@ def reset_crop_and_overrides_now(ctx) -> None:
     Split from the confirming wrapper above so the reset scope can run it behind
     its own single confirmation instead of stacking a second dialog on the first.
     """
-    from review.core.selection_controller import invalidate_stats_cache
-    from review.core.reset_scopes import clear_curation
-
     clear_curation(ctx)
     # ``clear_curation`` widens the scope back to every frame; the button that
     # advertises it is this side's to relabel.
     refresh_crop_scope_button(ctx)
     try:
-        invalidate_stats_cache(ctx)
+        selection_controller.invalidate_stats_cache(ctx)
     except Exception:
         swallowed()  # was: pass (silent except)
 

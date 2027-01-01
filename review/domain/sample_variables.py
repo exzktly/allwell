@@ -44,6 +44,7 @@ Qt-free and side-effect-free. Persistence is
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+from uuid import uuid4
 
 #: What :func:`roll_up` returns for a set of wells that do not agree. A sentinel
 #: rather than ``None``, because a caller must be able to tell "they disagree"
@@ -977,7 +978,6 @@ def _new_variable_id(taken) -> str:
     exists to avoid. *taken* is honoured so a hand-edited file with a collision
     in it cannot be made worse.
     """
-    from uuid import uuid4
     while True:
         candidate = f"variable-{uuid4().hex[:4]}"
         if candidate not in taken:

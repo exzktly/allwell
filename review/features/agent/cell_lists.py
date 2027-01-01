@@ -21,7 +21,7 @@ from agent import open_windows
 from agent.protocol import CellAddress, ChangedCellList, ReadCellLists, Refused, SaveCellList, jsonable, need
 from domain.image_identity import CellKey, cell_row_mask, normalize_tp
 from domain.tp_match import tp_close
-from review.core import cell_sets
+from review.core import cell_sets, selection_controller
 from review.data import dataset_dims
 from review.data.data_loading import get_rows
 from review.data.saved_cells_gate import apply_saved_cells_gate_to_cache
@@ -100,9 +100,8 @@ def save_cell_list(ctx, params: SaveCellList) -> dict:
         raise Refused(f"The list could not be saved, and nothing was changed: {exc}") from exc
     on_disk.load_from_data_dir(ctx)
     apply_saved_cells_gate_to_cache(ctx)
-    from review.core.selection_controller import invalidate_stats_cache
 
-    invalidate_stats_cache(ctx)
+    selection_controller.invalidate_stats_cache(ctx)
     now = cell_sets.find(ctx, name)
     return jsonable({"saved_to": str(path), "before": before, "list": None if now is None else _about(ctx, now),
                      "cells_before": len(was.cells) if was else 0, "cells_added": len(added), "cells_removed": len(removed),

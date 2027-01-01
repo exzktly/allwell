@@ -15,7 +15,12 @@ from __future__ import annotations
 
 import logging
 
+from PySide6.QtCore import Qt, QTimer
+
+from review.core.cell_focus import focus_cell, focused_cell
+from review.core.focus_state import FocusedCell
 from review.core.ui_helpers import norm_timepoint
+from review.features.image_browser.controller import show_image_browser_subtab
 from review.features.image_browser.review_image.collect import review_row_keys
 from review.features.image_browser.review_image.display_view import (
     refresh_review_image_ctx,
@@ -40,12 +45,7 @@ def show_in_segmentation(ctx, well: str, fov: str, timepoint: str,
     field, so a stale highlight cannot land on another field's cell of the same
     number.
     """
-    from review.core.cell_focus import focus_cell
-
     if getattr(ctx.window, "_notebook", None) is not None:
-        from review.features.image_browser.controller import (
-            show_image_browser_subtab,
-        )
         show_image_browser_subtab(ctx, "Segmentation")
     # Focus the cell before any refresh so intermediate renders already draw
     # the highlight.
@@ -81,10 +81,8 @@ def show_in_segmentation(ctx, well: str, fov: str, timepoint: str,
             ctx.notify.set_status(
                 f"Opened {well} · {fov} · {timepoint}, but cell {selected.nucleus_id} is not "
                 f"in the segmentation shown, so it is not outlined.")
-        from PySide6.QtCore import QTimer
 
         def _recentre(cell=selected):
-            from review.core.cell_focus import focused_cell
             if focused_cell(ctx) == cell:
                 zoom_review_image_to_selected_nucleus_ctx(ctx)
 
@@ -128,10 +126,6 @@ def inspect_on_right_click(ctx, event, fov: str, tp: str, nucleus_id: int) -> bo
     inspector is then reached from the Cell Browser's *Inspect cell* button. ``True`` when the inspector opened, so the caller
     does not also treat the press as a click's focus; ``False`` for any other press, and for a right-click that opened nothing,
     which then focuses the nucleus as a right-click did before the inspector existed."""
-    from PySide6.QtCore import Qt
-
-    from review.core.focus_state import FocusedCell
-
     button = getattr(event, "button", None)
     if not (callable(button) and button() == Qt.RightButton):
         return False

@@ -38,6 +38,9 @@ from review.domain.selections_model import (
 )
 from review.domain.plot_order import apply_order
 from review.domain.viewer_state import parse_rc
+from review.data.metric_labels import COLUMN_METRIC_STAT_PREFIX, METRIC_LABEL_TO_KEY
+from review.domain.cutoffs import get_all_fluor_gates
+from review.domain import cutoffs
 
 _logger = logging.getLogger(__name__)
 
@@ -436,7 +439,6 @@ def collect_scatter_agg_data(
         count's own column (``smfish_count`` or ``smfish_spots3d``, from
         ``metric_labels.COLUMN_METRIC_STAT_PREFIX``); it is ignored for ``ratio``.
         """
-        from review.data.metric_labels import COLUMN_METRIC_STAT_PREFIX, METRIC_LABEL_TO_KEY
         suffix_metric = "mean_intensity"
         body = stat_str
         if body.endswith(")") and " (" in body:
@@ -466,8 +468,6 @@ def collect_scatter_agg_data(
                 # The third value names the column's metric, so the column below is ``<channel>_<that>``.
                 return body[len(prefix) + 1:].lower(), "smfish", column_metric
         return "gfp", "mean", suffix_metric
-
-    from review.domain.cutoffs import get_all_fluor_gates, on_cutoff_for_column
 
     ch_x, metric_x, intensity_x = parse_statistic(stat_x)
     ch_y, metric_y, intensity_y = parse_statistic(stat_y)
@@ -546,9 +546,9 @@ def collect_scatter_agg_data(
     # rather than beside the channels above. Ratios are handled in front of the
     # resolver: they are a computed value with no per-channel cutoff of their
     # own, and 0.0 lets every cell with a defined ratio reach the well mean.
-    threshold_x = 0.0 if metric_x == "ratio" else on_cutoff_for_column(
+    threshold_x = 0.0 if metric_x == "ratio" else cutoffs.on_cutoff_for_column(
         ctx, val_col_x, channel=ch_x)
-    threshold_y = 0.0 if metric_y == "ratio" else on_cutoff_for_column(
+    threshold_y = 0.0 if metric_y == "ratio" else cutoffs.on_cutoff_for_column(
         ctx, val_col_y, channel=ch_y)
 
     def _record_cut(axis, val_col, channel, threshold, reps, metric):

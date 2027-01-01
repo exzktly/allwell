@@ -93,6 +93,8 @@ from datasets.core.dataset_paths import (
     z_measurement,
     z_measurement_description,
 )
+from services import run_journal
+from pipeline.error_records import current_records
 
 _TIMEPOINT_HOURS_COLUMN = "timepoint_hours"
 _FILENAME_COLUMN = "filename"
@@ -669,9 +671,7 @@ def _read_run_journal(paths) -> dict[str, tuple[str, str]]:
     by the CLI) yields ``{}`` and the rest of the scan is unaffected: this
     evidence adds answers, it never withholds any.
     """
-    from services.run_journal import read_journal
-
-    journal = read_journal(paths.out_dir)
+    journal = run_journal.read_journal(paths.out_dir)
     if journal is None:
         return {}
     out: dict[str, tuple[str, str]] = {}
@@ -696,8 +696,6 @@ def _scan_error_files(paths) -> dict[str, tuple[str, ...]]:
     were archived, one older than the well's completion seal) is not evidence
     against a well whose output is whole.
     """
-    from pipeline.error_records import current_records
-
     found: dict[str, list[str]] = {}
     with swallow(f"scan {paths.out_dir / _ERRORS_DIRNAME}"):
         for rec in current_records(paths.out_dir):

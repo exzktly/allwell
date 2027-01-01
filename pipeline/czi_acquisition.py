@@ -14,6 +14,7 @@ from contextlib import contextmanager
 from datetime import datetime
 from itertools import groupby
 from pathlib import Path
+import time
 
 from pipeline.czi_read import AcquisitionClock, CziReader
 from pipeline.timepoints import elapsed_hour_tokens
@@ -25,6 +26,7 @@ from util.image_exts import is_run_input_member
 from util.json_write import write_json_atomic
 from util.zip_write import atomic_zip
 from util.well_token import well_archives
+from pipeline import czi_set
 
 FRAME_COMMENT_PREFIX = b"allwell:czi-source-timepoint="
 
@@ -110,8 +112,6 @@ class StageReporter:
     }
 
     def __init__(self, log=None, status=None, *, interval: float = 0.25, clock=None):
-        import time
-
         self._log, self._status = log, status
         self._interval = interval
         self._clock = clock or time.monotonic
@@ -455,6 +455,5 @@ def resumable_wells(builder, well_map, selected):
 
 
 def source_catalog(selected, files):
-    from pipeline.czi_set import discover_czi_files
-    paths = list(files) if files is not None else discover_czi_files(selected)
+    paths = list(files) if files is not None else czi_set.discover_czi_files(selected)
     return paths, {path: source_stamp(path) for path in paths}

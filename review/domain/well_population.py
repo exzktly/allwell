@@ -45,6 +45,7 @@ import pandas as pd
 
 from domain.tp_match import tp_close_mask
 from review.data.data_loading import _aggregate_timepoint, threshold_free_arrays
+from review.domain.size_classes import class_ratio_of_counts, is_class_ratio_column
 
 #: Mirrors ``stats_compute._EXTRA_TABLE_MAX_TIMEPOINTS``: a well with more
 #: distinct timepoints than this is not tabulated (each entry is a pass over
@@ -145,7 +146,6 @@ def build_population(
             ))
     elif per_fov:
         fov_trusted = True
-    from review.domain.size_classes import is_class_ratio_column
 
     counts_ratio = is_class_ratio_column(val_col)
     extras, complete = _build_extras(extra_inputs, groups, counts_ratio=counts_ratio)
@@ -221,8 +221,6 @@ def _mean_all(vals: np.ndarray, counts_ratio: bool) -> float:
     """The extras' "mean of all cells": for a size-class ratio column, the ratio of all its cells
     (``size_classes.class_ratio_of_counts``) — the one value it has — rather than the mean of its 1s and 0s."""
     if counts_ratio:
-        from review.domain.size_classes import class_ratio_of_counts
-
         return class_ratio_of_counts(vals)
     return float(vals.mean()) if vals.size else float("nan")
 

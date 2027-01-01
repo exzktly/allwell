@@ -19,6 +19,7 @@ import os
 import threading
 from collections import OrderedDict
 
+from review.data import memory_budget
 from review.data.memory_budget import SHARES, note_pressure, pressure_keep_bytes, shortfall_bytes
 
 _logger = logging.getLogger("review")
@@ -36,8 +37,6 @@ BUDGET_ENV = "ALLWELL_POPULATION_CACHE_MB"
 
 def default_budget_bytes() -> int:
     """The environment override, else :data:`DEFAULT_SHARE` of physical memory."""
-    from review.data.memory_budget import physical_memory_bytes
-
     raw = os.environ.get(BUDGET_ENV, "").strip()
     if raw:
         try:
@@ -48,7 +47,7 @@ def default_budget_bytes() -> int:
             if mib > 0:
                 return int(mib * 2**20)
             _logger.warning("%s=%r is not positive; using the default budget", BUDGET_ENV, raw)
-    total = physical_memory_bytes()
+    total = memory_budget.physical_memory_bytes()
     if not total:
         return MIN_DEFAULT_BYTES
     return max(MIN_DEFAULT_BYTES, int(total * DEFAULT_SHARE))

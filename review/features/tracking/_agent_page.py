@@ -20,6 +20,7 @@ from dataclasses import dataclass, field, replace
 from types import SimpleNamespace
 from typing import Any
 
+from PySide6.QtCore import QCoreApplication, QEvent
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 
@@ -27,7 +28,7 @@ from agent.protocol import Refused, need
 from agent.settings import Settings, Source
 from domain.selections_format import make_selection
 from review.core.lazy import lazy
-from review.core.plot_style import DEFAULT_EXPORT_STYLE_PREFS
+from review.core.plot_style import DEFAULT_EXPORT_STYLE_PREFS, mark_style_view
 from review.data import track_store
 from review.data.metric_labels import METRIC_KEY_TO_LABEL
 from ui import theme
@@ -212,8 +213,6 @@ class AskedPage:
 
     def draw(self) -> None:
         """The view, by the page's own drawing."""
-        from review.core.plot_style import mark_style_view
-
         ctx = self          # the page's own functions take the request's page for their context
         if self.st.view == "table":                 # rows, not a figure: only what the page says of them is kept
             self.st.summary = table_compute.status_text(plan_table(ctx, self.st))
@@ -260,8 +259,6 @@ class AskedPage:
 
 
 def delete_now(widget) -> None:
-    from PySide6.QtCore import QCoreApplication, QEvent
-
     widget.deleteLater()
     QCoreApplication.sendPostedEvents(widget, QEvent.Type.DeferredDelete)
 

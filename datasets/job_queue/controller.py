@@ -22,6 +22,7 @@ from collections.abc import Callable
 from typing import Protocol
 
 from PySide6.QtCore import QObject, QTimer, Signal
+from PySide6.QtWidgets import QMessageBox
 
 
 from services.job_kinds import (
@@ -50,6 +51,7 @@ from datasets.job_queue.recipe_actions import RecipeActions
 from datasets.job_queue.review_handoff import NOT_REVIEWABLE, OUTCOME_MESSAGES, reviewable_root
 from datasets.job_queue.session import QueueSession
 from datasets.job_queue.view import JobQueuePage
+from widgets.toast import Toast
 
 
 class QueueableController(Protocol):
@@ -1108,8 +1110,6 @@ class JobQueueController(QObject):
         self._notify(text, "neutral")
 
     def _confirm_clear_all(self, counts: dict[str, int], total: int, running: int) -> bool:
-        from PySide6.QtWidgets import QMessageBox
-
         parts = [f"{counts.get(state, 0)} {word}" for state, word in (
             (JobState.PENDING, "waiting to run"), (JobState.BLOCKED, "blocked"),
             (JobState.SUSPENDED, "paused"), (JobState.INTERRUPTED, "interrupted"),
@@ -1183,8 +1183,6 @@ class JobQueueController(QObject):
         that a refusal was reported without standing up a real Toast, which
         carries a fade animation and a dismiss timer of its own.
         """
-        from widgets.toast import Toast
-
         Toast.show_message(self.page.window(), text, kind=kind)
 
     def _refresh_page(self) -> None:

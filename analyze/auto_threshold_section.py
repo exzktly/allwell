@@ -13,6 +13,7 @@ from PySide6.QtWidgets import QWidget
 
 from analyze import advanced_controls as adv
 from analyze.form_controls import AUTO_THRESHOLD_METHODS as _AUTO_THRESHOLD_METHODS
+from services.input_resolution_service import well_present_in_input
 from util.well_token import canonical_well_label, is_valid_well_name
 
 
@@ -115,7 +116,6 @@ class AnalyzeAutoThresholdSectionMixin:
                     f"('{pos}').\n\nThey have to differ — the threshold comes "
                     "from the separation between them.")
         input_dir = Path(self._form_state.input_dir.strip())
-        from services.input_resolution_service import well_present_in_input
         missing_wells = [w for w in (pos, neg) if check_input  # False: input not readable yet
                          and not well_present_in_input(input_dir, w)]
         if missing_wells:

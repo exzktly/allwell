@@ -17,7 +17,9 @@ import logging
 
 import shiboken6
 
+from core import worker_bridge
 from core.safe import swallow
+from review.data.image_repository import ImageRepository
 from review.domain.z_view import ZRead
 
 _logger = logging.getLogger("review")
@@ -40,8 +42,6 @@ def prefetch_reads(read: ZRead, depth: int) -> list[ZRead]:
 def _decode(ref, reads: list[ZRead]) -> None:
     """Worker thread: decode each of *reads* of *ref* into the decode cache. A read that cannot be met is left for the redraw,
     which says why on the frame."""
-    from review.data.image_repository import ImageRepository
-
     for read in reads:
         try:
             ImageRepository.array(ref, greyscale=True, z=read)
@@ -53,14 +53,12 @@ def _decode(ref, reads: list[ZRead]) -> None:
 def _run(ri, fn, then) -> None:
     """Run *fn* off the UI thread and call ``then()`` on it when it is done or has failed, holding the bridge until then (a
     garbage-collected bridge never delivers)."""
-    from core.worker_bridge import run_off_thread
-
     def _done(_result=None) -> None:
         if bridge in ri.z_bridges:
             ri.z_bridges.remove(bridge)
         then()
 
-    bridge = run_off_thread(fn, on_done=_done, on_failed=_done)
+    bridge = worker_bridge.run_off_thread(fn, on_done=_done, on_failed=_done)
     ri.z_bridges.append(bridge)
 
 

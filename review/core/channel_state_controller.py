@@ -35,21 +35,34 @@ from review.data.data_loading import (
 )
 from review.domain.channel_roles import default_fluor_channel, order_fluor_channels
 from review.domain.gating_state import (
-    FRAC_BANK, CUTOFF_BANKS, CutoffBank, bank_counts_voxels, count_bank_for_metric,
-    cutoff_bank, resolve_gate_key,
+    FRAC_BANK, CUTOFF_BANKS, CutoffBank, bank_counts_voxels, count_bank_for_metric, cutoff_bank,
+    resolve_gate_key, default_thresh_frac_on,
 )
 from review.domain import cutoffs
 from review.domain.heatmap_metrics import (
     METRIC_MEAN_ALL, METRICS_NEEDING_CUTOFF,
 )
-from review.domain.metric_registry import COLUMN_METRIC_CHANNELS, channel_supports_metric
+from review.domain.metric_registry import (
+    COLUMN_METRIC_CHANNELS, channel_supports_metric, metric_has_own_cutoff, CUTOFF_INTENSITY,
+    cutoff_kind_for_column, CUTOFF_COUNT, cutoff_kind_for_metric_key,
+)
 from review.domain.ratio_models import (
     RatioMetric, is_ratio_key, ratio_name_from_key)
 from pipeline.shape_features import is_shape_column
-from review.domain.size_classes import shape_column_label
+from review.domain.size_classes import (
+    class_columns, is_class_column, shape_column_label, SizeClassRule,
+)
 from core.safe import swallowed
 from ui import theme
 from ui.controls.spec import Option
+from review.data import data_loading
+from review.data.metric_labels import (
+    CALCULATED_VAL_LABEL, EVENTS_LABEL, FRACTION_LABEL, listable_metric_labels,
+    metric_display_label, METRIC_KEY_TO_LABEL, METRIC_LABEL_TO_KEY, split_metric_col,
+    SYNTHETIC_METRIC_KEYS,
+)
+from review.core.population_band import qc_params
+from review.domain.stats_compute import _thresh_on_col
 
 _logger = logging.getLogger("review")
 
@@ -113,12 +126,10 @@ def _sample_frame(ctx) -> pd.DataFrame:
     recalculation — every channel switch — would cost a well read each time for
     an answer a held frame already has.
     """
-    from review.data.data_loading import get_rows
-
     dataset = ctx.state.dataset
     held = [label for label in dataset.well_paths if label in dataset.cache]
     label = held[0] if held else next(iter(dataset.well_paths), None)
-    return get_rows(ctx, label) if label is not None else pd.DataFrame()
+    return data_loading.get_rows(ctx, label) if label is not None else pd.DataFrame()
 
 
 def _recalculate_threshold(ctx) -> None:
@@ -199,6 +210,7 @@ def _recalculate_threshold(ctx) -> None:
             _desc.on_channel_changed(ctx)
 
     # Hydrate persisted gating params from pipeline_info.json.
+    # heavy: would load PySide6
     from review.core.cell_gating_controller import load_from_pipeline_info
     load_from_pipeline_info(ctx)
     # getattr: a context need not carry this runtime namespace (Tracking's agent page has only ``export``).
@@ -239,6 +251,7 @@ def set_active_channel(ctx, channel: str) -> None:
     fan-out all take ``ctx``. No god-object unwrap here (the one seam lives in
     ``recalculate_threshold``).
     """
+    # heavy: would load PySide6
     from review.core.selection_controller import invalidate_stats_cache
     if not channel or channel == "—":
         return
@@ -273,7 +286,6 @@ def set_active_channel(ctx, channel: str) -> None:
             return
         # Sync every metric combo to the (possibly reset) active metric so a
         # freshly-visible non-ratio channel shows the right Property label.
-        from review.data.metric_labels import METRIC_KEY_TO_LABEL
         label = METRIC_KEY_TO_LABEL.get(channel_state.active_metric, "Mean Intensity")
         for cb_attr in ("_metric_var", "_metric_cb", "_metric_cb_bar"):
             cb = ctx.widgets.get_or_none(cb_attr)
@@ -364,9 +376,6 @@ def _class_channels(ctx) -> list[str]:
     complete and the analysis is not restricted to one class. Under a Population of one class the other class is
     out of every aggregate, so a share would read 1 (or 0) everywhere and the ratio would have nothing to divide
     by: neither is offered then, and the figure footer says so (``population_band.population_line``)."""
-    from review.core.population_band import qc_params
-    from review.domain.size_classes import SizeClassRule, class_columns
-
     params = qc_params(ctx)
     rule = getattr(params, "size_classes", None)
     if not isinstance(rule, SizeClassRule) or params.population_rule() is not None:
@@ -380,8 +389,6 @@ def sync_class_channels(ctx) -> None:
     the list moved. Called after every QC edit, since naming, renaming or clearing a class, or choosing a population,
     changes it. A plot channel that left the list is replaced by the first fluorescence channel, so no plot goes on
     drawing a column the list no longer offers."""
-    from review.domain.size_classes import is_class_column
-
     current = list(ctx.state.channel.shape_features or [])
     wanted = [c for c in current if not is_class_column(c)] + _class_channels(ctx)
     if wanted == current:
@@ -406,6 +413,7 @@ def update_channel_selector(ctx) -> None:
     # ``ImportError: libQt6Core.so.6`` on a machine with no Qt libraries, one
     # hop away from anything ``test_qt_free_layers`` could see. These two are
     # the only Qt-touching names this module needs, and only in this function.
+    # heavy: would load PySide6
     from review.core.ui_helpers import (
         set_combo_values,
         set_combo_values_sectioned,
@@ -534,6 +542,7 @@ def update_channel_selector(ctx) -> None:
     # Back-compat sync.
     _chan_var = ctx.widgets.get_or_none("_chan_var")
     if _chan_var is not None:
+        # heavy: would load PySide6
         from review.core.tab_controller import current_centre_tab
         tab_label = current_centre_tab(ctx)
         if tab_label == "Segmentation":
@@ -613,7 +622,6 @@ def sync_metric_combos(ctx, metric: str) -> None:
     A8/D-thresh: ctx-native — every metric combo resolves through
     ``ctx.widgets`` (all five are registered by their tab builders).
     """
-    from review.data.metric_labels import METRIC_KEY_TO_LABEL
     label = METRIC_KEY_TO_LABEL.get(metric, "Mean Intensity")
     for attr in ("_metric_var", "_metric_cb", "_metric_cb_bar"):
         cb = ctx.widgets.get_or_none(attr)
@@ -648,7 +656,9 @@ def set_active_metric(ctx, metric: str) -> None:
     ``ctx.state.dataset.cache`` directly, and the combo-sync / threshold /
     stats / redraw fan-out all take ``ctx``. No god-object unwrap.
     """
+    # heavy: would load PySide6, matplotlib, matplotlib.backends
     from review.core.plot_orchestrator import redraw_every_scope
+    # heavy: would load PySide6
     from review.core.selection_controller import invalidate_stats_cache
     channel = ctx.state.channel
     if metric == channel.active_metric:
@@ -750,10 +760,6 @@ def populate_metric_combo(
     # app touch is the channel slice, so read it off ``ctx.state`` directly with
     # no god-object unwrap.
     channel = ctx.state.channel
-    from review.data.metric_labels import (
-        METRIC_KEY_TO_LABEL, METRIC_LABEL_TO_KEY, CALCULATED_VAL_LABEL,
-        FRACTION_LABEL, EVENTS_LABEL, listable_metric_labels, metric_display_label,
-    )
     mapped_key = channel.label_to_channel_key.get(channel_entry)
     is_ratio = bool(mapped_key and is_ratio_key(mapped_key))
     is_shape = bool(mapped_key and is_shape_column(mapped_key))
@@ -862,10 +868,6 @@ def metric_options(ctx, *, channel_entry: str, smfish_channel: str | None = None
     ``Calculated Val`` entry; a real channel gets every metric (and, with *include_fraction*, the fraction and the
     count of cells above the ON cutoff), with ``smFISH Count`` greyed — and saying why — for a channel that carries no
     count column."""
-    from review.data.metric_labels import (
-        CALCULATED_VAL_LABEL, EVENTS_LABEL, FRACTION_LABEL, METRIC_LABEL_TO_KEY, listable_metric_labels,
-        metric_display_label)
-
     channel = ctx.state.channel
     mapped = channel.label_to_channel_key.get(channel_entry)
     if mapped and (is_ratio_key(mapped) or is_shape_column(mapped)):
@@ -891,8 +893,6 @@ def metric_disabled_reason(ctx, *, channel_entry: str) -> str | None:
 def metric_choice(ctx, current: str, options: list[Option]) -> str:
     """The Property label to show over *options*: *current* while it is on offer (and enabled), else the label of the
     active metric, else the first entry — the fallback :func:`populate_metric_combo` applies."""
-    from review.data.metric_labels import METRIC_KEY_TO_LABEL
-
     usable = [o.value for o in options if o.enabled]
     if current in usable:
         return current
@@ -933,7 +933,6 @@ def refresh_heatmap_aggregation_options(ctx) -> None:
     hm = ctx.state.feature_slice("heatmap")
     if hm is None:
         return
-    from review.domain.metric_registry import metric_has_own_cutoff
     thresholdable = metric_has_own_cutoff(ctx.state.channel.active_metric)
     # If the currently selected aggregation just went unavailable, fall
     # back to "Mean (all cells)" so the heatmap stays valid.
@@ -1017,6 +1016,7 @@ def set_ratio_metrics(ctx, ratios: Iterable[RatioMetric]) -> None:
     # here as the other twelve state-mutating sites do. Without this, editing a
     # ratio in place left the grouped bars showing the old numbers while the
     # per-well bars beside them recomputed.
+    # heavy: would load PySide6
     from review.core.selection_controller import invalidate_stats_cache
     invalidate_stats_cache(ctx)
     refresh_ratio_panel(ctx)
@@ -1045,8 +1045,6 @@ def set_ratio_metrics(ctx, ratios: Iterable[RatioMetric]) -> None:
 
 def set_band_metric(ctx, metric_label: str) -> None:
     """Handle a choice in the Plotting band's Property: switch the active metric to the one *metric_label* names."""
-    from review.data.metric_labels import METRIC_LABEL_TO_KEY
-
     metric = METRIC_LABEL_TO_KEY.get(str(metric_label or ""), "mean_intensity")
     # smFISH count only makes sense on smfish channels; gracefully fall back to mean intensity so the user sees a redraw
     # instead of an empty plot.
@@ -1081,8 +1079,6 @@ def col_for_scatter_axis(ctx, channel_entry: str, metric_key: str) -> str:
     Curves offer) — downstream aggregation treats them as a Fraction-On or an
     events-above count against the channel's mean-intensity column.
     """
-    from review.data.metric_labels import SYNTHETIC_METRIC_KEYS
-
     mapped_key = ctx.state.channel.label_to_channel_key.get(channel_entry)
     if mapped_key and is_ratio_key(mapped_key):
         return mapped_key
@@ -1140,13 +1136,9 @@ def on_cut_not_set(ctx, val_col: str, *, channel: str | None = None) -> bool:
     channel's non-zero default (50.0) is a real cut and keeps drawing. Counts
     and shape columns are not intensity cuts and never qualify.
     """
-    from review.domain.gating_state import default_thresh_frac_on
-    from review.domain.metric_registry import CUTOFF_INTENSITY, cutoff_kind_for_column
-
     if cutoff_kind_for_column(val_col) != CUTOFF_INTENSITY:
         return False
     if channel is None:
-        from review.data.metric_labels import split_metric_col
         parts = split_metric_col(val_col) if isinstance(val_col, str) else None
         channel = val_col if cutoffs._names_a_ratio(val_col) else parts[0] if parts else ctx.state.channel.active_channel
     stored = ctx.state.cell_gating.thresh_frac_on
@@ -1154,7 +1146,6 @@ def on_cut_not_set(ctx, val_col: str, *, channel: str | None = None) -> bool:
         return False
     if not ctx.state.cell_gating.starting_cutoffs:
         # No starting value either, so nothing says which cells are ON unless scatter gates do.
-        from review.domain.stats_compute import _thresh_on_col
         return _thresh_on_col(ctx) is None
     return default_thresh_frac_on(channel, cutoffs.seg_channel_token_of(ctx)) == 0.0
 
@@ -1284,7 +1275,6 @@ def quick_edit_cutoff_is_count(ctx, channel: str | None = None) -> bool:
     "ON spots", show a value it cannot store, and drop the user's edit on the
     floor. Such a channel keeps the intensity cutoff, which it does have.
     """
-    from review.domain.metric_registry import CUTOFF_COUNT, cutoff_kind_for_metric_key
     metric = ctx.state.channel.active_metric
     if cutoff_kind_for_metric_key(metric) != CUTOFF_COUNT:
         return False
@@ -1480,7 +1470,6 @@ def on_metric_selected(ctx) -> None:
 
     A8/D-thresh: ctx-native — the metric combo resolves through ``ctx.widgets``
     and the set_active_metric handoff takes ``ctx``."""
-    from review.data.metric_labels import METRIC_LABEL_TO_KEY
     metric_var = ctx.widgets.get_or_none("_metric_var")
     metric_label = metric_combo_label(metric_var) if metric_var is not None else ""
     metric = METRIC_LABEL_TO_KEY.get(metric_label, "mean_intensity")

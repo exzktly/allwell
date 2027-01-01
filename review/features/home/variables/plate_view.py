@@ -35,6 +35,11 @@ from ui import theme
 from review.domain.plate_layout import FILL_ALONG_COLS, FILL_ALONG_ROWS
 from widgets.spin_box import SpinBox
 from ui import buttons as ui_buttons
+from widgets.plate_geometry import apply_plate_geometry, PLATE_ALIGNMENT
+from widgets.well_plate_selector import WellPlateSelector
+from .tab_view import EMPTY_HINT, POLICY_NOTE, section_label
+from widgets.empty_state import EmptyState
+from widgets.flow_layout import FlowLayout
 
 
 #: Widest the plate column may render. The plate itself is capped narrower
@@ -47,11 +52,6 @@ COLUMN_W = 490
 
 
 def build_plate_column(ctx, parent: QWidget, reg) -> QWidget:
-    from widgets.plate_geometry import PLATE_ALIGNMENT, apply_plate_geometry
-    from widgets.well_plate_selector import WellPlateSelector
-
-    from .tab_view import POLICY_NOTE
-
     outer = QWidget(parent)
     outer_row = QHBoxLayout(outer)
     outer_row.setContentsMargins(0, 0, 0, 0)
@@ -126,10 +126,6 @@ def _build_empty_state(ctx, parent: QWidget, reg) -> QWidget:
     place: the rail used to carry the same paragraph, and one sentence in two
     positions on one screen is two things to keep in step.
     """
-    from widgets.empty_state import EmptyState
-
-    from .tab_view import EMPTY_HINT
-
     empty = reg.register("_var_empty", EmptyState(
         "No variables on this plate yet", icon="grid", parent=parent,
         hint=EMPTY_HINT))
@@ -146,6 +142,7 @@ def _add_variable(ctx) -> None:
     buttons that add a variable in two slightly different ways is the shape a
     "why does it only work from the rail" report comes from.
     """
+    # cycle: plate_view -> controller -> plate_view
     from .controller import add_variable
 
     add_variable(ctx)
@@ -204,8 +201,6 @@ def _build_chip_row(ctx, host: QWidget, column, reg) -> None:
 
     A wrapping layout, because a twelve-value dose series ran off the page.
     """
-    from widgets.flow_layout import FlowLayout
-
     caption = reg.register("_var_chips_caption",
                            QLabel("Set the selected wells to", host))
     caption.setObjectName("VariablesCaption")
@@ -317,8 +312,6 @@ def _build_groups(ctx, host: QWidget, column, reg) -> None:
     print them into a sentence, leaving the one surface that has the answer
     unable to tell the plate 40 px above it.
     """
-    from .tab_view import section_label
-
     column.addWidget(reg.register("_var_groups_title",
                                   section_label(host, "By group")))
     groups = reg.register("_var_groups", QListWidget(host))

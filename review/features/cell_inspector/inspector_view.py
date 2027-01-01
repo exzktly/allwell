@@ -33,6 +33,7 @@ The rows of buttons are ``OverflowRow``\\ s and never scroll sideways.
 
 from __future__ import annotations
 
+from dataclasses import replace
 import logging
 import math
 import weakref
@@ -41,6 +42,10 @@ import shiboken6
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QLabel, QScrollArea, QVBoxLayout, QWidget
 
+from core import worker_bridge
+from core.weak_slot import connect_for_window_life
+from review.core import cell_focus, inspector_service
+from review.core.cell_focus import focused_cell
 from review.core.focus_state import FocusedCell
 from review.core.page_follow import follow_timer
 from review.features.cell_inspector import _card_phone, collect, controls, renderer, worker
@@ -225,8 +230,6 @@ class CellInspectorCard(QWidget):
 
     def _follow_the_app(self) -> None:
         """Show the focused cell while the card is the Detail tab's (Q203), and start afresh on a new dataset."""
-        from core.weak_slot import connect_for_window_life
-
         bus = getattr(self.ctx, "bus", None)
         if bus is None:
             return
@@ -259,6 +262,7 @@ class CellInspectorCard(QWidget):
 
     def _page_view(self) -> tuple:
         """``(stage, channels, window)``: the page's Stage, the dataset's channels and the chosen channel's shared window now."""
+        # heavy: would load tifffile
         from review.data.cell_crop import popup_channels
 
         ctx = self.ctx
@@ -290,19 +294,16 @@ class CellInspectorCard(QWidget):
 
     def on_show(self) -> bool:
         """Whether the card is the inspector's Detail tab's widget now."""
-        from review.core import inspector_service
-
         return self.ctx.widgets.has(inspector_service.KEY) and inspector_service.inspector(self.ctx).tabWidget("detail") is self
 
     def pick_is_current(self) -> bool:
         """Whether a page gets the card back (``inspector_service``): while a cell is focused, which is the cell it shows."""
-        from review.core.cell_focus import focused_cell
-
         return focused_cell(self.ctx) is not None
 
     def _on_focus(self, cell: FocusedCell | None) -> None:
         """Remember the focused cell and read it a turn later, when the pick that focused it has finished with the Detail tab.
         A card off the tab remembers it too, and reads it when it is shown there again (:meth:`showEvent`)."""
+        # heavy: would load pandas, tifffile
         from review.data.volume_mask import is_volume
 
         self._pending = None                # the newest focus decides: an older one still waiting is not read
@@ -348,8 +349,6 @@ class CellInspectorCard(QWidget):
 
     def set_replaced(self, replaced: QWidget | None) -> None:
         """What *Back* returns to (``None``: no *Back*), with the way the Detail tab held it."""
-        from review.core import inspector_service
-
         if replaced is not None:
             self.replaced = replaced
             self._replaced_fill = inspector_service.inspector(self.ctx).tabFilled("detail")
@@ -361,6 +360,7 @@ class CellInspectorCard(QWidget):
 
     def _fill_channels(self) -> None:
         """The open dataset's channels (``cell_crop.popup_channels``), keeping the one chosen while it is offered."""
+        # heavy: would load tifffile
         from review.data.cell_crop import popup_channels
 
         chans = popup_channels(self.ctx)
@@ -388,8 +388,6 @@ class CellInspectorCard(QWidget):
         return self._track if worker._index_in(self._track[0], cell) is not None else None
 
     def reload(self) -> None:
-        from core.worker_bridge import run_off_thread
-
         if self.cell is None:
             return
         self.st.request += 1
@@ -427,14 +425,12 @@ class CellInspectorCard(QWidget):
             _logger.debug("cell inspector: read failed: %s", text)
             self._landed(f"The cell could not be read: {text}")
 
-        self._bridge = run_off_thread(
+        self._bridge = worker_bridge.run_off_thread(
             lambda: worker.load(ctx, cell, channel, stage=stage, flat=flat, neighbours=neighbours, track=track, lut=lut),
             on_done=_done, on_failed=_failed)
 
     def _find_raw(self, request: int, key: tuple) -> None:
         """Find the cell's raw stack (``collect.raw_ref``, a scan of the well's files) on a worker, then read the cell again."""
-        from core.worker_bridge import run_off_thread
-
         cell, channel, ctx = self.cell, self.st.channel, self.ctx
 
         def _found(ref, _request=request):
@@ -446,7 +442,7 @@ class CellInspectorCard(QWidget):
             if _request == self.st.request and shiboken6.isValid(self):
                 self._landed(f"The cell could not be read: {text}")
 
-        self._bridge = run_off_thread(lambda: collect.raw_ref(ctx, cell, channel), on_done=_found, on_failed=_failed)
+        self._bridge = worker_bridge.run_off_thread(lambda: collect.raw_ref(ctx, cell, channel), on_done=_found, on_failed=_failed)
 
     def _flat_ready(self, request: int) -> None:
         if request == self.st.request and shiboken6.isValid(self):
@@ -610,18 +606,15 @@ class CellInspectorCard(QWidget):
             self._redraw()
             self._refresh_track()
             return
-        from review.core.cell_focus import set_focused_cell
 
         cell = FocusedCell(well=self.cell.well, fov=fov, tp=tp, nucleus_id=int(nid))
-        set_focused_cell(self.ctx, cell)
+        cell_focus.set_focused_cell(self.ctx, cell)
         if self.cell != cell:
             self.show_cell(cell)            # not the Detail tab's (a test's card), so the focus did not show it
 
     # ── the buttons that leave the card ─────────────────────────────────────
 
     def _back(self) -> None:
-        from review.core import inspector_service
-
         previous, self.replaced = self.replaced, None
         if previous is not None and shiboken6.isValid(previous):
             inspector_service.show_detail(self.ctx, previous, "Cell", anchor=self, fill=self._replaced_fill)
@@ -644,8 +637,6 @@ class CellInspectorCard(QWidget):
 
         Going to the Scatter is a page change, and a page change gives the Detail tab to the new page's (it was the last
         page's pick). The card is put back on it, with no *Back*: what it replaced belonged to the page left behind."""
-        from review.core import inspector_service
-
         c = self.cell
         if c is None:
             return
@@ -679,8 +670,7 @@ class CellInspectorCard(QWidget):
 
 def _in_window(loaded, window):
     """*loaded* with its crop drawn in *window* (the channel's shared ``(lo, hi)``, or ``None`` for the crop's own): no read."""
-    from dataclasses import replace
-
+    # heavy: would load tifffile
     from review.data.cell_crop import display_window
 
     lo_hi, rule = display_window(loaded.data.intensity, window)

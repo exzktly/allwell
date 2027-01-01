@@ -27,10 +27,16 @@ from PySide6.QtWidgets import QLabel, QWidget
 from analyze import z_stack_controls as zc
 from analyze.z_cost import volume_cost_report
 from analyze.z_volume_rule import range_text, whole_number
+from pipeline import parallelism
 from pipeline.nanowell_parallel import memory_available
-from pipeline.zstack import plane_index, plane_number
-from pipeline.zstack_record import PLANES_DIFFER_ACTION, acquired_clause, planes_differ_note
+from pipeline.zstack import plane_index, plane_number, ZSpec
+from pipeline.zstack_record import (
+    PLANES_DIFFER_ACTION, acquired_clause, planes_differ_note, parse_range,
+)
+from pipeline.zstack_volume import stated_scale
+from util.acquisition_record import scales_differ
 from util.channel_roles import quantified_channel_tokens
+from util.settings_digest import CELLPOSE_METHODS
 from util.z_words import plane_list, planes_range, step_clause
 
 #: Where the planner's warnings about the host go while the card only asks it how many wells would run: nowhere.
@@ -60,8 +66,6 @@ def planes_readout(depth: int, first: int, last: int, step: int, kept: tuple[int
 
     *kept* (the plane numbers a cut dataset's pages hold) makes it the dataset's own sentence, where the stride counts the
     kept planes: ``6 planes in this dataset (planes 1, 3, 5, 7, 9, 11 of 11 acquired); using 3: 1, 5, 9``."""
-    from pipeline.zstack import ZSpec
-
     if kept:
         spec = ZSpec(range_index=(plane_index(first), plane_index(last)), step_every=step,
                      kept=tuple(plane_index(n) for n in kept))
@@ -325,8 +329,6 @@ class ZStackSection:
 
     def _z_cost_lines(self) -> list[str]:
         """The whole-volume cost sentences (memory held, wells in parallel, output size) for the form as it reads now."""
-        from pipeline.parallelism import plan_parallelism
-
         state = self._form_state
         method = self._seg_method()
         channels = quantified_channel_tokens(state.fluor_tokens(), nuclear_token=state.nuclear_token,
@@ -336,7 +338,7 @@ class ZStackSection:
         asked = SimpleNamespace(tf_threads=_whole_number(state.tf_threads) or 0, workers=_whole_number(state.workers) or 0,
                                 cpu_only=state.cpu_only, segmentation_method=method)
         probe_gpus = tuple(getattr(self._z_probe, "gpu_free", ()) or ())
-        workers = plan_parallelism(asked, _QUIET, n_gpu=len(probe_gpus)).workers
+        workers = parallelism.plan_parallelism(asked, _QUIET, n_gpu=len(probe_gpus)).workers
         problems, warnings = volume_cost_report(self._z_probe, opts, available=memory_available(), cpu_workers=workers,
                                                 this_computer=state.remote_name is None)
         return [*problems, *warnings]
@@ -381,8 +383,6 @@ class ZStackSection:
     def _z_stated(self, *, typed: bool = True):
         """The Z step and pixel size a run would state (``pipeline.zstack_volume.stated_scale``): the boxes' values, else the
         acquisition record's. With ``typed=False`` the record's alone (what the boxes' placeholders show)."""
-        from pipeline.zstack_volume import stated_scale
-
         state = self._form_state
         entered = SimpleNamespace(z_step_um=state.z_step_typed if typed else None,
                                   pixel_size_um=state.pixel_size_typed if typed else None)
@@ -530,8 +530,6 @@ class ZStackSection:
     @staticmethod
     def _z_typed_text(value, recorded: float | None) -> str:
         """What a recorded scale puts in its box: nothing for none, or for the acquisition record's own value (*recorded*)."""
-        from util.acquisition_record import scales_differ
-
         if value in (None, ""):
             return ""
         try:
@@ -546,7 +544,6 @@ class ZStackSection:
         why = self._form_state.z_3d_blocked if self._z_depth() is not None else ""   # no scan yet: nothing is known to be missing
         if d.get("z_handling") != "volume" or not why:
             return []
-        from util.settings_digest import CELLPOSE_METHODS
 
         three_d = "native 3-D" if self._seg_method() in CELLPOSE_METHODS else "3-D watershed"
         asked = [word for word, key, value in ((three_d, "z_volume_method", "3d"),
@@ -570,7 +567,6 @@ class ZStackSection:
         """A recorded ``"A:B"`` (indices) as plane numbers; ``None`` for the whole stack or one that cannot be read."""
         if text in (None, ""):
             return None
-        from pipeline.zstack_record import parse_range
 
         try:
             first, last = parse_range(text)

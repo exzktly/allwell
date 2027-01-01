@@ -278,7 +278,9 @@ def host_worker_cap(bytes_per_group: int, available: int | None = None, peak_key
     *extra_bytes* (Cellpose's resampled 3-D volume, ``pipeline.zstack_volume.cellpose_extra_bytes``). The workers share
     ``nanowell_parallel.MEMORY_SHARE`` of what is available (:func:`pipeline.nanowell_parallel.memory_available`, or *available*
     when given), the rest being the main process's and the operating system's. At least one well always runs."""
+    # cycle: parallelism -> nanowell_parallel -> parallelism
     from pipeline.nanowell_parallel import MEMORY_SHARE, memory_available
+    # heavy: would load numpy
     from pipeline.zstack_volume import VOLUME_PEAK_FACTOR
 
     available = memory_available() if available is None else available
@@ -292,6 +294,7 @@ def gpu_worker_cap(peak_key: str, gpu_free) -> int | None:
 
     The workers are spread round-robin over the visible GPUs (``pipeline.cellpose._cellpose_device``), so the busiest GPU is the
     one with the least free memory: ``len(gpu_free) x floor(smallest free memory / the key's GPU peak)``, never below one."""
+    # heavy: would load numpy
     from pipeline.zstack_volume import VOLUME_GPU_PEAK_BYTES
 
     peak = VOLUME_GPU_PEAK_BYTES.get(peak_key)
@@ -311,6 +314,7 @@ def volume_worker_cap(bytes_per_group: int | None, available: int | None = None,
     :func:`visible_gpu_free_bytes`, which runs ``nvidia-smi`` and so is for a caller off the interface thread (the form passes
     what its input scan read). With none read the GPU sets no cap and the host's stands. One cap, used by the run and by the form's
     preflight, so the two cannot disagree."""
+    # heavy: would load numpy
     from pipeline.zstack_volume import VOLUME_GPU_PEAK_BYTES
 
     host = None if bytes_per_group is None else host_worker_cap(bytes_per_group, available, peak_key, extra_bytes)
@@ -325,6 +329,7 @@ def export_gpu_sharers(plan: ParallelPlan, environ=None) -> None:
     """Tell the workers about to spawn how many share each GPU (``GPU_SHARERS_ENV``) and how many there are in all
     (``nanowell_parallel.POOL_WORKERS_ENV``, so each plans on its share of the node's memory), since spawned processes
     inherit the environment; a plan with no GPU removes any GPU count an earlier run in this process left."""
+    # cycle: parallelism -> nanowell_parallel -> parallelism
     from pipeline.nanowell_parallel import POOL_WORKERS_ENV
 
     environ = os.environ if environ is None else environ

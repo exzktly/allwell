@@ -46,6 +46,7 @@ from review.domain.stats_tests import (
     BOOTSTRAP_RESAMPLES, EffectSize, Omnibus, dunnett_vs_control, effect_size, omnibus, rank_sum_test,
     T_INTERVAL_BELOW_N,
 )
+from review.domain.significance import format_p_value, p_phrase, significance_stars
 
 NANOWELLS, WELLS = "nanowells", "wells"
 #: What one value of a sample is: a nanowell of one well, or the median of one well of a group.
@@ -412,8 +413,6 @@ def effect_text(effect: EffectSize | None) -> str:
 
 def comparison_text(c: Comparison, *, dunnett: bool) -> str:
     """One comparison as the table prints it: the pair, the statistic, the p-values, the stars, the effect size."""
-    from review.domain.significance import format_p_value, p_phrase, significance_stars
-
     head = f"{c.a} vs {c.b}"
     if not c.ok:
         return f"{head}   not computed: {c.undefined}"
@@ -468,8 +467,6 @@ def family_text(result: StatisticsResult) -> str:
 def report_lines(result: StatisticsResult) -> list[tuple[str, str]]:
     """Every line of the view's report, ``(gid, text)``, in the order it is printed: the header, the omnibus, one
     line per sample, one per comparison, and the notes."""
-    from review.domain.significance import p_phrase, significance_stars
-
     # By its hours alone, as the Distribution title and the Timepoint control say it: a saved picture is read without the
     # run's own labels.
     at = (f" · at {timepoint_short(result.timepoint, result.timepoint_h)}" if result.timepoint

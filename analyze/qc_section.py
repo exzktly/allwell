@@ -29,6 +29,8 @@ pane reaches for: ``analyze/pinfo.py`` restores them by name,
 
 from __future__ import annotations
 
+import json
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLabel, QWidget
 
@@ -43,6 +45,11 @@ from ui.controls.binding import bound_of
 from widgets.value_combo import ValueCombo
 from widgets.wrap_checkbox import WrapCheckBox
 from ui import text_roles
+from pipeline.zstack_record import read_input_record, setting_words, z_setting
+from util.acquisition_record import recorded_pixel_size_um
+from widgets.multi_select import MultiSelectButton
+from core import app_settings as core_app_settings
+from core.safe import swallow
 
 
 class AnalyzeQCSectionMixin:
@@ -75,9 +82,6 @@ class AnalyzeQCSectionMixin:
         folder = self._form_state.input_dir.strip()
         pixel = None
         if folder:
-            from pipeline.zstack_record import read_input_record
-            from util.acquisition_record import recorded_pixel_size_um
-
             pixel = recorded_pixel_size_um(read_input_record(folder))
         self._input_record_pixel = (folder, pixel)
         self._refresh_radius_hint()
@@ -259,8 +263,6 @@ class AnalyzeQCSectionMixin:
     def _build_shape_metrics_row(self, sec: QWidget) -> None:
         """The shape-metric picker: per-cell morphology features (emitted as
         ``shape_…`` columns; cell centroids are always recorded)."""
-        from widgets.multi_select import MultiSelectButton
-
         row = self._row(sec, "Shape metrics", tooltip=qc.SHAPE_METRICS_TIP)
         self._shape_chips = MultiSelectButton(row, noun="metrics selected",
                                               empty_text="No metrics selected",
@@ -369,22 +371,14 @@ class AnalyzeQCSectionMixin:
 
     def _focus_z_now(self) -> dict:
         """The Z setting the form would run with (``z_setting`` of the card's run options)."""
-        from pipeline.zstack_record import z_setting
-
         return z_setting(opts=self._z_option_values())
 
     def _remembered_focus_cut(self) -> tuple[str, dict | None]:
         """``(cut, the Z setting it was set on)`` as last remembered; ``("", None)`` when none is. A cut remembered
         before the setting was kept reads as set on a run that had no Z handling (page 0 of each stack)."""
-        import json
-
-        from core.app_settings import app_settings
-        from core.safe import swallow
-        from pipeline.zstack_record import z_setting
-
         value, stamp = "", None
         with swallow("reading the remembered focus cut"):
-            settings = app_settings()
+            settings = core_app_settings.app_settings()
             value = str(settings.value(self.FOCUS_MIN_SETTING, "") or "")
             raw = settings.value(self.FOCUS_MIN_Z_SETTING, "")
             if raw:
@@ -396,15 +390,10 @@ class AnalyzeQCSectionMixin:
         return value, stamp
 
     def _remember_focus_min(self) -> None:
-        import json
-
-        from core.app_settings import app_settings
-        from core.safe import swallow
-
         text = self._form_state.focus_min.strip()
         self._form_shared.focus_cut = (text, self._focus_z_now()) if text else ("", None)
         with swallow("remembering the focus cut"):
-            settings = app_settings()
+            settings = core_app_settings.app_settings()
             if text:
                 settings.setValue(self.FOCUS_MIN_SETTING, text)
                 settings.setValue(self.FOCUS_MIN_Z_SETTING, json.dumps(self._form_shared.focus_cut[1]))
@@ -427,8 +416,6 @@ class AnalyzeQCSectionMixin:
         call), so a user clearing the box is not undone. A cut typed since the box last committed belongs to the setting
         the card read before. Away from its setting the box is emptied with a note and the cut kept aside; back at it the
         cut returns. So ``--focus_min`` and ``--focus_min_z_setting`` never disagree with the run's Z setting."""
-        from pipeline.zstack_record import setting_words
-
         edit = getattr(self, "_focus_min_edit", None)
         if edit is None:
             return

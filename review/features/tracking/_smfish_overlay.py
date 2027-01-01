@@ -37,6 +37,7 @@ from pathlib import Path
 import numpy as np
 
 from domain.image_identity import normalize_fov, normalize_tp
+from pipeline import zstack
 from review.data.smfish_frames import (
     fov_tp_extractor,
     make_classifier,
@@ -112,8 +113,6 @@ class Overlay:
         plane 0 is the whole image. It needs no Z view and has no control: the outlines and the counts belong to the
         measured image whatever the Z bar of the viewers shows.
         """
-        from pipeline.zstack import read_plane
-
         counts: dict[str, dict[int, int]] = {}
         reasons: dict[str, str] = {}
         where = f"field {fov}, timepoint {timepoint}"
@@ -130,7 +129,7 @@ class Overlay:
             if raw is None:
                 reasons[column] = f"the {channel} smFISH image for {where} could not be read"
                 continue
-            image = read_plane(raw, 0)
+            image = zstack.read_plane(raw, 0)
             if image.shape != labels.shape:
                 reasons[column] = (f"the {channel} smFISH image for {where} is {image.shape} but the label image is "
                                    f"{labels.shape}")

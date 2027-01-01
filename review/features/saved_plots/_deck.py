@@ -47,6 +47,7 @@ from review.features.saved_plots._slide_parts import (
 )
 from review.features.saved_plots._svg_shapes import Drawing, SvgParseError, parse_svg
 from widgets.fig_clipboard import axes_fraction_from_svg, rasterized_layer_count
+from .state import undrawn_note
 
 _logger = logging.getLogger("review")
 
@@ -804,7 +805,6 @@ def build_saved_plots_deck(
             _note(slide, reason, figure_w=figure_w)
             continue
         result.missing += 1
-        from .state import undrawn_note
         _note(slide, undrawn_note(rec) or (
             "The saved image for this plot could not be read, so the figure is "
             "missing from this slide."), figure_w=figure_w)

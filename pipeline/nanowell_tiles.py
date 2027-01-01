@@ -48,6 +48,7 @@ from pipeline.file_lock import exclusive_file_lock
 from pipeline.io import ReducedFrame, considered_stack, load_2d_reduced
 from pipeline.zip_members import ZipMemberReader
 from pipeline.zstack import ZSpec, colour_image_error, native_dtype, open_stack, read_page0_2d, stack_header
+from pipeline import nanowell_parallel as par
 
 log = logging.getLogger("process_microscopy")
 
@@ -156,8 +157,6 @@ class WellTiles:
                  local_dir: Path | None = None, workers: int | None = None, network: bool | None = None,
                  planes: int | Mapping[str, int] | None = None, twice: Collection[str] = (),
                  probes: Collection[str] = ()):
-        from pipeline import nanowell_parallel as par
-
         self.zip_path, self.well = Path(zip_path), well
         if budget is None:
             share = par.worker_memory_budget(workers=workers)

@@ -1102,6 +1102,7 @@ def check_after_run(out_dir, well: str, order=None) -> dict | None:
     """:func:`check_well_dir` as the run calls it once a well's tables and montages are written: every timepoint
     that is not good is logged as a warning, and a check that cannot run is logged and leaves no sidecar (so the
     well reads :data:`NOT_CHECKED`), never failing the well."""
+    # name: kept as written; the identity rules' digest is taken over this module's source
     from util.aw_safe import swallow
 
     payload = None
@@ -1208,6 +1209,7 @@ def stage_check(out_dir, wells=None) -> dict:
     *wells* limits which wells' sidecars are written and returned, never which wells are fitted: the verdict is the
     plate's, and fitted on the named wells alone it was either refused (fewer than :data:`STAGE_MIN_WELLS`, which
     replaced a well's flag with an empty block) or a different fit (review tracker M6)."""
+    # name: kept as written; the identity rules' digest is taken over this module's source
     from pipeline.nanowell_task import plates_of
 
     folder = Path(out_dir) / NANOWELL_DIR
@@ -1246,7 +1248,9 @@ def stage_check(out_dir, wells=None) -> dict:
 
 def _stage_check_plate(grids: dict, results: dict) -> tuple[str | None, str]:
     """:func:`stage_check` over one plate's wells (*grids*), filling *results*; ``(reference, why none)``."""
+    # name: kept as written; the identity rules' digest is taken over this module's source
     from pipeline.nanowell_lattice import fit_plate_rigid
+    # name: kept as written; the identity rules' digest is taken over this module's source
     from pipeline.nanowell_task import _INDEPENDENT
 
     origins: dict[str, dict] = {}
@@ -1320,6 +1324,7 @@ def _effective(payload: dict) -> dict[str, tuple[str, str]]:
 
 def stage_check_after_run(out_dir) -> None:
     """:func:`stage_check` as the run calls it at the end of a plate: each flagged well logged, a failure logged."""
+    # name: kept as written; the identity rules' digest is taken over this module's source
     from util.aw_safe import swallow
 
     with swallow("the nanowell identity stage cross-check", level=logging.WARNING, logger=log):

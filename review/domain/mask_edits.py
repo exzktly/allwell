@@ -448,6 +448,7 @@ def _apply_one(frame: _Frame, kind: str, op: Mapping) -> tuple[OpEffect | str, l
 def _refuse_a_split(frame: _Frame, before: np.ndarray) -> str | None:
     """The sentence refusing the operation just applied to *frame* when it left a cell it touched in two pieces that were
     not two before, else ``None``. The caller puts *before* back."""
+    # heavy: would load tifffile
     from review.domain.z_view import split_refusal
 
     moved = before != frame.mask

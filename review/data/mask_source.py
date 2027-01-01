@@ -23,6 +23,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from core.safe import swallow
+
 __all__ = [
     "MaskSource",
     "clear_mask_source",
@@ -122,8 +124,6 @@ def edit_notice(ctx, wells=None) -> str:
 def edit_notice_line(ctx, wells) -> str:
     """:func:`edit_notice` for *wells* on one line, for a status label or caption that has no second row. A notice
     that raises is logged and reads as none: the page's own text matters more than this sentence."""
-    from core.safe import swallow
-
     # A status line must still say what it says if the notice cannot be worked out (the failure is logged).
     with swallow("state the saved mask edits on an image page"):
         return " ".join(edit_notice(ctx, wells).split("\n"))

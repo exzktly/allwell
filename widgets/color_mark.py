@@ -27,14 +27,13 @@ from PySide6.QtWidgets import QPushButton, QSizePolicy, QWidget
 
 from ui import theme
 from widgets import touch_glyph
+from widgets.well_plate_selector import marker_ink
 
 SHAPES = ("dot", "swatch", "chip", "text")
 
 
 def ink_on(fill: QColor) -> QColor:
     """The ink that reads on *fill*: the plate's own measured rule (``well_plate_selector.marker_ink``)."""
-    from widgets.well_plate_selector import marker_ink
-
     return QColor(marker_ink(fill.name()))
 
 

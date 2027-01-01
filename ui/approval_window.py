@@ -17,7 +17,8 @@ from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import QApplication, QDialog, QPlainTextEdit, QWidget
 
 from agent.run_windows import has_a_screen
-from ui import buttons, dialog_chrome, text_roles
+from ui import buttons, dialog_chrome, text_roles, theme
+from ui.palette_setting import apply_startup_palette
 
 #: How long *Approve* stays off, so that a click meant for what was there a moment ago does not land on it.
 NOT_YET_MS = 1000
@@ -60,9 +61,8 @@ class _Gone(QObject):
 def start_app() -> QApplication:
     """The application of a process that shows one window for the agent, in the fonts and colours All-Well has."""
     app = QApplication.instance() or QApplication([])
+    # start-up: importing it has side effects
     from startup.app_fonts import register_qt_fonts
-    from ui import theme
-    from ui.palette_setting import apply_startup_palette
 
     register_qt_fonts()
     apply_startup_palette()

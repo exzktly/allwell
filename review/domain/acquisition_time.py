@@ -14,10 +14,11 @@ import math
 from datetime import datetime
 from pathlib import Path
 
+from util.acquisition_record import AcquisitionRecordError, read_record_file, RECORD_FILENAME
+from util.timepoint import parse_hours
+
 
 def record_candidates(data_dir: Path) -> list[Path]:
-    from util.acquisition_record import RECORD_FILENAME
-
     return [data_dir / "in" / RECORD_FILENAME, data_dir.parent / "in" / RECORD_FILENAME]
 
 
@@ -55,8 +56,6 @@ def recorded_hours(record: dict | None, timepoints) -> tuple[dict, str]:
 
 def label_hours(timepoints) -> dict:
     """``timepoint -> hours`` parsed from each label; a label that is not a time is absent."""
-    from util.timepoint import parse_hours
-
     out = {}
     for tp in timepoints:
         hours = parse_hours(tp)
@@ -68,8 +67,6 @@ def label_hours(timepoints) -> dict:
 def read_acquisition_record(data_dir) -> tuple[dict | None, str]:
     """The acquisition record beside *data_dir* as ``(record, why)``: the first of :func:`record_candidates`
     that exists, or ``(None, why not)`` when there is none or it cannot be read."""
-    from util.acquisition_record import AcquisitionRecordError, read_record_file
-
     for path in record_candidates(Path(data_dir)):
         try:
             record = read_record_file(path)

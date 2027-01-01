@@ -37,6 +37,8 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
+from pipeline.shape_features import label_for
+
 #: How a metric is named before the user labels the classes; :meth:`SizeClassRule.name` puts the labels in their place.
 PLACEHOLDERS = ("Size class 1", "Size class 2")
 _PLACEHOLDER_RE = re.compile("|".join(re.escape(p) for p in PLACEHOLDERS))
@@ -205,6 +207,7 @@ def area_column(columns) -> str | None:
     """The size column of a cell table with *columns* that the rule is judged on: the one the debris gate's size
     bound reads (``qc_params.size_column``), so a class means the same thing as the gate — the volume in a
     whole-volume run, the footprint area in a 2-D one; ``None`` without one."""
+    # cycle: size_classes -> qc_params -> size_classes
     from review.domain.qc_params import size_column     # here, not at the top: qc_params imports this module
 
     return size_column(columns)
@@ -218,6 +221,7 @@ def classify_rows(rows, rule: SizeClassRule) -> np.ndarray | None:
     col = area_column(getattr(rows, "columns", ()))
     if col is None:
         return None
+    # cycle: size_classes -> qc_params -> size_classes
     from review.domain.qc_params import size_unit
 
     if rule.unit_text != size_unit(col):
@@ -309,7 +313,6 @@ def shape_column_label(col: str) -> str:
     if is_class_ratio_column(col):
         a, _sep, b = col[len(CLASS_RATIO_PREFIX):].partition(LABEL_SEPARATOR)
         return f"{a} : {b} ratio"
-    from pipeline.shape_features import label_for
 
     return label_for(col) or col
 

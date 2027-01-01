@@ -14,6 +14,7 @@ from review.core.plot_style import apply_ax_style, forget_renderer_marks, mark_t
 from review.core.ui_helpers import multiselect_button_text, set_combo_values as _set_combo_values
 from review.core.weak_baseline_mark import note_weak_baselines
 from review.data.metric_labels import (
+    events_per_fov_title, events_total_title, fraction_title, METRIC_KEY_TO_LABEL as _MLB,
     spread_label, timepoint_title,
 )
 from review.domain.batch_models import ReplicateSet
@@ -33,6 +34,12 @@ from review.features.barplot._per_cell_draw import (
     per_cell_mode_name,
 )
 from review.features.barplot.collect import resolve_bar_timepoints
+from review.core.timepoint_sync import plottable_timepoints
+from review.core import inspector_pages, selection_controller
+from review.core.group_by_controller import refresh_grouping_readouts
+from review.core.threshold_note import blank_for_unset_cut
+from review.domain import fold_change as _fc
+from review.core.observation_band import stamp_cells_footer
 
 
 def ordered_bar_keys(ctx) -> list:
@@ -90,7 +97,6 @@ def update_bar_tp_menu(ctx) -> None:
     # The canonical list plus the 0.0 a schema with no timepoint field resolves
     # to. The pair was spelled here, and Response Curves asked a third source
     # knowing neither — so ``timepoint_sync`` now answers this for both tabs.
-    from review.core.timepoint_sync import plottable_timepoints
     sorted_tps = plottable_timepoints(ctx)
     tp_strs = [f"{t:.4g}" for t in sorted_tps]
 
@@ -202,15 +208,13 @@ def open_bar_timepoint_selector(ctx) -> None:
     Lives in the controller rather than the tab builder so all bar-tab
     behaviour stays in one module (§5.5).
     """
-    from review.core.inspector_pages import open_multi_select
-
     sels = ctx.state.bar.tp_selections
     order = sorted(sels.keys(), key=float)
 
     def _apply(chosen: list) -> None:
         apply_bar_timepoints(ctx, chosen)
 
-    open_multi_select(ctx, ctx.runtime.barplot.tp_button, key="bar/timepoints",
+    inspector_pages.open_multi_select(ctx, ctx.runtime.barplot.tp_button, key="bar/timepoints",
                       title="Timepoints", items=order,
                       checked=[tp for tp in order if sels[tp]], on_change=_apply,
                       empty_text="No timepoints in this dataset.")
@@ -231,7 +235,6 @@ def refresh_bar_layout_btn_state(ctx) -> None:
 
     The band's pooling sentence names the switch, so it is repainted here rather than in the toggle
     (``group_by_controller._unpooled_clause``)."""
-    from review.core.group_by_controller import refresh_grouping_readouts
     refresh_grouping_readouts(ctx)
     refresh_controls(ctx)
 
@@ -269,8 +272,8 @@ def redraw_bars(ctx) -> None:
     threshold = on_cutoff_for_column(
         ctx, ctx.state.channel.active_val_col,
         channel=ctx.state.channel.active_channel)
+    # heavy: would load tifffile
     from review.core.channel_state_controller import on_cut_not_set
-    from review.core.threshold_note import blank_for_unset_cut
     # A cutoff nobody set that cuts nothing draws a 1.0 / N panel for every well;
     # it is replaced by a sentence saying so, after the panels are drawn.
     cut_not_set = on_cut_not_set(ctx, ctx.state.channel.active_val_col,
@@ -285,12 +288,6 @@ def redraw_bars(ctx) -> None:
     refresh_order_lists(ctx, ctx.runtime.barplot.fig)
 
     _ch = ctx.state.channel.active_channel.upper()
-    from review.data.metric_labels import (
-        METRIC_KEY_TO_LABEL as _MLB,
-        fraction_title,
-        events_per_fov_title, events_total_title,
-    )
-    from review.domain import fold_change as _fc
     _metric_label = _MLB.get(ctx.state.channel.active_metric, "Mean Intensity")
     _metric_key = ctx.state.channel.active_metric
     _thr_q = threshold_words(ctx)
@@ -321,11 +318,10 @@ def redraw_bars(ctx) -> None:
     if not ctx.state.dataset.well_paths:
         draw_bar_empty_state(ctx, ax_mean, ax_frac, NO_DATASET_MESSAGE, ax_n=ax_n)
         return
-    from review.core.selection_controller import has_plottable_selection
     # One answer to "is there anything to draw?", in core, next to the state
     # it reads: the four renderers each spelled the condition out and could
     # therefore disagree with the placeholder drawn over them.
-    if not has_plottable_selection(ctx):
+    if not selection_controller.has_plottable_selection(ctx):
         # One line, where this used to paint the same sentence onto all three
         # panels. On screen it is invisible — the tab's shared placeholder covers
         # this canvas and says it properly — but the figure is what Export,
@@ -394,7 +390,6 @@ def redraw_bars(ctx) -> None:
         )
     if cut_not_set:
         blank_for_unset_cut(ax_frac, ax_n)
-    from review.core.observation_band import stamp_cells_footer
     stamp_cells_footer(ctx, ctx.runtime.barplot.fig)
     note_weak_baselines(ctx.runtime.barplot.fig)
     style_bar_figure(ctx)

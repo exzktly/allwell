@@ -25,6 +25,7 @@ from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import QWidget
 
 from core.safe import swallow
+from services.remote_hold import live_nodes, node_summary
 from widgets.icon_button import IconButton
 from widgets.status_dot import StatusDot
 
@@ -57,7 +58,6 @@ class RemoteNodeButton(IconButton):
         test reaches a host."""
         super().__init__("server", parent)
         if summary is None or nodes is None:
-            from services.remote_hold import live_nodes, node_summary
             summary = summary or node_summary
             nodes = nodes or live_nodes
         self._summary = summary

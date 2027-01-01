@@ -58,6 +58,8 @@ from analyze.seg_params import AnalyzeSegParamsMixin
 from util.schema import SCHEMA_FIELDS, DEFAULT_SCHEMA, DEFAULT_SEP  # noqa: F401 (re-export)
 from ui import buttons, theme
 from ui.text_roles import NOT_SET
+from core import wheel_guard
+from ui.page_chrome import PageHeader
 
 #: The fewest characters the segmentation method picker keeps room for; past that it draws its entry elided.
 _SEG_METHOD_MIN_CHARS = 16
@@ -109,15 +111,12 @@ class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
         self._snapshot_form_defaults()
         # The wheel scrolls the form rather than changing the field under the pointer — a filter on each of this
         # form's dropdowns and number boxes, never one on the application (core/wheel_guard.py says why).
-        from core import wheel_guard
         wheel_guard.keep_guarding(parent)
 
     def _build_page_header(self, parent: QWidget) -> None:
         """The page's title, with the two shortcuts that fill the whole form as quiet commands beside it: a
         previous run's settings (its pipeline_info.json, input folder included — to re-run a failed run or append
         new data) and the user's own named presets (``analyze/presets.py``)."""
-        from ui.page_chrome import PageHeader
-
         (self._open_pinfo_btn,) = render_actions([COPY_FROM_RUN], self._form_binder)
         presets = self._build_presets_button(None)
         buttons.set_kind(presets, buttons.QUIET)

@@ -24,13 +24,13 @@ from __future__ import annotations
 
 import numpy as np
 
+from review.data.data_loading import resolve_value_series
 from review.features.export.cell_scope_compute import CellScope, scope_from_ctx
 
 
 def _in_matrix_marker(feature_cols: list[str]):
     """Rows whose every ticked feature is finite — the matrix's own row filter."""
     def _marker(df, scope):
-        from review.data.data_loading import resolve_value_series
         keep = np.ones(len(df), dtype=bool)
         for col in feature_cols:
             try:

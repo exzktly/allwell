@@ -48,6 +48,7 @@ from widgets.separator import build_hline_separator
 from analyze.run_dashboard import RunDashboard
 from analyze.slurm_job_view import SlurmJobIndicator
 from ui import buttons
+from widgets.card import Card
 
 
 #: Longest failure text the dashboard headline takes before it is cut back.
@@ -163,7 +164,6 @@ class AnalyzeLogPaneMixin:
         # the last run's summary, the run dashboard and the raw log. The log is behind "Show log" until a run
         # starts — the dashboard is the summary, and a run's start shows the log (``_set_running_ui_state``),
         # as a failure does (``force_raw_log_open``).
-        from widgets.card import Card
         outer = QVBoxLayout(parent)
         outer.setContentsMargins(theme.Spacing.md, theme.Spacing.md, theme.Spacing.md, theme.Spacing.md)
         outer.setSpacing(0)

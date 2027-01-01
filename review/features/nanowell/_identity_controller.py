@@ -24,6 +24,7 @@ from review.features.nanowell import identity_compute as ic
 from review.features.nanowell import identity_focus_compute as fc
 from review.features.nanowell.state import IDENTITY_MODES
 from review.features.nanowell.summary_compute import timepoint_short
+from pipeline import nanowell_identity
 
 log = logging.getLogger("review")
 
@@ -72,14 +73,12 @@ def draw_identity(fig, data, *, well: str, timepoint: str, mode: str = "distance
 def _draw_mode(fig, data, *, well, timepoint, mode, payload, images, frames_cache, note, colour
                ) -> ir.IdentityDrawn | None:
     """:func:`draw_identity`'s figure before the nanowell gone to is marked."""
-    from pipeline.nanowell_identity import read_sidecar
-
     if not well:
         ir.render_identity_message(fig, "Select a well with a nanowell table.")
         return None
     out_dir = getattr(data, "out_dir", None)
     if payload is READ:
-        payload = read_sidecar(out_dir, well) if out_dir is not None else None
+        payload = nanowell_identity.read_sidecar(out_dir, well) if out_dir is not None else None
     pair = ic.identity_pair(data, well, timepoint, payload)
     said = ic.identity_message(pair, out_dir, _timepoint_names(data))
     if said:
@@ -128,11 +127,9 @@ def _draw_mode(fig, data, *, well, timepoint, mode, payload, images, frames_cach
 # ── the page ─────────────────────────────────────────────────────────────────
 def page_sidecar(st, well: str):
     """The well's sidecar as the page holds it: read once per well and dataset (``None``: none current)."""
-    from pipeline.nanowell_identity import read_sidecar
-
     if well not in st.identity_sidecars:
         out_dir = getattr(st.data, "out_dir", None)
-        st.identity_sidecars[well] = read_sidecar(out_dir, well) if out_dir is not None else None
+        st.identity_sidecars[well] = nanowell_identity.read_sidecar(out_dir, well) if out_dir is not None else None
     return st.identity_sidecars[well]
 
 

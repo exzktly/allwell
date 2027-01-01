@@ -25,8 +25,13 @@ from __future__ import annotations
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from core.safe import swallowed
+from review.core.selection_controller import sel_by_id, sel_set_composition
+from review.core.ui_helpers import well_plate_tooltip_provider
+from review.domain.viewer_state import parse_rc
 from review.features.home.groups.controller import rep_refresh_map
 from review.features.home.sample_map.controller import layer_is_showing
+from widgets.plate_geometry import apply_plate_geometry, PLATE_ALIGNMENT
+from widgets.well_plate_selector import WellPlateSelector
 
 
 def _plate_order(well: str) -> tuple:
@@ -38,7 +43,6 @@ def _plate_order(well: str) -> tuple:
     filtered to loaded wells; it can now that a group's wells from outside this
     dataset ride along, and a group edit is not the place to discover it.
     """
-    from review.domain.viewer_state import parse_rc
     row, col = parse_rc(well)
     return (row is None, row or "", col or "", well)
 
@@ -58,13 +62,10 @@ def build_replicate_panel(ctx, parent: QWidget, *, role: str = "editor") -> None
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
 
-    from widgets.plate_geometry import PLATE_ALIGNMENT, apply_plate_geometry
-    from widgets.well_plate_selector import WellPlateSelector
     plate = WellPlateSelector(parent)
     plate.setDragSelectEnabled(True)
     plate.setRowColumnSelectable(True)
     plate.setEnabledWells([])
-    from review.core.ui_helpers import well_plate_tooltip_provider
     plate.setWellTooltipProvider(well_plate_tooltip_provider(ctx))
     # The app-wide plate geometry (widgets/plate_geometry.py): same caps, same
     # cell scale and same centring as every other plate map in the app. The
@@ -75,7 +76,6 @@ def build_replicate_panel(ctx, parent: QWidget, *, role: str = "editor") -> None
     ctx.widgets.register("_rep_map_plate", plate)
 
     def _commit_plate_to_current(*_a) -> None:
-        from review.core.selection_controller import sel_by_id, sel_set_composition
         # Well-membership edits should only land while the user is looking at
         # the **Groups layer**. This plate's ``selectionDragFinished`` can fire
         # from a programmatic refresh tick while another layer or another tab is

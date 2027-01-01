@@ -22,7 +22,9 @@ import shiboken6
 from PySide6.QtWidgets import QWidget
 
 from ui import theme
+from widgets import form_registry
 from widgets.control_band import ControlBand
+from widgets.segmented_control import SegmentedControl
 
 #: The attribute a held band carries (and each of its Data pages' buttons): whether it was hidden before the
 #: inspector took it, so :func:`release` gives that back rather than showing what its page meant to hide.
@@ -84,8 +86,8 @@ def _show_data_page_rows(band, on: bool, *, phone: bool = False) -> None:
     """Show the buttons of *band*'s Data pages while it is a form in the inspector; when it is a row again, give each
     back its own rule for the layout (``form_registry.custom_apply``: shown in phone layout only), or else the
     visibility it had before."""
+    # cycle: desk_data_band -> inspector_panels -> inspector_service -> desk_data_band
     from review.core import inspector_panels
-    from widgets import form_registry
 
     for button in inspector_panels.data_page_buttons(band):
         if on:
@@ -111,8 +113,6 @@ def _let_segments_collapse(band, on: bool) -> None:
     the same choices (``SegmentedControl.setCollapsible``), as an inspector row's are: Spatial's *Level* (Cell ·
     Colony · Intra-colony · Surface) is wider than the column and was cut off. Back in the row, each gets back what
     it had."""
-    from widgets.segmented_control import SegmentedControl
-
     for item in band.scopeItems():
         found = [item] if isinstance(item, SegmentedControl) else item.findChildren(SegmentedControl)
         for seg in found:

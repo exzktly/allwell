@@ -73,6 +73,7 @@ class TriageStore:
             self.ctx.notify.set_status("Image Browser is not part of this build.")
 
     def exclude(self) -> None:
+        # heavy: would load PySide6
         from review.core.ui_helpers import ask_name_dialog
 
         reason = ask_name_dialog(self.ctx.window, title="Exclude field",

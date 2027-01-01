@@ -47,6 +47,7 @@ from datasets.ome_import.controller import OmeImportController
 from datasets.subset.controller import SubsetController
 from datasets.validate.controller import ValidateController
 from datasets.watch_folder.controller import WatchFolderController
+from datasets.import_loose.apply import convert_to_new_destination
 
 # Kinds a Datasets controller can queue itself under — registered against the
 # Job Queue page once every controller (including Analyze, injected from
@@ -82,8 +83,6 @@ def _build_demo_data(tab: "DatasetsTab") -> tuple[QWidget, Callable[[], None] | 
     (ARCHITECTURE §6b); a build without it shows the downloaded samples disabled with the reason. Analyze's answer to
     "what stops tracking on this computer" is passed the same way, duck-typed, so a sample whose settings track
     cells says so before it runs; ``None`` where Analyze or its Track cells section is absent."""
-    from datasets.import_loose.apply import convert_to_new_destination
-
     tracking = getattr(tab._analyze_controller, "_local_tracking_problem", None)
     controller = DemoDataController(
         on_open_in_analyze=tab._open_sample_in_analyze, on_open_in_review=tab._open_in_review,

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from agent.protocol import ListTracks, Refused, jsonable, need
+from agent.protocol import ListTracks, Refused, jsonable, need, Group
 
 from . import _agent_page as ap
 from . import _agent_values as av
@@ -50,7 +50,6 @@ def _well_of(ctx, params: ListTracks) -> list:
     """The well of the track asked for, for a request that names no group: its number is of that well alone."""
     if params.track is None:
         return []
-    from agent.protocol import Group
 
     need(params.track.well, sorted(ctx.state.dataset.well_paths or {}), "well of track")
     return [Group(name=params.track.well, wells=[params.track.well])]

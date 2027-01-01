@@ -27,7 +27,10 @@ from __future__ import annotations
 import numpy as np
 
 from core.safe import swallowed
+from domain.image_identity import normalize_fov, normalize_nucleus_id, normalize_tp
 from review.core.cell_picking import RING_GID, PlottedCells, clear_rings, draw_ring, focused_indices
+from review.core.cell_sets import highlighted_set, usable_cells
+from ui import theme
 
 __all__ = ["RING_GID", "SET_GID", "paint_focus_ring", "plot_marks_cells", "plot_rings_focus", "plotted_cells_for",
            "store_interaction_points"]
@@ -41,6 +44,7 @@ FADE = 0.25
 
 def plotted_cells_for(ctx, points) -> PlottedCells:
     """Each drawn point's cell, from the interaction points ``(x, y, (well, filename, nid, row_label))``."""
+    # heavy: would load pandas
     from review.data.narrow_rows import narrow_rows
 
     n = len(points)
@@ -103,8 +107,6 @@ def paint_focus_ring(ctx, *, draw: bool = True) -> int:
 
 def membership(cells: PlottedCells, wanted: frozenset) -> np.ndarray:
     """Which drawn points are cells of *wanted* (normalised ``CellKey`` tuples)."""
-    from domain.image_identity import normalize_fov, normalize_nucleus_id, normalize_tp
-
     if not wanted or len(cells) == 0:
         return np.zeros(len(cells), dtype=bool)
     in_wells = {c[0] for c in wanted}
@@ -132,8 +134,6 @@ def _is_cloud(artist) -> bool:
 
 def highlight_note(ctx, cell_set, shown: int, in_plotted_wells: int) -> str:
     """The sentence under the plot: shown, not shown and why, lost, excluded."""
-    from review.core.cell_sets import usable_cells
-
     usable = len(usable_cells(ctx, cell_set))
     lost = len(cell_set.cells) - usable
     parts = [f"Saved cells: {cell_set.name} — {shown:,} shown"]
@@ -156,9 +156,8 @@ def highlight_note(ctx, cell_set, shown: int, in_plotted_wells: int) -> str:
 
 def paint_saved_cells(ctx, cells_on_axes) -> int:
     """Fade the cloud and redraw the highlighted set's points on top; return how many."""
-    from review.core.cell_sets import highlighted_set, usable_cells
+    # heavy: would load PySide6, matplotlib, matplotlib.backends
     from review.core.plot_style import figure_prefs, follows_theme, tokens_for
-    from ui import theme
 
     cell_set = highlighted_set(ctx)
     if cell_set is None or not cells_on_axes:
@@ -196,7 +195,9 @@ def paint_saved_cells(ctx, cells_on_axes) -> int:
 def plot_marks_cells(ctx) -> bool:
     """Whether the Scatter Plot shows points that are cells: not in One per well mode, where a point is a well, nor under
     Observations: Nanowells, where it opens the Nanowells page, nor with no timepoint on or no point drawn."""
+    # heavy: would load PySide6, matplotlib, matplotlib.backends
     from review.core.observation_band import effective_observations
+    # heavy: would load pandas
     from review.domain.observation import NANOWELLS
 
     return (bool(ctx.state.dataset.data_dir) and (ctx.state.scatter.mode or "cells") == "cells"

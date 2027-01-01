@@ -18,6 +18,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from PySide6.QtCore import QEvent, QObject, QTimer
+from PySide6.QtWidgets import QScrollArea
 
 from core import phone_layout
 from core.safe import swallow
@@ -65,7 +66,6 @@ def phone_cell_px(ctx, cells, plan, zoom: float, grid) -> int | None:
     240 px rule."""
     if not phone_layout.is_on() or not cells or not cells[0]:
         return None
-    from PySide6.QtWidgets import QScrollArea
 
     host = grid.parentWidget()
     scroll = host

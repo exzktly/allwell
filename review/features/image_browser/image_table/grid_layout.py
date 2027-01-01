@@ -12,6 +12,7 @@ its own call sites and ``controller``'s re-export block are unchanged.
 
 from __future__ import annotations
 
+import itertools
 # Names used only in annotations. Under ``from __future__ import
 # annotations`` these are never evaluated, so importing them for real would
 # add startup cost and, for several of these, an import cycle.
@@ -204,7 +205,6 @@ def _product_values(ctx, dims) -> list[tuple]:
 
     Returns a list of value tuples aligned to *dims*. Empty *dims* → ``[()]`` (a
     single implicit cell). If any dim has no values the product is empty."""
-    import itertools
     if not dims:
         return [()]
     lists = [_axis_dim_values(ctx, d) for d in dims]

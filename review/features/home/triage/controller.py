@@ -33,6 +33,7 @@ from datetime import datetime, timezone
 from core.safe import swallow
 
 from . import collect as tc
+from review.core import analyze_handoff
 
 _logger = logging.getLogger("review")
 
@@ -47,6 +48,7 @@ def _after_exclusions_changed(ctx) -> None:
     with swallow("re-project the inclusion layers after a field exclusion"):
         ctx.features.call("qc.recompute_all", ctx)
     with swallow("redraw after a field exclusion"):
+        # heavy: would load PySide6, matplotlib, matplotlib.backends
         from review.core.plot_orchestrator import redraw_app
         redraw_app(ctx)
 
@@ -143,10 +145,9 @@ def rerun_wells(ctx, rows) -> list[str]:
     wells = tc.rerun_wells(rows)
     if not wells:
         return []
-    from review.core.analyze_handoff import open_in_analyze
     # Not incremental: every well run is forced, so it would change nothing — and a remote nanowell run refuses
     # an Incremental tick, which refused this very re-run of the wells QC found missing fields in.
-    if not open_in_analyze(ctx, force_wells=wells, only_wells=wells, incremental=False):
+    if not analyze_handoff.open_in_analyze(ctx, force_wells=wells, only_wells=wells, incremental=False):
         # No Analyze pane in this build, or a folder Analyze cannot open: the
         # caller must not say a rerun is set up when nothing was.
         return []

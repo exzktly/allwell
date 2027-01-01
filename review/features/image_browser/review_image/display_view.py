@@ -16,11 +16,12 @@ from ui.dash_mask import look_only_dash_mask
 from util.fov import sort_key as fov_sort_key
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QImage, QPixmap
+from tifffile import TiffFileError
 
 from core import debug_flags as _debug_flags
 from review.data.data_loading import extract_well_token as _extract_well_token
-from review.data.mask_source import mask_signature
-from review.data import volume_mask
+from review.data.mask_source import edit_notice_line, mask_signature
+from review.data import dataset_dims, frame_load, image_resolver, volume_mask
 from review.data.volume_mask import clear_edited, is_volume, look_only, open_on_plane, shown_plane
 from review.domain.z_view import (
     EDIT_LOOK_ONLY, NO_FOCUS_RECORD, NO_MEASURED_IMAGE, STAGE_NAMES, THRESHOLD_LOOK_ONLY, ZRead, is_look_only, is_measured_plane,
@@ -45,6 +46,26 @@ from review.core.frame_render import lut_to_u8
 from review.features.image_browser.review_image import _side_views_page as side_views_page
 from review.features.image_browser.review_image import _cell_detail, volume_view
 from review.features.image_browser.review_image.worker import request_decode
+from review.core.ui_helpers import (
+    norm_timepoint, set_combo_values as _set_combo_values,
+)
+from review.domain.cutoffs import get_all_fluor_gates
+from review.domain import cutoffs
+import pipeline.flatfield as _ffc
+from review.core.channel_state_controller import active_channel_label, quick_edit_cutoff_tip
+from review.data.dataset_dims import dataset_offers_z_bar
+from review.core.z_bar_view import (
+    NEEDS_IN_FOLDER, sync_measured_entry, sync_phone_show as sync, update_chip,
+)
+from review.data.image_repository import ImageRepository
+from pipeline.zstack import plane_number
+from pipeline.tiff_codecs import MissingCodecError
+from review.data.zip_members import ZReadError
+from review.data.observations import is_nanowell_dataset, nanowell_views_available
+from review.core.frame_scope import current_frame
+from review.core.population_band import qc_params
+from review.domain.size_classes import SizeClassRule
+from review.core.cell_focus import focused_cell, focused_nucleus_in
 
 _logger = logging.getLogger("review")
 
@@ -88,10 +109,6 @@ def update_preview_ctx(ctx, well_label: str | None) -> None:
 
 
 def _update_preview_impl(ctx, well_label: str | None) -> None:
-    # Local imports keep this module standalone-importable without paying
-    # the cost of dragging in runtime_app at module load time.
-    from review.core.ui_helpers import set_combo_values as _set_combo_values
-
     widgets = ctx.widgets
     state = ctx.state
     # Switching wells keeps the current zoom/pan — browsing well-to-well
@@ -207,8 +224,6 @@ def refresh_review_image_ctx(ctx) -> None:
     leaves) is ctx-native, so this walks ``ctx`` directly — no app bridge. The
     re-entry guard flag lives on the review-image runtime scratch.
     """
-    from review.core.ui_helpers import set_combo_values as _set_combo_values
-
     if ctx.runtime.review_image.label is None:
         return
     # Re-entry guard: refresh_review_image programmatically updates the
@@ -267,8 +282,6 @@ def _resolve_review_fov_tp(ctx, widgets, status, _set_combo_values, *, well, cha
     ``None`` when the FOV or timepoint is missing (caller then aborts the draw).
     Split out of ``_refresh_review_image_impl`` to keep that orchestrator's
     cyclomatic complexity in check (A8 D4)."""
-    from review.core.ui_helpers import norm_timepoint as _norm_timepoint
-
     fov_raw = ""
     fov_menu = widgets.get_or_none("_review_image_fov_menu")
     if fov_menu is not None:
@@ -299,7 +312,7 @@ def _resolve_review_fov_tp(ctx, widgets, status, _set_combo_values, *, well, cha
     if tp_values and tp_menu.currentText() not in tp_values:
         tp_menu.setCurrentText(tp_values[0])
     tp_raw = str(tp_menu.currentText() or "").strip()
-    tp = _norm_timepoint(ctx, tp_raw)
+    tp = norm_timepoint(ctx, tp_raw)
     if not tp_raw or not tp:
         if status is not None:
             status.setText("No timepoint selected.")
@@ -313,8 +326,6 @@ def _resolve_review_fov_tp(ctx, widgets, status, _set_combo_values, *, well, cha
 
 
 def _refresh_review_image_impl(ctx, _set_combo_values, *, channel_switch_debug: bool, image_load_debug: bool) -> None:
-    from review.domain.cutoffs import get_all_fluor_gates, on_cutoff_for_column
-
     widgets = ctx.widgets
     state = ctx.state
     # First, so every early return below leaves the stepper and the cell tools right for the shown view: greyed with their
@@ -431,7 +442,6 @@ def _refresh_review_image_impl(ctx, _set_combo_values, *, channel_switch_debug: 
         # raw frame (recomputed on the fly), before any background/top-hat. A
         # no-op when the mode resolves to no field (e.g. flatfield="none").
         if image_source == "flatfield":
-            import pipeline.flatfield as _ffc
             # A whole-volume run divided every plane by one Gaussian field of its stack (Q209): the plane shown is divided by
             # that field, built from the stack it is a page of, rather than by an estimate from the plane alone.
             field, flatfield_pending = flatfield_field_async(
@@ -498,7 +508,7 @@ def _refresh_review_image_impl(ctx, _set_combo_values, *, channel_switch_debug: 
         # Part of the cache key, so it has to be the cutoff
         # ``review_build_threshold_map`` will actually apply — otherwise a
         # cached map computed under a different cutoff is served back.
-        threshold = on_cutoff_for_column(ctx, state.channel.active_val_col)
+        threshold = cutoffs.on_cutoff_for_column(ctx, state.channel.active_val_col)
         tm_key = (
             well, fov, tp, state.review_image.override_version, mask_sig,
             state.channel.active_val_col, threshold,
@@ -576,8 +586,6 @@ def apply_threshold_look_only(ctx) -> None:
     recomputed as ``refresh_thresh_frac_quick_edit`` writes it (the count tip or the intensity tip, which follow the
     selected Property) rather than restored from a copy taken earlier, so an ordinary refresh under *As measured* leaves
     whatever the quick-edit last wrote."""
-    from review.core.channel_state_controller import quick_edit_cutoff_tip
-
     stepper = ctx.widgets.get_or_none("_review_thresh_frac_stepper")
     if stepper is None:
         return
@@ -688,8 +696,6 @@ class ZFrame:
 def _has_stacks(ctx) -> bool:
     """Whether the dataset holds stacks, asked once per dataset (``dataset_dims.dataset_offers_z_bar``, the rule the three
     single-frame viewers share)."""
-    from review.data.dataset_dims import dataset_offers_z_bar
-
     return dataset_offers_z_bar(ctx)
 
 
@@ -699,13 +705,6 @@ def z_frame(ctx, *, well: str, fov_raw: str, tp_raw: str, fluor_ref=None) -> ZFr
 
     A dataset of 2-D images is the plain frame (``read`` ``None``, no bar, no chip), so it reads and draws as it always did.
     Raises ``ValueError`` / ``NotImplementedError`` for a ``z`` block the door refuses (``review.domain.z_view.resolve``)."""
-    from review.core.ui_helpers import norm_timepoint
-    from review.core.z_bar_view import NEEDS_IN_FOLDER
-    from review.data import frame_load
-    from review.data.image_repository import ImageRepository
-    from review.data.image_resolver import resolve_ref_by_fov_tp
-    from pipeline.zstack import plane_number
-
     state = ctx.state
     if not _has_stacks(ctx):
         return ZFrame(None, 0, None, None, False, False)
@@ -715,7 +714,7 @@ def z_frame(ctx, *, well: str, fov_raw: str, tp_raw: str, fluor_ref=None) -> ZFr
     volume = z_block.get("handling") == "volume"
     chan = str(state.channel.active_image_channel or "").strip().lower()
     # The planes are the raw member's, whatever Stage is chosen: the saved corrected image is one measured plane.
-    raw_ref = resolve_ref_by_fov_tp(state.preview.fluor, fov_raw=fov_raw, tp_raw=tp_raw,
+    raw_ref = image_resolver.resolve_ref_by_fov_tp(state.preview.fluor, fov_raw=fov_raw, tp_raw=tp_raw,
                                     norm_timepoint=lambda t: norm_timepoint(ctx, t))
     depth = ImageRepository.page_count(raw_ref) if raw_ref is not None else 0
     frame = frame_load.resolve_frame(ctx, well=well, fov=fov_raw, tp=tp_raw, chan_lower=chan, depth=depth)
@@ -727,9 +726,8 @@ def z_frame(ctx, *, well: str, fov_raw: str, tp_raw: str, fluor_ref=None) -> ZFr
     if volume and view.kind == "plane" and read is not False:
         # A plane of a volume is read by its acquisition index, so the raw member, the corrected stack and the label stack, which
         # hold different pages of the same planes, each find it through their own plane list.
-        from review.data.dataset_dims import source_planes
 
-        read = measured_read(ZRead("plane", frame_load.acquisition_plane(view.plane_index, numbers)), source_planes(ctx)[0])
+        read = measured_read(ZRead("plane", frame_load.acquisition_plane(view.plane_index, numbers)), dataset_dims.source_planes(ctx)[0])
     placeholder = ""
     if read is False:
         # A best-focus field with no recorded plane: page 0 would be a plane the run did not measure. Only the raw member
@@ -752,8 +750,6 @@ def z_frame(ctx, *, well: str, fov_raw: str, tp_raw: str, fluor_ref=None) -> ZFr
 def sync_z_bar(ctx, zf: ZFrame) -> None:
     """Put the Z bar in the state the shown field allows: gone for a dataset of 2-D images, disabled with the reason where the
     field has one plane or the dataset's ``in/`` folder is not there, and otherwise holding the field's depth."""
-    from review.core.z_bar_view import NEEDS_IN_FOLDER, sync_measured_entry
-
     bar = ctx.widgets.get_or_none("_review_image_z_bar")
     if bar is None:
         return
@@ -768,15 +764,11 @@ def sync_z_bar(ctx, zf: ZFrame) -> None:
 def sync_phone_show(ctx) -> None:
     """The phone's *Show* item follows the bar (``review.core.z_bar_view.sync_phone_show``): offered only on a phone and only
     for a dataset that holds stacks, and disabled with the bar's own reason where the bar is unavailable."""
-    from review.core.z_bar_view import sync_phone_show as sync
-
     sync(ctx.widgets.get_or_none("_review_image_phone_show"), ctx.widgets.get_or_none("_review_image_z_bar"))
 
 
 def update_z_chip(ctx, zf: ZFrame, *, well: str, fov_raw: str, tp_raw: str) -> None:
     """Say on the image's corner chip what is shown against what the run measured (hidden for a dataset of 2-D images)."""
-    from review.core.z_bar_view import update_chip
-
     chip = ctx.widgets.get_or_none("_review_image_z_chip")
     if chip is None:
         return
@@ -822,10 +814,6 @@ def _draw_z_placeholder(ctx, status, text: str) -> None:
 
 def _why_undecodable(ctx, ref, z) -> str:
     """The sentence for a member the decode door answered with ``None``: the missing codec by name, else the file by name."""
-    from pipeline.tiff_codecs import MissingCodecError
-    from review.data.image_repository import ImageRepository
-    from review.data.zip_members import ZReadError
-
     name = getattr(ref, "name", None) or "the image"
     try:
         # A Z read makes the door say a missing codec instead of answering ``None``: ask for page 0 that way, uncached.
@@ -841,11 +829,6 @@ def _decode_frame(ctx, ref, z) -> tuple:
     """``(array, "")`` for *ref* read at *z*, or ``(None, sentence)`` saying why it could not be: the door's swallowed
     failure (a corrupt file) and the ones it raises (a missing codec, a plane the member does not have, a file cut short or
     with no image in it) all reach the frame's status line."""
-    from tifffile import TiffFileError
-
-    from pipeline.tiff_codecs import MissingCodecError
-    from review.data.zip_members import ZReadError
-
     try:
         # ``z`` is ``None`` for the measured frame, which the door reads as page 0 (its default).
         arr = ctx.state.images.array(ref, greyscale=True, z=z)
@@ -893,13 +876,10 @@ def on_z_view_changed(ctx, view) -> None:
 def _draw_without_label_map(ctx, status, well, fov_raw, tp_raw) -> None:
     """Say why there are no outlines, and on a nanowell run draw its cells as points and its nanowells' rims —
     through the Nanowells feature's service, never an import; a build without it says so."""
-    from review.data.observations import is_nanowell_dataset
-
     if not is_nanowell_dataset(ctx):
         if status is not None:
             status.setText(NO_LABEL_MAP)
         return
-    from review.data.observations import nanowell_views_available
 
     in_build = nanowell_views_available(ctx)
     overlay = ctx.features.query("segmentation.nanowell_overlay", ctx, well, fov_raw, tp_raw, default=None)
@@ -925,8 +905,6 @@ def paint_nanowell_overlay(rgb, overlay):
     Rims in the border token, cells in the accent token: points read as points, never as outlines."""
     from matplotlib.colors import to_rgb
 
-    from ui import theme
-
     out = _np.array(rgb, copy=True)
     h, w = out.shape[:2]
     rim = _np.array([int(round(255 * c)) for c in to_rgb(theme.Colors.hairline)], dtype=_np.uint8)
@@ -947,8 +925,6 @@ def paint_nanowell_overlay(rgb, overlay):
 def _edit_notice_suffix(ctx) -> str:
     """The saved mask edits of the well on the canvas, as the plots state them (``mask_source.edit_notice``), leading
     space included; ``""`` for a well with none (or a build without the Tracking feature)."""
-    from review.data.mask_source import edit_notice_line
-
     notice = edit_notice_line(ctx, [ctx.state.preview.selected_well])
     return f"  ·  {notice}" if notice else ""
 
@@ -1026,7 +1002,6 @@ def draw_review_image(
     # decoded RGB buffer are the ``ctx.runtime.review_image`` scratch; the LUT
     # boxes / status label are Qt widgets reached through ``ctx.widgets`` (the
     # registered status label) or ``ctx.window`` (the unregistered LUT entries).
-    from review.core.channel_state_controller import active_channel_label
     state = ctx.state
     if _debug_flags.review_image_channel_switch_debug_enabled():
         _logger.debug(
@@ -1216,7 +1191,7 @@ def _crop_applies_to_displayed_frame(ctx) -> bool:
     were being excluded, and a frame whose CSV has no timepoint column read as
     in-scope while no row of it could match.
     """
-    from review.core.frame_scope import current_frame
+    # the feature can be removed: a build profile may leave it out
     from review.features.crop.controller import crop_covers_frame
     well, fov, tp = current_frame(ctx)
     return crop_covers_frame(ctx, well, fov, tp)
@@ -1642,7 +1617,6 @@ def toggle_review_image_binary_mask(ctx) -> None:
 #: ``exclusion_nanowell_focus`` (pink): of the candidates measured, the one
 #: furthest from all nine others (ΔE 34.2), at luminance 0.35.
 def _layer_inks():
-    from ui import theme
     return {
         "deleted here": theme.Colors.exclusion_deleted,
         "removed in the track editor": theme.Colors.exclusion_mask_edit,
@@ -1664,9 +1638,6 @@ def _layer_inks():
 def _size_rule(ctx):
     """Cell Gating's size-class rule (``QCParams.size_classes``), through the QC layer's own accessor so a dataset
     whose parameters are not yet seeded reads its saved rule; ``None`` in a build without the QC layer."""
-    from review.core.population_band import qc_params
-    from review.domain.size_classes import SizeClassRule
-
     params = qc_params(ctx)
     rule = getattr(params, "size_classes", None)
     return rule if isinstance(rule, SizeClassRule) else None
@@ -1882,10 +1853,8 @@ def _focused_nucleus_here(ctx) -> int | None:
     left over from another field can never land on this field's cell of the
     same id.
     """
-    from review.core.cell_focus import focused_cell, focused_nucleus_in
     if focused_cell(ctx) is None:
         return None
-    from review.core.frame_scope import current_frame
     return focused_nucleus_in(ctx, *current_frame(ctx))
 
 

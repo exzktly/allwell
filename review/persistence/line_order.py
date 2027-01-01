@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 
+from domain import selections_format as _sel
 from review.persistence import _doc, member_names
 
 _logger = logging.getLogger("review")
@@ -48,7 +49,6 @@ def _reorder_selections_by_line_order(ctx) -> None:
     if not sels:
         return
     try:
-        from domain import selections_format as _sel
         new = _sel.reorder_by_line_order(
             sels,
             rset_order=ctx.state.plot.line_order_rsets,

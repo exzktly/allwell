@@ -25,12 +25,15 @@ from __future__ import annotations
 import logging
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QToolButton
+from PySide6.QtWidgets import QListWidget, QListWidgetItem, QMessageBox, QToolButton
 
+from .plate_view import value_chip
 from core.safe import swallow
+from review.core.group_by_controller import refresh_group_by_combo
+from review.core.ui_helpers import well_plate_tooltip_provider
 from review.domain import sample_variables as sv
 from review.domain import variable_series as vseries
-from review.domain.plate_layout import wells_in_fill_lines
+from review.domain.plate_layout import FILL_ALONG_COLS, wells_in_fill_lines
 from ui import buttons
 
 _logger = logging.getLogger("review")
@@ -67,7 +70,6 @@ def _commit(ctx, vset: sv.VariableSet, *, note: str = "") -> None:
     # deleting one has to reach it — otherwise the band keeps offering a
     # variable that no longer exists, or fails to offer the one just created.
     with swallow("refresh the Group by control"):
-        from review.core.group_by_controller import refresh_group_by_combo
         refresh_group_by_combo(ctx)
     # Replicates' *Make replicates from variables* button is enabled only
     # once a variable exists, for the same reason. Through the registry hook
@@ -188,6 +190,7 @@ def _say(ctx, note: str) -> None:
 
 
 def _paint_rail(ctx, listing, vset, wells, keep) -> None:
+    # cycle: controller -> editor_view -> controls -> controller
     from .editor_view import variable_row
 
     listing.blockSignals(True)
@@ -215,6 +218,7 @@ def _paint_rail(ctx, listing, vset, wells, keep) -> None:
 
 
 def _paint_definition(ctx, variable) -> None:
+    # cycle: controller -> editor_view -> controls -> controller
     from .editor_view import value_item
 
     # Name, Type and Unit are specs (``controls``), refreshed with the binder at the end.
@@ -405,8 +409,6 @@ def remove_variable(ctx, variable_id: str | None = None) -> None:
     learn to click through — which is how the prompt that matters gets clicked
     through too.
     """
-    from PySide6.QtWidgets import QMessageBox
-
     variable_id = variable_id or selected_variable_id(ctx)
     if not variable_id:
         return
@@ -455,7 +457,6 @@ def undo(ctx) -> None:
     with swallow("schedule the sample-variables autosave"):
         ctx.persistence.schedule_save("sample_variables")
     with swallow("refresh the Group by control"):
-        from review.core.group_by_controller import refresh_group_by_combo
         refresh_group_by_combo(ctx)
     refresh_variables(ctx, note="Undone.")
 
@@ -686,8 +687,6 @@ def _selection_sentence(vset, variable_id, picked) -> str:
 def _paint_chips(ctx, variable) -> None:
     """One chip per value, plus a No value. Select wells, then click a chip."""
 
-    from .plate_view import value_chip
-
     host = _widget(ctx, "_var_chips")
     if host is None:
         return
@@ -753,7 +752,6 @@ def _paint_plate_from(ctx, plate, vset, variable, wells) -> None:
     plate.setWellRings(sv.unassigned_wells(vset, variable.id, wells))
     _paint_overlay(ctx, variable)
 
-    from review.core.ui_helpers import well_plate_tooltip_provider
     plate.setWellTooltipProvider(well_plate_tooltip_provider(ctx))
 
 
@@ -790,7 +788,6 @@ def _paint_fill_scope(ctx, variable, wells) -> None:
     if lead is not None:
         lead.setText(f"the next {variable.name},")
     if unit is not None and axis is not None:
-        from review.domain.plate_layout import FILL_ALONG_COLS
         repeat = _widget(ctx, "_var_fill_repeat")
         n = repeat.value() if repeat is not None else 1
         # Singular at one, because the control reads as a sentence now and
@@ -994,8 +991,6 @@ def _paint_groups(ctx, variable) -> None:
     knows exactly which wells are inconsistent and could previously only print
     them into a sentence for the user to find by eye on the plate above it.
     """
-    from PySide6.QtWidgets import QListWidgetItem
-
     listing = _widget(ctx, "_var_groups")
     title = _widget(ctx, "_var_groups_title")
     if listing is None:
@@ -1068,8 +1063,6 @@ def _clear_plate(ctx, wells) -> None:
     thing a user can do here is press ``Add variable``, and that is what is left
     on screen.
     """
-    from PySide6.QtWidgets import QListWidget
-
     plate = _widget(ctx, "_var_plate")
     if plate is not None:
         plate.clearWellColors()

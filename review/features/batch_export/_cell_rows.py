@@ -47,6 +47,7 @@ import logging
 import queue
 import threading
 
+from review.data import data_loading
 # Module scope, not function-local. ``features/export/`` is a **support lib**,
 # not a removable feature — ARCHITECTURE §3 names it beside ``crop`` and ``qc``
 # — so nothing here is working around a removability contract, and a deferred
@@ -86,8 +87,6 @@ def write_cell_rows(ctx, scope, out_path, *, between=None) -> int:
     (``_run.RunControl.checkpoint``), so a cancel stops a file of a hundred wells after the well in hand. What it raises
     stops the writer, which discards its temporary file, and is raised here.
     """
-    from review.data.data_loading import get_rows
-
     if scope is None:
         return -1
     # ``export/service``'s own predicate, imported rather than restated, so the
@@ -112,7 +111,7 @@ def write_cell_rows(ctx, scope, out_path, *, between=None) -> int:
     unreadable: list[str] = []
     for _group, well in wells:
         try:
-            columns_by_well[well] = list(get_rows(ctx, well).columns)
+            columns_by_well[well] = list(data_loading.get_rows(ctx, well).columns)
         except Exception:
             # Named, not dropped. A well whose rows would not load is otherwise
             # indistinguishable from one that had no passing cells — both
@@ -175,7 +174,7 @@ def write_cell_rows(ctx, scope, out_path, *, between=None) -> int:
             if between is not None:
                 between()
             try:
-                frame = get_rows(ctx, well)
+                frame = data_loading.get_rows(ctx, well)
             except Exception as exc:
                 _logger.exception("Batch cell export: rows for %r", well)
                 raise WellReadFailed(

@@ -257,6 +257,7 @@ def test_scatter_s_viewer_the_3d_card_and_back_each_say_their_own_line(world, mo
 
 
 def test_the_track_viewer_says_only_what_was_clicked(qtbot, tmp_path, monkeypatch):
+    pytest.importorskip("review.features.tracking", reason="the Tracking feature is not in this build")
     from tests.test_tracking_viewer import _focus
     from tests.test_tracking_viewer import _open as open_tracking
 

@@ -21,7 +21,7 @@ from analyze.qc_controls import MESH_HINT
 from services.pipeline_service import build_pipeline_args
 from services.run_spec import RunSpec
 
-pytest.importorskip("analyze.tracking_controls")
+pytest.importorskip("analyze.tracking_controls", reason="the Tracking feature is not in this build")
 
 SCHEMA = "experiment:channel:well:fov:timepoint"
 PLAIN, PHASED = ("DAPI", "GFP", "Cy5"), ("PHASE", "GFP", "DAPI", "Cy5")
@@ -152,7 +152,7 @@ def plate(tmp_path_factory):
 @pytest.fixture(autouse=True)
 def tracks_here(monkeypatch):
     """This computer can track, as its own check would find."""
-    pytest.importorskip("analyze.tracking_local")
+    pytest.importorskip("analyze.tracking_local", reason="the Tracking feature is not in this build")
     from services.tracking_env import LocalTracking
 
     ready = LocalTracking("/env/bin/python", None)

@@ -26,6 +26,7 @@ from tests import _agent_settings_scan as scan
 from tests._agent_inputs_roster import WITHOUT_A_SPEC, stale_settings_rows, unbacked, unused_exceptions
 from tests._agent_settings_roster import COMMANDS, NO_REQUEST, OWED, OWED_COMMANDS
 from tests._repo_scan import parse_source, python_sources
+from tests._track_build import keep
 
 pytest.importorskip("PySide6")
 
@@ -262,7 +263,7 @@ def test_what_the_nanowell_requests_withhold_or_set_by_a_field_is_a_control_of_t
 
 def test_what_the_tracking_requests_withhold_or_set_by_a_field_is_a_control_of_the_page():
     if not find_spec("review.features.tracking"):
-        pytest.skip("the Tracking feature is not in this tree")
+        pytest.skip("the Tracking feature is not in this build")
     from review.features.tracking import _agent_page as asked
     from review.features.tracking import controls
 
@@ -275,7 +276,7 @@ def test_every_page_of_the_app_has_an_answer():
 
     registry = build_feature_registry()
     pages = {d.name for d in registry._ordered if d.group or d.parent}
-    assert pages == set(PAGES), "a page is new or gone: say in PAGES which row gives an agent its settings, or why none"
+    assert pages == set(keep(PAGES, tracking=lambda page: page == "Tracking")), "a page is new or gone: say in PAGES which row gives an agent its settings, or why none"
     assert set(registry.sub_leaves("Plotting")) == {p for p, said in PAGES.items() if "draw_plot" in said[0]} == set(KINDS_WITH_SETTINGS)
 
 

@@ -666,3 +666,19 @@ def test_a_tile_that_holds_no_nanowell_is_not_compared(pair):
     other2.tiles["F9"] = (5000.0 + 1.5 * PITCH, 5000.0)             # far off, and it owns nothing
     result = ni.compare(ref2, other2)
     assert result["verdict"] == ni.CONFIRMED and result["tiles"]["moved"] == []
+
+
+def test_the_review_shows_a_layout_of_too_few_tiles_as_not_checked_rather_than_as_a_warning():
+    """``_tiles_check`` reads the pipeline's wording (existing datasets store the text), so the pipeline's own reason
+    is what it is run on."""
+    from review.features.nanowell.identity_compute import IdentityPair, _tiles_check
+
+    def timepoint(name):
+        return ni.Timepoint(name=name, status="ok", pitch=PITCH, tiles={"F0": (0.0, 0.0)}, owners={(0, 0): "F0"})
+
+    layout = ni.tile_layout_test(timepoint("24h"), timepoint("48h"))
+    assert layout["applies"] is False
+
+    check = _tiles_check({"tiles": layout}, IdentityPair("A01", "48h", "24h", "confirmed", "", other=timepoint("48h")))
+
+    assert (check.state, check.text) == ("skip", f"Tiles not compared: {layout['reason']}.")

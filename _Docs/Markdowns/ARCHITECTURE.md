@@ -5983,7 +5983,7 @@ one the page itself makes in the same process.
 - **A movie** goes to a new file inside the allowed folders (`_new_file`), its ending saying the kind; one that needs ffmpeg is refused without it, where the page would write a GIF.
 - **Which cells.** With nothing asked `cell_images` shows the Cell Browser's first page: every channel, the raw image, outlines, and as many of
   its 50 cells as fit. Like the page it also shows the cells that `df_included_mask` leaves out; it counts them and marks each with the rules
-  that left it out, and `counted_only` drops them. `follow` asks the Tracking feature's `tracking.track_of` and `tracking.track_frames`, so a corrected track is followed as corrected.
+  that left it out, and `counted_only` drops them. `follow` asks the Tracking feature's `tracking.track_of` and `tracking.track_frames`, so a corrected track is followed as corrected. A build without that feature refuses `follow` by saying it has no Tracking page.
   A nanowell run is refused: its cells are points, and `nanowell_image` shows them.
 - **Saved lists.** `save_cell_list` writes `cell_sets.json` through `replace_blocks`. A list can hold tens of thousands of cells, so
   `before` is the list's row without its cells, the cells put on and taken off, and how many were left. `restore` puts the file back
@@ -10405,7 +10405,8 @@ and its "this is ink" marker from one import. A test may still patch a name one
 of these modules imports *and calls*, since that patch is the one that reaches
 the call. `tests/test_plotting_facades_are_frozen.py` holds all of it, and
 `tests/test_lazy_targets_resolve.py` resolves every `lazy(...)` /
-`_import_attr(...)` string target, which no import scan can see. The low-level pass that flattens each figure's x-tick labels to
+`_import_attr(...)` string target, which no import scan can see, and the
+`import_module` names a file spells. The low-level pass that flattens each figure's x-tick labels to
 the `x_tick_angle` preference lives in `core/plot_style._style_x_tick_angle`, one pass of `apply_export_style_prefs`;
 it is the single chokepoint every plot tab routes through, so it **syncs
 horizontal alignment with the applied angle** — `ha="center"` at 0°,
@@ -29593,7 +29594,8 @@ the page's (`datasets/demo_data/make_compute.py`), so a sample added to the cata
   failure leaves no dataset. What a killed job leaves is refused by name and not cleared: only the page clears, and only its own.
 - **The run after it.** `plan_run` takes `sample_settings`, which stands for the catalogue's preset, whole: only `wells` goes
   with it. The preset is typed into the same form state as a person's settings, and any of it that would not be in force is
-  a refusal by name (`agent_run_settings._as_the_sample`); `tests/test_agent_samples.py` compares the options with those of a
+  a refusal by name (`agent_run_settings._as_the_sample`), except the tracking settings of a sample that does not track, which
+  a build without the Tracking feature does not hold; `tests/test_agent_samples.py` compares the options with those of a
   real form the page has filled. The answer lists them under `from_the_sample`. Which sample a folder is comes from its
   `demo.json`, or from the job's promise (`SampleEntry.holds`) when a run is planned with `after_job`. CHO's preset tracks cells: on this
   computer that needs the person's own tracking set-up (read through `analyze/tracking_hook.py`), which the plan checks and the
@@ -35212,7 +35214,7 @@ The map (each rule links to the test that holds it):
 | A closed minimal shell with the Playground built is collected and leaves no top-level widget behind (§10.4) — fast lane | `tests/test_a_closed_shell_is_freed.py` |
 | A menu or toolbar action whose signal is connected is built with `widgets.owned_action`, never by `addAction(text)` (§7) — fast lane | `tests/test_connected_actions_are_owned.py`, bite cases in `tests/test_guards_bite.py` |
 | `core/plot_style`, `barplot/{controller,collect}` and `export/{style,properties_view}` serve only names they define, apart from declared re-exports that are live and are the owner's own object (only `plot_style.follows_theme`); each name in `services.remote_runner.__all__` is the object its owner defines (§5.8, *Plotting import paths*) | `tests/test_plotting_facades_are_frozen.py`, bite cases in `tests/test_guards_bite.py` |
-| Every literal `lazy` / `lazy_names` / registry `_import_attr` target names something its module defines | `tests/test_lazy_targets_resolve.py`, bite cases in `tests/test_guards_bite.py` |
+| Every `lazy` / `lazy_names` / registry `_import_attr` target names something its module defines, whether spelled as a literal, a module-level name, an f-string of those or an argument a wrapper is called with; a target that cannot be read that way is refused | `tests/test_lazy_targets_resolve.py`, bite cases in `tests/test_guards_bite.py` |
 | Split View is one-line removable — uninstalled, the resolvers collapse to single-tab (§5.10) | `tests/test_split_view.py::test_not_installed_is_single_tab` |
 | Build profiles: a subset boots + loads, the strip plan matches the runtime filter, and the binary drops the excluded features' deps (§5.3 *Build profiles*) | `tests/test_feature_profile.py`, `tests/test_derive_profile.py`, `tests/test_profile_build.py` |
 | CSV / batch export produces the expected values, and the single-plot and batch paths agree byte-for-byte | `tests/test_csv_batch_export_eval.py` (drives a real headless `ReviewApp`) |

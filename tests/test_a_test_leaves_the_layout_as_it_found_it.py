@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 CONFTEST = """
 from tests.conftest import _a_test_leaves_the_layout_as_it_found_it, _a_file_leaves_the_desk_layout  # noqa: F401
+from ui import theme  # noqa: F401 — imported before any test, so that there is a palette to compare with
 """
 
 

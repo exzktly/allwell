@@ -517,7 +517,7 @@ def test_a_click_on_each_view_the_nanowell_hint_names_fills_detail(qtbot, monkey
 
 def _tracking(qtbot, tmp_path, monkeypatch, view):
     """``(ctx, state)``: the Tracking page on its fixture's data, on *view*, served by a desk inspector."""
-    pytest.importorskip("review.features.tracking")
+    pytest.importorskip("review.features.tracking", reason="the Tracking feature is not in this build")
     pytest.importorskip("tifffile")
     from tests.test_tracking_viewer import _open
 
@@ -532,9 +532,14 @@ def _tracking(qtbot, tmp_path, monkeypatch, view):
     return ctx, st
 
 
+def _no_tracking_case(*names):
+    """The one case of a parametrised Tracking test in a build without the feature: skipped, and saying why."""
+    return pytest.param(*[None] * len(names), marks=pytest.mark.skip(reason="the Tracking feature is not in this build"))
+
+
 @pytest.mark.parametrize("view, setting", [
     ("traces", {"show_tracks": False}), ("traces", {"min_steps": 1000}), ("motility", {"min_steps": 1000}),
-    ("divisions", {}), ("table", {"table_search": "zzz"})] if in_this_build() else [])
+    ("divisions", {}), ("table", {"table_search": "zzz"})] if in_this_build() else [_no_tracking_case("view", "setting")])
 def test_tracking_offers_no_hint_over_a_view_with_nothing_to_click(qtbot, tmp_path, monkeypatch, view, setting):
     """Divisions as it opens: the fixture's well has two divisions, but its one cycle is shorter than the page counts."""
     from review.features.tracking import controller
@@ -558,7 +563,8 @@ def test_tracking_offers_no_hint_over_a_view_with_nothing_to_click(qtbot, tmp_pa
     assert controller.tracking_empty_reason(ctx).busy and _detail(ctx) == TRACKING_TEXT
 
 
-@pytest.mark.parametrize("view", ["traces", "cells", "lineage", "divisions", "motility", "table"] if in_this_build() else [])
+@pytest.mark.parametrize("view", ["traces", "cells", "lineage", "divisions", "motility", "table"]
+                         if in_this_build() else [_no_tracking_case("view")])
 def test_a_click_on_each_tracking_view_that_offers_the_hint_fills_detail(qtbot, tmp_path, monkeypatch, view):
     from review.features.tracking import controller
 
@@ -586,7 +592,7 @@ def test_a_click_on_each_tracking_view_that_offers_the_hint_fills_detail(qtbot, 
 
 
 def test_tracking_s_hint_follows_what_there_is_to_click(qtbot, tmp_path, monkeypatch):
-    pytest.importorskip("review.features.tracking")
+    pytest.importorskip("review.features.tracking", reason="the Tracking feature is not in this build")
     pytest.importorskip("tifffile")
     from tests.test_tracking_viewer import _focus, _open
 
@@ -612,7 +618,7 @@ def test_tracking_s_hint_follows_what_there_is_to_click(qtbot, tmp_path, monkeyp
 
 
 def test_tracking_s_hint_is_back_after_clearing_a_popped_out_track(qtbot, tmp_path, monkeypatch):
-    pytest.importorskip("review.features.tracking")
+    pytest.importorskip("review.features.tracking", reason="the Tracking feature is not in this build")
     pytest.importorskip("tifffile")
     from tests.test_tracking_viewer import _focus, _open
 
@@ -640,7 +646,7 @@ def test_a_greyed_detail_button_says_nothing_here_opens_in_detail(qtbot, mini_da
 
 
 def test_tracking_s_hint_is_back_when_a_popped_out_viewer_is_emptied_by_an_unread_well(qtbot, tmp_path, monkeypatch):
-    pytest.importorskip("review.features.tracking")
+    pytest.importorskip("review.features.tracking", reason="the Tracking feature is not in this build")
     pytest.importorskip("tifffile")
     from review.features.tracking import controller
     from tests.test_tracking_viewer import _focus, _open

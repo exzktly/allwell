@@ -134,8 +134,11 @@ def test_a_plot_drawn_by_the_worker_is_a_picture_and_what_it_shows(tmp_path):
         assert (row["value"], row["spread"]) == pytest.approx((92.25, 1.5))
         error = worker.ask("draw_plot", **{**ask, "channel": "cy5"})["error"]
         assert error["kind"] == "refused" and error["message"].startswith("Unknown channel 'cy5'. Available: gfp, mcherry")
-        # Neither the draw nor the refusal is seen by the next request.
-        assert worker.ask("draw_plot", **ask)["result"] == result
+        # Neither the draw nor the refusal is seen by the next request. Each draw writes a file of its own.
+        again = worker.ask("draw_plot", **ask)["result"]
+        assert {**again, "picture_files": None} == {**result, "picture_files": None}
+        assert len(again["picture_files"]) == len(result["picture_files"]) == 1
+        assert again["picture_files"] != result["picture_files"]
         # A plate map is read beside the open dataset, whose own variables and groups stay as they are.
         plate_map = tmp_path / "map.csv"
         plate_map.write_text("Well,Drug\nB2,X\nA1,X\nC5,Y\n")
@@ -165,6 +168,11 @@ def test_the_saved_gates_are_applied_before_the_open_is_answered(tmp_path):
         error = worker.ask("open_dataset", path=str(torn))["error"]
         assert error["kind"] == "failed" and "saved gates could not be applied: no such column" in error["message"]
         said = worker.ask("open_dataset", path=str(nanowells))["result"]["nanowells"]
+        # The page's metrics on a dataset with one channel and no size classes: which of them need a channel named.
+        assert {m["name"]: m["needs_channel"] for m in said.pop("metrics")} == {
+            "n": False, "c": False, "brightness": True, "signal": True, "count_fc": False, "log2_count_fc": False,
+            "confluence_fc": False, "brightness_fc": True, "signal_fc": True, "growth_rate": False,
+            "occupancy_class": False}
         row = {"name": "Near and busy", "conditions": "Ring (steps from the centre) ≤21 and Starting cells ≥6"}
         assert said == {"saved_subsets": [row], "active_subset": {**row, "app_default": True}, "baseline": "tp:24h"}
         # A dataset without them, straight after: the page's choices do not travel either.

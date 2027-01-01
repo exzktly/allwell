@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import ast
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -280,11 +281,13 @@ def _rsync_findings(path) -> tuple[list[str], int]:
         if not calls or place in _NOT_A_TRANSFER:
             continue
         given: dict[str, list] = {}
+        unpacked: list[tuple[ast.Assign, list[str]]] = []
         for n in nodes:
             if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name):
                 given.setdefault(n.targets[0].id, []).append(n.value)
             elif isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Tuple) and _name(n.value) == "rsync_remote":
                 sites += 1
+                unpacked.append((n, [ast.unparse(target) for target in n.targets[0].elts]))
                 for target in n.targets[0].elts:
                     name = target.value if isinstance(target, ast.Starred) else target
                     given.setdefault(name.id, []).append(_FROM_RSYNC_REMOTE)
@@ -308,6 +311,10 @@ def _rsync_findings(path) -> tuple[list[str], int]:
                     and n.func.attr in ("append", "extend", "insert") and getattr(n.func.value, "id", None) in argvs
                     and not _is_local(n.args[-1], given, place)):
                 say(n, "a word the check does not know to be local")
+        for assign, names in unpacked:
+            if not any(set(names) <= {ast.unparse(word) for word in found.elts} for found in lists):
+                say(assign, f"{' and '.join(names)} are not both words of one argument list: an option or the remote "
+                            "side is dropped")
         for found in lists:
             for word in _words(found, given, place, argvs):
                 say(word, "a word of an rsync command not known to be local: name a remote path with rsync_remote")
@@ -323,6 +330,26 @@ def test_every_rsync_remote_path_goes_through_rsync_remote():
         sites += here
     assert not findings, "an rsync command whose remote side may not be escaped:\n" + "\n".join(findings)
     assert sites == _REMOTE_SITES, f"{sites} rsync_remote calls in argument lists, {_REMOTE_SITES} expected"
+
+
+@pytest.mark.parametrize("words, dropped", [
+    ("[*flags, source, target]", False),
+    ("[source, target]", True),                 # the option the path needs is not sent
+    ("[*flags, source]", True),                 # nor is the remote side
+    ("[*flags, source]\n    cmd += [target]", True),
+])
+def test_both_halves_of_what_rsync_remote_gives_must_be_sent(monkeypatch, words, dropped):
+    source = (f"def send(host, source):\n    source = to_rsync_path(source)\n"
+              f"    *flags, target = rsync_remote(host, '/o/')\n    cmd = [resolve_rsync_binary(), '-a']\n"
+              f"    cmd += {words}\n")
+    tree = ast.parse(source)
+    monkeypatch.setitem(_rsync_findings.__globals__, "parse_source", lambda _path: tree)
+    monkeypatch.setitem(_rsync_findings.__globals__, "rel", lambda path: path.name)
+    findings, sites = _rsync_findings(Path("sender.py"))
+    assert sites == 1
+    assert [f.split(": ", 1)[1] for f in findings] == ([
+        "*flags and target are not both words of one argument list: an option or the remote side is dropped"]
+        if dropped else [])
 
 
 # ── the callers hand it the path they mean ──

@@ -33,7 +33,7 @@ def test_no_manual_save_load_route():
 
 
 def test_editing_groups_mirrors_to_app_doc(loaded_app):
-    from review.features.batch_export.base_panel import SHARED_PERSIST_KEY
+    from review.features.batch_export._saved_groups import SHARED_PERSIST_KEY
 
     panel = _panel(loaded_app)
     _add_solo_group(panel, loaded_app)
@@ -44,7 +44,7 @@ def test_editing_groups_mirrors_to_app_doc(loaded_app):
 
 
 def test_groups_round_trip_through_persistence_json(loaded_app):
-    from review.features.batch_export.base_panel import SHARED_PERSIST_KEY
+    from review.features.batch_export._saved_groups import SHARED_PERSIST_KEY
     from review.persistence import _doc, export_groups
 
     panel = _panel(loaded_app)
@@ -79,7 +79,7 @@ def test_every_panel_shares_one_slot(loaded_app):
     conditions had to be rebuilt per plot type. Export groups describe the
     dataset's conditions, not the plot they are drawn as."""
     from review.features.batch_export import BatchExportPanel
-    from review.features.batch_export.base_panel import SHARED_PERSIST_KEY
+    from review.features.batch_export._saved_groups import SHARED_PERSIST_KEY
 
     bar = _panel(loaded_app)
     well = _add_solo_group(bar, loaded_app, name="BarGrp")
@@ -154,7 +154,7 @@ def test_every_mode_reads_the_same_slot(loaded_app):
     """Line / Bar / Scatter (cells) / Scatter (aggregate) used to keep four
     private sets, so groups built in one mode were invisible in the others and
     anyone exporting the same conditions four ways built them four times."""
-    from review.features.batch_export.base_panel import SHARED_PERSIST_KEY
+    from review.features.batch_export._saved_groups import SHARED_PERSIST_KEY
 
     keys = {m: _panel_for(loaded_app, m)._persist_key
             for m in ("line", "bar", "scatter_cells", "scatter_agg")}
@@ -195,7 +195,7 @@ def test_a_legacy_document_merges_its_four_slots(loaded_app):
 def test_the_shared_slot_wins_over_the_legacy_ones(loaded_app):
     """Once the shared key exists it is the whole answer — otherwise deleting
     a group would be undone by a legacy slot re-supplying it on every load."""
-    from review.features.batch_export.base_panel import SHARED_PERSIST_KEY
+    from review.features.batch_export._saved_groups import SHARED_PERSIST_KEY
 
     wells = list(loaded_app._app_state.dataset.well_paths)[:1]
     loaded_app._ctx.runtime.batch_export.export_groups_doc = {
@@ -209,7 +209,7 @@ def test_the_shared_slot_wins_over_the_legacy_ones(loaded_app):
 def test_an_empty_shared_slot_is_not_treated_as_missing(loaded_app):
     """Clearing every group writes an empty list, which must stay empty rather
     than falling through to the legacy merge and resurrecting them."""
-    from review.features.batch_export.base_panel import SHARED_PERSIST_KEY
+    from review.features.batch_export._saved_groups import SHARED_PERSIST_KEY
 
     wells = list(loaded_app._app_state.dataset.well_paths)[:1]
     loaded_app._ctx.runtime.batch_export.export_groups_doc = {

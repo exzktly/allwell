@@ -46,7 +46,7 @@ def test_canonicaliser_is_the_definition(raw, expected):
 def _membership_helpers():
     """The two "canonicalise for a membership test" helpers, which must agree
     with the canonicaliser and with each other."""
-    from review.features.batch_export.base_panel import _norm_well_token
+    from review.features.batch_export._saved_groups import norm_well_token
     from domain.selections_format import from_block
 
     # A legacy (v1) groups block is parsed by the one live reader,
@@ -59,7 +59,7 @@ def _membership_helpers():
         )
         return selections[0]["wells"][0] if selections and selections[0]["wells"] else ""
 
-    return _norm_well_token, via_bar_groups
+    return norm_well_token, via_bar_groups
 
 
 @pytest.mark.parametrize("raw, expected", [

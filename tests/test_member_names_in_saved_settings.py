@@ -268,8 +268,12 @@ def test_export_groups_saved_without_being_opened_are_read_as_they_were_written(
 def test_an_export_group_saved_now_is_not_read_as_an_older_one(opened):
     ctx = opened()
     ctx.state.selection.selections = [{"id": "g", "name": "DMSO µM", "wells": ["A01"], "hidden": False}]
+    from review.domain.plot_members import plot_replicate_sets_loaded
+    from review.features.batch_export._saved_groups import deserialize_groups
+
     panel = _panel(ctx)
-    panel._groups = panel._deserialize_groups([{"name": "G", "members": ["DMSO µM"], "solo_wells": []}])
+    panel._groups = deserialize_groups([{"name": "G", "members": ["DMSO µM"], "solo_wells": []}],
+                                       plot_replicate_sets_loaded(ctx), ctx.state.dataset.well_paths)
     panel._save_export_groups_now()
     ctx.state.dataset.persistence_doc = None
     export_groups.load_from_data_dir(ctx)

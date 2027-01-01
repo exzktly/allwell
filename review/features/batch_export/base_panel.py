@@ -58,6 +58,7 @@ from review.features.batch_export._common import (
 from review.features.batch_export.service import save_export_figure
 from review.features.batch_export._cell_rows import write_cell_rows
 from review.features.batch_export._rows_compute import line_csv_fieldnames, line_csv_rows
+from review.features.batch_export._saved_groups import SHARED_PERSIST_KEY, groups_from_doc, save_groups, store_groups
 from review.features.batch_export._destinations import DestinationSpool
 from review.domain import fold_change as _fc, thread_scoped
 from review.features.batch_export._run_mixin import BatchRunMixin, _scroll_into_view, _summarise_notes  # noqa: F401 — re-exported
@@ -84,7 +85,6 @@ from review.domain.cutoffs import (
     get_all_fluor_gates as _get_all_fluor_gates,
     on_cutoff_for_column as _on_cutoff_for_column,
 )
-from util.well_token import canonical_well_label
 from review.core.plot_style import apply_time_rescale, plot_style_of
 
 # Pixel geometry for this module's controls. Named rather than written
@@ -99,7 +99,6 @@ _LIMIT_EDIT_CHARS = 7
 _OUT_DIR_EDIT_MIN_W = 240
 _PROG_BAR_W = 180
 _TP_LB_MIN_H = 120
-from review.persistence.member_names import MARK
 from ui import buttons
 from ui import text_roles
 from review.domain.plot_members import plot_replicate_sets_loaded
@@ -165,17 +164,6 @@ def _rep_sets_loaded(ctx):
 _col_for_scatter_axis = _lazy("review.features.scatter.controller", "col_for_scatter_axis")
 _get_all_profile_names = _lazy("review.features.export.style", "get_all_profile_names_ctx")
 _ensure_custom_export_profiles = _lazy("review.features.export.style", "ensure_custom_export_profiles_ctx")
-#: The one slot in ``ctx.runtime.batch_export.export_groups_doc`` that every
-#: Batch Export mode reads and writes. Export groups describe the dataset's
-#: conditions, not the plot type they happen to be drawn as.
-SHARED_PERSIST_KEY = "groups"
-
-#: The four per-mode slots written before the modes shared one. Read once, in
-#: this order, to seed the shared slot on a document that predates it; never
-#: written. They are left in the document rather than deleted, so rolling the
-#: app back finds them.
-_LEGACY_PERSIST_KEYS = ("line", "bar", "scatter_cells", "scatter_agg")
-
 # The Line-Graphs tab's shared renderer, reused by the batch line figure (proxy
 # is callable, so ``_LineAxes(...)`` constructs the dataclass) — a call, not an
 # import statement, so it stays off the deferred-import budget.
@@ -195,16 +183,6 @@ _CHECKBOX_INDICATOR_W = 26
 #: Slack between the widest label and the first field, so the column does not
 #: read as two words jammed together.
 _LABEL_PADDING_W = 12
-
-
-def _norm_well_token(tok: str) -> str:
-    """Canonicalise a well token (``a1`` → ``A01``) for membership tests.
-
-    Anything that is not a 96-well position comes back upper-cased but
-    otherwise untouched, so it simply fails the membership test it is being
-    prepared for rather than being coerced into a plausible-looking key.
-    """
-    return canonical_well_label(tok) or tok.strip().upper()
 
 
 def _limit_edit_w() -> int:
@@ -361,13 +339,8 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
         super().__init__(parent)
         self._ctx = ctx
         self._use_sidebar_groups = bool(use_sidebar_groups)
-        # Which slot in ctx.runtime.batch_export.export_groups_doc this panel
-        # reads/writes. Every mode resolves to the same one — see
-        # _compute_persist_key. Still a method call so a future mode that
-        # genuinely needs its own slot has an obvious place to say so, and safe
-        # to call here because the subclass state it might need (e.g.
-        # _scatter_mode) is set before super().__init__.
-        self._persist_key: str = self._compute_persist_key()
+        #: Which slot of ``ctx.runtime.batch_export.export_groups_doc`` this panel reads and writes: every mode's.
+        self._persist_key: str = SHARED_PERSIST_KEY
         # Suppress the persistence write-back while we build the UI and hydrate
         # groups from disk (otherwise the initial _refresh_group_list would echo
         # the just-loaded groups straight back to a scheduled save).
@@ -462,19 +435,6 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
         if not self._use_sidebar_groups:
             self._refresh_group_list()
         self._suppress_persist = False
-
-    def _compute_persist_key(self) -> str:
-        """Slot key in ``app._export_groups_doc`` — shared by every mode.
-
-        Line, Bar, Scatter (cells) and Scatter (aggregate) used to keep four
-        private sets under ``"line"`` / ``"bar"`` / ``"scatter_cells"`` /
-        ``"scatter_agg"``, so groups built in one mode were invisible in the
-        others and anyone exporting the same conditions four ways built them
-        four times. The groups are a property of the dataset, not of the plot
-        type, so there is one slot; :data:`_LEGACY_PERSIST_KEYS` covers the
-        documents written before that.
-        """
-        return SHARED_PERSIST_KEY
 
     def _build_ui(self) -> None:
         """The page (``_page.py``): the title with Sync from app and Export, then the Groups card beside the card
@@ -2020,7 +1980,7 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
             # that sample twice (the group then exports the condition twice),
             # and dragging a sample back off a group removed nothing at all.
             # The name is already the identity key everywhere else — it is what
-            # ``_serialize_groups`` persists and what hydration matches on.
+            # ``_saved_groups.serialize_groups`` persists and what hydration matches on.
             existing = next((m for m in grp.members if m.name == rset.name), None)
             if self._drag_adding:
                 if existing is None:
@@ -2314,100 +2274,20 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
     def _groups_from_rep_sets(self) -> list[BarGroup]:
         return [BarGroup(r.name, members=[r]) for r in _rep_sets_loaded(self._ctx)]
 
-    # \u2500\u2500 Export-group persistence (persistence.json["export_groups"]) \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
-    def _serialize_groups(self) -> list[dict]:
-        """Plain-dict form of the current export groups for persistence.json."""
-        out: list[dict] = []
-        for grp in self._groups:
-            out.append({
-                "name": grp.name,
-                "hidden": grp.hidden,
-                "members": [rset.name for rset in grp.members],
-                "solo_wells": list(grp.solo_wells),
-                MARK: True,
-            })
-        return out
-
-    def _deserialize_groups(self, grp_list) -> list[BarGroup]:
-        """Rebuild BarGroups from persisted dicts, matched to the live dataset.
-
-        Group members are matched by replicate-set name against the currently
-        loaded rep-sets, and solo wells are kept only when the token resolves to
-        a loaded well \u2014 so a stale persisted set degrades gracefully rather than
-        referencing wells/groups that no longer exist."""
-        rep_by_name = {r.name: r for r in _rep_sets_loaded(self._ctx)}
-        paths = self._ctx.state.dataset.well_paths
-        new_groups: list[BarGroup] = []
-        for item in grp_list or []:
-            if not isinstance(item, dict):
-                continue
-            grp = BarGroup(str(item.get("name", "Group")),
-                           hidden=bool(item.get("hidden", False)))
-            for rname in item.get("members", []):
-                if rname in rep_by_name:
-                    grp.members.append(rep_by_name[rname])
-            for raw_tok in item.get("solo_wells", []):
-                tok = _norm_well_token(str(raw_tok))
-                if tok in paths:
-                    grp.solo_wells.append(tok)
-            new_groups.append(grp)
-        return new_groups
-
+    # ── Export-group persistence (persistence.json["export_groups"], ``_saved_groups``) ──────────
     def _groups_from_persistence(self) -> list[BarGroup]:
-        """Hydrate the shared export groups from the batch-export groups doc.
-
-        A document written before the modes shared a slot has no shared key and
-        up to four per-mode ones. Those are merged, in
-        :data:`_LEGACY_PERSIST_KEYS` order, de-duplicated by group name with the
-        first occurrence winning — the common case being the same groups
-        rebuilt in several modes, which collapses to exactly the one set the
-        user meant. A union rather than picking one slot because the uncommon
-        case is four genuinely different sets, and picking would silently
-        delete three of them.
-
-        Only when the shared key is absent. Once it exists it is the whole
-        answer, so deleting a group cannot be undone by a legacy slot
-        re-supplying it on the next load.
-        """
-        doc = self._ctx.runtime.batch_export.export_groups_doc or {}
-        if self._persist_key in doc:
-            return self._deserialize_groups(doc.get(self._persist_key))
-        merged: list = []
-        seen: set[str] = set()
-        for key in _LEGACY_PERSIST_KEYS:
-            for item in doc.get(key) or []:
-                name = str(item.get("name", "")) if isinstance(item, dict) else ""
-                if name in seen:
-                    continue
-                seen.add(name)
-                merged.append(item)
-        return self._deserialize_groups(merged)
+        """The saved export groups, matched to the open dataset."""
+        return groups_from_doc(self._ctx.runtime.batch_export.export_groups_doc, self._persist_key,
+                               _rep_sets_loaded(self._ctx), self._ctx.state.dataset.well_paths)
 
     def _persist_groups(self) -> None:
-        """Mirror the editor into the in-memory batch-export groups doc.
-
-        In-memory only — the disk write is deferred to ``_save_export_groups_now``
-        (called when a batch export actually runs). Otherwise every well click /
-        group selection would rewrite ``persistence.json`` in the (possibly
-        iCloud-synced) data dir and hammer the OS file-provider sync daemon.
-        """
-        if self._suppress_persist:
-            return
-        be = self._ctx.runtime.batch_export
-        doc = be.export_groups_doc
-        if doc is None:
-            doc = {}
-            be.export_groups_doc = doc
-        doc[self._persist_key] = self._serialize_groups()
+        """Mirror the editor into the in-memory document (``_saved_groups.store_groups``)."""
+        if not self._suppress_persist:
+            store_groups(self._ctx, self._persist_key, self._groups)
 
     def _save_export_groups_now(self) -> None:
-        """Flush the export-group definitions to disk — called only when a batch
-        export actually runs, so interactive editing never writes per click."""
-        be = self._ctx.runtime.batch_export
-        if be.export_groups_doc is None:
-            be.export_groups_doc = {}
-        be.export_groups_doc[self._persist_key] = self._serialize_groups()
-        self._ctx.persistence.save("export_groups")
+        """Write the export groups to disk."""
+        save_groups(self._ctx, self._persist_key, self._groups)
 
     def _reload_persisted_groups(self) -> None:
         """Re-hydrate from persistence (called after a dataset (re)load)."""

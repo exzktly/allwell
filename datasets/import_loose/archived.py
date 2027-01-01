@@ -22,6 +22,8 @@ class Sorted:
     to_zip: dict[str, list[Path]] = field(default_factory=dict)
     #: ``(image, why it would not be packed)``.
     left_out: tuple[tuple[str, str], ...] = ()
+    #: The images whose name, or whose stack, is there already: the archives' lists cannot say whether they are the same.
+    beside: tuple[str, ...] = ()
     #: ``(archive, well folder)``.
     damaged: tuple[tuple[str, str], ...] = ()
 
@@ -38,6 +40,7 @@ def sort_out(by_well: dict[str, list[Path]], folder: Path, member_of: Callable[[
     archives = well_archives(folder)
     to_zip: dict[str, list[Path]] = {}
     left_out: list[tuple[str, str]] = []
+    beside: list[str] = []
     damaged: list[tuple[str, str]] = []
     for well, files in by_well.items():
         grouped = {path.name: path for path in files if path.parent != folder}
@@ -50,14 +53,17 @@ def sort_out(by_well: dict[str, list[Path]], folder: Path, member_of: Callable[[
                 damaged.append((archives[well].name, well))
                 continue
         for path in files:
-            member, loose = member_of(path), path.parent == folder
-            if loose and path.name in grouped:
-                left_out.append((path.name, f"{grouped[path.name].parent.name}/ already holds an image of that name"))
+            member = member_of(path)
+            if path.parent == folder and path.name in grouped:
+                there = grouped[path.name]
+                if path.stat().st_size == there.stat().st_size:
+                    beside.append(path.name)
+                else:
+                    left_out.append((path.name, f"{there.parent.name}/ already holds an image of that name"))
             elif member not in sizes:
                 to_zip.setdefault(well, []).append(path)
-            elif (loose if member != path.name else path.stat().st_size != sizes[member]):
-                # The plane of a stack is left from the run that was stopped when it is in the well's folder, and new when
-                # it is loose: that run had moved every plane before it made the first archive.
-                what = "an image of that name" if member == path.name else "the stack it belongs to"
-                left_out.append((path.name, f"{archives[well].name} already holds {what}"))
-    return Sorted(to_zip, tuple(left_out), tuple(damaged))
+            elif member == path.name and path.stat().st_size != sizes[member]:
+                left_out.append((path.name, f"{archives[well].name} already holds an image of that name"))
+            else:
+                beside.append(path.name)
+    return Sorted(to_zip, tuple(left_out), tuple(beside), tuple(damaged))

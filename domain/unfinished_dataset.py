@@ -20,7 +20,8 @@ ANY = ".aw_*_in_progress"
 #: What Sample Data keeps in the folder it is preparing a sample in.
 SAMPLE = ".aw_sample_in_progress"
 #: Zip Loose Folder's mark, and the key under which it records the folder it is zipping where it stands, with the schema and
-#: the separator: ``{"folder": "in" or "", "filename_schema": …, "filename_sep": …}``.
+#: the separator: ``{"folder": "in" or "", "filename_schema": …, "filename_sep": …}``, and what
+#: ``datasets.import_loose.resume`` adds.
 LOOSE = ".aw_import_loose_in_progress"
 ZIPPING = "zipping"
 #: The tools that make a dataset out of others, by the file each leaves, under the names of their pages (``datasets.tab``).

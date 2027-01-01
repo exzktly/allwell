@@ -26423,7 +26423,10 @@ dataset. The in-place mode writes the same file on the dataset it is zipping (`r
 `in/` when that is what was chosen), holding under `zipping` which folder, with the schema and the separator, beside what a
 new-destination run may have recorded there: running it again finishes the wells that are left and takes that away
 (`finish_in_place`). A run with another schema or separator is refused by the page and by
-`convert_in_place`, so a queued job too (`resume.other_settings`), and archives that hold stacks are never added to under a schema without `z`.
+`convert_in_place`, so a queued job too (`resume.other_settings`), and such a run never adds to archives that hold stacks under a schema without `z`.
+The mark also names the process (`by`: host, pid, start time), so that the run that finishes deletes the `atomic_zip` staging
+file of a process that is gone and no other (`clear_staging`), and the planes that were the only one of their image
+(`alone`), since such a member is the file byte for byte and does not say which plane it is.
 A mark that is damaged or does not say what was run counts as an in-place run's when the folder has well folders with
 images, which a conversion into the dataset never leaves (`domain.unfinished_dataset.in_place_run`), and goes when a run
 has finished the folder. It stops between
@@ -26432,13 +26435,17 @@ wells when cancelled, and a run that fails before it has changed the folder's li
 gives the page its gate and the worker its run, and by the stack check before the zipper moves anything.
 `plan_input_layout` sends such a folder to be finished in place, and `convert_to_new_destination` refuses it as a source
 (`resume.STOPPED_COPY`), since it reads loose files only.
-Images beside an archive that exists already, in the well's folder or loose, are brought into it before the mark may go
-(`datasets/import_loose/leftovers.py::settle`): one it holds is deleted, one it does not hold is added in a new archive
-that takes the old one's place once it is verified, and one it holds differently, or any beside an archive that does
-not read back whole, stays. `settle` returns a sentence for each such well, and `convert_in_place` raises them as
+In a marked folder, images beside an archive that exists already, in the well's folder or loose, are brought into it
+before the mark may go (`datasets/import_loose/leftovers.py::settle`): one it holds is deleted, one it does not hold is
+added in a new archive that takes the old one's place once it is verified, and one it holds differently, or any beside an
+archive that does not read back whole, stays. `may_go` alone decides that an image may be deleted, by reading the archive on
+disk: the same bytes, or for a plane one page with the shape, type and values of the plane the stack records under that
+index. A rewrite that the disk has no room for is not begun. Only images that the schema matches and gives the folder's own
+well are taken (`images_of_folder`), because the zipper puts no others there; the page and the result say what is left. `settle` returns a sentence for each such well, and `convert_in_place` raises them as
 `NotFinished`, which keeps the mark, before the archives move into `in/`. The page's count
-(`datasets/import_loose/archived.py::sort_out`) tells the same cases apart from the archives' lists alone. Well folders
-without the mark are answered as any others.
+(`datasets/import_loose/archived.py::sort_out`) tells the cases apart from the archives' lists alone, and only counts
+the images that the run has to compare. In a folder without the mark a well folder beside its archive is left as it is; only a
+second folder of a well (`a1/` beside `A01/`) is brought into the archive that the same run has just written.
 `tests/test_import_loose_resume.py`, `tests/test_a_datasets_job_is_known_to_the_close.py`,
 `tests/test_zip_in_place_stopped_is_finished_from_the_app.py`.
 

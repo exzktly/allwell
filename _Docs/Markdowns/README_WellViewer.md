@@ -13111,7 +13111,15 @@ goes through first.
    - **Images beside an archive that is there already** are compared with it. One that
      the archive holds is deleted, one that it does not hold is added to it (the
      summary names the wells), and one whose name, or whose stack, the archive holds
-     with other contents stays where it is.
+     with other contents stays where it is. A Z-plane counts as held only when it is a
+     single picture that equals the plane of that number in the stack. The page counts
+     these images beforehand and says that the run compares them.
+   - Adding to a zip writes it again beside the old one, so the disk needs **room for a
+     second copy**. Without it nothing of that well is changed, and the result says how
+     much is needed.
+   - Only images that the stopped run may have moved are taken from a well folder. One
+     whose name does not match the schema, holds no plane number, or names another well
+     **is left where it is**; the page says how many, and the result names them.
    - **The folder counts as finished only when every image of the schema is in a whole
      archive.** Otherwise the result reads *"… is not finished"* and says for each well
      what is in the way, a damaged zip for instance, and what to take out of the
@@ -13120,7 +13128,8 @@ goes through first.
    **Group in place also converts well folders that were already there.** The
    scan above it looks at loose TIFs only, but the in-place run zips — and
    deletes the TIFs of — every `A01/`-style subfolder in the source, not just
-   the wells it groups out of the loose files. That is deliberate: it leaves the
+   the wells it groups out of the loose files. A subfolder whose well already has a
+   zip there is left as it is, unless the run finishes a stopped one. That is deliberate: it leaves the
    folder in one uniform ready-to-run layout, and it is what lets a run that was
    interrupted be started again, since the wells it already grouped have no
    loose TIFs left to find. So the folders are named rather than skipped: as

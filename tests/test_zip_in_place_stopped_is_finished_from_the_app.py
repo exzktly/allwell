@@ -387,7 +387,10 @@ def test_planes_beside_their_stack_go_and_a_late_one_is_named(tmp_path):
     _image(folder / late, 10 + 3)                                   # as plane 3, and yet another plane
 
     page = _page(folder, schema=Z_SCHEMA)
-    assert f"{late} will not be packed, because A02.zip already holds the stack it belongs to." in page._readout.text()
+    assert (f"2 image(s) have the name, or belong to the stack, of an image that is already in a zip or a well folder: {kept}, {late}. "
+            "The run compares them. Those that are the same are deleted; any other stays where it is, and the folder stays "
+            "unfinished.") in page._readout.text()
+    assert "already in an archive" not in page._readout.text()
     assert _counted(page) == "This will zip 6 file(s) into 2 well archive(s)"
     ok, failed = _run(folder, schema=Z_SCHEMA)
 
@@ -428,7 +431,8 @@ def test_other_settings_are_said_before_the_run_and_refused_by_it_and_by_the_que
     with qtbot.waitSignal(queue.jobFinished, timeout=10_000) as ended:
         queue.start_from_queue({"source": str(folder), "in_place": True, "filename_schema": SCHEMA, "filename_sep": "_"})
     assert ended.args[:2] == [False, said]
-    qtbot.waitUntil(lambda: not queue.is_busy() and queue._image_check is None)     # or its answer finds the page gone
+    qtbot.waitUntil(lambda: not queue.is_busy() and queue._image_check is None      # or its answer finds the page gone
+                    and not queue._check_timer.isActive())
     assert len(list(folder.glob("*.zip"))) == 2
 
     page.set_filename_schema(Z_SCHEMA)
@@ -514,15 +518,6 @@ def test_an_image_the_schema_does_not_match_does_not_hold_up_the_last_step(tmp_p
     assert len(list((folder / "in").glob("*.zip"))) == 4 and (folder / "overview.tif").is_file()
 
 
-def test_a_first_run_beside_a_damaged_archive_marks_the_folder_even_if_it_changed_nothing(tmp_path):
-    folder = tmp_path / "plate"
-    _image(folder / "exp_GFP_A01_F001_t001.tif", 1)                  # stays loose: the well's folder has one of this name
-    _image(folder / "A01" / "exp_GFP_A01_F001_t001.tif", 1)
-    (folder / "A01.zip").write_bytes(b"not a zip")
-    ok, failed = _run(folder)
-    assert not ok and "is not finished. A01: A01.zip is damaged" in failed[0] and stopped_in_place(folder)
-
-
 def test_a_late_stack_numbered_below_the_first_plane_is_left_and_named(tmp_path):
     folder = tmp_path / "plate"
     _z_planes(folder)
@@ -556,6 +551,348 @@ def test_only_originals_left_beside_their_archive_can_be_finished_without_a_reco
                 archive.write(path, path.name)
     (folder / resume.IN_PROGRESS_MARKER).write_text("{}", encoding="utf-8")
     page = _page(folder)
-    assert page._run_btn.isEnabled() and "Every image is already in an archive." in page._readout.text()
+    assert page._run_btn.isEnabled() and "already in an archive" not in page._readout.text()
+    assert page._readout.text().startswith("Zip Loose Folder was stopped while zipping this folder. Run it again to finish. 8 image(s) have")
     ok, failed = _run(folder)
     assert ok and not failed and _archived(folder) == sorted(made.items()) and not unfinished_note(folder)
+
+
+# ── a folder without the mark ───────────────────────────────────────────────
+
+def _files(folder: Path) -> dict[str, bytes]:
+    return {path.relative_to(folder).as_posix(): path.read_bytes() for path in folder.rglob("*") if path.is_file()}
+
+
+@pytest.mark.parametrize("beside", ["the same image", "another file", "another image of that name", "a damaged archive"])
+def test_a_folder_without_the_mark_keeps_what_lies_beside_an_archive(tmp_path, beside):
+    """Byte for byte what was there: the archive goes into ``in/`` as it is, and the well's folder stays."""
+    folder = tmp_path / "plate"
+    name, other = "exp_GFP_A01_F001_t001.tif", "exp_GFP_A03_F001_t001.tif"
+    packed = _image(folder / name, 1)
+    (folder / name).unlink()
+    with zipfile.ZipFile(folder / "A01.zip", "w") as archive:
+        archive.writestr(name, packed)
+    _image(folder / "A01" / ("other.tif" if beside == "another file" else name), 2 if beside.startswith("another") else 1)
+    if beside == "a damaged archive":
+        (folder / "A01.zip").write_bytes(b"not a zip")
+    before = _files(folder)
+    loose = _image(folder / other, 3)
+
+    ok, failed = _run(folder)
+
+    assert not failed and ok == [
+        f"Grouped loose TIFs in {folder} into 1 per-well zip(s) in {folder / 'in'}. 1 of those well(s) came from folders already in "
+        "the source (A01), not from loose TIFs."]
+    after = _files(folder)
+    with zipfile.ZipFile(folder / "in" / "A03.zip") as archive:
+        assert archive.namelist() == [other] and archive.read(other) == loose
+    del after["in/A03.zip"]
+    assert after == {("in/A01.zip" if place == "A01.zip" else place): data for place, data in before.items()}
+    assert not unfinished_note(folder)
+
+
+def test_single_planes_go_beside_stacks_in_a_folder_without_the_mark(tmp_path):
+    folder = tmp_path / "plate"
+    _z_planes(folder)
+    assert _run(folder, schema=Z_SCHEMA)[0]
+    _image(folder / "exp_GFP_B01_F001_t001.tif", 1)
+    ok, failed = _run(folder)
+    assert ok and not failed and (folder / "in" / "B01.zip").is_file()
+
+
+def test_a_loose_image_whose_name_the_well_s_folder_has_stays_in_a_folder_without_the_mark(tmp_path):
+    folder = tmp_path / "plate"
+    name = "exp_GFP_A01_F001_t001.tif"
+    loose = _image(folder / name, 1)
+    packed = _image(folder / "A01" / name, 2)
+    ok, failed = _run(folder)
+    assert ok and not failed and (folder / name).read_bytes() == loose
+    with zipfile.ZipFile(folder / "in" / "A01.zip") as archive:
+        assert archive.read(name) == packed
+
+
+# ── which images may be deleted ─────────────────────────────────────────────
+
+def _pixels(path: Path, pixels: np.ndarray) -> bytes:
+    path.parent.mkdir(exist_ok=True)
+    tifffile.imwrite(path, pixels, photometric="minisblack")
+    return path.read_bytes()
+
+
+def _left(folder: Path, name: str, data: bytes, failed: list[str], what: str) -> None:
+    """*name* is where it was, as it was, the result names it, and the other wells are zipped."""
+    assert len(failed) == 1 and what in failed[0] and name in failed[0], failed
+    assert (folder / "A01" / name).read_bytes() == data and stopped_in_place(folder)
+    assert (folder / "A03.zip").is_file() and (folder / "A04.zip").is_file()
+
+
+def test_an_image_of_the_same_size_with_other_bytes_is_kept(tmp_path):
+    folder, made = _stopped_after_two(tmp_path)
+    name = "exp_GFP_A01_F001_t001.tif"
+    other = _image(folder / "A01" / name, 7)
+    assert len(other) == len(made[name]) and other != made[name]
+    _ok, failed = _run(folder)
+    _left(folder, name, other, failed, "already holds another image under the name of")
+
+
+def test_an_image_is_kept_beside_an_archive_with_a_wrong_byte_in_another_member(tmp_path):
+    folder, made = _stopped_after_two(tmp_path)
+    name, spoilt = "exp_GFP_A01_F001_t001.tif", "exp_DAPI_A01_F001_t001.tif"
+    (folder / "A01").mkdir()
+    (folder / "A01" / name).write_bytes(made[name])
+    with zipfile.ZipFile(folder / "A01.zip", "w") as archive:       # stored, so that the wrong byte still reads
+        for member in (name, spoilt):
+            archive.writestr(member, made[member])
+    data = bytearray((folder / "A01.zip").read_bytes())
+    data[data.rindex(made[spoilt]) + len(made[spoilt]) - 1] ^= 1
+    (folder / "A01.zip").write_bytes(data)
+    _ok, failed = _run(folder)
+    assert f"A01.zip is damaged (its member {spoilt} does not read back intact), so 1 image(s) in A01/ were left there." in failed[0]
+    assert (folder / "A01" / name).read_bytes() == made[name] and (folder / "A04.zip").is_file()
+
+
+PLANE = "exp_GFP_A01_F001_t001_z2.tif"
+SAME = np.full((4, 4), 2, np.uint16)                                # what ``_z_planes`` makes of that plane
+
+
+@pytest.mark.parametrize("pixels", [
+    np.stack([SAME, SAME + 90]), np.full((1, 4), 2, np.uint16), np.full((7, 9), 2, np.uint16), SAME.astype(np.uint8),
+    SAME + np.eye(4, dtype=np.uint16)], ids=["two pages", "one row of it", "another size", "another type", "one line differs"])
+@pytest.mark.parametrize("loose", [True, False])
+def test_only_one_page_equal_to_the_recorded_plane_goes(tmp_path, pixels, loose):
+    folder = tmp_path / "plate"
+    _z_planes(folder)
+    _run(folder, stop_at=("done", 2), schema=Z_SCHEMA)
+    data = _pixels(folder / ("" if loose else "A01") / PLANE, pixels)
+    assert PLANE in _page(folder, schema=Z_SCHEMA)._readout.text()
+    _ok, failed = _run(folder, schema=Z_SCHEMA)
+    _left(folder, PLANE, data, failed, "the stack already in A01.zip does not hold")
+
+
+def test_an_image_with_a_second_picture_of_another_size_is_kept(tmp_path):
+    folder = tmp_path / "plate"
+    _z_planes(folder)
+    _run(folder, stop_at=("done", 2), schema=Z_SCHEMA)
+    (folder / "A01").mkdir()
+    with tifffile.TiffWriter(folder / "A01" / PLANE) as tif:
+        tif.write(SAME, photometric="minisblack")
+        tif.write(np.full((9, 9), 5, np.uint16), photometric="minisblack")
+    data = (folder / "A01" / PLANE).read_bytes()
+    _ok, failed = _run(folder, schema=Z_SCHEMA)
+    _left(folder, PLANE, data, failed, "the stack already in A01.zip does not hold")
+
+
+def test_the_planes_a_stack_records_are_the_ones_compared(tmp_path):
+    """The stack holds planes 1 and 3, so its second page is plane 3 and it holds no plane 2."""
+    folder = tmp_path / "plate"
+    _z_planes(folder)
+    (folder / PLANE).unlink()
+    _run(folder, stop_at=("done", 2), schema=Z_SCHEMA)
+    third = PLANE.replace("z2", "z3")
+    _image(folder / "A01" / third, 3)
+    wrong = _image(folder / "A01" / PLANE, 3)
+    _ok, failed = _run(folder, schema=Z_SCHEMA)
+    _left(folder, PLANE, wrong, failed, f"does not hold {PLANE}, left in")
+    assert not (folder / "A01" / third).exists()
+
+
+def test_a_plane_packed_by_itself_is_known_by_what_the_run_recorded(tmp_path):
+    folder = tmp_path / "plate"
+    for well in WELLS:
+        _image(folder / f"exp_GFP_{well}_F001_t001_z1.tif", 1)
+    _run(folder, stop_at=("done", 2), schema=Z_SCHEMA)
+    first = PLANE.replace("z2", "z1")
+    _image(folder / "A01" / first, 1)                               # cut off while it deleted them
+    same = _image(folder / "A01" / PLANE, 1)                        # every byte the same, and another plane
+    _ok, failed = _run(folder, schema=Z_SCHEMA)
+    _left(folder, PLANE, same, failed, f"does not hold {PLANE}, left in")
+    assert not (folder / "A01" / first).exists()
+
+    (folder / "A01" / PLANE).unlink()
+    late = "exp_GFP_A01_F002_t001_z1.tif"
+    _image(folder / late, 1)
+    ok, failed = _run(folder, schema=Z_SCHEMA)                      # added by itself to an archive that is there
+    assert ok and not failed and not unfinished_note(folder) and not list(folder.rglob("*.tif"))
+
+
+@pytest.mark.parametrize("fault", ["short", "damaged", "another image"])
+def test_a_rewrite_that_did_not_hold_every_image_keeps_the_originals(tmp_path, monkeypatch, fault):
+    from datasets.import_loose import leftovers
+
+    folder, _made = _stopped_after_two(tmp_path)
+    names = ["exp_GFP_A01_F002_t001.tif", "exp_GFP_A01_F002_t002.tif"]
+    data = {name: _image(folder / "A01" / name, 30 + i) for i, name in enumerate(names)}
+    grow = leftovers._grow
+
+    def faulty(archive, groups, indices, write_member):
+        if fault == "another image":
+            return grow(archive, groups, indices, lambda zf, member, *_a: zf.writestr(member, data[names[0]]))
+        grow(archive, dict(list(groups.items())[:1]) if fault == "short" else groups, indices, write_member)
+        if fault == "damaged":
+            archive.write_bytes(archive.read_bytes()[:-30])
+
+    monkeypatch.setattr(leftovers, "_grow", faulty)
+    _ok, failed = _run(folder)
+
+    assert "A01: A01.zip was written again but " in failed[0] and failed[0].endswith("; its originals in A01/ were kept.")
+    assert (fault == "damaged") != (f"it does not hold {names[1]}" in failed[0])
+    assert {name: (folder / "A01" / name).read_bytes() for name in names} == data and stopped_in_place(folder)
+
+
+def test_a_rewritten_archive_keeps_its_members_as_they_are_packed(tmp_path):
+    folder, made = _stopped_after_two(tmp_path)
+    new = "exp_GFP_A01_F002_t001.tif"
+    _image(folder / new, 9)
+    with zipfile.ZipFile(folder / "A01.zip", "w") as archive:
+        archive.comment = b"kept"
+        for member, how in (("exp_GFP_A01_F001_t002.tif", zipfile.ZIP_STORED), ("exp_GFP_A01_F001_t001.tif", zipfile.ZIP_DEFLATED)):
+            archive.writestr(member, made[member], compress_type=how)
+    ok, failed = _run(folder)
+    assert ok and not failed
+    with zipfile.ZipFile(folder / "in" / "A01.zip") as archive:
+        assert archive.comment == b"kept" and [(i.filename, i.compress_type) for i in archive.infolist()][:2] == [
+            ("exp_GFP_A01_F001_t002.tif", zipfile.ZIP_STORED), ("exp_GFP_A01_F001_t001.tif", zipfile.ZIP_DEFLATED)]
+        assert all(archive.read(name) == made[name] for name in archive.namelist()[:2]) and new in archive.namelist()
+
+
+def test_planes_that_make_no_stack_are_named_and_the_other_wells_go_on(tmp_path):
+    folder = tmp_path / "plate"
+    _z_planes(folder)
+    _run(folder, stop_at=("done", 2), schema=Z_SCHEMA)
+    names = [f"exp_GFP_A01_F002_t001_z{z}.tif" for z in (1, 2)]
+    for name, size in zip(names, (4, 5)):
+        _pixels(folder / "A01" / name, np.ones((size, size), np.uint16))
+    _ok, failed = _run(folder, schema=Z_SCHEMA)
+    assert "A01: nothing was added to A01.zip, and A01/ was left as it was. " in failed[0] and names[1] in failed[0]
+    assert all((folder / "A01" / name).is_file() for name in names) and (folder / "A04.zip").is_file()
+
+
+@pytest.mark.parametrize("z", [False, True])
+def test_a_rewrite_without_room_for_the_second_archive_is_not_begun(tmp_path, monkeypatch, z):
+    import shutil
+    from types import SimpleNamespace
+
+    from datasets.import_loose import leftovers
+
+    folder = tmp_path / "plate"
+    schema = Z_SCHEMA if z else SCHEMA
+    _z_planes(folder) if z else _loose(folder)
+    _run(folder, stop_at=("done", 2), schema=schema)
+    names = [f"exp_GFP_A01_F002_t001{'_z1' if z else ''}.tif", f"exp_GFP_A01_F002_t00{'1_z2' if z else '2'}.tif"]
+    for name in names:
+        (folder / "A01").mkdir(exist_ok=True)
+        tifffile.imwrite(folder / "A01" / name, np.zeros((300, 300), np.uint16), compression="zlib" if z else None)
+    size = (folder / "A01.zip").stat().st_size
+    needed = (size + 2 * (300 * 300 * 2 if z else (folder / "A01" / names[0]).stat().st_size)) * 51 // 50
+    before = (folder / "A01.zip").read_bytes()
+    grow, free = leftovers._grow, [needed - 400]
+    monkeypatch.setattr(shutil, "disk_usage", lambda _place: SimpleNamespace(free=free[0]))
+    monkeypatch.setattr(leftovers, "_grow", lambda *_a: pytest.fail("begun"))
+
+    _ok, failed = _run(folder, schema=schema)
+
+    assert ("A01: 2 image(s) in A01/ are not in A01.zip, and the disk has no room to write that zip again with them: " in failed[0]
+            and failed[0].endswith(" are free. Nothing of this well was changed. Free some space and run again."))
+    assert (folder / "A01.zip").read_bytes() == before and all((folder / "A01" / name).is_file() for name in names)
+    assert (folder / "A04.zip").is_file()
+
+    monkeypatch.setattr(leftovers, "_grow", grow)
+    free[0] = needed + 400
+    ok, failed = _run(folder, schema=schema)
+    assert ok and not failed and not list(folder.rglob("*.tif"))
+
+
+# ── images that the stopped run did not put there ───────────────────────────
+
+def test_images_of_another_kind_in_a_well_s_folder_are_left_and_said_by_page_and_result(tmp_path):
+    folder, _made = _stopped_after_two(tmp_path)
+    strange = {"A01/holiday.tif": 1, "A04/scan.tif": 2, "A04/exp_GFP_B07_F001_t001.tif": 3, "A06/holiday2.tif": 4}
+    data = {place: _image(folder / place, value) for place, value in strange.items()}
+
+    page = _page(folder)
+    assert ("4 of 12 file(s) didn't match the schema, or are in the folder of another well, and would be left alone (e.g. "
+            in page._readout.text())
+    assert "2 well folder(s) already in this folder (A03, A04) will also be zipped" in page._readout.text()
+    assert page.unmatched_note() == ("4 file(s) that don't match the schema, or are in the folder of another well, are left where "
+                                     "they are.")
+    assert _counted(page) == "This will zip 8 file(s) into 2 well archive(s)"
+    ok, failed = _run(folder)
+
+    assert not failed and " 4 image(s) were left where they are, because their names do not fit the schema or the well folder they are in: " in ok[0]
+    assert all(Path(place).name in ok[0] for place in strange)
+    assert {place: (folder / place).read_bytes() for place in strange} == data
+    with zipfile.ZipFile(folder / "in" / "A04.zip") as archive:
+        assert all("_A04_" in name for name in archive.namelist())
+    assert not (folder / "in" / "A06.zip").exists() and not unfinished_note(folder)
+
+
+def test_an_image_without_a_plane_number_is_named_in_the_result(tmp_path):
+    folder = tmp_path / "plate"
+    _z_planes(folder)
+    _run(folder, stop_at=("done", 2), schema=Z_SCHEMA)
+    for place in ("A01/exp_GFP_A01_F001_t009.tif", "A03/exp_GFP_A03_F001_t001_zx.tif", "A03/exp_GFP_B07_F001_t001_z1.tif"):
+        _image(folder / place, 5)
+    assert "3 of 9 file(s) didn't match the schema, or are in the folder of another well, and would be left alone" in _page(folder, schema=Z_SCHEMA)._readout.text()
+    ok, failed = _run(folder, schema=Z_SCHEMA)
+    assert not failed and " 3 image(s) were left" in ok[0]
+    assert all(name in ok[0] for name in ("exp_GFP_A01_F001_t009.tif", "exp_GFP_A03_F001_t001_zx.tif", "exp_GFP_B07_F001_t001_z1.tif"))
+    with zipfile.ZipFile(folder / "in" / "A03.zip") as archive:
+        assert archive.namelist() == ["exp_GFP_A03_F001_t001.tif"]
+    assert (folder / "A01" / "exp_GFP_A01_F001_t009.tif").is_file() and not unfinished_note(folder)
+
+
+def test_a_loose_copy_of_what_a_well_s_folder_holds_is_not_said_to_stay(tmp_path):
+    folder, made = _stopped_after_two(tmp_path)
+    name = "exp_GFP_A03_F001_t001.tif"
+    (folder / name).write_bytes(made[name])
+    text = _page(folder)._readout.text()
+    assert f"already in a zip or a well folder: {name}. The run compares them." in text and "will not be packed" not in text
+
+
+# ── what a killed process leaves ────────────────────────────────────────────
+
+def _killed_while_rewriting(folder: Path) -> Path:
+    """A process that is killed while it writes A01.zip again, and the file it leaves."""
+    import subprocess
+    import sys
+
+    _image(folder / "exp_GFP_A01_F002_t001.tif", 9)
+    code = (f"import os, sys; sys.path.insert(0, {str(Path(__file__).parents[1])!r})\n"
+            "from datasets.import_loose import apply\n"
+            "apply._write_member = lambda *_a: os._exit(9)\n"
+            f"apply.convert_in_place({str(folder)!r}, filename_schema={SCHEMA!r}, filename_sep='_', move_source_tifs=True)\n")
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+    assert done.returncode == 9, done.stderr
+    (staging,) = folder.glob("__aw_tmp_A01.zip.pid*")
+    return staging
+
+
+def test_the_unfinished_copy_of_a_killed_rewrite_goes_and_no_other_file(tmp_path):
+    folder, _made = _stopped_after_two(tmp_path)
+    staging = _killed_while_rewriting(folder)
+    pid = staging.name.rsplit("pid")[-1]
+    others = [folder / f"__aw_tmp_A01.zip.pid{pid}1", folder / f"__aw_tmp_mine.zip.pid{pid}", folder / f"A01.zip.pid{pid}"]
+    for path in others:
+        path.write_bytes(b"x")
+    ok, failed = _run(folder)
+    assert ok and not failed and not staging.exists() and all(path.is_file() for path in others)
+
+
+@pytest.mark.parametrize("why", ["another computer", "still running"])
+def test_the_unfinished_copy_of_a_process_that_may_run_stays(tmp_path, why):
+    import os
+
+    from util.process_identity import process_started
+
+    folder, _made = _stopped_after_two(tmp_path)
+    staging = _killed_while_rewriting(folder)
+    mark = folder / resume.IN_PROGRESS_MARKER
+    held = json.loads(mark.read_text(encoding="utf-8"))
+    if why == "another computer":
+        held["zipping"]["by"]["host"] += "-other"
+    else:
+        held["zipping"]["by"] |= {"pid": os.getppid(), "started": process_started(os.getppid())}
+        staging = staging.rename(folder / f"__aw_tmp_A01.zip.pid{os.getppid()}")
+    mark.write_text(json.dumps(held), encoding="utf-8")
+    ok, failed = _run(folder)
+    assert ok and not failed and staging.is_file()

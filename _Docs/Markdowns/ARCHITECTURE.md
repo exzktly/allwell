@@ -5981,7 +5981,7 @@ one the page itself makes in the same process.
 - **A movie** goes to a new file inside the allowed folders (`_new_file`), its ending saying the kind; one that needs ffmpeg is refused without it, where the page would write a GIF.
 - **Which cells.** With nothing asked `cell_images` shows the Cell Browser's first page: every channel, the raw image, outlines, and as many of
   its 50 cells as fit. Like the page it also shows the cells that `df_included_mask` leaves out; it counts them and marks each with the rules
-  that left it out, and `counted_only` drops them. `follow` asks the Tracking feature's `tracking.track_of` and `tracking.track_frames`, so a corrected track is followed as corrected.
+  that left it out, and `counted_only` drops them. `follow` asks the Tracking feature's `tracking.track_of` and `tracking.track_frames`, so a corrected track is followed as corrected. A build without that feature refuses `follow` by saying it has no Tracking page.
   A nanowell run is refused: its cells are points, and `nanowell_image` shows them.
 - **Saved lists.** `save_cell_list` writes `cell_sets.json` through `replace_blocks`. A list can hold tens of thousands of cells, so
   `before` is the list's row without its cells, the cells put on and taken off, and how many were left. `restore` puts the file back
@@ -29577,7 +29577,8 @@ the page's (`datasets/demo_data/make_compute.py`), so a sample added to the cata
   failure leaves no dataset. What a killed job leaves is refused by name and not cleared: only the page clears, and only its own.
 - **The run after it.** `plan_run` takes `sample_settings`, which stands for the catalogue's preset, whole: only `wells` goes
   with it. The preset is typed into the same form state as a person's settings, and any of it that would not be in force is
-  a refusal by name (`agent_run_settings._as_the_sample`); `tests/test_agent_samples.py` compares the options with those of a
+  a refusal by name (`agent_run_settings._as_the_sample`), except the tracking settings of a sample that does not track, which
+  a build without the Tracking feature does not hold; `tests/test_agent_samples.py` compares the options with those of a
   real form the page has filled. The answer lists them under `from_the_sample`. Which sample a folder is comes from its
   `demo.json`, or from the job's promise (`SampleEntry.holds`) when a run is planned with `after_job`. CHO's preset tracks cells: on this
   computer that needs the person's own tracking set-up (read through `analyze/tracking_hook.py`), which the plan checks and the

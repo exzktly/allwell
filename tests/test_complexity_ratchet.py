@@ -43,7 +43,7 @@ THRESHOLD = 40
 # 501 -> 495: view_state.restore's selected wells moved to _restore_selected_wells.
 # 495 -> 492: its error bars moved to _restore_error_bars.
 # 492 -> 444: load_controller._load_directory_held's restore phases moved to _restore_loaded_dataset.
-TOTAL_ALLOWLISTED_CC_BUDGET = 444
+TOTAL_ALLOWLISTED_CC_BUDGET = 443
 
 _DECISION = (
     ast.If, ast.For, ast.AsyncFor, ast.While, ast.ExceptHandler,

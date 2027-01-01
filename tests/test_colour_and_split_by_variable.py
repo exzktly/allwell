@@ -28,6 +28,7 @@ from review.features.barplot.collect import (
 )
 
 from tests.conftest import MockApp, make_agg
+from review.features.batch_export._run import read_export_column
 
 _WELLS = ("A01", "A02", "B01", "B02")
 
@@ -871,7 +872,7 @@ def _batch_figure(ctx):
                    members=[(w, [w]) for w in _WELLS])
     return panel._render_bar_group_figure(
         group, [0.0, 24.0], ["0", "24"], 0.5, True, "SEM",
-        pool_replicates=True, group_mode="well")
+        pool_replicates=True, group_mode="well", column=read_export_column(panel, "_bar_channel_cb"))
 
 
 @pytest.mark.parametrize("then", [False, True])

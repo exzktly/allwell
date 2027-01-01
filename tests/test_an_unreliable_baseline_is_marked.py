@@ -20,6 +20,7 @@ from review.features.barplot.collect import FC_STATE_OFF, collect_bar_items, col
 from review.features.lineplot.controller import collect_line_series
 from tests.test_batch_export_cell_plots_follow_fold_change import _page, _shape
 from tests.test_the_older_fold_change_faults import CUT, TPS, _values, shell  # noqa: F401 - a fixture
+from review.features.batch_export._run import read_export_column
 
 WEAK, FIRM = "A02", "B01"
 BOTH = ("A01", WEAK, FIRM)
@@ -195,7 +196,7 @@ def test_the_cell_plots_mark_the_column_on_the_tab_and_in_batch_export(qtbot, tm
     with panel._app_val_col_scope("gfp_mean_intensity"):
         exported = panel._render_bar_group_figure(
             BarGroup("g", solo_wells=[WEAK, FIRM]), [48.0], ["48"], CUT, True, "SEM", fc_state=panel._fc_state(),
-            display_mode=shape, violin_bw=ctx.state.bar.violin_smooth / 100.0)
+            display_mode=shape, violin_bw=ctx.state.bar.violin_smooth / 100.0, column=read_export_column(panel, "_bar_channel_cb"))
     for fig in (ctx.runtime.barplot.fig, exported):
         assert {t.split()[0]: MARK in t for t in _ticks(fig.axes[0])} == {WEAK: True, FIRM: False}
         assert NOTE in _footer(fig)

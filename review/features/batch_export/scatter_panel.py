@@ -106,6 +106,16 @@ class ScatterAxes:
     #: stat string each axis resolves to.
     stat_x: str = ""
     stat_y: str = ""
+    #: aggregate mode — the X axis's Channel entry and metric key, which the per-cell file's scope takes.
+    entry_x: str = ""
+    metric_x: str = ""
+
+    def scope_kwargs(self) -> dict:
+        """What the Scatter scope of this mode takes from the run in place of the Scatter tab's combos. The cells
+        scope takes each axis's channel as well as its column: the per-axis fluorescence floor is keyed on it."""
+        if self.mode == "cells":
+            return {"entry_x": self.ch_x_base, "entry_y": self.ch_y_base, "col_x": self.col_x, "col_y": self.col_y}
+        return {"entry_x": self.entry_x, "metric_x": self.metric_x}
 
 
 class _FormWide:
@@ -142,31 +152,6 @@ class ScatterBatchExportPanel(BatchExportPanel):
     #: so a mode that renames its panel does not silently stop taking X.
     _X_PANELS = None
     _CELL_SCOPE = "review.features.scatter.cell_scope_compute"
-
-    def _cell_scope_kwargs(self, *, val_col=None, timepoints=None) -> dict:
-        """This run's axes and timepoints, not the Scatter tab's combos.
-
-        Both modes plot columns the panel resolved once at the top of the run
-        (:class:`ScatterAxes`), and neither of them is what the tab's own
-        ``_scatter_ch_x_cb`` holds. The cells scope also wants the channel
-        *entries* rather than only the resolved columns, because the per-axis
-        fluor floors are keyed on the channel.
-        """
-        axes = self._run_scatter_axes
-        kwargs: dict = {}
-        if timepoints is not None:
-            kwargs["timepoints"] = tuple(float(t) for t in timepoints)
-        if axes is None:
-            return kwargs
-        if axes.mode == "cells":
-            x_attr, y_attr = self._axis_attrs
-            kwargs.update(entry_x=self._picks[x_attr].channel,
-                          entry_y=self._picks[y_attr].channel,
-                          col_x=axes.col_x, col_y=axes.col_y)
-        else:
-            x_attr = self._axis_attrs[0]
-            kwargs.update(entry_x=self._picks[x_attr].channel, metric_x=self._scatter_metric_key(x_attr))
-        return kwargs
 
     @property
     def _CELL_SCOPE_FN(self) -> str:
@@ -411,6 +396,8 @@ class ScatterBatchExportPanel(BatchExportPanel):
             mode="aggregate",
             stat_x=self._scatter_axis_stat(x_attr),
             stat_y=self._scatter_axis_stat(y_attr),
+            entry_x=self._picks[x_attr].channel,
+            metric_x=self._scatter_metric_key(x_attr),
         )
 
     def _run_batch(self) -> None:
@@ -468,7 +455,8 @@ class ScatterBatchExportPanel(BatchExportPanel):
                     err = self._run_scatter_agg_job(
                         grp, tp_h, csv_path, fig_path, fmt, axes)
                 if err is None:
-                    self._write_cell_rows_for(grp, write_dir, stem, timepoints=[tp_h])
+                    self._write_cell_rows_for(grp, write_dir, stem, timepoints=[tp_h],
+                                              run_scope=axes.scope_kwargs())
                 return err
         else:
             jobs = list(groups_with_data)
@@ -492,7 +480,8 @@ class ScatterBatchExportPanel(BatchExportPanel):
                     err = self._run_scatter_agg_multi_tp_job(
                         grp, timepoints, csv_path, fig_path, fmt, axes)
                 if err is None:
-                    self._write_cell_rows_for(grp, write_dir, stem, timepoints=timepoints)
+                    self._write_cell_rows_for(grp, write_dir, stem, timepoints=timepoints,
+                                              run_scope=axes.scope_kwargs())
                 return err
 
         self._run_batch_jobs(

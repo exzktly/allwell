@@ -310,8 +310,10 @@ merged: it is absent from the integration branch.
 | A43 | One malformed row in a readable section of `persistence.json` is dropped with no copy, and Concatenate replaces a destination `persistence.json` that it cannot read | A18 | review | Confirmed by the second A18 review at `4709f5c4d`: ratios, saved selections, heat map layouts and Saved Plots each lost one bad row; `carry_inclusion` replaced an unreadable file, a JSON list, and a good file that starts with a byte-order mark. Fixed: a bad row or value in ratios, saved selections, heat map layouts, Saved Plots, line order, Batch Export groups, Nanowells, Multivariate and the saved view is named by the load and `persistence.json` is copied before it is saved over (`persistence/losses.py`); `inclusion_carry` reads utf-8-sig and copies an unreadable or non-object destination (`domain/kept_copy.py`), and Concatenate's summary names the copy. `tests/test_a_bad_row_in_a_saved_section_is_kept.py` (9 of 10 failed before) and `tests/test_carried_inclusion_keeps_a_copy.py`. Data checked: mini dataset with two bad sections at once; destination files cut short, a list, non-UTF-8 and with a byte-order mark, 2027-01-01. |
 | A44 | The Tracking editor jumps to the first frame after a mask edit lands, and loads leave smaller things unsaid | A34, A35 | open | Found building and reviewing A34 to A39. The jump was measured in the real app: after Erase at `01h30m` the editor showed `00h00m` within about a second. The rest was read, not run; the brief says which. |
 | A45 | Two windows on one dataset: a window that opened a good `persistence.json` writes its older copy over what the other window has saved since | A18 | open | Reproduced by the fifth A18 review at `1cb4a1404`: window 1 saves, window 2 opens, window 1 excludes a field, window 2 saves its line order, and the exclusion is gone from the file with no copy and no message until window 1 saves again. |
-| A46 | Batch Export's scatter per-cell CSV does not use the axes chosen for the export | C22 | open | Found by the C22 review at `090d57f8d`, and the same at `32a741229` and on `main`: `_run_scatter_axes` is set to `None` and read, and never assigned. With X = DAPI on the scatter page and X = GFP in the batch, the per-cell file held `dapi_mean_intensity` beside a GFP figure. |
-| A47 | Changing Channel while Batch Export runs puts the new channel's name on figures drawn from the old one | C22 | open | Found by the C22 recheck, the same at `32a741229` and `e3035b68b`: two groups exported on GFP through the real line panel, Channel changed to MCHERRY after the first figure. The second figure's title and axis say MCHERRY over GFP values; its CSV is right. |
+| A46 | Batch Export's scatter per-cell CSV does not use the axes chosen for the export | C22 | done | Found by the C22 review at `090d57f8d`, and the same at `32a741229` and on `main`: `_run_scatter_axes` is set to `None` and read, and never assigned. With X = DAPI on the scatter page and X = GFP in the batch, the per-cell file held `dapi_mean_intensity` beside a GFP figure. Fixed: the run's `ScatterAxes` is handed to the per-cell writer (`run_scope`) and the attribute is gone; the bar per-cell file's overlay note now follows the export's display, not the Bar tab's. `tests/test_batch_export_scatter_cell_file_uses_the_run_s_axes.py` (8 failed before the fix). Data checked: the mini dataset's GFP (101 to 126 at 0 h) and mCherry (50.5 to 63) columns differ in every cell, and each floor and cutoff splits them; measured 2027-01-01. |
+| A47 | Changing Channel while Batch Export runs puts the new channel's name on figures drawn from the old one | C22 | done | Found by the C22 recheck, the same at `32a741229` and `e3035b68b`: two groups exported on GFP through the real line panel, Channel changed to MCHERRY after the first figure. The second figure's title and axis say MCHERRY over GFP values; its CSV is right. Fixed: line, bar and response renderers take the run's `ExportColumn`, and the line title takes the run's control; the response title dropped or kept "(above threshold)" from the live column. `tests/test_batch_export_titles_name_the_run_s_channel.py` (6 failed before the fix) and the guard in `tests/test_batch_export_run_snapshot.py`, which now follows every call a job makes. Data checked: the same mini dataset, both groups on the same wells so their files must be identical; measured 2027-01-01. |
+| A48 | The scatter per-cell file marks cells the figure drew as not drawn | A46 | open | Measured by the A46 review at `ce4cbefa2` and `b43cef686`, for the Scatter tab's own scope and for Batch Export: floor off (0) with values from -2 to 3, 15 marked of 18 drawn; GFP floor 103.5 on X = GFP Total Intensity, 0 marked of 11 drawn. |
+| A49 | Changing Control or the display settings while Batch Export runs changes or blanks the later figures, and the run still ends with its tick | A47 | open | Measured by the A46 review at `ce4cbefa2` and `b43cef686`: after the first figure of a line run, a changed Control left the second mean panel empty and every `fold_change_mean` blank under `✓ 2 group(s)`; SEM/SD and per-FOV replicates changed the later CSVs' columns; X log, density and layout changed the later scatter figures. |
 | B1a | `getattr` with a default on declared fields: `pipeline`, `process_microscopy.py`, `services`, `analyze` | A1, A5 | in progress | PARTIAL. `getattr_with_default`: 2450 to 2291 app-wide, 159 converted (`process_microscopy.py` 4, `pipeline` 32, `services` 106, `analyze` 17); `hasattr_calls` 249, unchanged. Left in these packages: 170 on `self` in `analyze` (C9), 21 in the files other batches hold (`remote_transport` 8, `remote_fetch` 4, `remote_fetch_nanowells` 3, `remote_hold` 3, `remote_plate_grids` 2, `remote_upload` 1), and 169, by reason: 41 object may be `None`, 38 third-party object, 29 union, optional protocol or introspection, 17 platform attribute, 16 `args` built by a producer that can lack the flag, 15 computed name, 8 attribute set only later or by an optional section, 4 stand-in runner of `RunWindow`, 1 identity-rules digest (`Timepoint._loader`: declaring it would change the digest `IDENTITY_VERSION` pins). A classical-threshold plate run through `process_microscopy.py` in two settings gives identical CSVs and archives, and the same JSON apart from times and paths; the argument list from three Analyze form states is identical. |
 | B1b | `getattr` with a default on declared fields: `review` outside `features` | A2 | in progress | PARTIAL. `getattr_with_default`: 2280 to 2078 app-wide, 202 converted (`review/core` 75, `review/data` 70, `review/domain` 42, `review/persistence` 15). 520 left in these packages: 88 are chains that start at the bare context, written for a caller that passes none or a partial one (commented); 16 read a runtime namespace a stand-in page may not carry; 1 is read by the flat-field preview's worker on a snapshot without the field (`dataset_dims.source_planes`); 11 name a field the class does not declare (feature slices); 130 are third-party objects and `_aw_` marks; 95 are on the window, application or a panel; 179 are on receivers whose class was not established. 38 more are in the files other batches hold (`load_controller.py`, `cell_gating.py`, `_doc.py`). A real window over the mini dataset draws the same figure data, warnings and dataset files (apart from the summary fingerprints' file times) at base and head. |
 | B1c | `getattr` with a default on declared fields: `review/features` |  | in progress | PARTIAL. `getattr_with_default`: 3041 to 2452 app-wide, 1396 to 807 in `review/features` (589 converted). The 807 left, by reason: 612 untyped receiver, 55 computed name, 49 `ctx` may be `None`, 47 field not declared on the class, 31 `data` may be `None`, 9 feature slice (absent when its feature is disabled), 3 facade may be `None`, 1 not on `AppState`; they carry no per-site comment. A reviewer's sample of 30 untyped sites suggests about 490 of the 612 could be typed in a later round. Test stand-ins carry the fields the real classes declare, and `tests/_real_state.py` refuses a name a class does not declare. |
@@ -413,7 +415,7 @@ they depend on, or a row in the same files, is still being built.
 | 5 | `c3-a`, `c3-b`, `c3-c` | C3, the functions dealt out by file so no two workers share one | The files of the functions each has |
 | 6 | `c16-a`, `c16-b`, `c16-c` | C16 by package: `review/features`; the rest of `review`; every other package | Those packages |
 | 7 | `c22` | C22 | `review/features/batch_export/` |
-| 7 | `a46` | A46, A47 | `review/features/batch_export/`, after C22 |
+| 7 | `a46` | A46, A47, then A48, A49 | `review/features/batch_export/`, after C22 |
 | 7 | `a-loads-2` | A43, A40, A41, A44, A45 | `review/persistence`, `review/core/load_controller.py`, `review/features/tracking`, `allwell.py` |
 | 7 | `c26` | C26 | `tests/_repo_scan.py` and the checks it names |
 | 7 | `h3` | H3, H4 | `_Docs/Markdowns/ARCHITECTURE.md`, `CLAUDE.md` |
@@ -1587,6 +1589,39 @@ that only calls a module function counts as checked, and one recognised job per 
 **Done when** a test through each real panel changes Channel after the first figure of a two-group run and reads the
 second figure's title, axis label and CSV header as the channel the run was started with; the guard names a live read put
 into a renderer and into a job moved to a module function.
+
+### A48 — the floor in the scatter per-cell file
+
+`review/features/scatter/cell_scope_compute.py::_axis_marker` applies an axis's floor as `value > floor` whatever the floor
+and the column are. The figure asks `fluor_floor_judges_column` first (`_cells.py`): a floor of 0 is off, and a floor set on
+the mean says nothing about a total. So the file's `plot_x_above_floor` and `plot_y_above_floor` mark drawn cells as not
+drawn. Both *Save cell data…* on the Scatter tab and Batch Export's cells mode write it.
+
+Ask the same function in the marker. Look for a third place that applies a floor in its own way.
+
+**Done when** the rows the file marks as drawn equal the figure CSV's cells, through the tab's button and through Batch
+Export, with the floor at 0 over values at and below zero, and with a mean floor on a total column; an ordinary export is
+byte for byte what it was.
+
+### A49 — a batch export keeps every setting it started with
+
+Row A47 gave figures the channel, the property and the line title's control of the run. What else a run reads from the live
+controls after it has started, as measured: the Control menu (`base_panel.py::_fold_change_control_refs`, through
+`_scopes.control_selections`), SEM/SD and per-FOV replicates (`ctx.state.plot`), and the scatter's X log, Y log, density and
+layout. Changing Control to a well, another set or none leaves the control's wells out of the later groups, whose fold
+changes come out empty; the CSV says `control_unresolved`, and neither the figure nor the status line says anything.
+
+Take them once, when the run starts, into the request or snapshot the mode already has, and hand them down. Say on the
+status line and in the run's closing message when a group's control could not be resolved, in the words the tabs use.
+Then the guard in `tests/test_batch_export_run_snapshot.py`: make it follow bare references as well as calls (a method
+handed on as a callback, a `partial`, a name bound to a method), read the package's other modules, and know `_fc_control`,
+`_picks` by `getattr`, and `currentText()` on the panel's combos.
+
+Two paths of A46 have no test: an aggregate Property other than the mean, and the overlay note of the bar histogram and
+beeswarm. Add them here.
+
+**Done when** a test per mode changes every one of those settings after the first figure of a two-group run and the second
+group's figure text and files equal those of an undisturbed run.
 
 ### B1a, B1b, B1c — `getattr` with a default on objects whose fields are declared
 

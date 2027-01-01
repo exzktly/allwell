@@ -10,6 +10,7 @@ import ast
 from pathlib import Path
 
 import pytest
+from review.features.batch_export._run import read_export_column
 
 pytest.importorskip("PySide6")
 
@@ -66,7 +67,7 @@ def test_the_figure_is_drawn_as_histograms_at_the_panel_s_bin_count(panel):
     wells = sorted(panel._ctx.state.dataset.well_paths)[:2]
     grp = BarGroup("G", members=[], solo_wells=wells)
     with panel._app_group_scope(grp), panel._app_val_col_scope("gfp_mean_intensity"):
-        fig = panel._render_bar_group_figure(grp, 0.0, "0", 0.0, True, "SEM", display_mode="histogram", hist_bins=4)
+        fig = panel._render_bar_group_figure(grp, 0.0, "0", 0.0, True, "SEM", display_mode="histogram", hist_bins=4, column=read_export_column(panel, "_bar_channel_cb"))
     ax_mean = fig.axes[0]
     assert any(p.get_gid() == HISTOGRAM_GID for p in ax_mean.patches)
     notes = [t.get_text() for t in ax_mean.texts if t.get_gid() == HISTOGRAM_NOTE_GID]

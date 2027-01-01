@@ -11315,6 +11315,8 @@ marker columns saying which cells the figure actually counted. It is the file
 to reach for when you want to re-derive a fraction, or check what a bar is a
 mean of. Its values are the raw measurements, also when the figure beside it is
 fold-changed.
+The file is cut on the columns the run plots, whatever the source tab is set to, and the Channel, Property and X / Y
+axis menus are read when the export starts: changing them while it runs changes nothing in that run.
 
 Off by default, and worth leaving off unless you want it: it is one row per
 cell per well rather than one per group, so it can be orders of magnitude

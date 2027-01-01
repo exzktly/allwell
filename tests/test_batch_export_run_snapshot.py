@@ -120,59 +120,106 @@ def test_the_channel_and_the_column_are_read_together(qapp):
     assert metric == "mean_intensity"
 
 
-_LIVE_READS = {"_export_val_col_for", "_selected_export_metric_key", "_selected_export_channel"}
-#: The jobs that are module functions rather than closures: the line export's.
-_TOP_LEVEL_JOBS = {"_run.py": ("export_line_group", "_write_line_csv")}
+_LIVE_READS = {"_export_val_col_for", "_selected_export_metric_key", "_selected_export_channel",
+               "_selected_metric_label", "read_export_column"}
+#: The panel's Channel / Property pairs, which a run's worker may not look at either.
+_LIVE_STATE = {"_picks"}
+#: What every mode's job runs through beside its own panel's module.
+_SHARED = ("_run.py", "base_panel.py")
 
 
-def _is_job(name: str, nested: bool) -> bool:
-    """A per-job function by its name: a ``_run_*`` closure, or a ``_run_*_job`` method."""
-    return name.startswith("_run_") and (nested or name.endswith("_job"))
-
-
-def _live_reads_in_jobs(tree, file: str, top_level: tuple[str, ...] = ()) -> tuple[list[str], list[str]]:
-    """The per-job functions of *tree*, and each live panel read inside one."""
-    jobs, offenders = [], []
-    nested = {node for outer in ast.walk(tree) if isinstance(outer, ast.FunctionDef)
-              for node in ast.walk(outer) if isinstance(node, ast.FunctionDef) and node is not outer}
+def _functions(tree) -> dict:
+    """Every function of *tree* by name, closures included."""
+    found: dict = {}
     for node in ast.walk(tree):
-        if not isinstance(node, ast.FunctionDef):
-            continue
-        if not (_is_job(node.name, node in nested) or (node in tree.body and node.name in top_level)):
-            continue
-        jobs.append(node.name)
-        offenders += [f"{file}:{call.lineno} {node.name} calls {call.func.attr}" for call in ast.walk(node)
-                      if isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
-                      and call.func.attr in _LIVE_READS]
-    return jobs, offenders
+        if isinstance(node, ast.FunctionDef):
+            found.setdefault(node.name, []).append(node)
+    return found
 
 
-def test_no_per_job_closure_reads_a_live_combo():
-    """A guard on the shape, not on one instance of it.
+def _called(fn):
+    """The names *fn* calls, as ``name(…)`` or ``anything.name(…)``."""
+    for node in ast.walk(fn):
+        if isinstance(node, ast.Call):
+            if isinstance(node.func, ast.Name):
+                yield node.func.id
+            elif isinstance(node.func, ast.Attribute):
+                yield node.func.attr
 
-    Hoisting the two reads fixes today's split pair; this keeps the next one from
-    being reintroduced by someone adding a third field to the same job.
+
+def _run_job_names(tree) -> list[str]:
+    """What each ``_run_batch_jobs`` call of *tree* passes as its per-job function."""
+    names = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and getattr(node.func, "attr", "") == "_run_batch_jobs":
+            job = next(k.value for k in node.keywords if k.arg == "run_job_fn")
+            names.append(job.id if isinstance(job, ast.Name) else job.attr)
+    return names
+
+
+def _live_reads_of_a_job(panel: str, trees: dict) -> tuple[set[str], list[str]]:
+    """The functions *panel*'s jobs reach, and each live read of the panel in one.
+
+    Followed by name from each job through the panel's module and the shared ones, so a renderer, a per-job method and
+    a module function a job hands the panel to are all read, however they are named.
     """
+    defined: dict = {}
+    for name in (panel, *_SHARED):
+        for fn_name, nodes in _functions(trees[name]).items():
+            defined.setdefault(fn_name, []).extend((name, node) for node in nodes)
+    todo = _run_job_names(trees[panel])
+    assert todo and set(todo) <= set(defined), f"{panel}: a job this guard cannot find: {todo}"
+    reached: set[str] = set()
+    offenders: list[str] = []
+    while todo:
+        fn_name = todo.pop()
+        if fn_name in reached or fn_name not in defined or fn_name in _LIVE_READS:
+            continue
+        reached.add(fn_name)
+        for file, fn in defined[fn_name]:
+            todo.extend(_called(fn))
+            for node in ast.walk(fn):
+                if isinstance(node, ast.Call) and getattr(node.func, "attr", getattr(node.func, "id", "")) in _LIVE_READS:
+                    offenders.append(f"{file}:{node.lineno} {fn_name} calls {getattr(node.func, 'attr', None) or node.func.id}")
+                elif isinstance(node, ast.Attribute) and node.attr in _LIVE_STATE:
+                    offenders.append(f"{file}:{node.lineno} {fn_name} reads {node.attr}")
+    return reached, sorted(set(offenders))
+
+
+def test_nothing_a_job_runs_reads_a_live_channel_menu():
+    """A guard on the shape, not on one instance of it: whatever a run writes or titles takes what the run was started
+    with, in the job and in everything the job calls."""
     folder = Path("review/features/batch_export")
-    offenders, with_jobs = [], set()
-    for name in sorted([p.name for p in folder.glob("*_panel.py")] + list(_TOP_LEVEL_JOBS)):
-        top_level = _TOP_LEVEL_JOBS.get(name, ())
-        jobs, found = _live_reads_in_jobs(parse_source(folder / name), name, top_level)
-        assert set(top_level) <= set(jobs), f"{name} no longer defines {top_level}; re-point this guard"
+    trees = {p.name: parse_source(p) for p in [*folder.glob("*_panel.py"), folder / "_run.py"]}
+    offenders, reached = [], {}
+    for name in sorted(trees):
+        if name in _SHARED or not _run_job_names(trees[name]):
+            continue
+        reached[name], found = _live_reads_of_a_job(name, trees)
         offenders += found
-        if jobs:
-            with_jobs.add(name)
-    assert with_jobs >= {"_run.py", "line_panel.py", "bar_panel.py", "scatter_panel.py", "response_panel.py",
-                         "nanowell_panel.py", "side_views_panel.py"}, f"a mode's job is not scanned: {with_jobs}"
+    assert set(reached) >= {"line_panel.py", "bar_panel.py", "scatter_panel.py", "response_panel.py",
+                            "nanowell_panel.py", "side_views_panel.py"}, f"a mode's job is not scanned: {set(reached)}"
+    # The renderers and the module functions are what a scan of the job bodies alone would miss.
+    assert {"export_line_group", "_write_line_csv", "_render_group_figure"} <= reached["line_panel.py"]
+    assert {"_render_bar_group_figure", "_render_per_cell_panels", "_finish_cell_figure"} <= reached["bar_panel.py"]
+    assert {"_render_group_figure", "_figure_title"} <= reached["response_panel.py"]
+    assert {"_run_scatter_cells_job", "_render_scatter_cells_figure", "_write_cell_rows_for"} <= reached["scatter_panel.py"]
     assert offenders == [], (
-        "a per-job function re-reads a live panel selection; the window stays live between jobs, so these must be "
-        "snapshotted before the loop:\n  " + "\n  ".join(offenders))
+        "a job reads the panel's Channel / Property menus, which stay live while it runs; pass it what the run was "
+        "started with:\n  " + "\n  ".join(offenders))
 
 
-def test_the_live_read_guard_fires_on_a_top_level_job_function():
-    tree = ast.parse("def export_line_group(panel):\n    return panel._export_val_col_for('_line_channel_cb')\n")
-    jobs, offenders = _live_reads_in_jobs(tree, "_run.py", _TOP_LEVEL_JOBS["_run.py"])
-    assert offenders == ["_run.py:2 export_line_group calls _export_val_col_for"]
+@pytest.mark.parametrize("job, named", [
+    ("def _render(panel):\n    panel._selected_export_channel()\n"
+     "def _go(panel):\n    def _one(grp, d):\n        panel._render()\n    panel._run_batch_jobs(run_job_fn=_one)\n",
+     ["x_panel.py:2 _render calls _selected_export_channel"]),
+    ("def _go(panel):\n    def _one(grp, d):\n        export_group(panel)\n    panel._run_batch_jobs(run_job_fn=_one)\n",
+     ["_run.py:2 export_group reads _picks"]),
+], ids=["a read in a renderer", "a job that only calls a module function"])
+def test_the_live_read_guard_follows_what_a_job_calls(job, named):
+    trees = {"x_panel.py": ast.parse(job), "base_panel.py": ast.parse(""),
+             "_run.py": ast.parse("def export_group(panel):\n    return panel._picks['a']\n")}
+    assert _live_reads_of_a_job("x_panel.py", trees)[1] == named
 
 
 # ── item 99: the multi-tp scatter aggregate keeps its timepoint colour ──────

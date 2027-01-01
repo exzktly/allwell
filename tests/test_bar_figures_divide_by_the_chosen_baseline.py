@@ -25,6 +25,7 @@ from review.features.barplot.controller import ordered_bar_keys
 from review.features.lineplot.controller import collect_line_series
 from tests._minimal_shell import load_dataset, minimal_shell
 from tests.fixtures.mini_dataset import build_mini_dataset
+from review.features.batch_export._run import read_export_column
 
 WELLS = ("A01", "A02", "B01", "B02")
 TPS = [0.0, 24.0, 48.0]
@@ -273,7 +274,7 @@ def test_each_exported_panel_names_the_baseline_its_own_numbers_use(qtbot, plate
     panel = BarBatchExportPanel(ctx, None, use_sidebar_groups=False)
     panel._export_val_col_for = lambda _cb: "gfp_mean_intensity"
     with panel._app_group_scope(group), panel._app_val_col_scope("gfp_mean_intensity"):
-        fig = panel._render_bar_group_figure(group, 48.0, "48", cut, True, "SEM", fc_state=panel._fc_state())
+        fig = panel._render_bar_group_figure(group, 48.0, "48", cut, True, "SEM", fc_state=panel._fc_state(), column=read_export_column(panel, "_bar_channel_cb"))
     titles = [" ".join(ax.get_title().split()) for ax in fig.axes[:3]]
     assert "vs first timepoint (subtraction)" in titles[0], titles
     # B02 has nothing at 24 h at all, so it is the one of three taken against its first timepoint.

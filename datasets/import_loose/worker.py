@@ -15,7 +15,9 @@ from PySide6.QtCore import QThread, Signal
 
 from services.subprocess_kill import signal_subprocess
 from datasets.core.cancellation import CancelledText, failure_message
+from domain.unfinished_dataset import stopped_in_place
 from util.aw_safe import swallowed
+from datasets.import_loose import resume
 from datasets.import_loose.apply import convert_in_place, convert_to_new_destination
 from datasets.import_loose.import_loose_compute import scan_folder, unreadable_images, unreadable_sentence
 
@@ -80,16 +82,19 @@ class ImportLooseWorker(QThread):
         signal_subprocess(proc)
 
     def run(self) -> None:  # noqa: D401 — QThread entry point
+        if not self._in_place and stopped_in_place(self._search_dir):
+            self.failed.emit(resume.STOPPED_COPY)
+            return
         try:
             preview = scan_folder(
                 self._search_dir, filename_schema=self._filename_schema,
-                filename_sep=self._filename_sep, probe_pages=True,
+                filename_sep=self._filename_sep, probe_pages=True, in_place=self._in_place,
             )
         except Exception as exc:  # pragma: no cover — defensive
             swallowed("import-loose scan")
             self.failed.emit(f"Unexpected error while scanning: {exc}")
             return
-        if not preview.matched:
+        if not preview.matched and not preview.can_run():
             self.failed.emit(
                 "No files matched the filename schema — check the schema and "
                 "separator against the actual filenames."
@@ -117,7 +122,7 @@ class ImportLooseWorker(QThread):
                     move_source_tifs=self._move_source_tifs,
                     log=self.logLine.emit, progress=self.wellStage.emit,
                     sub_progress=self.wellFraction.emit,
-                    proc_hook=self._track_proc,
+                    proc_hook=self._track_proc, is_cancelled=self.isInterruptionRequested,
                 )
                 dest = ""
             else:

@@ -10,6 +10,7 @@ from collections.abc import Callable
 from PySide6.QtCore import QObject, QTimer
 from PySide6.QtWidgets import QMessageBox
 
+from core.worker_bridge import keep_until_finished
 from datasets.core.dataset_paths import shorten_headline
 from datasets.import_loose.view import ImportLoosePage
 from datasets.import_loose.import_loose_compute import unreadable_sentence
@@ -79,9 +80,10 @@ class ImportLooseController(QueueingToolController):
         if self._image_check is not None:
             return      # one at a time: the end of the one that was stopped starts this one
         self._check_due = False
-        check = self._image_check = ImageCheck(self._images, self._known_images, self)
+        check = self._image_check = ImageCheck(self._images, self._known_images)
         check.checked.connect(self._on_images_checked)
         check.finished.connect(self._on_check_finished)
+        keep_until_finished(check)      # held, not parented: a read on a slow share can outlast the window
         check.start()
 
     def _on_images_checked(self, files: tuple, bad: list) -> None:

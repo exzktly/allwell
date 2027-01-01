@@ -2494,7 +2494,8 @@ app's own folder (`~/.allwell/remotes.toml` on macOS and Linux,
 `%LOCALAPPDATA%\allwell\remotes.toml` on Windows; the `ALLWELL_REMOTES`
 environment variable overrides it). A `remotes.toml` an earlier version kept in
 `~/.config/allwell` or `%APPDATA%\allwell` is moved there the first time the
-app starts, so your hosts carry over. It defaults to the first configured remote when there is one.
+app starts, so your hosts carry over. It defaults to the first configured remote when there is one; when the only
+ones in the file are left out (below), it opens on the first of those, so that nothing runs on this computer unasked.
 Picking a remote changes nothing
 about the form above it — the same schema, channels, folders and options are
 sent — only where the segmentation runs. Results come back into the same output
@@ -2516,9 +2517,25 @@ report is left out.
 
 **Whatever you pick stays picked.** Adding, editing or deleting a host — or
 running a bootstrap, successful or not — rebuilds the dropdown from the file,
-and the rebuild keeps the target that is on screen. A remote you have selected
-that still exists stays selected; one you have just deleted drops back to
-`Local`. The "first configured remote" default above decides the *opening*
+and the rebuild keeps the target that is on screen, including a host you have
+just deleted or renamed: pick another place under **Run on** yourself.
+
+**A server that cannot be used is never swapped for Local.** When the entry of
+the server chosen under **Run on** is left out of the servers (below) or is no
+longer in the file, or `remotes.toml` can no longer be read, the choice stays as it is, the line under
+**Run** names the server and says what is wrong, and Run, **+ Queue**, a queued
+job and **Resume** do not start on it. This is said as soon as the file changes,
+also while the app is open. Correct the entry, or pick `Local` yourself. A saved
+job that names such a server opens with it chosen and says the same.
+
+If `remotes.toml` cannot be read when All-Well starts, **Run on** reads *Not
+chosen* and the line under **Run** says why. Nothing runs until you repair the
+file, which then opens on its first server as usual, or pick `Local` yourself.
+A file that is deleted or emptied instead leaves *Not chosen* in place, and the
+line says that there is no server to open on.
+With no `remotes.toml` when All-Well starts, **Run on** is `Local` and nothing is said.
+
+The "first configured remote" default above decides the *opening*
 state only, when the pane is built. It is never re-applied afterwards, so
 opening **Manage…** to set a cluster up for later cannot move today's run onto
 it.
@@ -2556,14 +2573,15 @@ and its error. Press Bootstrap; if it then says everything is installed and the
 same error comes back, remove the environment on the host (`conda env remove -n
 allwell`) and Bootstrap again, since the installer leaves a package that is at
 the right version alone even when it is broken. A malformed `remotes.toml` never blocks the app —
-the run log carries a warning and the dropdown stays on `Local`. Inside the
+the run log carries a warning, and a form opened on such a file starts on `Local`. Inside the
 dialog, a file that cannot be read or parsed is reported in a message naming the
 error rather than leaving Edit…, Test and the list silently doing nothing. An entry
 whose `ssh_alias`, or the host after its `user@`, starts with `-` is left out of
 the servers, because ssh would read it as an option; so is one with a space or an
 invisible character in it, or with nothing before or after the `@`. *Manage Remotes* names each
 such entry under the list and says why. A saved job or a bootstrap that names it
-stops with the same explanation, and nothing All-Well saves replaces it: correct
+stops with the same explanation, as do an agent's request and `allwell-remote`,
+which also prints it when it lists the servers, and nothing All-Well saves replaces it: correct
 or delete it in `remotes.toml` itself.
 
 The staging folder and the code folder on a host may hold spaces, quotes and
@@ -12663,6 +12681,10 @@ and the tile size — see the end of [Convert OME-TIFF](#convert-ome-tiff).
 
 ### A dataset that a tool did not finish
 
+If you close All-Well while a tool in Datasets is running, it first asks, naming the tool: *"Merge Plates is running.
+Closing All-Well stops it. Close anyway?"* **Cancel** leaves the window open and the tool running. **Close** asks the
+tool to stop, waits a few seconds, and quits.
+
 Cancelling a tool, or closing All-Well while one runs, can leave a dataset that
 holds some of its wells and not the others. All-Well says so wherever you use it:
 under the folder's field in Concatenate, Merge Plates and Subset, which do not take
@@ -13300,17 +13322,46 @@ goes through first.
    folder holds archives now, not loose images, and a second run would replace
    the result with a failure.
 
+   **A Group in place run that was stopped is finished by running it again** on the
+   same folder: the page says *"Zip Loose Folder was stopped while zipping this
+   folder"* and takes up the images already moved into well folders. Analyze says
+   the same under its input field. Until it is finished, a run into a new folder
+   is refused from that folder, because the copy would miss those images.
+
+   - It has to run with the **schema and separator of the stopped run**, so that one
+     plate never holds stacks in some archives and single planes in others. With
+     others set, the page names the two to set and **Zip folder** stays greyed; a
+     queued job with others fails with the same sentence.
+   - **Images beside an archive that is there already** are compared with it. One that
+     the archive holds is deleted, one that it does not hold is added to it (the
+     summary names the wells), and one whose name, or whose stack, the archive holds
+     with other contents stays where it is. A Z-plane counts as held only when it is a
+     single picture that equals the plane of that number in the stack. The page counts
+     these images beforehand and says that the run compares them.
+   - Adding to a zip writes it again beside the old one, so the disk needs **room for a
+     second copy**. Without it nothing of that well is changed, and the result says how
+     much is needed.
+   - Only images that the stopped run may have moved are taken from a well folder. One
+     whose name does not match the schema, holds no plane number, or names another well
+     **is left where it is**; the page says how many, and the result names them.
+   - **The folder counts as finished only when every image of the schema is in a whole
+     archive.** Otherwise the result reads *"… is not finished"* and says for each well
+     what is in the way, a damaged zip for instance, and what to take out of the
+     folder before you run it again. The other wells are zipped meanwhile.
+
    **Group in place also converts well folders that were already there.** The
    scan above it looks at loose TIFs only, but the in-place run zips — and
    deletes the TIFs of — every `A01/`-style subfolder in the source, not just
-   the wells it groups out of the loose files. That is deliberate: it leaves the
+   the wells it groups out of the loose files. A subfolder whose well already has a
+   zip there is left as it is, unless the run finishes a stopped one. That is deliberate: it leaves the
    folder in one uniform ready-to-run layout, and it is what lets a run that was
    interrupted be started again, since the wells it already grouped have no
    loose TIFs left to find. So the folders are named rather than skipped: as
    soon as you tick **Group in place**, the readout adds a line listing them, the
    confirmation dialog repeats it above the delete warning, and the run's own
    summary says how many of the wells it produced came from folders that were
-   already in the source rather than from loose images.
+   already in the source rather than from loose images. The summary of a run that
+   finishes a stopped one gives the number of zips in the folder instead.
 3. As soon as the scan finds any wells, a status panel appears below showing
    a "Ready — N well(s) to zip" plate preview. Press **Zip folder** and
    that same plate fills in as each well is zipped, the same graphical
@@ -14090,7 +14141,8 @@ to the right of the **Settings ▾** / **Progress ▾** button, in both views, s
 are always in reach. Starting a run —
 from **Run Pipeline**, the queue, or a resumed job — switches to **Progress**.
 Closing the window while a run is in progress asks first in phone layout, because
-closing stops the run.
+closing stops the run. A running tool in Datasets is asked about at the desk too, and
+one question covers both.
 
 **Text size.** **⋯** → **Text size**: **S**, **M** or **L**. Medium sets body text at
 15 points, a phone's usual reading size; the others are a step either side. Plots follow the
@@ -14509,7 +14561,8 @@ the dataset stays open until another one is opened or Claude is closed.
 ### Where Claude's analyses run
 
 An analysis Claude starts goes to your first saved connection, the one **Run on** opens with on the Analyze page, unless you say otherwise: *"run it on
-this computer"*, or the name of another connection. With none saved it runs on this computer. The [MCP window](#the-mcp-window) sets another usual place. The form you approve names the place.
+this computer"*, or the name of another connection. With none saved it runs on this computer. A connection whose entry in `remotes.toml`
+cannot be used is refused with the reason: a run meant for it does not start on this computer instead. The [MCP window](#the-mcp-window) sets another usual place. The form you approve names the place.
 
 ### Naming your cell populations
 

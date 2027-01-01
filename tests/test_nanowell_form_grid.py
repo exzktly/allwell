@@ -115,6 +115,14 @@ def test_a_hidden_custom_number_does_not_refuse_a_known_format():
     assert not any("diameter" in e or "pitch" in e for e in errors)
 
 
+@pytest.fixture
+def bench_box_saved(tmp_path, monkeypatch):
+    """``bench-box`` is in ``remotes.toml``: a server the file does not hold is refused under *Run on*."""
+    (tmp_path / "remotes.toml").write_text('[remote.bench-box]\nssh_alias = "bench-box"\n', encoding="utf-8")
+    monkeypatch.setenv("ALLWELL_REMOTES", str(tmp_path / "remotes.toml"))
+
+
+@pytest.mark.usefixtures("bench_box_saved")
 def test_an_incremental_nanowell_run_on_a_remote_host_is_refused(tab, refused, tmp_path):  # noqa: F811
     """Refused in the form, before anything is staged (roll-up review X3); the run record refuses it as well."""
     from services.remote_run_state import NANOWELL_REMOTE_INCREMENTAL_REFUSAL
@@ -138,6 +146,7 @@ def _remote(tab):  # noqa: F811
     tab._remote_cb.setCurrentIndex(tab._remote_cb.findData("bench-box"))
 
 
+@pytest.mark.usefixtures("bench_box_saved")
 def test_a_remote_nanowell_rerun_with_every_well_forced_is_not_refused_for_incremental(
         tab, refused, tmp_path, monkeypatch):  # noqa: F811
     """QC triage's *Re-run wells* forced the wells a QC pass found missing fields in, limited the run to them and
@@ -175,6 +184,7 @@ def test_a_remote_nanowell_rerun_with_every_well_forced_is_not_refused_for_incre
     assert sent and sent[-1]["incremental"] is False
 
 
+@pytest.mark.usefixtures("bench_box_saved")
 def test_a_remote_nanowell_incremental_run_with_an_unforced_well_is_still_refused(tab, refused, tmp_path):  # noqa: F811
     """The moot case is only the moot case: one well run and not forced still needs the refusal."""
     from services.remote_run_state import NANOWELL_REMOTE_INCREMENTAL_REFUSAL

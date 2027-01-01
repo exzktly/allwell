@@ -19,8 +19,8 @@ from pathlib import Path
 
 from agent import jobs, plans, turns
 from agent.job_process import Failed, Job, Short, Stopped
-from agent.protocol import DeleteStorage, HostStorage, Refused, need
-from analyze.agent_run import _check_sign_in, _saved, _target
+from agent.protocol import DeleteStorage, HostStorage, Refused
+from analyze.agent_run import _check_sign_in, _saved, _target, need_connection
 from analyze.remote_storage_dialog import _date, delete_warnings, expiry_text, human_bytes, outcome_text
 from services import remote_storage as rs
 from services import run_journal
@@ -44,7 +44,7 @@ _IF_IT_STOPS = "Folders it had come to are gone, and the others are as they were
 
 def _host(name: str) -> RemoteHost:
     saved = _saved()
-    need(name, list(saved), "saved connection")
+    need_connection(name, saved)
     return saved[name]
 
 

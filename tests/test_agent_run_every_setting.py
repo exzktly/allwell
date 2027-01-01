@@ -163,6 +163,13 @@ def tracks_here(monkeypatch):
     return ready
 
 
+@pytest.fixture(autouse=True)
+def hpc_is_saved(tmp_path, monkeypatch):
+    """``hpc`` is in ``remotes.toml``: a server the file does not hold is refused under *Run on*."""
+    (tmp_path / "remotes.toml").write_text('[remote.hpc]\nssh_alias = "login"\n', encoding="utf-8")
+    monkeypatch.setenv("ALLWELL_REMOTES", str(tmp_path / "remotes.toml"))
+
+
 @pytest.fixture
 def forms(qapp, tracks_here):
     """Real Analyze forms, each filled as the person of a state fills it."""

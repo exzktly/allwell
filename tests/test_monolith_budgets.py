@@ -303,7 +303,7 @@ REVIEW_IMAGE_CONTROLLER_BUDGET = 870
 # analyze.domain.input.AnalyzeInputMixin beside the folder scan it reports on,
 # when it learned to show a queued job's not-yet-written output. Genuine
 # extraction -- the whole method moved.
-ANALYZE_TAB_BUDGET = 557
+ANALYZE_TAB_BUDGET = 549
 
 # analyze/form.py carried no budget while analyze/tab.py did, so every
 # addition to the pair landed here by default. Opened at its measured size so it

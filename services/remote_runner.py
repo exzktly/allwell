@@ -501,7 +501,7 @@ class RemoteRunner:
             if not cache_hit and not uploaded:  # a cache hit: the remote already holds every well's output
                 upload()
             popen = self._start_ssh(ssh_argv)
-            self._run.owns_remote_job = True
+            self._run.owns_remote_job = not cache_hit     # a cache hit runs ``true``: it submits nothing
 
         fetcher = Fetcher(
             self.host,

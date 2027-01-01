@@ -34,7 +34,7 @@ from PySide6.QtWidgets import (
 )
 
 from services.remote_batch_step import DEFAULT_UPLOAD_AHEAD, UPLOAD_AHEAD_CHOICES
-from services.remote_config import default_remote_index, load_remotes
+from services.remote_config import UNCHOSEN, load_remotes, opening_remote
 from widgets.value_combo import ValueCombo
 from widgets.wrap_checkbox import WrapCheckBox
 from ui import theme
@@ -122,10 +122,12 @@ class AnalyzeRunFooterMixin:
         # configured one is the opening choice (a rebuild is not an opening: ``_reload_remotes_combo``).
         try:
             names = list(load_remotes())
+            chosen = opening_remote(names)
         except (ValueError, OSError) as exc:
             # Malformed remotes.toml shouldn't bring the GUI down — just
-            # surface the error in the log and stick with Local.
-            names = []
+            # surface the error in the log and choose no place: the line under
+            # Run says why, and a run does not go to this computer instead.
+            names, chosen = [], UNCHOSEN
             self._log_q.put((
                 "line",
                 f"[warn] could not load remotes.toml: {exc}\n",
@@ -134,8 +136,7 @@ class AnalyzeRunFooterMixin:
         # The footer keeps that choice in sight at the moment of pressing Run,
         # which is what the default was missing when it sat at the form's foot.
         self._form_state.remotes = names
-        chosen = default_remote_index(len(names) + 1)
-        self._form_state.remote_name = names[chosen - 1] if chosen > 0 else None
+        self._form_state.remote_name = chosen
         self._remote_cb = self._spec_control(remote_widget, RUN_ON, stretch=1)
         (self._manage_remotes_btn,) = render_actions([MANAGE_REMOTES], self._form_binder)
         self._form_binder.refresh()

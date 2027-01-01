@@ -14,6 +14,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject
 
+from core.worker_bridge import keep_until_finished
 from datasets.core.dataset_paths import shorten_headline
 from datasets.concatenate.concatenate_compute import destination_has_marker
 from datasets.concatenate.view import ConcatenatePage
@@ -123,6 +124,7 @@ class ConcatenateController(DestinationToolController):
         worker.done.connect(self._on_undo_done)
         self._undo_worker = worker
         self.page.set_undo_busy(True)
+        keep_until_finished(worker, job=True)
         worker.start()
 
     def _on_undo_done(self, kind: str, payload) -> None:
@@ -154,6 +156,9 @@ class ConcatenateController(DestinationToolController):
                     f"Recovery ({name}): Analyze checks the acquisition record against these "
                     "archives before it runs and names any well they disagree on.")
         self.page.datasets_changed_on_disk()
+
+    def has_running_job(self) -> bool:
+        return self.is_busy() or self._undo_busy()
 
     def _teardown(self) -> None:
         # The undo worker is this tool's second thread; an app closing under it

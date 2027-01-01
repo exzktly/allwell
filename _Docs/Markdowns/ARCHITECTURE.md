@@ -1808,9 +1808,13 @@ layout — reading the end of an error line on a phone is worth the cost that a
 trimmed log re-anchors a scrolled-up reader slightly off, because the trim fix-up
 counts a block as one line (§6.1). At the desk it keeps `NoWrap`.
 
-**Closing mid-run asks first** in phone layout (`_confirm_close_in_phone_layout`):
-there the window's close button is a corner of a maximized window under the
-thumb, and watching a run is what the phone is for. The desk keeps its behaviour.
+**Closing mid-run asks first** (`AllWellApp._confirm_close`). A running Datasets job is asked about in either layout,
+by its page's name (`DatasetsTab.running_jobs`, from each controller's `has_running_job`: the tool's worker, and
+Concatenate's undo of an unfinished addition). A running analysis is asked about in phone layout only, where the
+window's close button is a corner of a maximized window under the thumb and watching a run is what the phone is for;
+at the desk it stops without a question. There is one question per close, and it names everything that would stop
+(`allwell._close_question`). Declining, or a question that cannot be shown, leaves the window open and every job
+running. A job that ends while the question is up is left as it ended.
 
 **Plots** draw at `phone_layout.plot_dpi_factor(u)` times their DPI — enough that
 a matplotlib point is a phone point, `72·u / 100` at the canvases' 100 DPI
@@ -2203,7 +2207,8 @@ allwell/
 │   ├── import_loose/           ← Zip a loose image folder into per-well archives — the
 │   │                              one conversion step to the input layout Analyze reads;
 │   │                              zipper.py spawns pipeline/well_plate_zipper.py for the
-│   │                              in-place mode
+│   │                              in-place mode; leftovers.py settles what is beside an
+│   │                              archive, archived.py counts it for the page
 │   ├── validate/               ← Validate & Repair an existing dataset
 │   ├── demo_data/              ← Sample Data: the catalogue and terms, the offline synthetic
 │   │                              plate, the Cell Tracking Challenge (CHO, HeLa, GOWT1) and
@@ -12725,19 +12730,25 @@ lost by leaving them alone, because nothing reads either on a local run —
 `RemoteRunner.verify_and_cleanup` returns before touching anything when
 `cleanup_mode` is `"none"`.
 
-**"Run on" keeps the target on screen.** `_reload_remotes_combo` rebuilds the
-combo from `remotes.toml` after every Manage-Remotes change — including a
-*failed* bootstrap, which emits `remotes_changed` all the same — and re-selects
-whatever was selected before, falling back to `Local` for a remote that has just
-been deleted (which is what its docstring had always promised). *Run on* is a spec over the state's `remote_name` whose
-options are Local and the state's `remotes`; the reload refreshes that list, sends a name that is no longer in it back to
-`Local` **in the state** as on screen (the pop-up used to be rebuilt with its signals blocked, so the state kept naming
-the deleted remote), and refreshes the binder. It does **not**
-re-apply `services.remote_config.default_remote_index`. That default decides the
-pane's opening state, in `_build_run_footer`, and a rebuild is not an opening
-state: re-applying it read `None` — the `userData` of the `Local` item — as
-"nothing has been chosen yet" rather than as the target on screen, so any change
-in the dialog moved a deliberate local run onto the first configured SSH host.
+**"Run on" keeps the target on screen.** *Run on* is a spec over the state's `remote_name` whose options are Local, the
+state's `remotes` and, when it is not among them, the chosen name. `_reload_remotes_combo` reloads that list from
+`remotes.toml` after every Manage-Remotes change (a *failed* bootstrap emits `remotes_changed` too) and keeps the choice,
+whatever has become of it: nothing but the person changes it to `Local`.
+
+**A server that cannot be used stays chosen and is not run on.** `services.remote_config.why_unusable(name)` answers
+why: the entry is left out (`left_out_refusal`, the one sentence every place uses), the file no longer holds the name,
+or the file cannot be read. When the file cannot be read as the form is built, the state holds `UNCHOSEN` (`""`, which
+the pop-up shows as *Not chosen*): no run starts, and once the file names a server the next check applies the opening
+choice. A file that is gone or names no server keeps *Not chosen*, in a sentence of its own, since the opening choice
+would be this computer. `hydrate_job`, which also puts a remembered form back after an edit or a refused Resume, restores
+`UNCHOSEN` like any other place. `why_unusable` is `""` for `None`, this computer. `_run_problems` asks it first, so the line under Run says it from the
+continuous check, before Run is pressed; it reads the file again only when the file's stamp changes, so an edit made
+while the app is open is said within one check. `start_run` refuses such a run through `RunSpec.resolve_remote`, which
+covers the queue and Resume, and `hydrate_job` keeps a saved job's server. `opening_remote(names)` is what a form, the
+MCP window and an agent's request that names no place start from: the first usable server, else the first left out,
+else `None`. It does **not** get re-applied on a reload: `None`, the `userData` of the `Local` item, is the target on
+screen, not "nothing chosen yet". An agent's tools refuse a left-out name through `analyze.agent_run.need_connection`,
+so that none calls it unknown.
 The rebuild runs under `blockSignals(True)`, so nothing was emitted and nothing
 was logged; the next Run rsync'd the whole plate to the cluster.
 
@@ -22620,7 +22631,7 @@ Small dependency-light service modules used by `analyze/tab.py`:
 | `slurm_batch_script.py` | Turning a JupyterHub profile into an `srun` launcher the way the cluster does: `launcher_from_batch_script` renders the spawner's job template (Jinja-style `{{ var }}` / `{% if var %}` or `{var}`, each `req_<name>` as `<name>`) and keeps the `#SBATCH` resource options only — partition, CPUs, memory, time, GPUs, constraint and their kin — because `--output`, `--export`, `--chdir` and `--ntasks` describe JupyterHub's batch job and would break a step the app runs. `directive_flags` sorts one directive's words into flags and stray words. `single_task` folds a task count into the CPU count: a template that asks for cores the batch way (`#SBATCH -n {nprocs}`) gives a batch job that many CPUs, while `-n` on the app's `srun` would start the pipeline that many times, so the step asks for one task with *tasks × cpus-per-task* CPUs — dropping it left the step one CPU and the pipeline one worker — and *tasks × gpus-per-task* GPUs (`remote_srun_retry.gpus_for_tasks`). A resource option whose whole value is a variable the profile leaves unset is skipped quietly (the profile asks for no such resource); one with more around the variable is reported. A stray word, or a resource line that needs a value the profile does not set, is reported in `ScriptLauncher.dropped`; nothing is appended to a launcher where `srun` would take it for the program. |
 | `scheduler_probe.py` | The Remotes dialog's scheduler **Test**: `ProbeRun` sends a job through the real launch path — `_compose_remote_cmd` (conda activation, the environment guard, the host's scratch-directory export and its refusal of shell syntax, the `srun` wrapper and its stray-word refusal), `pack_for_login_shell` and the host's `ssh -tt` argv — with a short Python probe in the host's conda environment in place of the pipeline. The probe prints `[probe] key=value` lines (node, the job's CPUs and the node's, `SLURM_JOB_ID` / `SLURM_CPUS_PER_TASK` / `CUDA_VISIBLE_DEVICES`, `nvidia-smi -L`, Torch and CUDA, Cellpose); `parse_probe` and `summarize` turn them into the verdict the dialog shows, using `pipeline.parallelism.slurm_cpu_shortfall` for the CPU rule. It exists because every scheduler defect so far was invisible to tests that drive stand-in schedulers and obvious on the real cluster within a minute. `analyze/scheduler_test_dialog.py` runs it on a worker thread, streams the launch's output, and closing it ends the ssh session, which hands back the allocation. `tests/test_scheduler_probe.py` runs the real command under `sh` against stand-in `srun`, `sinfo` and `conda`. |
 | `remote_srun_retry.py` | The `srun` launch wrapper: **one task on one node, always** — `one_task` writes `--nodes=1 --ntasks=1` last, because `srun` starts the job script once per task and reads `SLURM_NTASKS` / `SLURM_NNODES` from the login shell's environment as it reads the flags (five batch drivers once raced over one run directory, and the losers deleted batch 1's swapped-in input: "could not stage its input"); a `-n` / `--ntasks` in the launcher is folded into `--cpus-per-task` as `slurm_batch_script.single_task` folds a profile's — and a `--gpus-per-task` beside it is multiplied by the same count (`gpus_for_tasks`, which `single_task` uses too), so `-n 4 --gpus-per-task=1` still asks for four GPUs — and `-N` / `--nodes` / `--ntasks-per-node` are dropped. Behind it, every launched job script starts with `remote_commands._FIRST_TASK_ONLY`, which sends any copy but `SLURM_PROCID` 0 away before it touches the run and has the first say how many it was started beside — the backstop for a launcher that is not `srun`. `tests/test_a_launch_runs_one_copy_of_the_job.py` runs both through a stand-in `srun` that starts one copy per task. It also: prefer powered-on nodes via `sinfo` while one is `idle` and `srun --test-only` expects a start within `START_SLACK_S`, give up on them and ask again if still queued after `PENDING_FALLBACK_S`, retry a node that fails to boot with it excluded, with no retry count (`BOOT_RETRY_PAUSE_S` between attempts; when the accumulated boot exclusions make Slurm refuse the request, drop them back to the user's own and ask again; the host's Max queue wait is the only bound, checked before each attempt as well as by the per-attempt watchdog, because attempts that fail instantly never meet a once-a-second watchdog; the wrapper writes its own PID to the pidfile at the top of each attempt and before each pause, so the cancel channel stops the loop between attempts) — **only before the job's own first line, `ALLOCATION_GRANTED`, is in the launch's output**: `Node failure on X` is also what `srun` prints when a node dies under a running job, and retrying that replayed the batch driver from batch 1 or a single run from its top, so after that line it is reported (`node X failed while the run was going on it — not retried`) and the run ends; the job asked for before staging prints that line and then waits on its node for its run (`HANDOVER_WAIT_LINE` until `HANDOVER_TAKEN_LINE`), and a node that fails in between is reported as failing while it waited, with nothing started on it — the app asks for another once the run is ready (`remote_reservation`) — rather than with advice to resume a run that never ran — merge the user's own `--exclude`, and enforce the host's **Max queue wait** (`queue_wait_seconds(host)`, from `queue_wait_timeout_min`; `0` is none): a watchdog beside each attempt, timed from the first request across every attempt, cancels a job still without `ALLOCATION_GRANTED` when the time is up (booting a granted node counts as waiting) and the wrapper exits `QUEUE_WAIT_EXIT` with a line naming the setting and the wait. Non-`srun` launchers are not wrapped and wait as long as their scheduler makes them. `stray_launcher_words`, which finds a word `srun` would run as the program; `redirect_launcher_words` / `redirect_words_message`, which find `-o` / `--output` / `-e` / `--error` / `--pty` — the job's output would go to a file or a terminal of its own and the app, which reads the whole run off `srun`'s stdout, would hear nothing — refused by `wrap_srun_launch` at launch and by the Remotes dialog's `form_error`; and `with_exclusive`, which adds `--exclusive` after `srun` unless the launcher already says `--exclusive[=…]`, `--oversubscribe` or `-s` (inserted into the text, so the user's quoting survives). The *Scheduled compute* paragraph in the `remote_runner.py` row says why. |
-| `JOB_CLOSED_LINE` / `JOB_UNKNOWN_PREFIX` (in `pipeline_runner.py`) | What `PipelineRunner._settle_remote_job` prints, on a host with a `compute_launcher` only, once the remote process that held the run's Slurm job has exited (or the run failed before it had one) — printed locally because the single-run launch `exec`s the pipeline, so nothing inside the job runs after it. It first runs `close_remote_job` (the `scancel` backstop, whose answer is discarded; it says "could not reach the host" for an ssh exit of 255 and "no job left to cancel" otherwise, never that the job finished), then asks the host with `services/remote_liveness.probe` — one bounded ssh that reads the run's pidfile and `.slurm` sidecar and asks `kill -0` and `squeue`, falling back to a job id the stream itself named. `JOB_CLOSED_LINE` ("job closed — the scheduler no longer lists it") only when the scheduler no longer lists the job; otherwise `JOB_UNKNOWN_PREFIX` with what the probe found (the host did not answer; the scheduler still lists it RUNNING). It used to be printed the moment the local ssh returned, including when it returned because the network went — exactly when a single-shot job keeps running and billing. `ProgressTracker` turns the closed line, or the batched driver's `releasing the allocation`, into `("slurm_job", ("closed", {}))` and the unknown one into `("slurm_job", ("unknown", {}))`, which the indicator shows in the warning colour rather than putting it out (`analyze/domain/slurm_job.UNKNOWN`), and the node-specs line `pipeline/slurm_node.py` logs into `("slurm_job", ("specs", {…}))`; the Analyze pane's job indicator (`analyze/slurm_job_view.py`) folds those with the existing `sched` events. `tests/test_the_slurm_job_indicator.py`. |
+| `JOB_CLOSED_LINE` / `JOB_UNKNOWN_PREFIX` (in `pipeline_runner.py`) | What `PipelineRunner._settle_remote_job` prints, on a host with a `compute_launcher` only and for a run that submitted a job (`_RemoteRun.owns_remote_job`; a refused launch and a full cache hit submit none, so nothing is printed or probed for them), once the remote process that held the run's Slurm job has exited — printed locally because the single-run launch `exec`s the pipeline, so nothing inside the job runs after it. It first runs `close_remote_job` (the `scancel` backstop, whose answer is discarded; it says "could not reach the host" for an ssh exit of 255 and "no job left to cancel" otherwise, never that the job finished), then asks the host with `services/remote_liveness.probe` — one bounded ssh that reads the run's pidfile and `.slurm` sidecar and asks `kill -0` and `squeue`, falling back to a job id the stream itself named. `JOB_CLOSED_LINE` ("job closed — the scheduler no longer lists it") only when the scheduler no longer lists the job; otherwise `JOB_UNKNOWN_PREFIX` with what the probe found (the host did not answer; the scheduler still lists it RUNNING). The closed line waits for that answer because the local ssh also returns when the network goes, which is when a single-shot job keeps running and billing. `ProgressTracker` turns the closed line, or the batched driver's `releasing the allocation`, into `("slurm_job", ("closed", {}))` and the unknown one into `("slurm_job", ("unknown", {}))`, which the indicator shows in the warning colour rather than putting it out (`analyze/domain/slurm_job.UNKNOWN`), and the node-specs line `pipeline/slurm_node.py` logs into `("slurm_job", ("specs", {…}))`; the Analyze pane's job indicator (`analyze/slurm_job_view.py`) folds those with the existing `sched` events. `tests/test_the_slurm_job_indicator.py`. |
 | `run_evidence.py` | `RunEvidence`: what a run's own stream said about how it ended, read line by line by both of `PipelineRunner`'s readers — the pipeline's suspend marker, slurmstepd's `CANCELLED … DUE TO …`, the batch driver's time-budget line, ssh's reason for a dropped connection, a job id the scheduler named — and the failure text for a run something other than the user ended (`termination`; a cancellation slurmstepd gives no cause for is first offered to `node_ended`, which `PipelineRunner` points at `GrantedRun.why_ended`, so a step ended by its granted node releasing itself names the node and its reason — with `APP_SILENT_RELEASE`, the likely sleep or network loss — instead of an `scancel`; a suspend marker with no slurmstepd line is offered to it too, as `node_ended("")`, so the same release is not reported as a signal this app did not send) or whose ssh exited 255 (`connection_lost`). The scheduler job a run asks for before staging (`_EarlyAllocation`) writes into the same stream, and can end, be refused or lose its connection and be replaced before the run is handed to it, so its lines are read with `early=True`: their cancellation, refusal and ssh break are held aside and become the run's only at the hand-over line (`EARLY_JOB_HANDED_OVER`, which `remote_reservation` logs). Slurm's refusal (*Requested node configuration is not available*) headlines the run as a scheduler command no node fits only while nothing has got past it: a grant clears it, and so does the srun wrapper saying it asks again past a refusal of its own narrowing (`REFUSAL_RETRIED_POWERED_ON`, `REFUSAL_RETRIED_BOOT_EXCLUSIONS` in `remote_srun_retry`), so a run that then waits out Max queue wait or loses its connection is reported as that. `is_ssh_reason` is what `classify_log_line` calls an ssh failure line. Qt-free. |
 | `remote_liveness.py` | `probe(host, pidfile, scheduler=…, job_hint=…)`: one bounded ssh (`PROBE_TIMEOUT_S`) that reads a run's pidfile and `.slurm` sidecar on the host and answers `kill -0` and `squeue`, returning a `Liveness` whose state is `alive`, `gone`, `unreachable` or `unknown` and whose words say it. Never cancels anything, and never reads "gone" off a probe that failed: an ssh that did not answer, a host without `squeue`, a pid on a login node this ssh did not reach are each their own state. Used to confirm a job closed or a Stop landed (`PipelineRunner._settle_remote_job`) and by the silent-stream check (`PipelineRunner.probe_silence`). |
 | `remote_wire.py` | The remote client's line vocabulary: `TRANSIENT_PREFIX` / `WELL_XFER_PREFIX` (live-state lines `ProgressTracker` routes to the status line and never logs), the transfer cadences, the exhausted-retry advice, and the `Well X — done.` / mode-banner patterns the `Fetcher` triggers on. Stdlib-only and importing nothing else of the remote client's, so every stage reads it without a cycle. |
@@ -26650,10 +26661,10 @@ they queued it.
 
 **Stop is worker-tracked, not just interruption-flagged, for in-place mode.**
 `convert_to_new_destination`'s `ThreadPoolExecutor` loop polls
-`isInterruptionRequested` cooperatively between wells, but `convert_in_place`
-blocks inside `datasets.import_loose.zipper.run_zipper`'s subprocess
-stdout-read loop, which never polls anything — `QThread.requestInterruption()`
-alone was a no-op there. `ImportLooseWorker.request_stop()` also signals the
+`isInterruptionRequested` cooperatively between wells, and so does `convert_in_place`
+once it is zipping well folders, but first it blocks inside `datasets.import_loose.zipper.run_zipper`'s subprocess
+stdout-read loop, which polls nothing — `QThread.requestInterruption()`
+alone does nothing there. So `ImportLooseWorker.request_stop()` also signals the
 tracked `pipeline/well_plate_zipper.py` subprocess directly (`_track_proc`, wired through
 `convert_in_place`'s existing `proc_hook` parameter, via
 `services.subprocess_kill.signal_subprocess` — the same cross-platform
@@ -26687,12 +26698,41 @@ rather than left to mix two readings under one set of names; when only the image
 asks on the UI thread, where a `stat` per image is too much, so it compares all but the digest (`state_by_name`): it says
 *Resuming an interrupted run* in the readout, or gives the refusal under the destination, which is judged again whenever
 the source, the schema or the separator changes. A finished run leaves no marker, and its folder is refused like any other
-dataset. The in-place mode has no marker and needs none: the wells it has grouped are folders and archives in the source,
-and running it again finishes them. `tests/test_import_loose_resume.py`.
+dataset. The in-place mode writes the same file on the dataset it is zipping (`resume.begin_in_place`, the folder above
+`in/` when that is what was chosen), holding under `zipping` which folder, with the schema and the separator, beside what a
+new-destination run may have recorded there: running it again finishes the wells that are left and takes that away
+(`finish_in_place`). A run with another schema or separator is refused by the page and by
+`convert_in_place`, so a queued job too (`resume.other_settings`), and such a run never adds to archives that hold stacks under a schema without `z`.
+The mark also names the process (`by`: host, pid, start time), so that the run that finishes deletes the `atomic_zip` staging
+file of a process that is gone and no other (`clear_staging`), and the planes that were the only one of their image
+(`alone`), since such a member is the file byte for byte and does not say which plane it is.
+A mark that is damaged or does not say what was run counts as an in-place run's when the folder has well folders with
+images, which a conversion into the dataset never leaves (`domain.unfinished_dataset.in_place_run`), and goes when a run
+has finished the folder. It stops between
+wells when cancelled, and a run that fails before it has changed the folder's listing puts the file back as it was. By then images may all be in well folders, so a folder that carries the mark
+(`domain.unfinished_dataset.stopped_in_place`) is read with its well folders: by `scan_folder(in_place=True)`, which
+gives the page its gate and the worker its run, and by the stack check before the zipper moves anything.
+`plan_input_layout` sends such a folder to be finished in place, and `convert_to_new_destination` refuses it as a source
+(`resume.STOPPED_COPY`), since it reads loose files only.
+In a marked folder, images beside an archive that exists already, in the well's folder or loose, are brought into it
+before the mark may go (`datasets/import_loose/leftovers.py::settle`): one it holds is deleted, one it does not hold is
+added in a new archive that takes the old one's place once it is verified, and one it holds differently, or any beside an
+archive that does not read back whole, stays. `may_go` alone decides that an image may be deleted, by reading the archive on
+disk: the same bytes, or for a plane the file's only picture (`import_loose_compute.pictures_in`, which also counts pages that
+the file's description leaves out and pictures filed under a page), with the shape, type and values of the plane the stack records
+under that index. A rewrite that the disk has no room for is not begun. Only images that the schema matches and gives the folder's own
+well are taken (`images_of_folder`), because the zipper puts no others there; the page and the result say what is left. `settle` returns a sentence for each such well, and `convert_in_place` raises them as
+`NotFinished`, which keeps the mark, before the archives move into `in/`. The page's count
+(`datasets/import_loose/archived.py::sort_out`) tells the cases apart from the archives' lists alone, and only counts
+the images that the run has to compare. In a folder without the mark a well folder beside its archive is left as it is; only a
+second folder of a well (`a1/` beside `A01/`) is brought into the archive that the same run has just written.
+`tests/test_import_loose_resume.py`, `tests/test_a_datasets_job_is_known_to_the_close.py`,
+`tests/test_zip_in_place_stopped_is_finished_from_the_app.py`.
 
 **A dataset that is unfinished is said to be so everywhere.** `domain/unfinished_dataset.py` looks for any
 `.aw_*_in_progress` file beside `in/`, which is what every tool in Datasets that writes a new dataset leaves while it runs,
-and for `.aw_subset_in_place`, which a cut in place leaves. It names the page that left it and says how to finish. The archives
+for `.aw_subset_in_place`, which a cut in place leaves, and for `.aw_sample_in_progress`, which Sample Data writes while it
+prepares a sample. It names the page that left it and says how to finish. The archives
 that are there are whole, so nothing else on disk tells such a plate from a small one.
 
 - Tools that copy a dataset refuse it as a source: `raw_dataset.unusable_reason` and `dataset_paths.resolve_dataset` raise
@@ -26701,7 +26741,8 @@ that are there are whole, so nothing else on disk tells such a plate from a smal
   because its page finishes the cut. As a *destination* such a folder is taken as before: the same tool clears it and starts
   over, or goes on.
 - Validate reads it (`resolve_dataset(whole=False)`) and reports `unfinished_dataset`, an error, first.
-- Analyze adds the sentence to the input's readout (`services.input_resolution_service.unfinished_dataset_note`,
+- Analyze adds the sentence to the input's readout (`services.input_resolution_service.unfinished_dataset_note`, which
+  looks beside an `in/` folder and otherwise at the folder itself,
   `layout_readout`), `agent_run` to a plan's warnings, `agent_inspect` to the irregularities, and Review says it when the
   dataset has loaded (`load_controller._report_unfinished_dataset`). None of these refuses.
 
@@ -29271,6 +29312,8 @@ through `run_off_thread`, one call of a kind at a time.
   gives the programs it starts a private copy of `AppData\Local`, so jobs are looked for in
   `Packages\*Claude*\LocalCache\Local\allwell\agent` too, and notes are written where the agent already has them.
 - Keeping a node is the connection's own `RemoteHost.keep_node`, not a second setting.
+- A chosen connection whose entry is left out reads *(cannot be used)*, not *(not saved any more)*, and the window shows
+  the reason for the place a run would go (`opening_remote`).
 
 `tests/test_mcp_window.py` presses every control; `tests/test_agent_preferences.py` holds the enforcement.
 
@@ -29644,7 +29687,8 @@ and not guessed, an id that is a digest, everything worked out again at the star
 - **What is asked:** ordinary or nanowell; the nanowell format; the segmentation channel when the names give no one
   answer; the cytoplasm channel of a seeded watershed; how the tiles lie when a nanowell plate's record does not place
   them, with the pixel size. A run that names no place goes where the form's *Run on* opens, to the first saved connection
-  (`services.remote_config.default_remote_index`), and the approval form names it.
+  (`services.remote_config.opening_remote`), and the approval form names it. A connection that is left out of
+  `remotes.toml`'s servers is refused with the reason, whether named or meant by default.
   On a Slurm connection the job first sees that the host has a kept node (`agent_node.keep_for_a_run`, a job of its own that outlives the run),
   unless `keep_node` is false; `run_on.keeps_a_node` says so in the plan, its id and the forms of a run, a recipe and a watch. A nanowell plate finds cells on its phase
   channel and measures every other one. The pipeline has no choice of timepoints, so a run covers all of them.
@@ -32735,7 +32779,7 @@ remote UTF-8 stream is decoded on a cp1252 Windows client).
   anywhere. `tests/test_log_handler_marshalling.py` forbids the timer shape
   statically; `tests/test_log_handler_thread_safety.py` shows a worker-thread
   line arriving at both widgets.
-- **Quitting with a thread still running** (`core/worker_bridge.py`). The end of the interpreter destroys what `keep_until_finished` holds — the gating and auto-threshold threads, and the progress runner's job threads (`progress_jobs._Runner.keep_thread`) — and Qt would abort on a running one. `allwell.main` and `runtime_app.main` therefore register `worker_bridge.exit_past_running_threads` with `atexit` (`arm_exit_past_running_threads`) before they build anything: it waits up to `EXIT_WAIT_S` (5 s, for all of them together) after the window has gone, and if a thread is still running then, flushes the log and ends the process with `os._exit` and the event loop's exit code, destroying nothing. That cuts a thread off wherever it is, so only a thread that leaves nothing half written may be held this way: the gating and auto-threshold threads write no file, and what a job thread's reading of a well writes (the Parquet cache and the well summary) goes through a staging file and `os.replace`, whose leftovers `parquet_cache.prune` removes (`tests/test_quitting_with_a_pass_still_running_ends_cleanly.py`). The `QThread` workers of the Datasets pane are not held.
+- **Quitting with a thread still running** (`core/worker_bridge.py`). The end of the interpreter destroys what `keep_until_finished` holds — the gating and auto-threshold threads, and the progress runner's job threads (`progress_jobs._Runner.keep_thread`) — and Qt would abort on a running one. `allwell.main` and `runtime_app.main` therefore register `worker_bridge.exit_past_running_threads` with `atexit` (`arm_exit_past_running_threads`) before they build anything: it waits up to `EXIT_WAIT_S` (5 s, for all of them together) after the window has gone, and if a thread is still running then, flushes the log and ends the process with `os._exit` and the event loop's exit code, destroying nothing. That cuts a thread off wherever it is, so only a thread that leaves nothing half written may be held this way: the gating and auto-threshold threads write no file, and what a job thread's reading of a well writes (the Parquet cache and the well summary) goes through a staging file and `os.replace`, whose leftovers `parquet_cache.prune` removes (`tests/test_quitting_with_a_pass_still_running_ends_cleanly.py`). The workers of the Datasets pane are held the same way (`ToolController._start_worker`, Concatenate's undo, the sample's preparation and Zip Loose Folder's image check, none of them parented to anything the close destroys). The interpreter joins a job's process pool before it runs `atexit`, so `allwell.main` also calls `worker_bridge.end_past_running_jobs` as soon as the event loop has returned: if a thread started as a job (`keep_until_finished(..., job=True)`) is still running after `EXIT_WAIT_S`, the process ends there. A job does write, so what it leaves when cut off has to say that it is unfinished: every tool that writes a dataset leaves a `.aw_*_in_progress` file or an append journal until it has finished (below), single files are written through a staging file and `os.replace`, and Validate & Repair reports again whatever a repair did not reach. `tests/test_closing_while_a_datasets_job_runs.py` closes the real window on each job.
 
 ### 10.2 Debug flags
 

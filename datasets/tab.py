@@ -364,6 +364,8 @@ class DatasetsTab(QWidget):
         self._queue_state_dir = queue_state_dir
         self._controllers: dict[str, object] = {}
         self._teardowns: list[Callable[[], None]] = []
+        #: ``(page name, controller)`` of every page that has a controller of its own, in the rail's order.
+        self._page_controllers: list[tuple[str, object]] = []
         self._session_banner: ContextBanner | None = None
         # The banner's own sentence, kept so a refused save can restate it
         # with the reason appended rather than stacking reasons on each try.
@@ -646,7 +648,9 @@ class DatasetsTab(QWidget):
                 group = feat.group
                 self._nav.addCaption(group)
             self._nav.addItem(feat.name, icon=feat.icon, key=feat.name)
+            known = set(self._controllers)
             page, teardown = feat.build(self)
+            self._page_controllers += [(feat.name, c) for key, c in self._controllers.items() if key not in known]
             self._pages.addPage(feat.name, page)
             self._pages_by_kind[feat.kind] = page
             if teardown is not None:
@@ -759,6 +763,11 @@ class DatasetsTab(QWidget):
         show = getattr(self._analyze_controller, "show_sample_strip", None)
         if preset and callable(show) and self._on_open_in_analyze is not None:
             show(catalogue.entry(Path(dataset_root).name).title, preset, str(Path(dataset_root)))
+
+    def running_jobs(self) -> list[str]:
+        """The pages whose job closing the window would stop, a queued one included: the queue runs it on its page."""
+        return [name for name, controller in self._page_controllers
+                if getattr(controller, "has_running_job", lambda: False)()]
 
     def shutdown(self) -> None:
         """Stop any running feature workers (called on app close)."""

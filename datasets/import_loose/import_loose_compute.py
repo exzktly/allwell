@@ -18,14 +18,16 @@ from __future__ import annotations
 import os
 import re
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
 
 import tifffile
 
+from datasets.import_loose import archived, resume
 from pipeline.czi_set import natural_key
 from pipeline.zstack import open_stack, page_count
+from domain.unfinished_dataset import in_place_run, stopped_in_place, well_folders
 from util.aw_safe import swallow
 from util.image_exts import is_run_input_member
 from util.schema import parse_schema
@@ -380,6 +382,19 @@ class ImportPreview:
     #: scope, measured with the same walk, so what the page promises and what
     #: the run does are the same list.
     existing_well_folders: tuple[str, ...] = field(default_factory=tuple)
+    #: An in-place run was stopped here, and this preview is of what running it again would take up.
+    stopped: bool = False
+    #: Whether that run recorded its schema and separator, and they are these (``resume.other_settings``).
+    settings_recorded: bool = False
+    #: With *stopped*: each image that would not be packed because its place is taken, with why.
+    left_out: tuple[tuple[str, str], ...] = field(default_factory=tuple)
+    #: With *stopped*: each image whose name, or whose stack, is in a zip or a well folder already. Only the run, which compares
+    #: them, can say whether it is the same.
+    beside: tuple[str, ...] = field(default_factory=tuple)
+    #: With *stopped*: how many of ``unparsed_files`` match the schema and are in the folder of another well.
+    misplaced: int = 0
+    #: With *stopped*: each ``(archive, well folder)`` of which the archive cannot be read, so the folder would not be packed.
+    damaged: tuple[tuple[str, str], ...] = field(default_factory=tuple)
     #: When the schema names ``z``: the distinct numbers of planes the stacks will hold, sorted. Empty otherwise.
     z_planes: tuple[int, ...] = field(default_factory=tuple)
     #: When the schema names ``z``: how many stacks hold fewer planes than the others of their channel.
@@ -419,6 +434,33 @@ class ImportPreview:
         files claiming one plane, or channels whose planes are numbered differently."""
         return self.multipage_refusal or self.stack_conflict
 
+    def can_run(self) -> bool:
+        """Whether there is something for a run to do: images to zip, or an earlier in-place run to finish."""
+        return bool(self.wells) or self._only_to_finish()
+
+    def _only_to_finish(self) -> bool:
+        """Whether every image is in an archive and the stopped run has only the rest to do. That no image is left that the
+        schema matches says so only for the schema that run had, or for one that matches some image."""
+        return self.stopped and not self.wells and (
+            self.settings_recorded or not self.examined or len(self.unparsed_files) < self.examined)
+
+    def not_packed_notes(self) -> list[str]:
+        """What a run that finishes a stopped one would leave out, and what to do about it first."""
+        notes = []
+        if self.left_out:
+            name, why = self.left_out[0]
+            rest = len(self.left_out) - 1
+            more = f" The same is true of {rest} more image(s)." if rest else ""
+            notes.append(f"{name} will not be packed, because {why}.{more} Take it out of the folder first, or "
+                         "the folder stays unfinished.")
+        if self.beside:
+            notes.append(f"{len(self.beside)} image(s) have the name, or belong to the stack, of an image that is already in a zip or a "
+                         f"well folder: {some(list(self.beside))}. The run compares them. Those that are the same are deleted; any "
+                         "other stays where it is, and the folder stays unfinished.")
+        notes += [f"{archive} is damaged, so {folder}/ will not be packed. Move {archive} out of the folder first, and {folder}/ "
+                  "is zipped with the rest." for archive, folder in self.damaged]
+        return notes
+
     def summary(self) -> str:
         """One line describing what this folder will become — or, when that is
         nothing, *which* of the three reasons applies.
@@ -429,6 +471,13 @@ class ImportPreview:
         images in it. Both sent the user off to rebuild a schema that was never
         the problem.
         """
+        if self.stopped:
+            head = "Zip Loose Folder was stopped while zipping this folder. Run it again to finish."
+            if self._only_to_finish():
+                if self.left_out or self.damaged or self.beside:
+                    return head
+                return f"{head} Every image {'that matches the schema ' if self.unparsed_files else ''}is already in an archive."
+            return f"{head} {replace(self, stopped=False).summary()}"
         if not self.examined:
             if self.nested_count:
                 return (
@@ -606,6 +655,32 @@ def _walk(
     )
 
 
+def _merged(results: list[_WalkResult]) -> _WalkResult:
+    """Several folders' walks as one, each well's files in the order :func:`_walk` gives them."""
+    by_well: dict[str, list[Path]] = {}
+    for one in results:
+        for well, files in one.by_well.items():
+            by_well.setdefault(well, []).extend(files)
+    return _WalkResult(
+        by_well={well: sorted(by_well[well], key=lambda p: natural_key(p.name)) for well in sorted(by_well, key=natural_key)},
+        fovs=set().union(*(r.fovs for r in results)), timepoints=set().union(*(r.timepoints for r in results)),
+        channels=set().union(*(r.channels for r in results)), examined=sum(r.examined for r in results),
+        unreadable_count=sum(r.unreadable_count for r in results),
+        unparsed_files=[f for r in results for f in r.unparsed_files])
+
+
+def images_of_folder(folder: Path, schema: list[str], sep: str, *, check_readable: bool = True) -> tuple[list[Path], list[Path]]:
+    """The images in the well folder *folder* that an in-place run may have moved there, which are those the schema matches and
+    gives that well, and the other images in it, which it never moves."""
+    return _split(_walk(folder, schema=schema, sep=sep, recursive=False, check_readable=check_readable), folder)
+
+
+def _split(walk: _WalkResult, folder: Path) -> tuple[list[Path], list[Path]]:
+    own = canonical_well_label(folder.name)
+    misplaced = [path for well, files in walk.by_well.items() if well != own for path in files]
+    return walk.by_well.get(own, []), [*misplaced, *map(Path, walk.unparsed_files)]
+
+
 def existing_well_folders(search_dir: Path) -> tuple[str, ...]:
     """Canonical wells of the top-level ``<well>/`` subfolders that already hold
     TIFs — the extra scope an in-place run takes on beyond the loose files.
@@ -615,31 +690,7 @@ def existing_well_folders(search_dir: Path) -> tuple[str, ...]:
     least one ``.tif``/``.tiff`` directly inside it), so the number the page
     shows is the number the run acts on rather than a second, nearby estimate.
     """
-    wells: list[str] = []
-    try:
-        with os.scandir(search_dir) as it:
-            # The name is tested before the entry is asked whether it is a
-            # directory: a loose-TIF folder is mostly thousands of file names
-            # that are not wells, and ``is_dir`` on each was a ``stat`` apiece.
-            candidates = sorted(
-                (e for e in it if canonical_well_label(e.name)),
-                key=lambda e: e.name)
-    except OSError:
-        return ()
-    for entry in candidates:
-        try:
-            if not entry.is_dir():
-                continue
-            with os.scandir(entry.path) as inner:
-                has_tifs = any(
-                    f.is_file() and os.path.splitext(f.name)[1].lower() in _IMAGE_SUFFIXES
-                    for f in inner
-                )
-        except OSError:
-            continue
-        if has_tifs:
-            wells.append(canonical_well_label(entry.name))
-    return tuple(wells)
+    return tuple(canonical_well_label(p.name) for p in well_folders(search_dir))
 
 
 #: Stop counting nested images once the answer is "plenty". The count exists to
@@ -661,17 +712,31 @@ def _count_images_below(search_dir: Path, cap: int = _NESTED_PROBE_CAP) -> int:
     return found
 
 
-def _probe_pages(files: list[Path]) -> list[tuple[str, int]]:
-    """``(file name, pages)`` for each multi-page file among up to ``_MULTIPAGE_PROBE_CAP`` of *files*, spread evenly
-    through the list. Reads each file's header only (``pipeline.zstack.page_count`` decodes no pixel). A file that
-    does not open as a TIFF is not counted."""
+def pictures_in(path: Path) -> int:
+    """How many pictures *path* holds, from its headers: its planes, or, where the file has more than its description or its
+    first series tells of, its pages and the pictures filed under a page. A smaller copy that is marked as one is not counted.
+
+    A plane is joined to a stack, and its file then deleted, only when this is 1."""
+    def under(page) -> int:
+        return sum((not sub.is_reduced) + under(sub) for sub in page.pages or ())
+
+    with tifffile.TiffFile(path) as tif:
+        pages = list(tif.pages)
+        held = sum((i == 0 or not page.is_reduced) + under(page) for i, page in enumerate(pages))
+    return max(held, page_count(path))
+
+
+def _probe_pages(files: list[Path], count: Callable[[Path], int]) -> list[tuple[str, int]]:
+    """``(file name, pages)`` for each file among up to ``_MULTIPAGE_PROBE_CAP`` of *files*, spread evenly through the
+    list, that *count* finds several in. Reads each file's header only. A file that does not open as a TIFF is not
+    counted."""
     if not files:
         return []
     step = max(1, -(-len(files) // _MULTIPAGE_PROBE_CAP))
     found: list[tuple[str, int]] = []
     for path in files[::step][:_MULTIPAGE_PROBE_CAP]:
         with swallow(f"read the page count of {path.name}"):
-            pages = page_count(path)
+            pages = count(path)
             if pages > 1:
                 found.append((path.name, pages))
     return found
@@ -679,7 +744,7 @@ def _probe_pages(files: list[Path]) -> list[tuple[str, int]]:
 
 def scan_folder(
     search_dir: Path | str, *, filename_schema: str, filename_sep: str,
-    recursive: bool = False, probe_pages: bool = False,
+    recursive: bool = False, probe_pages: bool = False, in_place: bool = False,
 ) -> ImportPreview:
     """Scan *search_dir* for loose TIFs and report how they'd split into
     wells/FOVs/timepoints/channels, without writing anything.
@@ -691,12 +756,31 @@ def scan_folder(
     Non-recursive by default, matching ``well_plate_zipper``'s own default (a
     single ``os.walk`` level) — the in-place mode this preview describes only
     ever groups the folder it's pointed at, not its subfolders.
+
+    With *in_place*, a folder that an earlier in-place run was stopped in (:attr:`ImportPreview.stopped`) is read with
+    its well folders, where that run had already moved images, so that running it again takes them up.
     """
     schema = parse_schema(filename_schema)
-    result = _walk(
-        Path(search_dir), schema=schema, sep=filename_sep, recursive=recursive,
-        check_readable=False,
-    )
+    stopped = in_place and stopped_in_place(search_dir)
+
+    def walk(folder: Path) -> _WalkResult:
+        return _walk(folder, schema=schema, sep=filename_sep, recursive=recursive, check_readable=False)
+
+    result = walk(Path(search_dir))
+    packed = archived.Sorted()
+    misplaced = 0
+    if stopped:
+        found = [result]
+        for folder in well_folders(Path(search_dir)):
+            one = walk(folder)
+            mine, others = _split(one, folder)
+            misplaced += len(others) - len(one.unparsed_files)
+            found.append(replace(one, by_well={canonical_well_label(folder.name): mine} if mine else {},
+                                 unparsed_files=[str(path) for path in others]))
+        result = _merged(found)
+        packed = archived.sort_out(
+            result.by_well, Path(search_dir), lambda p: next(iter(stack_groups([p], schema, filename_sep)), p.name))
+        result = replace(result, by_well=packed.to_zip)
     matched = sum(len(v) for v in result.by_well.values())
     # Only when the top level held nothing: look one level further and count, so
     # the page can say "they are in subfolders" instead of blaming the schema.
@@ -716,7 +800,8 @@ def scan_folder(
         conflict = stack_problem(every, schema, filename_sep)
         z_planes = tuple(sorted({len(files) for files in groups.values()}))
         short = len(missing_planes(groups, schema, filename_sep))
-    pages = (_probe_pages([p for _w, files in sorted(result.by_well.items()) for p in sorted(files)])
+    pages = (_probe_pages([p for _w, files in sorted(result.by_well.items()) for p in sorted(files)],
+                          pictures_in if "z" in schema else page_count)
              if probe_pages else [])
     refusal = ""
     if "z" in schema and pages:
@@ -731,7 +816,17 @@ def scan_folder(
         unparsed_files=tuple(result.unparsed_files),
         nested_count=nested,
         schema_fields=tuple(schema),
-        existing_well_folders=existing_well_folders(Path(search_dir)),
+        existing_well_folders=(
+            tuple(sorted({canonical_well_label(p.parent.name) for files in result.by_well.values() for p in files
+                          if p.parent != Path(search_dir)}, key=natural_key))
+            if stopped else existing_well_folders(Path(search_dir))),
+        stopped=stopped,
+        settings_recorded=stopped and bool(in_place_run(search_dir)) and not resume.other_settings(
+            search_dir, filename_schema, filename_sep),
+        left_out=packed.left_out,
+        damaged=packed.damaged,
+        beside=packed.beside,
+        misplaced=misplaced,
         z_planes=z_planes,
         short_stacks=short,
         multipage_files=len(pages),

@@ -35,6 +35,7 @@ from datasets.import_loose.import_loose_compute import (
     group_files_by_well_counting,
     missing_planes,
     multipage_refusal,
+    pictures_in,
     plane_groups,
     read_header,
     same_image_sentence,
@@ -44,6 +45,7 @@ from datasets.import_loose.import_loose_compute import (
 )
 from pipeline.czi_set import natural_key
 from ui.controls.spec import ControlSpec
+from domain.unfinished_dataset import stopped_in_place
 from util.schema import SCHEMA_FIELDS, parse_schema, unknown_words, validate_schema
 from util.schema_infer import infer_schema, sample_names
 
@@ -176,6 +178,8 @@ class LooseConversion(Conversion):
         errors = [*validate_schema(schema), *twice]
         if errors:
             raise Refused(" ".join(errors))
+        if stopped_in_place(self.source):
+            raise Refused(resume.STOPPED_COPY)
         self.preview = scan_folder(self.source, filename_schema=given, filename_sep=sep)
         self.by_well, _links = group_files_by_well_counting(self.source, filename_schema=given, filename_sep=sep)
         if not self.by_well:
@@ -261,8 +265,9 @@ class LooseConversion(Conversion):
         if "z" not in self.schema:
             return
         for path, image in self.images.items():
-            if image.pages > 1:
-                raise Refused(multipage_refusal(path.name, image.pages))
+            pictures = max(image.pages, pictures_in(path))
+            if pictures > 1:
+                raise Refused(multipage_refusal(path.name, pictures))
             if image.color:
                 raise Refused(f"{path.name} is a color image, and a plane of a stack holds one channel.")
         together: dict[str, list[Path]] = {}

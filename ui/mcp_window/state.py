@@ -29,6 +29,8 @@ class McpState:
     run_on: str = ""
     #: The saved connections, in their order.
     connections: list[str] = field(default_factory=list)
+    #: ``{name: why}`` for those remotes.toml holds and that cannot be used.
+    left_out: dict[str, str] = field(default_factory=dict)
     #: Whether the place for runs is a connection that can keep a node, and whether it is set to.
     can_keep_node: bool = False
     keep_node: bool = True

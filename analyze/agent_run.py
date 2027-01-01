@@ -53,7 +53,8 @@ from services.input_resolution_service import probe_z_stacks, resolve_input_outp
 from services.pipeline_runner import PipelineRunner, ProgressTracker, is_transient_progress, parse_well_transfer
 from services.pipeline_service import build_pipeline_args, find_pipeline_script
 from services.job_lanes import LOCAL, REMOTE
-from services.remote_config import RemoteHost, default_remote_index, launcher_time_seconds, load_remotes, render_slurm_time
+from services.remote_config import (RemoteHost, launcher_time_seconds, left_out_refusal, load_remotes, opening_remote,
+                                    render_slurm_time)
 from services.remote_finished_wells import finished_here
 from services.run_detect import DetectionError, read_names
 from services.run_spec import RunSpec
@@ -148,6 +149,14 @@ def _saved() -> dict[str, RemoteHost]:
         raise Refused(f"The saved connections could not be read: {exc}") from exc
 
 
+def need_connection(name: str, allowed, what: str = "saved connection") -> str:
+    """:func:`agent.protocol.need` for a saved connection: one whose entry is left out is refused for that, not as unknown."""
+    allowed = list(allowed)
+    if name not in allowed and (why := left_out_refusal(name)):
+        raise Refused(why, allowed)
+    return need(name, allowed, what)
+
+
 def _target(host: RemoteHost | None) -> dict:
     """What a target is, in what may be told of it: no key, no path, and of a launch command only what it asks for."""
     if host is None:
@@ -186,20 +195,24 @@ def _goes_to(host: RemoteHost | None, keep_node: bool | None) -> dict:
 
 
 def _where(run_on: str | None) -> RemoteHost | None:
-    """The host a request means, ``None`` for this computer. One that names no place runs where the form's *Run on* opens: on the
-    first saved connection, and here when there is none, unless the person chose a place on the MCP window. The form the person
-    approves names it."""
+    """The host a request means, ``None`` for this computer. One that names no place runs where the form's *Run on* opens
+    (``opening_remote``): on the first saved connection, and here when there is none, unless the person chose a place on the
+    MCP window. The form the person approves names it. A connection that cannot be used is refused, never run here."""
     saved = _saved()
     chosen = preferences.run_on() if run_on is None else None
     if chosen is not None:
         if chosen not in (HERE, *saved):
-            raise Refused(f"The person chose {chosen} on All-Well's MCP window as the place for runs, and there is no such connection any "
-                          "more. Ask them where this should run.", [HERE, *saved])
+            why = left_out_refusal(chosen)
+            gone = f"it cannot be used: {why}" if why else "there is no such connection any more."
+            raise Refused(f"The person chose {chosen} on All-Well's MCP window as the place for runs, and {gone} "
+                          "Ask them where this should run.", [HERE, *saved])
         return saved.get(chosen)
     if run_on is None:
-        names = [HERE, *saved]
-        return saved.get(names[default_remote_index(len(names))])
-    need(run_on, [HERE, *saved], "place to run")
+        first = opening_remote(list(saved))
+        if first is not None and first not in saved:
+            raise Refused(f"{left_out_refusal(first)} Ask the person where this should run.", [HERE, *saved])
+        return saved.get(first)
+    need_connection(run_on, [HERE, *saved], "place to run")
     return saved.get(run_on)
 
 

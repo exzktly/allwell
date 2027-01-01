@@ -22,7 +22,7 @@ from agent.protocol import Refused
 from core.worker_bridge import run_off_thread
 from ui.mcp_window.state import McpState
 from ui.mcp_window.view import McpWindow
-from services.remote_config import load_remotes, write_remote
+from services.remote_config import left_out_refusal, left_out_remotes, load_remotes, opening_remote, write_remote
 
 JOBS_EVERY_MS = 5_000
 PACKAGED = ("This is the packaged All-Well. Connect it with its extension: in Claude Desktop, Settings, Extensions, install All-Well's .mcpb "
@@ -232,13 +232,17 @@ class McpController(QObject):
         except preferences.Unreadable as exc:
             state.may = None
             problem = f"{exc}. Until you choose again, Claude can only look."
+        left_out = {}
         try:
             hosts = load_remotes()
+            left_out = {name: left_out_refusal(name) for name in left_out_remotes()}
         except (OSError, ValueError) as exc:
             hosts = {}
             problem = problem or f"The saved connections could not be read: {exc}"
-        state.connections = list(hosts)
-        host = hosts.get(state.run_on or next(iter(hosts), ""))
+        state.connections, state.left_out = list(hosts), left_out
+        place = state.run_on or opening_remote(state.connections)
+        problem = problem or left_out.get(place, "")          # where a run would go, and why none starts there
+        host = hosts.get(place or "")
         from services.remote_hold import can_request
         state.can_keep_node = host is not None and can_request(host)[0]
         state.keep_node = host is not None and host.keep_node

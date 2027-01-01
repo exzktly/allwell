@@ -1700,8 +1700,8 @@ def test_a_close_confirmation_that_could_not_be_asked_keeps_the_window_open(
                         lambda _r: torn.append("save_review"))
     win = types.SimpleNamespace(_analyze=object(), _review=None,
                                 _datasets=None)
-    win._confirm_close_in_phone_layout = (
-        lambda: allwell.AllWellApp._confirm_close_in_phone_layout(win))
+    win._confirm_close = (
+        lambda: allwell.AllWellApp._confirm_close(win))
     win._save_window_state = lambda: torn.append("save_window_state")
 
     ev = QCloseEvent()
@@ -1718,10 +1718,10 @@ def test_a_close_confirmation_that_could_not_be_asked_keeps_the_window_open(
     from PySide6.QtWidgets import QMessageBox
     monkeypatch.setattr(QMessageBox, "question",
                         lambda *a, **k: QMessageBox.Close)
-    assert allwell.AllWellApp._confirm_close_in_phone_layout(win) is True
+    assert allwell.AllWellApp._confirm_close(win) is True
     monkeypatch.setattr(QMessageBox, "question",
                         lambda *a, **k: QMessageBox.Cancel)
-    assert allwell.AllWellApp._confirm_close_in_phone_layout(win) is False
+    assert allwell.AllWellApp._confirm_close(win) is False
 
 
 def _qss_rule(sheet: str, selector_start: str) -> str:

@@ -19,11 +19,11 @@ import time
 
 from agent import jobs
 from agent.job_process import Job, Stopped
-from agent.protocol import Refused, TestConnection, need
+from agent.protocol import Refused, TestConnection
 from analyze import agent_node
-from analyze.agent_run import _WANTS_A_PERSON, _check_sign_in, _needs_sign_in, _saved, _target
+from analyze.agent_run import _WANTS_A_PERSON, _check_sign_in, _needs_sign_in, _saved, _target, need_connection
 from services.job_lanes import WATCH
-from services.remote_config import RemoteHost
+from services.remote_config import RemoteHost, left_out_refusal
 from services.remote_hold import StepTarget, srun_program, step_launcher
 from services.remote_srun_retry import ALLOCATION_GRANTED, _take_option
 from services.scheduler_probe import ProbeRun, summarize
@@ -39,7 +39,7 @@ _IF_IT_STOPS = "Nothing was changed on the host. Test the connection again if th
 def test(asked: TestConnection) -> dict:
     """What the ssh test found, or the job that does one of the others."""
     saved = _saved()
-    need(asked.run_on, list(saved), "saved connection")
+    need_connection(asked.run_on, saved)
     host = saved[asked.run_on]
     if asked.test == "ssh":
         passed, why = probe_ssh_connection(host.ssh_alias, host.ssh_key_path)
@@ -85,7 +85,8 @@ def run(instructions: dict, job: Job) -> dict:
     """The job: launch the test, follow it, and say what it found."""
     host = _saved().get(instructions["run_on"])
     if host is None:
-        raise Refused(f"There is no saved connection {instructions['run_on']} any more.")
+        why = left_out_refusal(instructions["run_on"])
+        raise Refused(why or f"There is no saved connection {instructions['run_on']} any more.")
     probe, ended = _probe(host, instructions["test"]), []
     job.progress(stage="Waiting for the scheduler to grant a node")
 

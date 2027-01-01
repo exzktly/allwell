@@ -32,7 +32,7 @@ import logging
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
-from core.worker_bridge import run_off_thread
+from core.worker_bridge import keep_until_finished, run_off_thread
 from datasets.core.tool_controller import DatasetToolController
 from datasets.demo_data import card_compute, catalogue, check_compute, make_compute
 from datasets.demo_data.card_compute import FAILED, OFFLINE, sample_dir
@@ -212,7 +212,7 @@ class DemoDataController(DatasetToolController):
         self._analyze_after = analyze_after
         self._stage = card_compute.DOWNLOADING if sample.archive else card_compute.MAKING
         worker = SampleWorker(sample, dest=sample_dir(self._root, sample), downloads=self._downloads,
-                              prepare=prepare, samples_root=self._root, parent=self)
+                              prepare=prepare, samples_root=self._root)
         worker.stage.connect(self._on_stage)
         worker.progress.connect(self._on_progress)
         worker.logLine.connect(lambda line: _logger.info("sample %s: %s", sample_id, line))
@@ -220,6 +220,7 @@ class DemoDataController(DatasetToolController):
         worker.failed.connect(self._on_failed)
         worker.finished.connect(self._on_finished)
         self._worker = worker
+        keep_until_finished(worker, job=True)    # no parent: destroying the window must not destroy a running thread
         worker.start()   # not a queueable run: the Job Queue has nothing to wait for (NOT_A_RUN)
         self.refresh()
         self.page.cards[sample_id].show_progress(self._stage)

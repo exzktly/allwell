@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import ast
 from pathlib import Path
+from types import SimpleNamespace
 
 
 import pytest
@@ -27,6 +28,8 @@ REPO = Path(__file__).resolve().parent.parent
 
 class _Worker:
     """Stands in for a QThread worker: started, running until told otherwise."""
+
+    finished = SimpleNamespace(connect=lambda *_a: None)     # every worker is held until it says this
 
     def __init__(self) -> None:
         self.running = False

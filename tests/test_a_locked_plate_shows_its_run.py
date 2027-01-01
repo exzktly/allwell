@@ -9,6 +9,7 @@ the plate in view. The last was true of every Datasets tool.
 from __future__ import annotations
 
 from importlib import import_module
+from types import SimpleNamespace
 
 import pytest
 from PySide6.QtCore import QPoint, Qt
@@ -89,6 +90,8 @@ def _ready(qtbot, tmp_path):
 
 class _HeldWorker:
     """A run that has started and done nothing yet: what a finished run writes moves the page again."""
+
+    finished = SimpleNamespace(connect=lambda *_a: None)     # every worker is held until it says this
 
     def start(self) -> None:
         pass

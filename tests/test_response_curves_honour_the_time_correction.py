@@ -252,11 +252,10 @@ def test_the_batch_export_title_reads_the_same_correction():
     panel._ctx = viewer_ctx(
         state=app_state(plot=real(PlotState, time_scale=4.0, time_offset=0.0), cell_gating=CellGatingState(),
                               dataset=real(DatasetState, pipeline_info={})))
-    panel._export_val_col_for = lambda _combo: "gfp_mean_intensity"
     title = ResponseBatchExportPanel._figure_title(
         panel, SimpleNamespace(name="Drug A"), SimpleNamespace(),
         channel="gfp",
-        metric_label="Mean Intensity", draws_fraction=False, use_sem=True,
+        metric_label="Mean Intensity", val_col="gfp_mean_intensity", draws_fraction=False, use_sem=True,
         variable_name="Dose", timepoints=[6.0, 12.0])
     assert "24 h, 48 h;" in title, title
     assert title.count("filename value") == 1, title

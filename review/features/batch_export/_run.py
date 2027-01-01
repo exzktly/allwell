@@ -544,6 +544,23 @@ class ExportRun:
 
 
 @dataclass(frozen=True)
+class ExportColumn:
+    """The (Channel, Property) row as one run was started with: the channel entry, the metric key and the column they
+    resolve to. Everything a run writes or titles takes these, never the menus, which stay live while it draws."""
+
+    channel: str
+    metric: str
+    val_col: str
+
+
+def read_export_column(panel, channel_attr: str) -> ExportColumn:
+    """The row kept under *channel_attr* as it is now. On the GUI thread, once, before the first group."""
+    return ExportColumn(channel=panel._selected_export_channel() or panel._ctx.state.channel.active_channel,
+                        metric=panel._selected_export_metric_key(channel_attr),
+                        val_col=panel._export_val_col_for(channel_attr))
+
+
+@dataclass(frozen=True)
 class LineRequest:
     """What the line export reads off its panel **once**, before the first group.
 
@@ -566,13 +583,16 @@ class LineRequest:
     #: field the three legacy names do not cover.
     fc_state: object
 
+    @property
+    def column(self) -> ExportColumn:
+        return ExportColumn(channel=self.channel, metric=self.metric, val_col=self.val_col)
+
 
 def read_line_request(panel) -> LineRequest:
     """The line export's settings as they are now. On the GUI thread."""
     ctx = panel._ctx
-    channel = panel._selected_export_channel() or ctx.state.channel.active_channel
-    val_col = panel._export_val_col_for("_line_channel_cb")
-    metric = panel._selected_export_metric_key("_line_channel_cb")
+    column = read_export_column(panel, "_line_channel_cb")
+    channel, val_col, metric = column.channel, column.val_col, column.metric
     # The cutoff lookup keys by the canonical key (bare channel token or ``ratio:<name>``), not by the dropdown's display
     # label -- translate ratio labels first so the user's configured cutoff is honoured instead of the default that
     # empties out the plot. Which cutoff (intensity or spot count) follows the selected column.
@@ -611,7 +631,7 @@ def export_line_group(panel, request: LineRequest, grp, write_dir: Path, used_st
 
         try:
             fig = panel._render_group_figure(grp, request.threshold, request.use_sem, request.band_lbl,
-                                             fc_state=request.fc_state, val_col=request.val_col)
+                                             fc_state=request.fc_state, column=request.column)
             panel._save_figure(fig, fig_path, request.fmt, group=grp, title=grp.name, val_col=request.val_col)
         except Exception as exc:
             return f"{grp.name} figure: {exc}"

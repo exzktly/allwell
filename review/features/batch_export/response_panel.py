@@ -59,7 +59,7 @@ from review.features.batch_export import controls
 from review.features.batch_export._panels import Panel
 from review.features.batch_export.state import ResponseOptions
 from ui.controls.build import render_rows
-from review.features.batch_export._run import SkippedJob
+from review.features.batch_export._run import SkippedJob, read_export_column
 from review.features.batch_export.base_panel import BatchExportPanel
 from review.core.timepoint_sync import plottable_timepoints
 from review.domain.sample_variables import NUMBER
@@ -400,11 +400,9 @@ class ResponseBatchExportPanel(BatchExportPanel):
         # exports one configuration or, if the user moves a control, still one:
         # the one that was on screen when they pressed the button.
         fmt = self._out.fmt
-        channel = (self._selected_export_channel()
-                   or self._ctx.state.channel.active_channel or "")
-        metric_key = self._selected_export_metric_key("_response_channel_cb")
+        column = read_export_column(self, "_response_channel_cb")
+        channel, metric_key, val_col = column.channel or "", column.metric, column.val_col
         metric_label = self._selected_metric_label()
-        val_col = self._export_val_col_for("_response_channel_cb")
         series_id = self._resp.series
         log_x = self._selected_log_x()
         fit_model, fit_top, fit_bottom = self._selected_fit()
@@ -458,7 +456,7 @@ class ResponseBatchExportPanel(BatchExportPanel):
                 try:
                     fig = self._render_group_figure(
                         grp, data, fits,
-                        channel=channel, metric_label=metric_label,
+                        channel=channel, metric_label=metric_label, val_col=val_col,
                         draws_fraction=draws_fraction, use_sem=use_sem,
                         variable_name=variable_name, timepoints=timepoints,
                         log_x=log_x)
@@ -531,7 +529,7 @@ class ResponseBatchExportPanel(BatchExportPanel):
         return str(getattr(variable, "name", "") or "")
 
     def _figure_title(self, grp: BarGroup, data, *, channel: str,
-                      metric_label: str,
+                      metric_label: str, val_col: str,
                       draws_fraction: bool, use_sem: bool,
                       variable_name: str, timepoints: list[float]) -> str:
         """The group, then the same three clauses the tab's title carries.
@@ -548,7 +546,7 @@ class ResponseBatchExportPanel(BatchExportPanel):
         parts = [grp.name, _measurement_title(
             data, channel=channel, metric_label=metric_label,
             draws_fraction=draws_fraction, use_sem=use_sem,
-            above_threshold=cut_applies(self._ctx, self._export_val_col_for("_response_channel_cb")))]
+            above_threshold=cut_applies(self._ctx, val_col))]
         # The same clause the tab's title carries, from the same helper — an
         # exported figure that named a different hour from the tab it came from
         # would be the disagreement this correction exists to remove.
@@ -560,7 +558,7 @@ class ResponseBatchExportPanel(BatchExportPanel):
         return " — ".join(part for part in parts if part)
 
     def _render_group_figure(self, grp: BarGroup, data, fits, *,
-                             channel: str, metric_label: str,
+                             channel: str, metric_label: str, val_col: str,
                              draws_fraction: bool, use_sem: bool,
                              variable_name: str, timepoints: list[float],
                              log_x: bool | None):
@@ -578,7 +576,7 @@ class ResponseBatchExportPanel(BatchExportPanel):
             self._ctx, ax, data,
             log_x=log_x, log_base=DEFAULT_LOG_BASE,
             title=self._figure_title(
-                grp, data, channel=channel,
+                grp, data, channel=channel, val_col=val_col,
                 metric_label=metric_label, draws_fraction=draws_fraction,
                 use_sem=use_sem, variable_name=variable_name,
                 timepoints=timepoints),

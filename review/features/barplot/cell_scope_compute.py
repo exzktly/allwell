@@ -30,9 +30,10 @@ from review.features.export.cell_scope_compute import CellScope, scope_from_ctx
 
 
 def cell_scope(ctx, *, val_col: str | None = None,
-               timepoints: tuple[float, ...] | None = None) -> CellScope:
+               timepoints: tuple[float, ...] | None = None, per_cell_overlay: bool | None = None) -> CellScope:
     """
-    *val_col* and *timepoints* override what this tab would read off its own
+    *val_col*, *timepoints* and *per_cell_overlay* (whether the figure draws the cells themselves) override what
+    this tab would read off its own
     controls. They exist for Batch Export, which draws the same figure from its
     **own** column and its own ticked timepoints: reading the tab's there wrote
     a per-cell file describing the plot on screen, filed beside — and named
@@ -50,7 +51,7 @@ def cell_scope(ctx, *, val_col: str | None = None,
     else:
         timepoints = tuple(float(t) for t in timepoints)
 
-    overlay_on = bool(per_cell_mode(ctx.state.bar))
+    overlay_on = bool(per_cell_mode(ctx.state.bar)) if per_cell_overlay is None else per_cell_overlay
     drawn = (
         "every exported row (the beeswarm/violin/histogram overlay is drawing them)"
         if overlay_on else "plot_in_population=1"

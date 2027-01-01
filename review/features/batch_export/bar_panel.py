@@ -35,7 +35,7 @@ from review.features.batch_export._common import (
     _CLR_ERR_BAR,
 )
 from review.features.batch_export._panels import Panel
-from review.features.batch_export._run import SkippedJob
+from review.features.batch_export._run import ExportColumn, SkippedJob, read_export_column
 from review.features.batch_export.base_panel import BatchExportPanel
 from core.safe import swallow
 # ── ctx-native god-method forms (A8 / Epic-A14 panel conversion) ─────────────
@@ -251,9 +251,8 @@ class BarBatchExportPanel(BatchExportPanel):
         # window stays live, so these combos can move mid-export; snapshotting the channel but
         # re-reading the column and the metric per job split the pair, and a
         # figure then carried one channel's name over another channel's numbers.
-        _ch_selected = self._selected_export_channel() or self._ctx.state.channel.active_channel
-        _val_col_selected = self._export_val_col_for("_bar_channel_cb")
-        _metric_selected = self._selected_export_metric_key("_bar_channel_cb")
+        _column = read_export_column(self, "_bar_channel_cb")
+        _ch_selected, _val_col_selected, _metric_selected = _column.channel, _column.val_col, _column.metric
         # The cutoff lookup keys by the canonical channel/ratio key, not by the
         # dropdown's display label — translate ratio labels first so the bar
         # plot draws against the user-configured cutoff instead of the default
@@ -457,6 +456,7 @@ class BarBatchExportPanel(BatchExportPanel):
                 with self._app_val_col_scope(_val_col):
                     fig = self._render_bar_group_figure(
                         grp, target_ts, tp_strs, threshold, use_sem, band_lbl,
+                        column=_column,
                         fc_state=panel_fc_state,
                         pool_replicates=pool_replicates,
                         group_mode=group_mode,
@@ -471,7 +471,8 @@ class BarBatchExportPanel(BatchExportPanel):
             except Exception as exc:
                 return f"{grp.name} {_tps_text(tp_strs)} figure: {exc}"
             self._write_cell_rows_for(grp, write_dir, base,
-                                      val_col=_val_col, timepoints=target_ts)
+                                      val_col=_val_col, timepoints=target_ts,
+                                      run_scope={"per_cell_overlay": display_mode != "bar"})
             return None
 
         self._run_batch_jobs(
@@ -487,6 +488,7 @@ class BarBatchExportPanel(BatchExportPanel):
         self, grp: BarGroup, target_t, tp_str,
         threshold: float, use_sem: bool, band_lbl: str,
         *,
+        column: ExportColumn,
         fc_state=None,
         pool_replicates: bool = True,
         group_mode: str = "well",
@@ -544,12 +546,12 @@ class BarBatchExportPanel(BatchExportPanel):
                             left=0.13, right=0.97)
         fig.suptitle(f"{grp.name}  \u2014  {tp_title}",
                      fontsize=theme.PlotType.emph, fontweight="bold", color=theme.CPub.text, y=0.97)
-        _ch_key = self._selected_export_channel() or self._ctx.state.channel.active_channel
+        _ch_key = column.channel
         _ch = _ch_key.upper()
-        _metric_key = self._selected_export_metric_key("_bar_channel_cb")
+        _metric_key = column.metric
         _metric_label = _MLB.get(_metric_key, "Mean Intensity")
         _thr_q = threshold_qualifier(cut_applies(
-            self._ctx, self._export_val_col_for("_bar_channel_cb"), channel=self._resolved_channel_key(_ch_key)))
+            self._ctx, column.val_col, channel=self._resolved_channel_key(_ch_key)))
         # The plain token, and the controls the *exported* figure used. Passing
         # the reference itself printed its dataclass repr into the title; its
         # sibling in ``base_panel`` was converted and this one was not.
@@ -639,12 +641,12 @@ class BarBatchExportPanel(BatchExportPanel):
                 hist_bins=hist_bins,
                 fc_words=_fc_words,
             )
-            self._finish_cell_figure(fig, ax_frac, ax_n, grp)
+            self._finish_cell_figure(fig, ax_frac, ax_n, grp, column.val_col)
             return fig
 
         draw_items = collect_bar_items_for_group(
             self._ctx, grp, target_ts,
-            val_col=self._export_val_col_for("_bar_channel_cb"),
+            val_col=column.val_col,
             threshold=threshold, use_sem=use_sem,
             per_fov_spread=bool(self._ctx.state.plot.use_fov_replicates),
             fc_state=fc_state,
@@ -735,7 +737,7 @@ class BarBatchExportPanel(BatchExportPanel):
         # hours the run recorded. No-op while the factor is off.
         mark_time_rescale(ax_mean, ax_frac, ax_n,
                           rescale=_tr_for(self._ctx.state.plot))
-        self._finish_cell_figure(fig, ax_frac, ax_n, grp)
+        self._finish_cell_figure(fig, ax_frac, ax_n, grp, column.val_col)
         return fig
 
     def _mean_axis_is_log(self, fig, ax_mean) -> bool:
@@ -755,9 +757,9 @@ class BarBatchExportPanel(BatchExportPanel):
         bar = self._bar
         return bar.display, float(bar.violin_smooth) / 100.0, clamp_bins(bar.hist_bins)
 
-    def _finish_cell_figure(self, fig, ax_frac, ax_n, grp) -> None:
+    def _finish_cell_figure(self, fig, ax_frac, ax_n, grp, val_col: str) -> None:
         """The unset-cutoff sentence and the nanowell plate's cells footer, as the Bar Plots tab draws them."""
-        finish_cell_figure(self._ctx, fig, ax_frac, ax_n, self._export_val_col_for("_bar_channel_cb"), grp.wells)
+        finish_cell_figure(self._ctx, fig, ax_frac, ax_n, val_col, grp.wells)
 
     def _cell_fold_change(self, grp: BarGroup, columns: list[str], target_ts: list[float], threshold: float,
                           fc_state, column_scaling, *, member_wells: dict, member_rsets: dict) -> tuple:

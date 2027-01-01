@@ -835,13 +835,10 @@ def _clear_the_last_dataset(ctx, app) -> None:
 
 
 def _clear_saved_settings(ctx) -> None:
-    """The last dataset's ratios, heat-map layouts, Batch Export groups and page settings."""
+    """The last dataset's ratios, heat-map layouts, Batch Export groups and page settings. Its heat-map display settings
+    go only if the load stops before reading this one's (:func:`_reset_unread_heat_map`)."""
     ctx.state.channel.set_ratio_metrics([])
     ctx.runtime.heatmap.layouts = []
-    heatmap = ctx.state.feature_slice("heatmap")
-    if heatmap is not None:
-        heatmap.persisted_settings = None
-        heatmap.restored_layout = None
     ctx.runtime.batch_export.export_groups_doc = {}
     for panel in ((ctx.runtime.batch_export.inline_state or {}).get("panels") or {}).values():
         with swallow("drop the last dataset's Batch Export groups"):

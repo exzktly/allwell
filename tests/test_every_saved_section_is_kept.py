@@ -26,7 +26,7 @@ IN_PIPELINE_INFO = {"notes", "sample_definitions", "sample_variables"}
 
 
 def _ratio(mark):
-    return [{"name": mark, "numerator": "GFP", "denominator": "NIR", "epsilon": 1.0}]
+    return [{"name": mark, "numerator_channel": "gfp", "denominator_channel": "nir", "epsilon": 1.0}]
 
 
 #: A saved value of each section that holds *mark* somewhere the app writes back.
@@ -169,6 +169,7 @@ def test_the_last_datasets_settings_are_dropped_before_the_next_is_read(shell, t
     ctx, window, _said = shell
     y, _ = _dataset(tmp_path, "y", "Y")
     load_controller.load_directory(ctx, y)
+    assert [r.name for r in ctx.state.channel.ratio_metrics] == ["Y"]
     for name in ("multivariate", "nanowell"):
         window._persistence.load(name)
     heatmap = ctx.state.feature_slice("heatmap")
@@ -184,7 +185,7 @@ def test_the_last_datasets_settings_are_dropped_before_the_next_is_read(shell, t
         load_controller.load_directory(ctx, build_mini_dataset(tmp_path / "x"))
 
     assert ctx.state.channel.ratio_metrics == []
-    assert ctx.runtime.heatmap.layouts == [] and heatmap.persisted_settings is None and heatmap.restored_layout is None
+    assert ctx.runtime.heatmap.layouts == [] and not heatmap.persisted_settings and heatmap.restored_layout is None
     assert heatmap.log_scale is False, "the heat map settings were not read, so they are the defaults"
     assert ctx.runtime.batch_export.export_groups_doc == {} and reloaded == [{}]
     assert ctx.state.feature_slice("multivariate").feature_cols == []
@@ -199,3 +200,14 @@ def test_a_load_that_finishes_leaves_the_heat_map_settings_on_screen(shell, tmp_
     load_controller.load_directory(ctx, build_mini_dataset(tmp_path / "x"))
 
     assert ctx.state.feature_slice("heatmap").log_scale is True
+
+
+def test_a_failure_after_the_heat_map_settings_were_read_keeps_them(shell, tmp_path, monkeypatch):
+    ctx, _window, _said = shell
+    x, _ = _dataset(tmp_path, "x", "X")
+    with monkeypatch.context() as m:
+        m.setattr(load_controller, "recalculate_threshold", _stop)
+        with pytest.raises(RuntimeError, match="injected"):
+            load_controller.load_directory(ctx, x)
+
+    assert ctx.state.feature_slice("heatmap").persisted_settings == {"cmap": "X"}

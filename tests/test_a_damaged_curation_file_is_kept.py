@@ -655,6 +655,7 @@ def test_a_section_repaired_by_hand_is_carried_on_by_the_next_view_save(shell, t
 
     view_state.save_to_data_dir(ctx)
 
+    view_state.save_to_data_dir(ctx)
     assert json.loads((root / name).read_text())["field_exclusions"] == repaired
     assert _copies(root) == []
 

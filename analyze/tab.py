@@ -255,7 +255,7 @@ class AnalyzeTab(AnalyzeBackgroundMapMixin, AnalyzeChannelRowsMixin, AnalyzeInpu
 
         The target on screen is what is kept, whatever has become of it: a server that cannot be used, or that the file no
         longer holds, stays, and the line under Run says why it does not start (``why_unusable``). Only
-        ``UNCHOSEN``, no place at all, takes the opening choice once the file can be read.
+        ``UNCHOSEN``, no place at all, takes the opening choice, and only once that is a server.
 
         **The default is a build-time decision and is not re-applied here**
         (``opening_remote``). ``None`` — the userData of the ``Local`` item — is
@@ -266,7 +266,7 @@ class AnalyzeTab(AnalyzeBackgroundMapMixin, AnalyzeChannelRowsMixin, AnalyzeInpu
             from services.remote_config import UNCHOSEN, load_remotes, opening_remote
             names = list(load_remotes())
             if self._form_state.remote_name == UNCHOSEN:
-                self._form_state.remote_name = opening_remote(names)
+                self._form_state.remote_name = opening_remote(names) or UNCHOSEN
         except (ValueError, OSError) as exc:
             names = []
             self._log_q.put((

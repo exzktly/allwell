@@ -24,9 +24,10 @@ from pathlib import Path
 
 import tifffile
 
+from datasets.import_loose import archived, resume
 from pipeline.czi_set import natural_key
 from pipeline.zstack import open_stack, page_count
-from domain.unfinished_dataset import stopped_in_place
+from domain.unfinished_dataset import in_place_run, stopped_in_place, well_folders
 from util.aw_safe import swallow
 from util.image_exts import is_run_input_member
 from util.schema import parse_schema
@@ -383,6 +384,12 @@ class ImportPreview:
     existing_well_folders: tuple[str, ...] = field(default_factory=tuple)
     #: An in-place run was stopped here, and this preview is of what running it again would take up.
     stopped: bool = False
+    #: Whether that run recorded its schema and separator, and they are these (``resume.other_settings``).
+    settings_recorded: bool = False
+    #: With *stopped*: each image that would not be packed because its place is taken, with why.
+    left_out: tuple[tuple[str, str], ...] = field(default_factory=tuple)
+    #: With *stopped*: each ``(archive, well folder)`` of which the archive cannot be read, so the folder would not be packed.
+    damaged: tuple[tuple[str, str], ...] = field(default_factory=tuple)
     #: When the schema names ``z``: the distinct numbers of planes the stacks will hold, sorted. Empty otherwise.
     z_planes: tuple[int, ...] = field(default_factory=tuple)
     #: When the schema names ``z``: how many stacks hold fewer planes than the others of their channel.
@@ -424,7 +431,26 @@ class ImportPreview:
 
     def can_run(self) -> bool:
         """Whether there is something for a run to do: images to zip, or an earlier in-place run to finish."""
-        return bool(self.wells) or (self.stopped and not self.examined)
+        return bool(self.wells) or self._only_to_finish()
+
+    def _only_to_finish(self) -> bool:
+        """Whether every image is in an archive and the stopped run has only the rest to do. That no image is left that the
+        schema matches says so only for the schema that run had, or for one that matches some image."""
+        return self.stopped and not self.wells and (
+            self.settings_recorded or not self.examined or len(self.unparsed_files) < self.examined)
+
+    def not_packed_notes(self) -> list[str]:
+        """What a run that finishes a stopped one would leave out, and what to do about it first."""
+        notes = []
+        if self.left_out:
+            name, why = self.left_out[0]
+            rest = len(self.left_out) - 1
+            more = f" The same is true of {rest} more image(s)." if rest else ""
+            notes.append(f"{name} will not be packed, because {why}.{more} Take it out of the folder first, or "
+                         "the folder stays unfinished.")
+        notes += [f"{archive} is damaged, so {folder}/ will not be packed. Move {archive} out of the folder first, and {folder}/ "
+                  "is zipped with the rest." for archive, folder in self.damaged]
+        return notes
 
     def summary(self) -> str:
         """One line describing what this folder will become — or, when that is
@@ -438,8 +464,10 @@ class ImportPreview:
         """
         if self.stopped:
             head = "Zip Loose Folder was stopped while zipping this folder. Run it again to finish."
-            if not self.examined:
-                return f"{head} Every image is already in an archive."
+            if self._only_to_finish():
+                if self.left_out or self.damaged:
+                    return head
+                return f"{head} Every image {'that matches the schema ' if self.unparsed_files else ''}is already in an archive."
             return f"{head} {replace(self, stopped=False).summary()}"
         if not self.examined:
             if self.nested_count:
@@ -641,36 +669,7 @@ def existing_well_folders(search_dir: Path) -> tuple[str, ...]:
     least one ``.tif``/``.tiff`` directly inside it), so the number the page
     shows is the number the run acts on rather than a second, nearby estimate.
     """
-    return tuple(canonical_well_label(p.name) for p in _well_folders(search_dir))
-
-
-def _well_folders(search_dir: Path) -> list[Path]:
-    """The top-level ``<well>/`` subfolders that hold TIFs."""
-    folders: list[Path] = []
-    try:
-        with os.scandir(search_dir) as it:
-            # The name is tested before the entry is asked whether it is a
-            # directory: a loose-TIF folder is mostly thousands of file names
-            # that are not wells, and ``is_dir`` on each was a ``stat`` apiece.
-            candidates = sorted(
-                (e for e in it if canonical_well_label(e.name)),
-                key=lambda e: e.name)
-    except OSError:
-        return []
-    for entry in candidates:
-        try:
-            if not entry.is_dir():
-                continue
-            with os.scandir(entry.path) as inner:
-                has_tifs = any(
-                    f.is_file() and os.path.splitext(f.name)[1].lower() in _IMAGE_SUFFIXES
-                    for f in inner
-                )
-        except OSError:
-            continue
-        if has_tifs:
-            folders.append(Path(entry.path))
-    return folders
+    return tuple(canonical_well_label(p.name) for p in well_folders(search_dir))
 
 
 #: Stop counting nested images once the answer is "plenty". The count exists to
@@ -733,8 +732,12 @@ def scan_folder(
         return _walk(folder, schema=schema, sep=filename_sep, recursive=recursive, check_readable=False)
 
     result = walk(Path(search_dir))
+    packed = archived.Sorted()
     if stopped:
-        result = _merged([result, *(walk(folder) for folder in _well_folders(Path(search_dir)))])
+        result = _merged([result, *(walk(folder) for folder in well_folders(Path(search_dir)))])
+        packed = archived.sort_out(
+            result.by_well, Path(search_dir), lambda p: next(iter(stack_groups([p], schema, filename_sep)), p.name))
+        result = replace(result, by_well=packed.to_zip)
     matched = sum(len(v) for v in result.by_well.values())
     # Only when the top level held nothing: look one level further and count, so
     # the page can say "they are in subfolders" instead of blaming the schema.
@@ -771,6 +774,10 @@ def scan_folder(
         schema_fields=tuple(schema),
         existing_well_folders=existing_well_folders(Path(search_dir)),
         stopped=stopped,
+        settings_recorded=stopped and bool(in_place_run(search_dir)) and not resume.other_settings(
+            search_dir, filename_schema, filename_sep),
+        left_out=packed.left_out,
+        damaged=packed.damaged,
         z_planes=z_planes,
         short_stacks=short,
         multipage_files=len(pages),

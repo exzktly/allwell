@@ -85,7 +85,7 @@ class AnalyzeRunProblemsMixin:
         problems: list[RunProblem] = []
         # First, so that it is the one written out under Run. Its control is in the footer, hence no section.
         if self._form_state.remote_name == UNCHOSEN and not why_unusable(UNCHOSEN):
-            self._reload_remotes_combo()            # repaired: the opening choice is made now
+            self._reload_remotes_combo()            # repaired, with a server to open on
         if unusable := why_unusable(self._form_state.remote_name):
             problems.append(RunProblem("", "Run on Error", unusable))
         raw = self._form_state.input_dir.strip()

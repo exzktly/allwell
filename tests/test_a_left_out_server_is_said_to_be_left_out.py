@@ -308,6 +308,62 @@ def test_no_file_at_all_opens_on_this_computer_without_a_word(remotes, made):
     assert not [p for p in tab._run_problems(live=True) if p.title == "Run on Error"]
 
 
+@pytest.mark.parametrize("left, said_so", [
+    (None, "There is no {path} any more, so no place is chosen under Run on. Choose Local, or press Manage… to add a server."),
+    ("", "{path} names no server, so no place is chosen under Run on. Choose Local, or press Manage… to add a server.")])
+def test_a_file_that_goes_or_is_emptied_leaves_no_place_chosen(remotes, made, tmp_path, left, said_so):
+    path = remotes("[remote.good\n")
+    tab = made()
+    path.unlink() if left is None else remotes(left)
+
+    assert under_run(tab) == said_so.format(path=path)
+    tab._reload_remotes_combo()
+    assert tab._form_state.remote_name == UNCHOSEN and tab._remote_cb.currentText() == "Not chosen"
+    assert said_so.format(path=path) in [p.message for p in tab._run_problems(for_queue=True)]
+    started = []
+    tab._runner.start = lambda *a, **k: started.append(1)
+    tab._run()
+    assert tab.start_run(tab._collect_run_spec()) and not started
+
+    remotes(GOOD)                                                   # saved whole: now there is a server to open on
+    assert "no place is chosen" not in under_run(tab) and tab._form_state.remote_name == "good"
+
+
+def test_a_repaired_file_whose_only_server_is_left_out_opens_on_it(remotes, made):
+    remotes("[remote.good\n")
+    tab = made()
+    path = remotes(BAD)
+    assert under_run(tab) == said(path, "bad") and tab._form_state.remote_name == "bad"
+
+
+@pytest.mark.parametrize("job", [None, "other"])
+@pytest.mark.parametrize("put_back", ["queue", "resume"])
+def test_a_form_put_back_after_a_job_has_no_place_chosen_again(remotes, made, job, put_back):
+    remotes("[remote.good\n")
+    tab = made()
+    spec = {"opts": {}, "remote_name": job}
+    if put_back == "queue":                                         # an edit opened and cancelled
+        tab.remember_form()
+        tab.hydrate_job(spec)
+        tab.restore_form()
+    else:                                                           # a resume that did not start
+        before = tab._form_snapshot()
+        tab.hydrate_job(spec)
+        tab._restore_form(before)
+
+    assert tab._form_state.remote_name == UNCHOSEN == tab._remote_cb.currentData()
+    assert tab._remote_cb.currentText() == "Not chosen"
+    assert under_run(tab).startswith("remotes.toml cannot be read, so no place is chosen")
+
+
+def test_a_saved_job_on_a_server_added_since_the_form_was_built_says_nothing(remotes, made):
+    remotes(GOOD)
+    tab = made()
+    remotes(GOOD, '[remote.new]\nssh_alias = "elsewhere"\n')
+    assert tab.hydrate_job({"opts": {}, "remote_name": "new"}) == []
+    assert tab._form_state.remote_name == "new" == tab._remote_cb.currentText()
+
+
 # ── the MCP window, allwell-remote and the probe ────────────────────────────
 
 def test_the_mcp_window_does_not_call_a_left_out_choice_unsaved(remotes, qtbot, monkeypatch):

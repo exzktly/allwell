@@ -2082,7 +2082,8 @@ allwell/
 │   ├── import_loose/           ← Zip a loose image folder into per-well archives — the
 │   │                              one conversion step to the input layout Analyze reads;
 │   │                              zipper.py spawns pipeline/well_plate_zipper.py for the
-│   │                              in-place mode
+│   │                              in-place mode; leftovers.py settles what is beside an
+│   │                              archive, archived.py counts it for the page
 │   ├── validate/               ← Validate & Repair an existing dataset
 │   ├── demo_data/              ← Sample Data: the catalogue and terms, the offline synthetic
 │   │                              plate, the Cell Tracking Challenge (CHO, HeLa, GOWT1) and
@@ -12492,8 +12493,10 @@ whatever has become of it: nothing but the person changes it to `Local`.
 **A server that cannot be used stays chosen and is not run on.** `services.remote_config.why_unusable(name)` answers
 why: the entry is left out (`left_out_refusal`, the one sentence every place uses), the file no longer holds the name,
 or the file cannot be read. When the file cannot be read as the form is built, the state holds `UNCHOSEN` (`""`, which
-the pop-up shows as *Not chosen*): no run starts, and once the file can be read the next check applies the opening
-choice. It is `""` for `None`, this computer. `_run_problems` asks it first, so the line under Run says it from the
+the pop-up shows as *Not chosen*): no run starts, and once the file names a server the next check applies the opening
+choice. A file that is gone or names no server keeps *Not chosen*, in a sentence of its own, since the opening choice
+would be this computer. `hydrate_job`, which also puts a remembered form back after an edit or a refused Resume, restores
+`UNCHOSEN` like any other place. `why_unusable` is `""` for `None`, this computer. `_run_problems` asks it first, so the line under Run says it from the
 continuous check, before Run is pressed; it reads the file again only when the file's stamp changes, so an edit made
 while the app is open is said within one check. `start_run` refuses such a run through `RunSpec.resolve_remote`, which
 covers the queue and Resume, and `hydrate_job` keeps a saved job's server. `opening_remote(names)` is what a form, the
@@ -26416,15 +26419,26 @@ rather than left to mix two readings under one set of names; when only the image
 asks on the UI thread, where a `stat` per image is too much, so it compares all but the digest (`state_by_name`): it says
 *Resuming an interrupted run* in the readout, or gives the refusal under the destination, which is judged again whenever
 the source, the schema or the separator changes. A finished run leaves no marker, and its folder is refused like any other
-dataset. The in-place mode writes the same file, holding only which folder it is zipping, on the dataset it is zipping
-(`resume.begin_in_place`, the folder above `in/` when that is what was chosen): running it again finishes the wells that
-are left and removes the file (`finish_in_place`, which leaves a new-destination run's marker alone). It stops between
-wells when cancelled, and a run that fails before it has changed the folder's listing removes the file again, if it
-wrote it. By then images may all be in well folders, so a folder that carries the mark
+dataset. The in-place mode writes the same file on the dataset it is zipping (`resume.begin_in_place`, the folder above
+`in/` when that is what was chosen), holding under `zipping` which folder, with the schema and the separator, beside what a
+new-destination run may have recorded there: running it again finishes the wells that are left and takes that away
+(`finish_in_place`). A run with another schema or separator is refused by the page and by
+`convert_in_place`, so a queued job too (`resume.other_settings`), and archives that hold stacks are never added to under a schema without `z`.
+A mark that is damaged or does not say what was run counts as an in-place run's when the folder has well folders with
+images, which a conversion into the dataset never leaves (`domain.unfinished_dataset.in_place_run`), and goes when a run
+has finished the folder. It stops between
+wells when cancelled, and a run that fails before it has changed the folder's listing puts the file back as it was. By then images may all be in well folders, so a folder that carries the mark
 (`domain.unfinished_dataset.stopped_in_place`) is read with its well folders: by `scan_folder(in_place=True)`, which
 gives the page its gate and the worker its run, and by the stack check before the zipper moves anything.
 `plan_input_layout` sends such a folder to be finished in place, and `convert_to_new_destination` refuses it as a source
-(`resume.STOPPED_COPY`), since it reads loose files only. Well folders without the mark are answered as any others.
+(`resume.STOPPED_COPY`), since it reads loose files only.
+Images beside an archive that exists already, in the well's folder or loose, are brought into it before the mark may go
+(`datasets/import_loose/leftovers.py::settle`): one it holds is deleted, one it does not hold is added in a new archive
+that takes the old one's place once it is verified, and one it holds differently, or any beside an archive that does
+not read back whole, stays. `settle` returns a sentence for each such well, and `convert_in_place` raises them as
+`NotFinished`, which keeps the mark, before the archives move into `in/`. The page's count
+(`datasets/import_loose/archived.py::sort_out`) tells the same cases apart from the archives' lists alone. Well folders
+without the mark are answered as any others.
 `tests/test_import_loose_resume.py`, `tests/test_a_datasets_job_is_known_to_the_close.py`,
 `tests/test_zip_in_place_stopped_is_finished_from_the_app.py`.
 

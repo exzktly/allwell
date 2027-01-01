@@ -827,8 +827,8 @@ def _refuse_left_out(name: str, path: Path) -> None:
         raise EntryRefused(refused)
 
 
-#: What *Run on* holds while remotes.toml cannot be read and the person has chosen no place: not ``None``, which is
-#: this computer.
+#: What *Run on* holds when remotes.toml could not be read as the form was built and the person has chosen no place since:
+#: not ``None``, which is this computer.
 UNCHOSEN = ""
 
 #: ``{path: (stamp, usable names, {name: refusal}, why the file cannot be read)}``, for :func:`why_unusable`.
@@ -837,9 +837,9 @@ _UNUSABLE: dict[Path, tuple] = {}
 
 def why_unusable(name: str | None, path: Path | None = None) -> str:
     """Why a run cannot use *name*, what *Run on* holds: a saved server whose entry is left out or that remotes.toml no
-    longer holds, a file that cannot be read, or :data:`UNCHOSEN` while it cannot. ``""`` for a server that can be used,
-    for :data:`UNCHOSEN` once the file can be read, and for ``None``, this computer. The file is read again only when its
-    stamp changes, so a form may ask on a timer."""
+    longer holds, a file that cannot be read, or :data:`UNCHOSEN` until the file names a server. ``""`` for a server that
+    can be used, for :data:`UNCHOSEN` once there is a server to open on (:func:`opening_remote`), and for ``None``, this
+    computer. The file is read again only when its stamp changes, so a form may ask on a timer."""
     if name is None:
         return ""
     p = path or default_config_path()
@@ -858,8 +858,13 @@ def why_unusable(name: str | None, path: Path | None = None) -> str:
         _UNUSABLE[p] = held
     _stamp, usable, refusals, unreadable = held
     if name == UNCHOSEN:
-        return (f"remotes.toml cannot be read, so no place is chosen under Run on: {unreadable}. Repair the file, or "
-                "choose a place." if unreadable else "")
+        if unreadable:
+            return (f"remotes.toml cannot be read, so no place is chosen under Run on: {unreadable.rstrip('.')}. Repair the "
+                    "file, or choose a place.")
+        if usable or refusals:
+            return ""
+        what = f"There is no {p} any more" if stamp is None else f"{p} names no server"
+        return f"{what}, so no place is chosen under Run on. Choose Local, or press Manage… to add a server."
     if unreadable:
         return f"Could not load remote {name!r}: {unreadable}"
     if name in usable:

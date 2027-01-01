@@ -367,12 +367,13 @@ class ImportLoosePage(LogPanelMixin, QWidget):
             self._render_readout()
 
     def image_notes(self) -> list[str]:
-        """What would be packed and should perhaps not be: images there twice, and images that cannot be read."""
+        """What would not be packed and why, and what would be and should perhaps not: images there twice, or unreadable."""
         preview = self._preview
         if preview is None:
             return []
         # Two files for one plane are refused, in a sentence of its own.
-        return [note for note in ("" if preview.problem() else preview.twice_note(), self._image_note) if note]
+        return [note for note in (*preview.not_packed_notes(), "" if preview.problem() else preview.twice_note(),
+                                  self._image_note) if note]
 
     def _destination_problem(self, root: Path) -> str:
         """The destination's rule: this conversion's own interrupted run is one to finish, and any other a problem."""
@@ -396,7 +397,7 @@ class ImportLoosePage(LogPanelMixin, QWidget):
             self._refresh_run_enabled()
             return
         lines = [preview.summary()]
-        if preview.unparsed_files and preview.matched:
+        if preview.unparsed_files and (preview.matched or preview.stopped and preview.can_run()):
             # Only worth saying when some files *did* match — with nothing
             # matched the summary has already said so, and "would be left
             # alone" is reassuring phrasing for a total failure. Naming two of
@@ -411,6 +412,8 @@ class ImportLoosePage(LogPanelMixin, QWidget):
             lines.append(preview.problem())
         if self._stopped_copy():
             lines.append(resume.STOPPED_COPY)
+        if other := self._other_settings():
+            lines.append(other)
         lines += self.image_notes()
         if self.in_place():
             # Only in the mode that acts on them. The extra scope belongs to the
@@ -623,6 +626,12 @@ class ImportLoosePage(LogPanelMixin, QWidget):
         """Whether a copy is asked of a folder an in-place run was stopped in, which would leave out what it had moved."""
         return not self.in_place() and stopped_in_place(self.source_path())
 
+    def _other_settings(self) -> str:
+        """Why this in-place run would not finish the one stopped in the folder: its schema or separator was another."""
+        if not self.in_place():
+            return ""
+        return resume.other_settings(self.source_path(), self.filename_schema(), self.filename_sep())
+
     def _can_run(self) -> bool:
         src = self.source_path()
         if not src or not Path(src).is_dir():
@@ -647,7 +656,7 @@ class ImportLoosePage(LogPanelMixin, QWidget):
         if self._preview is not None and self._preview.problem():
             return False
         if self.in_place():
-            return not self._done_in_place
+            return not self._done_in_place and not self._other_settings()
         if self._stopped_copy():
             return False
         if self._same_folder_message():

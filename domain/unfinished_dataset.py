@@ -8,7 +8,10 @@ were copied looks like a small plate. Every place that takes a folder for a data
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
+
+from util.well_token import canonical_well_label
 
 #: The file Subset leaves in a dataset whose archives it is cutting (``subset_compute.IN_PLACE_MARKER``).
 IN_PLACE = ".aw_subset_in_place"
@@ -16,7 +19,8 @@ IN_PLACE = ".aw_subset_in_place"
 ANY = ".aw_*_in_progress"
 #: What Sample Data keeps in the folder it is preparing a sample in.
 SAMPLE = ".aw_sample_in_progress"
-#: Zip Loose Folder's mark, and the key it records the folder under when it is zipping one where it stands.
+#: Zip Loose Folder's mark, and the key under which it records the folder it is zipping where it stands, with the schema and
+#: the separator: ``{"folder": "in" or "", "filename_schema": …, "filename_sep": …}``.
 LOOSE = ".aw_import_loose_in_progress"
 ZIPPING = "zipping"
 #: The tools that make a dataset out of others, by the file each leaves, under the names of their pages (``datasets.tab``).
@@ -41,15 +45,51 @@ def in_place_root(folder: Path | str) -> tuple[Path, str]:
     return (folder.parent, "in") if folder.name.lower() == "in" else (folder, "")
 
 
-def stopped_in_place(folder: Path | str) -> bool:
-    """Whether Zip Loose Folder was zipping exactly *folder* where it stands and has not finished, which leaves images in
-    its well folders that running it again there takes up."""
+def well_folders(folder: Path | str) -> list[Path]:
+    """The ``<well>/`` folders directly in *folder* that hold TIFs."""
+    found: list[Path] = []
+    try:
+        # The name is tested before the entry is asked whether it is a directory: a folder of loose images has none of these
+        # and one entry per file, and on a file system that reports no entry types the question is a ``stat``.
+        with os.scandir(folder) as it:
+            candidates = sorted((e for e in it if canonical_well_label(e.name)), key=lambda e: e.name)
+    except OSError:
+        return []
+    for entry in candidates:
+        try:
+            if not entry.is_dir():
+                continue
+            with os.scandir(entry.path) as inner:
+                if any(f.name.lower().endswith((".tif", ".tiff")) and f.is_file() for f in inner):
+                    found.append(Path(entry.path))
+        except OSError:
+            continue
+    return found
+
+
+def in_place_run(folder: Path | str) -> dict | None:
+    """What Zip Loose Folder recorded of zipping exactly *folder* where it stands and not finishing, or ``None`` when it was
+    not. ``{}`` when the mark is there and does not say: then the images in well folders say it, which a conversion into
+    the dataset never leaves."""
     root, part = in_place_root(folder)
     try:
         found = json.loads((root / LOOSE).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return False
-    return isinstance(found, dict) and found.get(ZIPPING) == part
+    except OSError:
+        return None
+    except ValueError:
+        found = None
+    if not isinstance(found, dict) or not found:
+        return {} if well_folders(folder) else None
+    zipping = found.get(ZIPPING)
+    if isinstance(zipping, dict):
+        return zipping if zipping.get("folder") == part else None
+    return {} if zipping == part else None
+
+
+def stopped_in_place(folder: Path | str) -> bool:
+    """Whether Zip Loose Folder was zipping exactly *folder* where it stands and has not finished, which leaves images in
+    its well folders that running it again there takes up."""
+    return in_place_run(folder) is not None
 
 
 def unfinished_note(root: Path | str, *, but_not: str = "") -> str:

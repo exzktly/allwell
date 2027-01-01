@@ -2531,7 +2531,9 @@ job that names such a server opens with it chosen and says the same.
 If `remotes.toml` cannot be read when All-Well starts, **Run on** reads *Not
 chosen* and the line under **Run** says why. Nothing runs until you repair the
 file, which then opens on its first server as usual, or pick `Local` yourself.
-With no `remotes.toml` at all, **Run on** is `Local` and nothing is said.
+A file that is deleted or emptied instead leaves *Not chosen* in place, and the
+line says that there is no server to open on.
+With no `remotes.toml` when All-Well starts, **Run on** is `Local` and nothing is said.
 
 The "first configured remote" default above decides the *opening*
 state only, when the pane is built. It is never re-applied afterwards, so
@@ -13102,6 +13104,19 @@ goes through first.
    the same under its input field. Until it is finished, a run into a new folder
    is refused from that folder, because the copy would miss those images.
 
+   - It has to run with the **schema and separator of the stopped run**, so that one
+     plate never holds stacks in some archives and single planes in others. With
+     others set, the page names the two to set and **Zip folder** stays greyed; a
+     queued job with others fails with the same sentence.
+   - **Images beside an archive that is there already** are compared with it. One that
+     the archive holds is deleted, one that it does not hold is added to it (the
+     summary names the wells), and one whose name, or whose stack, the archive holds
+     with other contents stays where it is.
+   - **The folder counts as finished only when every image of the schema is in a whole
+     archive.** Otherwise the result reads *"… is not finished"* and says for each well
+     what is in the way, a damaged zip for instance, and what to take out of the
+     folder before you run it again. The other wells are zipped meanwhile.
+
    **Group in place also converts well folders that were already there.** The
    scan above it looks at loose TIFs only, but the in-place run zips — and
    deletes the TIFs of — every `A01/`-style subfolder in the source, not just
@@ -13112,7 +13127,8 @@ goes through first.
    soon as you tick **Group in place**, the readout adds a line listing them, the
    confirmation dialog repeats it above the delete warning, and the run's own
    summary says how many of the wells it produced came from folders that were
-   already in the source rather than from loose images.
+   already in the source rather than from loose images. The summary of a run that
+   finishes a stopped one gives the number of zips in the folder instead.
 3. As soon as the scan finds any wells, a status panel appears below showing
    a "Ready — N well(s) to zip" plate preview. Press **Zip folder** and
    that same plate fills in as each well is zipped, the same graphical

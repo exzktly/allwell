@@ -15,11 +15,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Callable
 from pathlib import Path
 
 from datasets.core import convert_marker as marker
 from datasets.core.convert_marker import ResumeState
-from domain.unfinished_dataset import LOOSE as IN_PROGRESS_MARKER, ZIPPING, in_place_root, stopped_in_place
+from domain.unfinished_dataset import LOOSE as IN_PROGRESS_MARKER, ZIPPING, in_place_root, in_place_run, stopped_in_place
+from util.schema import parse_schema
 
 #: Why a copy is not made of a folder that was being zipped where it stands.
 STOPPED_COPY = ("Zip Loose Folder was stopped while zipping this folder where it stands, so a copy would hold only the images "
@@ -70,20 +72,53 @@ def begin(dest: Path | str, whole: dict) -> None:
     marker.write_run_marker(dest, IN_PROGRESS_MARKER, whole)
 
 
-def begin_in_place(folder: Path | str) -> bool:
-    """Mark the dataset *folder* belongs to as having it zipped where it stands. Returns whether this call wrote the mark:
-    one that is there already, of an earlier run of this or of a conversion into the dataset, is left as it is."""
-    root, part = in_place_root(folder)
-    if (root / IN_PROGRESS_MARKER).exists():
-        return False
-    marker.write_run_marker(root, IN_PROGRESS_MARKER, {ZIPPING: part})
-    return True
+def _in_place(folder: Path | str, schema: str, sep: str) -> dict:
+    return {"folder": in_place_root(folder)[1], "filename_schema": ":".join(parse_schema(schema)), "filename_sep": sep}
+
+
+def other_settings(folder: Path | str, schema: str, sep: str) -> str:
+    """Why an in-place run of *folder* under *schema* and *sep* may not finish the one that was stopped there, or ``""``.
+
+    Refused and not run with the recorded settings in their place: the wells already zipped were read one way, and a plate
+    of which some archives hold stacks and others single planes is read wrongly without a word. The person sees which settings
+    those were, and nothing else than what the page shows is ever run."""
+    found = in_place_run(folder)
+    if not found or found == _in_place(folder, schema, sep):
+        return ""
+    return (f"Zip Loose Folder was stopped while zipping this folder with the filename schema {found.get('filename_schema')} "
+            f"and the separator “{found.get('filename_sep')}”. Set both as they were to finish it, so that every well is "
+            "read the same way.")
+
+
+def begin_in_place(folder: Path | str, schema: str, sep: str) -> Callable[[], None]:
+    """Mark the dataset *folder* belongs to as having it zipped where it stands, with the settings. What a conversion into the
+    dataset recorded in the same file is kept beside it. Returns what puts the file back as it was."""
+    root, _part = in_place_root(folder)
+    path = root / IN_PROGRESS_MARKER
+    before = path.read_bytes() if path.exists() else None
+    found = marker.read_run_marker(root, IN_PROGRESS_MARKER) or {}
+    if ZIPPING not in found or stopped_in_place(folder):
+        marker.write_run_marker(root, IN_PROGRESS_MARKER, {**found, ZIPPING: _in_place(folder, schema, sep)})
+
+    def undo() -> None:
+        if before is None:
+            path.unlink(missing_ok=True)
+        else:
+            path.write_bytes(before)
+
+    return undo
 
 
 def finish_in_place(folder: Path | str) -> None:
-    """Take away the mark :func:`begin_in_place` wrote for *folder*."""
-    if stopped_in_place(folder):
-        marker.clear_run_marker(in_place_root(folder)[0], IN_PROGRESS_MARKER, "import-loose")
+    """Take away what :func:`begin_in_place` recorded for *folder*, and the file with it when it holds nothing else."""
+    if not stopped_in_place(folder):
+        return
+    root, _part = in_place_root(folder)
+    rest = {k: v for k, v in (marker.read_run_marker(root, IN_PROGRESS_MARKER) or {}).items() if k != ZIPPING}
+    if rest:
+        marker.write_run_marker(root, IN_PROGRESS_MARKER, rest)
+    else:
+        marker.clear_run_marker(root, IN_PROGRESS_MARKER, "import-loose")
 
 
 def finish(dest: Path | str) -> None:

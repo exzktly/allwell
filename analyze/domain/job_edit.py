@@ -228,10 +228,13 @@ class AnalyzeJobEditMixin:
             idx = remote.findData(wanted)
             if idx >= 0:
                 remote.setCurrentIndex(idx)
-            elif wanted:
-                self._form_state.remote_name = wanted       # the job keeps its server; the form does not start it
+            elif wanted is not None:
+                # Not among the places listed: a server that cannot be used, or that was saved since the list was made, and
+                # ``UNCHOSEN`` in a form that is put back. What was there stays there; the form does not start the first and last.
+                self._form_state.remote_name = wanted
                 self._form_binder.refresh()
-                problems.append(f"This job runs on “{wanted}”, which cannot be used: {why_unusable(wanted)}")
+                if wanted and (why := why_unusable(wanted)):
+                    problems.append(f"This job runs on “{wanted}”, which cannot be used: {why}")
 
         cleanup = getattr(self, "_cleanup_remote_cb", None)
         if cleanup is not None:

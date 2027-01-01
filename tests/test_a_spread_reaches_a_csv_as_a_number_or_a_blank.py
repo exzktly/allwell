@@ -477,11 +477,11 @@ def test_a_blanked_fold_change_point_reports_no_spread_either():
     0.0, so guarding the two independently wrote ``0.000000`` beside an empty
     ``fold_change_mean`` on exactly the rows whose outcome says the control
     never resolved. Both line writers, on-tab and batch."""
-    from review.features.batch_export.base_panel import _attach_fc_row
+    from review.features.batch_export._rows_compute import attach_fc_row
 
     row: dict = {}
     blanked = (0.0, float("nan"), 0.0, float("nan"), 0.0, 0)
-    _attach_fc_row(row, blanked, "SEM", True, False, "A01", "control_unresolved")
+    attach_fc_row(row, blanked, "SEM", True, False, "A01", "control_unresolved")
     assert row["fold_change_mean"] == ""
     assert row["fold_change_sem"] == ""
     assert row["fold_change_outcome"] == "control_unresolved"

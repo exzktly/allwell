@@ -57,6 +57,7 @@ from review.features.batch_export._common import (
 # Qt-free export-execution service (A14 / X3) — safe to import at module level.
 from review.features.batch_export.service import save_export_figure
 from review.features.batch_export._cell_rows import write_cell_rows
+from review.features.batch_export._rows_compute import line_csv_fieldnames, line_csv_rows
 from review.features.batch_export._destinations import DestinationSpool
 from review.domain import fold_change as _fc, thread_scoped
 from review.features.batch_export._run_mixin import BatchRunMixin, _scroll_into_view, _summarise_notes  # noqa: F401 — re-exported
@@ -98,8 +99,6 @@ _LIMIT_EDIT_CHARS = 7
 _OUT_DIR_EDIT_MIN_W = 240
 _PROG_BAR_W = 180
 _TP_LB_MIN_H = 120
-from review.domain.baseline_reliability import unreliable_cell, weak_at
-from review.domain.numeric import is_number
 from review.persistence.member_names import MARK
 from ui import buttons
 from ui import text_roles
@@ -206,42 +205,6 @@ def _norm_well_token(tok: str) -> str:
     prepared for rather than being coerced into a plausible-looking key.
     """
     return canonical_well_label(tok) or tok.strip().upper()
-
-
-def _attach_fc_row(row: dict, npt: tuple, band_lbl: str,
-                   vs_control: bool, vs_t0: bool, control_label: str,
-                   outcome: str = "", weak: bool = False) -> None:
-    """Add the fold-change columns to a per-timepoint CSV row.
-
-    Used by both the line and bar batch exporters so the column shape stays
-    identical across paths — and identical to the on-tab CSV's, which is what
-    lets someone compare an exported plate against a tab export at all.
-
-    ``control_label`` is **this row's** control. Under per-sample controls the
-    rows differ, and one value repeated down the column would misstate every
-    denominator but one. ``outcome`` says why an empty ``fold_change_mean`` is
-    empty; without it a normalization that failed reads the same as one that
-    was never asked for.
-    """
-    fmean = npt[1] if len(npt) > 1 else float("nan")
-    fspread = npt[2] if len(npt) > 2 else 0.0
-    has_mean = is_number(fmean)
-    # Only a point that HAS a normalized value reports a spread for it.
-    # ``fold_change.blank_point`` blanks the mean and leaves the spread at 0.0,
-    # so guarding the two independently put ``0.000000`` beside an empty mean
-    # on exactly the rows whose outcome says the control never resolved.
-    row["fold_change_mean"] = f"{fmean:.6f}" if has_mean else ""
-    row[f"fold_change_{band_lbl.lower()}"] = (
-        f"{fspread:.6f}" if has_mean and is_number(fspread) else "")
-    parts: list = []
-    if vs_control:
-        parts.append("control")
-    if vs_t0:
-        parts.append("t0")
-    row["fold_change_mode"] = "+".join(parts) or "off"
-    row["fold_change_control"] = control_label if vs_control else ""
-    row["fold_change_outcome"] = str(outcome or "") if vs_control else ""
-    row["fold_change_unreliable"] = unreliable_cell(weak and has_mean)
 
 
 def _limit_edit_w() -> int:
@@ -2855,12 +2818,8 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
             with self._app_group_scope(grp), self._app_val_col_scope(_val_col):
                 try:
                     # the feature can be removed: a build profile may leave it out
-                    from review.features.export.service import (
-                        _control_cell, figure_names_map,
-                        line_metric_fieldnames, line_metric_row,
-                        well_name_for, well_names_joined,
-                    )
-                    _well_labels = figure_names_map(self._ctx)
+                    from review.features.export import service as export_service
+                    _well_labels = export_service.figure_names_map(self._ctx)
                     # Two passes through the same shared collector: raw values
                     # for the standard mean / spread columns, fold-change
                     # values for the additive ``fold_change_*`` columns when
@@ -2871,6 +2830,7 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
                         val_col=_val_col, fluor_gates=_fluor_gates,
                         fc_state=(False, "", False),
                     )
+                    series_fc = None
                     if fc_active:
                         series_fc = collect_line_series_for_group(
                             self._ctx, grp,
@@ -2878,75 +2838,17 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
                             val_col=_val_col, fluor_gates=_fluor_gates,
                             fc_state=panel_fc_state,
                         )
-                        fc_series_by_key = {s.key: s for s in series_fc}
-                        # The raw pass runs with fold change off and so cannot
-                        # know which members the control render mode hides;
-                        # the fold-change pass is the one that does. Without
-                        # this the exported figure drew one curve while the CSV
-                        # beside it carried rows for a hidden control, its
-                        # fold-change cells blank — see the same guard in
-                        # ``export/service.export_plot_data``.
-                        series_raw = [s for s in series_raw
-                                      if s.key in fc_series_by_key]
-                    else:
-                        fc_series_by_key = {}
-                    rows_out: list[dict] = []
-                    for series in series_raw:
-                        if series.kind == "repset":
-                            wells_str = ";".join(series.wells)
-                            well_names_str = well_names_joined(wells_str, _well_labels)
-                            member_type = "replicate_set"
-                            n_wells = len(series.wells)
-                        else:
-                            wells_str = series.wells[0] if series.wells else series.key
-                            well_names_str = well_name_for(wells_str, _well_labels)
-                            member_type = "solo_well"
-                            n_wells = 1
-                        fc_series = fc_series_by_key.get(series.key)
-                        fc_pts = fc_series.points if fc_series is not None else []
-                        for i, pt in enumerate(series.points):
-                            row = {
-                                "group": grp.name,
-                                "member": series.key,
-                                "member_type": member_type,
-                                "wells": wells_str,
-                                "well_names": well_names_str,
-                                "n_wells": n_wells,
-                            }
-                            row.update(line_metric_row(
-                                pt.as_aggpoint(), ch=_ch, metric=_metric,
-                                threshold=threshold, band_lbl=band_lbl,
-                                per_fov=bool(
-                                    self._ctx.state.plot.use_fov_replicates),
-                                cut_set=cut_set,
-                            ))
-                            if fc_active and i < len(fc_pts):
-                                _attach_fc_row(
-                                    row, fc_pts[i].as_aggpoint(), band_lbl,
-                                    fc_vs_ctrl, fc_vs_t0,
-                                    _control_cell(getattr(fc_series, "fc_control", None)),
-                                    getattr(fc_series, "fc_outcome", ""), weak_at(fc_series, pt.t),
-                                )
-                            rows_out.append(row)
+                    rows_out = line_csv_rows(
+                        grp.name, series_raw, series_fc, well_labels=_well_labels, columns=export_service,
+                        ch=_ch, metric=_metric, threshold=threshold, band_lbl=band_lbl,
+                        per_fov=bool(self._ctx.state.plot.use_fov_replicates), cut_set=cut_set,
+                        fc_vs_ctrl=fc_vs_ctrl, fc_vs_t0=fc_vs_t0,
+                    )
                     if rows_out:
-                        fieldnames = (
-                            ["group", "member", "member_type",
-                             "wells", "well_names", "n_wells"]
-                            + line_metric_fieldnames(_ch, _metric, band_lbl)
-                        )
-                        if fc_active:
-                            fieldnames += [
-                                "fold_change_mean",
-                                f"fold_change_{band_lbl.lower()}",
-                                "fold_change_mode",
-                                "fold_change_control",
-                                "fold_change_outcome",
-                                "fold_change_unreliable",
-                            ]
                         if csv_path is not None:
                             with open(csv_path, "w", newline="") as fh:
-                                writer = csv.DictWriter(fh,
-                                                        fieldnames=fieldnames)
+                                writer = csv.DictWriter(fh, fieldnames=line_csv_fieldnames(
+                                    _ch, _metric, band_lbl, fc_active, columns=export_service))
                                 writer.writeheader()
                                 writer.writerows(rows_out)
                 except OSError as exc:

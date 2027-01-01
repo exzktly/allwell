@@ -32704,6 +32704,24 @@ remote UTF-8 stream is decoded on a cp1252 Windows client).
 
 ## 10. Cross-cutting concerns
 
+### Where an import goes
+
+An import is at the top of its module. A first-party import stays inside a function only when it cannot be there, and
+the line above it says why, starting with one of these words:
+
+| Reason | When it applies |
+|---|---|
+| `cycle:` | At module top it would close an import cycle; the comment names the chain |
+| `heavy:` | It would load a package (numpy, pandas, tifffile, scipy, matplotlib, PySide6, a model library) that the module does not otherwise load |
+| `optional:` | The caller handles a failed import |
+| `replaced by tests`, `rebound`, `name:` | A name must be read at call time, or would clash with another meaning of it in the module. Where only a test replaces the name, the usual form is a module-level `from package import module` and a call that reads `module.name` |
+| `start-up:`, `dispatch:` | `allwell.py` and `allwell_agent.py` defer what is not needed to start; `all_well_launcher.py` loads only the subcommand it runs |
+| `the feature can be removed` | An import of `review.features.<name>` from outside that feature |
+
+`review/features/registry.py`, where every such import has the same reason, says so once in a `# local imports:` line.
+`tests/test_local_imports_say_why.py` holds the rule. Third-party and standard-library imports follow the same
+practice without a comment.
+
 ### 10.1 Logging
 
 - Every module uses
@@ -35271,6 +35289,7 @@ The map (each rule links to the test that holds it):
 | `services.remote_runner`'s import surface is its `__all__`: no file reaches any other name through it, by any of four access forms under any spelling of the import (relative and `importlib.import_module` included), and it re-exports nothing outside it (§6.4) | `tests/test_remote_runner_facade.py`, scan in `tests/_facade_scan.py`, bite cases in `tests/test_guards_bite.py` |
 | Every control the Properties panel binds to a pref key is in the measured roster for its figure, is bound once, shows the stored value when the panel is rebuilt, and writes its own key and no other when moved; the hand-wired Error bars control reaches `PlotState` | `tests/test_properties_control_contract.py` |
 | `process_microscopy` re-exports nothing; callers import a `pipeline.*` name from its owner, and tests patch the orchestrator's own binding only at a listed seam, never reading a seam name through it (§6.2) | `tests/test_process_microscopy_facade.py`, scan in `tests/_facade_scan.py` |
+| A first-party import inside a function says why it is not at the top of its module (§10, *Where an import goes*) | `tests/test_local_imports_say_why.py`, with bite cases in `tests/test_guards_bite.py` |
 | No test patches a name on a module that only re-exports it — the patch rebinds an alias nothing reads and the test measures nothing. A re-export application code looks up at call time (through a module alias, or a function-local `from … import`) is a live target and is not flagged | `tests/test_no_patch_misses_its_target.py`, with bite cases in `tests/test_guards_bite.py` |
 | No test writes, renames, moves or deletes a file under the repository root: a test that did, under xdist, made another worker run its stand-in file instead of the real one. The scan is `tests/_repo_writes.py` (a taint over path expressions built from `__file__`, `REPO_ROOT`, `repo_root()` and the names assigned from them; it cannot see a path returned by a helper it does not know), a site that may write is exempted by file and function with its reason in `EXEMPT`, and a liveness test fails when an entry stops describing a write | `tests/test_no_test_writes_under_the_repo.py`, with bite cases (the shape that shipped, read from git) in `tests/test_guards_bite.py` |
 | A Python subclass of a Qt class is declared at module scope, never inside a function: declared inside a builder with methods closing over `ctx`, the Home notes box kept every closed `ReviewApp` alive (§10.4) | `tests/test_qt_subclasses_live_at_module_scope.py`, with bite cases in `tests/test_guards_bite.py` |

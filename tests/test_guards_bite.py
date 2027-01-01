@@ -9434,3 +9434,34 @@ def test_lower_layer_guard_catches(tmp_path, shape):
 ])
 def test_lower_layer_guard_clears_a_downward_import(tmp_path, layer, body):
     assert _lower_layer_offenders(tmp_path, layer, body) == []
+
+
+# ── function-local imports ───────────────────────────────────────────────────
+
+def _unexplained(body: str) -> list[int]:
+    from tests.test_local_imports_say_why import unexplained_imports
+    return unexplained_imports(ast.parse(body), body, frozenset({"review", "util"}))
+
+
+@pytest.mark.parametrize("body", [
+    "def f():\n    from review.domain import cutoffs\n",
+    "def f():\n    import util.well_token as wt\n",
+    "def f():\n    from .sibling import name\n",
+    "def f():\n    # lazy import\n    from review.domain import cutoffs\n",
+    "def f():\n    # cycle: a -> b -> a\n    x = 1\n    from review.domain import cutoffs\n",
+    "class C:\n    def m(self):\n        if self.x:\n            from review import ReviewApp\n",
+])
+def test_local_import_guard_catches(body):
+    assert len(_unexplained(body)) == 1
+
+
+@pytest.mark.parametrize("body", [
+    "from review.domain import cutoffs\n",
+    "def f():\n    import math\n    from PySide6.QtWidgets import QLabel\n",
+    "def f():\n    # cycle: a -> b -> a\n    from review.domain import cutoffs\n    from util import well_token\n",
+    "def f():\n    from util import well_token  # heavy: loads numpy\n",
+    "# local imports: every one here is deferred so that a feature can be removed\n"
+    "def f():\n    from review.domain import cutoffs\n",
+])
+def test_local_import_guard_clears_an_explained_or_third_party_import(body):
+    assert _unexplained(body) == []

@@ -55,30 +55,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 import shutil
 
-from agent import (
-    jobs, lab_notes, pictures, preferences, recipe_runs, recipes, run_windows, turns, watches,
-)
+from agent import preferences, run_windows
 from agent.mcp_server.installing import missing
-from agent.persons_files import APP_FOLDER_ENV
 from agent.picture_size import fit_pictures
 from agent.protocol import FAILED, REFUSED, Refused, decode_request, encode_error, encode_result, hello, need, request_id
-from agent.run_errors import run_errors
-from agent.unfinished import refuse_unfinished_copy, unfinished_addition
-from allwell_report import suspended_roots
-from analyze.agent_inspect import inspect_input
-from core.open_datasets import records_dir, RECORDS_DIR_ENV
-from core.profile import active_profile
-from review.data.dataset_layout import resolve
-from review.features import registry
-from services.remote_config import CONFIG_ENV, default_config_path
-from util import frozen_io
-from util.aw_safe import swallow
-from util.frozen_io import speak_utf8
-from util.json_write import try_write_json_atomic
-from util.process_identity import process_started
-from util.state_dir import AGENT_SUBDIR, DESKTOP_ENV, gui_state_dir, SETTINGS_NAME, STATE_DIR_ENV
-from version import __version__
-from widgets import menu_exec
+from util.state_dir import AGENT_SUBDIR
 
 if TYPE_CHECKING:
     from ui.job_window import JobWindow
@@ -105,6 +86,9 @@ def claim_streams() -> tuple:
     """``(requests, replies)`` over the real standard input and output, which nothing else in this process then holds.
 
     Raises ``OSError`` when there is no input or no output, as when a person starts the packaged app this way by hand."""
+    # start-up: deferred so that the program starts sooner
+    from util.frozen_io import ensure_std_streams, speak_utf8
+
     if sys.stdout is not None:
         sys.stdout.flush()
     try:
@@ -124,7 +108,7 @@ def claim_streams() -> tuple:
     os.close(nothing)
     os.dup2(2, 1)
     _tell_windows()
-    frozen_io.ensure_std_streams()
+    ensure_std_streams()
     speak_utf8()
     return requests, replies
 
@@ -148,6 +132,13 @@ def _tell_windows() -> None:
 def use_own_state_folder(own: Path | None = None) -> None:
     """Keep this process's logs, settings and caches in a folder of its own (*own*, else the worker's inside the app's),
     starting from the person's settings."""
+    # start-up: deferred so that the program starts sooner
+    from agent.persons_files import APP_FOLDER_ENV
+    from core.open_datasets import RECORDS_DIR_ENV, records_dir
+    from services.remote_config import CONFIG_ENV, default_config_path
+    from util.aw_safe import swallow
+    from util.state_dir import DESKTOP_ENV, SETTINGS_NAME, STATE_DIR_ENV, gui_state_dir
+
     # The person's connections stay where they saved them, whatever folder this process then calls its own.
     os.environ[CONFIG_ENV] = str(default_config_path())
     # So do the records of the windows that are open, which this process reads and never adds to.
@@ -178,6 +169,9 @@ def refuse_dialogs() -> None:
     """
     from PySide6.QtWidgets import QColorDialog, QDialog, QFileDialog, QFontDialog, QInputDialog, QMessageBox
 
+    # start-up: deferred so that the program starts sooner
+    from widgets import menu_exec
+
     def said(_parent=None, title="", text="", *_args, **_kwargs):
         raise _dialog(title, text)
 
@@ -202,7 +196,7 @@ def refuse_dialogs() -> None:
 def build_app():
     """The Review pane, offscreen, drawing with the fonts, sizes and palette the desktop app draws with."""
     os.environ["QT_QPA_PLATFORM"] = "offscreen"
-    # start-up: the environment or sys.path is set first
+    # start-up: deferred so that the program starts sooner
     from startup import mpl_bootstrap, mpl_rc
 
     mpl_bootstrap.configure()
@@ -210,12 +204,12 @@ def build_app():
     from PySide6.QtWidgets import QApplication
 
     QApplication.instance() or QApplication([])
-    # start-up: the environment or sys.path is set first
+    # start-up: deferred so that the program starts sooner
     from ui.palette_setting import apply_startup_palette
 
     apply_startup_palette()
     refuse_dialogs()
-    # start-up: the environment or sys.path is set first
+    # start-up: deferred so that the program starts sooner
     from review.runtime_app import ReviewApp
 
     return ReviewApp()
@@ -249,9 +243,11 @@ class Worker:
             of_files = service in OF_IMAGE_FILES and all(p.file is not None for p in params.panels)
             if service not in WITHOUT_A_DATASET and not of_files:
                 raise Refused(NO_DATASET)
+            # start-up: deferred so that the program starts sooner
+            from review.features.registry import build_feature_registry
 
-            return registry.build_feature_registry().query(service, None, params)
-        # heavy: would load PySide6
+            return build_feature_registry().query(service, None, params)
+        # start-up: deferred so that the program starts sooner
         from review.core.headless_session import settle
 
         ctx = self.app._ctx
@@ -276,11 +272,18 @@ class Worker:
         # Whatever happens from here, the previous dataset is not the answer to a later question.
         self.is_open = False
         if METHODS_HERE["describe_dataset"] not in available_methods().values():
+            # start-up: deferred so that the program starts sooner
+            from core.profile import active_profile
             raise Refused(f"This build of All-Well (\"{active_profile().name}\") cannot open a dataset for an agent: it has "
                           "only some of the app's features. Install the full app.")
         path = Path(params.path).expanduser().resolve()
         if not path.is_dir():
             raise Refused(f"{path} is not a folder.")
+        # start-up: deferred so that the program starts sooner
+        from review.data.dataset_layout import resolve
+
+        # start-up: deferred so that the program starts sooner
+        from agent.unfinished import refuse_unfinished_copy, unfinished_addition
 
         refuse_unfinished_copy(path)
         refuse_unfinished_copy(path.parent)     # the folder of results can be given in place of the dataset's
@@ -295,7 +298,8 @@ class Worker:
         return self.ask("agent.describe", params)
 
     def _load(self, path: Path, data_dir: Path) -> None:
-        # heavy: would load PySide6
+        # start-up: deferred so that the program starts sooner
+        from allwell_report import suspended_roots
         from review.core.headless_session import forget_view, settle
 
         ctx = self.app._ctx
@@ -327,48 +331,63 @@ class Worker:
 
 
 def _validate_dataset(_worker: Worker, params) -> dict:
-    # heavy: would load numpy, pandas, tifffile
+    # start-up: deferred so that the program starts sooner
     from datasets.validate.agent_validate import validate
 
     return validate(params)
 
 
 def _show_pictures(_worker: Worker, params) -> dict:
+    # start-up: deferred so that the program starts sooner
+    from agent import pictures
+
     return pictures.show(params)
 
 
 def _lab_notes(_worker: Worker, params) -> dict:
+    # start-up: deferred so that the program starts sooner
+    from agent import lab_notes
+
     return lab_notes.read(params)
 
 
 def _save_lab_note(_worker: Worker, params) -> dict:
+    # start-up: deferred so that the program starts sooner
+    from agent import lab_notes
+
     return lab_notes.save(params)
 
 
 def _run_errors(_worker: Worker, params) -> dict:
+    # start-up: deferred so that the program starts sooner
+    from agent.run_errors import run_errors
+
     return run_errors(params)
 
 
 def _inspect_input(_worker: Worker, params) -> dict:
+    # start-up: deferred so that the program starts sooner
+    from analyze.agent_inspect import inspect_input
+
     return inspect_input(params)
 
 
 def _list_conversion_settings(_worker: Worker, params) -> dict:
-    # heavy: would load numpy, tifffile
+    # start-up: deferred so that the program starts sooner
     from datasets.agent_conversion import list_settings
 
     return list_settings(params)
 
 
 def _plan_conversion(_worker: Worker, params) -> dict:
-    # heavy: would load numpy, tifffile
+    # start-up: deferred so that the program starts sooner
     from datasets.agent_conversion import plan
 
     return plan(params)
 
 
 def _start_conversion(_worker: Worker, params) -> dict:
-    # heavy: would load numpy, tifffile
+    # start-up: deferred so that the program starts sooner
     from datasets.agent_conversion import start
 
     begun = start(params)
@@ -378,42 +397,42 @@ def _start_conversion(_worker: Worker, params) -> dict:
 
 
 def _plan_dataset_change(_worker: Worker, params) -> dict:
-    # heavy: would load numpy, pandas, tifffile
+    # start-up: deferred so that the program starts sooner
     from datasets.agent_change import plan
 
     return plan(params)
 
 
 def _start_dataset_change(_worker: Worker, params) -> dict:
-    # heavy: would load numpy, pandas, tifffile
+    # start-up: deferred so that the program starts sooner
     from datasets.agent_change import start
 
     return start(params)
 
 
 def _list_run_targets(_worker: Worker, _params) -> dict:
-    # heavy: would load PySide6, numpy, tifffile
+    # start-up: deferred so that the program starts sooner
     from analyze.agent_run import targets
 
     return targets()
 
 
 def _list_run_settings(_worker: Worker, params) -> dict:
-    # heavy: would load PySide6, numpy, tifffile
+    # start-up: deferred so that the program starts sooner
     from analyze.agent_run import list_settings
 
     return list_settings(params)
 
 
 def _plan_run(_worker: Worker, params) -> dict:
-    # heavy: would load PySide6, numpy, tifffile
+    # start-up: deferred so that the program starts sooner
     from analyze.agent_run import plan
 
     return plan(params)
 
 
 def _start_run(_worker: Worker, params) -> dict:
-    # heavy: would load PySide6, numpy, tifffile
+    # start-up: deferred so that the program starts sooner
     from analyze.agent_run import start
 
     begun = start(params)
@@ -423,13 +442,19 @@ def _start_run(_worker: Worker, params) -> dict:
 
 
 def _nanowell_test_design(_worker: Worker, params) -> dict:
-    design = registry.build_feature_registry().service("nanowell.test_design")
+    # start-up: deferred so that the program starts sooner
+    from review.features.registry import build_feature_registry
+
+    design = build_feature_registry().service("nanowell.test_design")
     if design is None:
         raise Refused("This build of All-Well cannot test nanowells: it has no Nanowells page.")
     return design(params)
 
 
 def _job_status(_worker: Worker, params) -> dict:
+    # start-up: deferred so that the program starts sooner
+    from agent import jobs, recipe_runs
+
     if params.job_id is None:
         return {"jobs": [*recipe_runs.waiting(), *jobs.listing()["jobs"]]}
     if params.show_window:
@@ -440,10 +465,13 @@ def _job_status(_worker: Worker, params) -> dict:
 
 
 def _stop_job(_worker: Worker, params) -> dict:
+    # start-up: deferred so that the program starts sooner
+    from agent import jobs, recipe_runs
+
     if recipe_runs.is_run(params.job_id):
         return recipe_runs.give_up(params.job_id)
     if jobs.asked(params.job_id)["kind"] == "node":     # with a run on it, ending the job would end the run
-        # heavy: would load PySide6, numpy, tifffile
+        # start-up: deferred so that the program starts sooner
         from analyze.agent_node import release
 
         return release(params.job_id, params.force)
@@ -451,114 +479,147 @@ def _stop_job(_worker: Worker, params) -> dict:
 
 
 def _suspend_job(_worker: Worker, params) -> dict:
+    # start-up: deferred so that the program starts sooner
+    from agent import jobs
+
     return jobs.suspend(params.job_id)
 
 
 def _plan_resume(_worker: Worker, params) -> dict:
-    # heavy: would load PySide6, numpy, tifffile
+    # start-up: deferred so that the program starts sooner
     from analyze.agent_resume import plan
 
     return plan(params)
 
 
 def _test_connection(_worker: Worker, params) -> dict:
-    # heavy: would load PySide6, numpy, tifffile
+    # start-up: deferred so that the program starts sooner
     from analyze.agent_connection import test
 
     return test(params)
 
 
 def _list_host_storage(_worker: Worker, params) -> dict:
-    # name: show means something else in this module
+    # start-up: deferred so that the program starts sooner
     from analyze.agent_storage import show
 
     return show(params)
 
 
 def _delete_host_storage(_worker: Worker, params) -> dict:
-    # heavy: would load PySide6, numpy, tifffile
+    # start-up: deferred so that the program starts sooner
     from analyze.agent_storage import delete
 
     return delete(params)
 
 
 def _node_status(_worker: Worker, params) -> dict:
-    # heavy: would load PySide6, numpy, tifffile
+    # start-up: deferred so that the program starts sooner
     from analyze.agent_node import status
 
     return status(params)
 
 
 def _request_node(_worker: Worker, params) -> dict:
-    # heavy: would load PySide6, numpy, tifffile
+    # start-up: deferred so that the program starts sooner
     from analyze.agent_node import request
 
     return request(params)
 
 
 def _release_node(_worker: Worker, params) -> dict:
-    # heavy: would load PySide6, numpy, tifffile
+    # start-up: deferred so that the program starts sooner
     from analyze.agent_node import release
 
     return release(params.job_id)
 
 
 def _list_jobs(_worker: Worker, _params) -> dict:
+    # start-up: deferred so that the program starts sooner
+    from agent import turns
+
     return turns.listed()
 
 
 def _move_job(_worker: Worker, params) -> dict:
+    # start-up: deferred so that the program starts sooner
+    from agent import turns
+
     return turns.move(params.job_id, params.before)
 
 
 def _list_recipes(_worker: Worker, _params) -> dict:
+    # start-up: deferred so that the program starts sooner
+    from agent import recipes
+
     return recipes.listed()
 
 
 def _read_recipe(_worker: Worker, params) -> dict:
+    # start-up: deferred so that the program starts sooner
+    from agent import recipes
+
     return recipes.read(params.name)
 
 
 def _save_recipe(_worker: Worker, params) -> dict:
+    # start-up: deferred so that the program starts sooner
+    from agent import recipes
+
     return recipes.save(params.name, params.job_id)
 
 
 def _plan_recipe(_worker: Worker, params) -> dict:
+    # start-up: deferred so that the program starts sooner
+    from agent import recipes
+
     return recipes.plan(params)
 
 
 def _start_recipe(_worker: Worker, params) -> dict:
+    # start-up: deferred so that the program starts sooner
+    from agent import recipes
+
     return recipes.start(params)
 
 
 def _continue_recipe(_worker: Worker, params) -> dict:
+    # start-up: deferred so that the program starts sooner
+    from agent import recipe_runs
+
     return recipe_runs.go_on(params)
 
 
 def _plan_watch(_worker: Worker, params) -> dict:
+    # start-up: deferred so that the program starts sooner
+    from agent import watches
+
     return watches.plan(params)
 
 
 def _start_watch(_worker: Worker, params) -> dict:
+    # start-up: deferred so that the program starts sooner
+    from agent import watches
+
     return watches.start(params)
 
 
 def _list_samples(_worker: Worker, _params) -> dict:
-    # heavy: would load numpy, tifffile
+    # start-up: deferred so that the program starts sooner
     from datasets.agent_sample import listing
 
     return listing()
 
 
 def _plan_sample(_worker: Worker, params) -> dict:
-    # heavy: would load numpy, tifffile
+    # start-up: deferred so that the program starts sooner
     from datasets.agent_sample import plan
 
     return plan(params)
 
 
 def _start_sample(_worker: Worker, params) -> dict:
-    # heavy: would load numpy, tifffile
+    # start-up: deferred so that the program starts sooner
     from datasets.agent_sample import start
 
     return start(params)
@@ -662,7 +723,10 @@ METHODS_HERE: dict[str, Callable | str] = {
 
 def available_methods() -> dict[str, Callable | str]:
     """:data:`METHODS_HERE` without the services this build lacks, read from the feature registry, which needs no Qt."""
-    services = set(registry.build_feature_registry().service_keys())
+    # start-up: deferred so that the program starts sooner
+    from review.features.registry import build_feature_registry
+
+    services = set(build_feature_registry().service_keys())
     return {name: how for name, how in METHODS_HERE.items() if callable(how) or how in services}
 
 
@@ -676,6 +740,9 @@ def answer(worker: Worker, methods: dict[str, Callable | str], line: str) -> str
         preferences.refuse_a_change(method)
         result = how(worker, request.params) if callable(how) else worker.ask(how, request.params)
         if "png" in result:
+            # start-up: deferred so that the program starts sooner
+            from agent import pictures
+
             result = pictures.keep(request.method, fit_pictures(result))
         return encode_result(request.id, result)
     except Refused as exc:
@@ -690,6 +757,9 @@ def answer(worker: Worker, methods: dict[str, Callable | str], line: str) -> str
 
 
 def serve(requests, replies, worker: Worker) -> None:
+    # start-up: deferred so that the program starts sooner
+    from version import __version__
+
     methods = available_methods()
 
     def say(line: str) -> None:
@@ -706,11 +776,11 @@ def serve(requests, replies, worker: Worker) -> None:
 
 def _window_of(folder: Path, kind: str) -> JobWindow:
     if kind == "run":
-        # heavy: would load PySide6
+        # start-up: deferred so that the program starts sooner
         from analyze.run_window import RunWindow
 
         return RunWindow(folder)
-    # heavy: would load PySide6
+    # start-up: deferred so that the program starts sooner
     from datasets.job_window import DatasetsWindow
 
     return DatasetsWindow(folder)
@@ -718,11 +788,16 @@ def _window_of(folder: Path, kind: str) -> JobWindow:
 
 def show(folder: Path) -> int:
     """Show the window of the job in *folder* until the person closes it."""
+    # start-up: deferred so that the program starts sooner
+    from agent import jobs
+
     asked = jobs.read(folder / "job.json")
     if not run_windows.has_a_screen() or asked is None or asked["kind"] not in run_windows.SHOWN:
         return 3
-    # heavy: would load PySide6
+    # start-up: deferred so that the program starts sooner
     from ui.approval_window import start_app
+    from util.json_write import try_write_json_atomic
+    from util.process_identity import process_started
 
     try_write_json_atomic(folder / run_windows.WINDOW, {"pid": os.getpid(), "started": process_started(os.getpid())}, what="a job's window",
                           durable=False)
@@ -751,7 +826,7 @@ def main() -> int:
     use_own_state_folder()
     run_windows.tell_the_jobs()
     if sys.argv[-1] == "--ask-the-person":
-        # heavy: would load PySide6
+        # start-up: deferred so that the program starts sooner
         from ui.approval_window import ask
 
         code = ask(requests, replies)

@@ -10,7 +10,7 @@ import tomllib
 from pathlib import Path
 
 from tests._repo_scan import parse_source, python_sources
-from tests.test_code_run_without_the_whole_repository_imports import _at_module_scope
+from tests.test_code_run_without_the_whole_repository_imports import _at_module_scope, _module_of
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -37,7 +37,7 @@ def _imports_of_removable_modules(root: Path, files, features: list[dict]) -> se
             if isinstance(node, ast.Import):
                 names = [alias.name for alias in node.names]
             else:
-                names = [f"{node.module}.{alias.name}" for alias in node.names]
+                names = [f"{_module_of(node, rel)}.{alias.name}" for alias in node.names]
             for name in names:
                 for parts in (name.split("."), name.split(".")[:-1]):
                     stem = root.joinpath(*parts)

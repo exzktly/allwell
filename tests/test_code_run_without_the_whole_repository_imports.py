@@ -69,12 +69,27 @@ def _at_module_scope(tree: ast.Module):
             todo += [c for c in ast.iter_child_nodes(node) if isinstance(c, (ast.stmt, ast.excepthandler))]
 
 
-def _files_loaded_by(node: ast.Import | ast.ImportFrom):
+def _module_of(node: ast.ImportFrom, importer: str) -> str:
+    """The module *node* names, written out when the import is relative to *importer*, a path from the repository's root."""
+    above = importer.split("/")[:-node.level] if node.level else []
+    return ".".join([*above, *([node.module] if node.module else [])])
+
+
+def test_a_relative_import_is_written_out():
+    def module(line):
+        return _module_of(ast.parse(line).body[0], "review/features/stats/controller.py")
+    assert module("from . import state") == "review.features.stats"
+    assert module("from ..spatial import collect") == "review.features.spatial"
+    assert module("from util import well_token") == "util"
+
+
+def _files_loaded_by(node: ast.Import | ast.ImportFrom, importer: str):
     """The repository's files that *node* loads, the packages on the way included."""
     if isinstance(node, ast.Import):
         names = [alias.name for alias in node.names]
     else:
-        names = [node.module or "", *(f"{node.module}.{alias.name}" for alias in node.names)]
+        module = _module_of(node, importer)
+        names = [module, *(f"{module}.{alias.name}" for alias in node.names)]
     for name in names:
         parts = name.split(".")
         for depth in range(1, len(parts) + 1):
@@ -86,7 +101,7 @@ def _files_loaded_by(node: ast.Import | ast.ImportFrom):
 
 def _imports_outside(shipped: set[str]) -> list[str]:
     return sorted({f"{path} -> {target}" for path in shipped for node in _at_module_scope(parse_source(ROOT / path))
-                   for target in _files_loaded_by(node) if target not in shipped})
+                   for target in _files_loaded_by(node, path) if target not in shipped})
 
 
 def _the_extension_bundle() -> set[str]:
@@ -115,5 +130,5 @@ def test_what_is_shipped_imports_only_what_is_shipped(shipped):
 
 def test_the_scan_sees_an_import_that_leaves_what_is_shipped():
     tree = ast.parse("from util import bounded_run\nif TYPE_CHECKING:\n    import core\ndef f():\n    import review\n")
-    loaded = {target for node in _at_module_scope(tree) for target in _files_loaded_by(node)}
+    loaded = {target for node in _at_module_scope(tree) for target in _files_loaded_by(node, "probe.py")}
     assert loaded == {"util/__init__.py", "util/bounded_run.py"}

@@ -108,6 +108,7 @@ def test_the_pipeline_s_well_workers_watch_their_parent_first():
     assert calls.index("_exit_with_parent") < calls.index("install_handlers")
     tf = [n.lineno for n in ast.walk(init) if isinstance(n, (ast.Import, ast.ImportFrom))
           and "tensorflow" in ast.unparse(n)]
+    assert tf
     watch = next(n.lineno for n in ast.walk(init) if isinstance(n, ast.Call)
                  and isinstance(n.func, ast.Name) and n.func.id == "_exit_with_parent")
     assert all(watch < line for line in tf)

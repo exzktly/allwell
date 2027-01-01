@@ -386,11 +386,13 @@ def flatfield_field_async(ctx, channel: str, fluor_arr, tp, well, on_ready, owne
         from core.worker_bridge import run_off_thread
 
         jobs = _flatfield_jobs(ctx, mode, blanks, channel, well, stack_ref, measured)
-        # The worker reads the dataset's z block and folder while it runs; it gets the ones of *this* moment, so a build that
-        # spans a dataset load decodes old refs against the old block, and then lands on nothing (below).
+        # The worker reads the dataset's z block, folder and acquisition record (which planes its files hold) while it runs; it
+        # gets the ones of *this* moment, so a build that spans a dataset load decodes old refs against the old block, and
+        # then lands on nothing (below).
         dataset = ctx.state.dataset
         snapshot = types.SimpleNamespace(state=types.SimpleNamespace(dataset=types.SimpleNamespace(
-            pipeline_info=dataset.pipeline_info, data_dir=dataset.data_dir)))
+            pipeline_info=dataset.pipeline_info, data_dir=dataset.data_dir,
+            acquisition_record=dataset.acquisition_record)))
         generation = ri.flatfield_generation
         ri.flatfield_building.add(key)
 

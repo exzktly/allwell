@@ -89,6 +89,9 @@ These are decisions of the user. A worker follows them and does not reopen them.
 8. **A28, closing the window while a Datasets job runs** (user, 2026-12-31): ask first, on the desk and on the phone,
    for every job, naming it. If the user goes on, the job is stopped, the process ends without an abort, and output
    that is not complete is marked as unfinished.
+9. **Every row is built.** Asked whether the structural rows C1, C2, C3, C5, C8, C12, C14, C15, C18, C21 and C25 could wait for
+   later, the user answered "Complete all work" (2026-12-31, Pacific time). None is dropped or put off for its cost, and a weekly
+   quota that runs out pauses the work until it resets.
 
 ## The inspector branch, worked on at the same time
 

@@ -5,7 +5,7 @@ heading; Clear all is greyed, saying why, while there is no group to clear.
 
 *The Output form* — where this run's files go: **Write to** (Image files, PowerPoint deck, Saved Plots gallery),
 **Folder** with Browse, **Format**, **Style preset** and **Also write** (the raw per-cell CSV). Each is bound to the
-panel's :class:`state.OutputState`, which the runner reads (``base_panel._resolve_out_dir``, ``_ticked_destinations``,
+panel's :class:`state.OutputState`, which the runner reads (``base_panel._resolve_out_dir``, ``_output.ticked_destinations``,
 the run's format), never a widget. What a destination makes unnecessary is greyed, with the reason: Format describes
 the image files alone, the folder is needed by those and by the deck but not by the gallery, and the per-cell CSV is a
 file beside the image files. While a run is in flight the destination boxes and the per-cell box are locked, saying so.
@@ -44,6 +44,8 @@ from review.data.dataset_dims import dataset_is_volume
 from review.data.metric_labels import metric_display_label, METRIC_LABEL_TO_KEY
 from review.features.batch_export import _group_editor
 from review.features.batch_export import _axes_block
+from review.features.batch_export import _output
+from review.features.batch_export import _fold_change_row
 
 NO_GROUPS = "There are no export groups to clear."
 RUNNING = "An export is running."
@@ -93,7 +95,7 @@ class PanelStore:
         if path == "tp.chosen":
             return self.panel._tps.chosen
         if path == "fc.control":
-            return self.panel._fc_control_value()
+            return _fold_change_row.fc_control_value(self.panel)
         if path == "fc.baseline_t0":
             return bool(self.panel._fc_vs_t0_on)
         field = _PATHS.get(path)
@@ -132,7 +134,7 @@ class PanelStore:
             self.panel._tps.chosen = frozenset(value or ())
             return
         if path == "fc.control":
-            self.panel._set_fc_control(value)
+            _fold_change_row.set_fc_control(self.panel, value)
             return
         if path == "fc.baseline_t0":
             self.panel._fc_vs_t0_on = bool(value)
@@ -141,7 +143,7 @@ class PanelStore:
         if field is None:
             raise KeyError(path)
         if field == "profile":
-            self.panel._on_export_profile_selected(str(value))     # sets the preset, and the format it implies
+            _output.on_export_profile_selected(self.panel, str(value))     # sets the preset, and the format it implies
         elif field in ("out_dir", "fmt"):
             setattr(self.out, field, str(value or ""))
         else:
@@ -174,7 +176,7 @@ def _folder_disabled(s: PanelStore) -> str | None:
 
 
 def _profile_options(s: PanelStore) -> list[Option]:
-    return [Option(name, name) for name in s.panel._export_profile_names()]
+    return [Option(name, name) for name in _output.export_profile_names(s.panel)]
 
 
 _SPECS_COMMANDS: tuple[ControlSpec, ...] = (
@@ -223,7 +225,7 @@ _SPECS_OUTPUT: tuple[ControlSpec, ...] = (
     ControlSpec(id="out_dir", kind=k.TEXT, label="Folder", place=k.card("Output", "folder"), bind="batch.out_dir",
                 disabled=_folder_disabled, registry="_out_dir_edit"),
     ControlSpec(id="out_dir_browse", kind=k.ACTION, label="Browse…", place=k.card("Output", "folder"),
-                button=k.DEFAULT, on_press=lambda s: s.panel._browse_out_dir(), disabled=_folder_disabled,
+                button=k.DEFAULT, on_press=lambda s: _output.browse_out_dir(s.panel), disabled=_folder_disabled,
                 registry="_out_dir_browse_btn"),
     ControlSpec(id="fmt", kind=k.CHOICE, label="Format", place=k.card("Output"), bind="batch.fmt",
                 options=tuple(Option(f, f) for f in FORMATS), disabled=_fmt_disabled, registry="_fmt_cb"),
@@ -258,9 +260,9 @@ def _property_options(attr: str):
 def _control_options(s: PanelStore) -> list[Option]:
     panel = s.panel
     options = [Option(None, panel._FC_NO_CONTROL_LABEL)]
-    if panel._fc_per_sample_in_force():
+    if _fold_change_row.fc_per_sample_in_force(panel):
         options.append(Option(panel._FC_PER_SAMPLE, panel._FC_PER_SAMPLE_LABEL))
-    return options + [Option(ref, text) for text, ref in panel._fc_control_entries()]
+    return options + [Option(ref, text) for text, ref in _fold_change_row.fc_control_entries(panel)]
 
 
 #: The Fold change row of the line, bar and scatter modes (Response normalises inside its collector and has none).

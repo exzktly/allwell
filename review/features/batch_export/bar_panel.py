@@ -72,6 +72,8 @@ from review.domain.fold_change_pairing import build_per_member_controls
 from review.core.observation_band import finish_cell_figure
 from review.domain.plate_layout import WELL_COLORS as _WELL_COLORS
 from review.features.batch_export import _axes_block
+from review.features.batch_export import _output
+from review.features.batch_export import _fold_change_row
 
 
 def _tps_text(tps) -> str:
@@ -139,11 +141,11 @@ class BarBatchExportPanel(BatchExportPanel):
         return _modes.label("bar")
 
     def _build_output_panel(self, output: FormGrid, plot: FormGrid) -> None:
-        self._build_output_header_and_io(output)
+        _output.build_output_header_and_io(self, output)
         self._build_channel_row(plot, attr="_bar_channel_cb")
         self._build_output_tail(plot)
 
-        self._build_timepoints_section(plot)
+        _fold_change_row.build_timepoints_section(self, plot)
 
         _update_bar_tp_menu(self._ctx)
         _tp_cb = self._ctx.runtime.barplot.tp_cb

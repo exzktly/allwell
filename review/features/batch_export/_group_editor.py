@@ -185,17 +185,17 @@ def refresh_single_btn(panel, tok: str) -> None:
     """Repaint one well mid-drag, without the whole-plate pass.
 
     A drag can cross dozens of wells, and each one only changes its own
-    colour; ``_refresh_map`` runs once at the end of the gesture.
+    colour; ``refresh_map`` runs once at the end of the gesture.
     """
     if tok not in panel._ctx.state.dataset.well_paths:
         return
-    # Last group containing the well wins, matching _refresh_map.
+    # Last group containing the well wins, matching refresh_map.
     owner = next((gi for gi in range(len(panel._groups) - 1, -1, -1)
                   if tok in panel._groups[gi].wells), None)
     panel._map_plate.setWellColor(
         tok, group_color(panel, owner) if owner is not None else None)
     # The ring says "in the group being edited", so it has to move with the
-    # colour. Left to the end-of-gesture ``_refresh_map``, a well dragged
+    # colour. Left to the end-of-gesture ``refresh_map``, a well dragged
     # out of the active group would sit ringed but uncoloured for the rest
     # of the drag.
     grp = active_group(panel)

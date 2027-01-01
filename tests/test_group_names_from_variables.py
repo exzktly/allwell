@@ -688,7 +688,7 @@ def test_the_batch_scope_swap_really_passes_the_flag():
     from tests._repo_scan import parse_source
 
     tree = parse_source(
-        REPO_ROOT / "review/features/batch_export/base_panel.py")
+        REPO_ROOT / "review/features/batch_export/_scopes.py")
     calls = [n for n in ast.walk(tree)
              if isinstance(n, ast.Call)
              and getattr(n.func, "id", "") == "make_selection"]
@@ -705,7 +705,7 @@ def test_the_batch_scope_swap_really_passes_the_flag():
             # call that rebuilds a group does not inherit one.
             continue
         assert "name_is_verbatim" in kwargs, (
-            "a make_selection in base_panel.py rebuilds a group without "
+            "a make_selection in _scopes.py rebuilds a group without "
             "name_is_verbatim; the collectors re-read these dicts through "
             "active_replicate_sets, so the exported figure would relabel a "
             "variable-named group that the tab draws correctly")

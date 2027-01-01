@@ -60,6 +60,7 @@ from ui import theme
 from widgets.form_grid import FormGrid
 from review.features.batch_export._page import form_row, form_wide, hug
 from review.features.batch_export import _axes_block
+from review.features.batch_export import _output
 
 # Nanowells is a removable feature: every symbol comes through a lazy proxy, so a build without it still imports
 # this module (the tab does not offer the mode there — ``tab_view._offered_modes``).
@@ -148,7 +149,7 @@ class NanowellBatchExportPanel(BatchExportPanel):
         # axis would govern whichever one came first. The base class reads these as "no axis control". No raw
         # per-cell CSV either (``_WRITES_CELL_ROWS``).
         self._x_min_edit = self._x_max_edit = self._x_scale_cb = None
-        self._build_output_header_and_io(output)
+        _output.build_output_header_and_io(self, output)
 
         # The rows are specs (``controls.NANOWELL_SPECS``) bound to ``self._nw``, which a run reads once at its start.
         self._nw = NanowellOptions()

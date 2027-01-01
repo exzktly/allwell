@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import pytest
 from review.features.batch_export import _axes_block
+from review.features.batch_export import _output
 
 pytest.importorskip("PySide6")
 
@@ -59,9 +60,9 @@ def test_the_output_form_writes_the_state_the_runner_reads(qtbot, name):
     edit.editingFinished.emit()
     assert out.out_dir == "/tmp/somewhere" and panel._resolve_out_dir is not None
     panel._cell_rows_cb.setChecked(True)
-    assert out.cell_rows is True and "cells" in panel._ticked_destinations()
+    assert out.cell_rows is True and "cells" in _output.ticked_destinations(panel)
     panel._to_files_cb.setChecked(False)
-    assert out.to_files is False and "files" not in panel._ticked_destinations()
+    assert out.to_files is False and "files" not in _output.ticked_destinations(panel)
 
 
 def test_a_state_set_elsewhere_reaches_the_form_and_greys_what_it_makes_unnecessary(qtbot):
@@ -79,10 +80,10 @@ def test_the_destination_boxes_are_locked_for_a_run_and_say_so(qtbot):
     from review.features.batch_export.controls import RUNNING
 
     panel = _panel(qtbot)
-    panel._set_destination_row_enabled(False)
+    _output.set_destination_row_enabled(panel, False)
     assert not panel._to_files_cb.isEnabled() and panel._to_files_cb.toolTip().endswith(RUNNING)
     assert panel._fmt_cb.isEnabled(), "the format is not part of the lock"
-    panel._set_destination_row_enabled(True)
+    _output.set_destination_row_enabled(panel, True)
     assert panel._to_files_cb.isEnabled()
 
 
@@ -314,7 +315,7 @@ def test_export_is_the_pages_one_primary_and_is_greyed_with_its_reason_for_a_run
     monkeypatch.setattr(panel, "_run_batch", lambda: pressed.append(True))
     button.click()
     assert pressed == [True]
-    panel._set_destination_row_enabled(False)
+    _output.set_destination_row_enabled(panel, False)
     assert not button.isEnabled() and button.toolTip().endswith(RUNNING)
-    panel._set_destination_row_enabled(True)
+    _output.set_destination_row_enabled(panel, True)
     assert button.isEnabled()

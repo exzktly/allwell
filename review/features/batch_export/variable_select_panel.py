@@ -20,10 +20,10 @@ first value added to an auto-named group names it (``HeLa``), a second extends
 the name (``HeLa + U2OS``), removing a value drops it from the name, and a
 later plate drag leaves the name alone, because the group is no longer one the
 app named from its wells. Renaming by hand ends all of that
-(``_vsel_forget_name``, called from ``_grp_rename``).
+(``_vsel_forget_name``, called from ``_group_editor.rename_group``).
 
 Mixed into :class:`base_panel.BatchExportPanel`, which owns ``_groups``,
-``_active_grp``, ``_refresh_group_list`` and the auto-name bookkeeping this
+``_active_grp``, ``_group_editor.refresh_group_list`` and the auto-name bookkeeping this
 reads and writes. Names carry a ``_vsel_`` prefix so they cannot collide with
 the Response panel's own variable combos.
 """

@@ -44,6 +44,7 @@ from review.features.batch_export.scatter_panel import (  # noqa: E402
 from review.core.dataset_state import DatasetState  # noqa: E402
 from tests._real_state import real  # noqa: E402
 from review.features.batch_export import _axes_block
+from review.features.batch_export import _output
 
 _MODES = (LineBatchExportPanel, BarBatchExportPanel, ScatterBatchExportPanel,
           ResponseBatchExportPanel)
@@ -58,21 +59,12 @@ class _FormStub:
     """
 
     _run_dests = None        # no run in flight: the ticked boxes are read
-    _figure_summary_lines = LineBatchExportPanel._figure_summary_lines
     _summary_figure_lead = LineBatchExportPanel._summary_figure_lead
     _summary_figure_note = LineBatchExportPanel._summary_figure_note
     _summary_csv_line = LineBatchExportPanel._summary_csv_line
     _summary_footnotes = LineBatchExportPanel._summary_footnotes
     _wants_cell_rows = LineBatchExportPanel._wants_cell_rows
-    _run_level_summary = LineBatchExportPanel._run_level_summary
-    _ticked_destinations = LineBatchExportPanel._ticked_destinations
-    _destinations = LineBatchExportPanel._destinations
-    _wants_image_files = LineBatchExportPanel._wants_image_files
-    _wants_deck = LineBatchExportPanel._wants_deck
-    _wants_gallery = LineBatchExportPanel._wants_gallery
-    _wants_disk_output = LineBatchExportPanel._wants_disk_output
     _out_path = LineBatchExportPanel._out_path
-    _refresh_run_summary = LineBatchExportPanel._refresh_run_summary
 
     _PANELS = LineBatchExportPanel._PANELS
     _X_ROW_LABEL = LineBatchExportPanel._X_ROW_LABEL
@@ -223,7 +215,7 @@ def test_the_summary_names_the_panels_a_partial_run_will_draw():
     panels = tuple((p.key, PanelAxis(included=(p.key != "frac")))
                    for p in LineBatchExportPanel._PANELS)
     stub = _FormStub(AxesSpec(panels=panels))
-    stub._refresh_run_summary()
+    _output.refresh_run_summary(stub)
     assert ("One figure — 3 of 4 panels (Value, N above cutoff, CDF)"
             in stub._summary_lbl.text), stub._summary_lbl.text
     # And not the "all N panels" wording, which is the answer the
@@ -234,32 +226,32 @@ def test_the_summary_names_the_panels_a_partial_run_will_draw():
 
 def test_a_run_that_keeps_every_panel_says_so_rather_than_listing_them():
     stub = _FormStub(_spec())
-    stub._refresh_run_summary()
+    _output.refresh_run_summary(stub)
     assert "One figure — all 4 panels" in stub._summary_lbl.text
 
 
 def test_the_per_cell_csv_bullet_appears_only_when_it_is_asked_for():
     off = _FormStub(_spec())
-    off._refresh_run_summary()
+    _output.refresh_run_summary(off)
     assert "raw per-cell CSV" not in off._summary_lbl.text
     on = _FormStub(_spec(), cells=True)
-    on._refresh_run_summary()
+    _output.refresh_run_summary(on)
     assert "One raw per-cell CSV" in on._summary_lbl.text
 
 
 def test_the_two_run_level_outputs_are_named_only_when_they_are_ticked():
     none = _FormStub(_spec())
-    none._refresh_run_summary()
+    _output.refresh_run_summary(none)
     assert "The run also" not in none._summary_lbl.text
 
     gallery = _FormStub(_spec(), gallery=True)
-    gallery._refresh_run_summary()
+    _output.refresh_run_summary(gallery)
     assert ("The run also files a Saved Plots record per figure."
             in gallery._summary_lbl.text)
     assert "PowerPoint" not in gallery._summary_lbl.text
 
     deck = _FormStub(_spec(), deck=True)
-    deck._refresh_run_summary()
+    _output.refresh_run_summary(deck)
     assert ("The run also writes one PowerPoint deck into this folder, a "
             "slide per group." in deck._summary_lbl.text)
     assert "Saved Plots" not in deck._summary_lbl.text
@@ -274,7 +266,7 @@ def test_the_deck_and_the_gallery_are_told_apart_by_their_verbs():
     ran them together under one verb would undo the row split it describes.
     """
     both = _FormStub(_spec(), gallery=True, deck=True)
-    both._refresh_run_summary()
+    _output.refresh_run_summary(both)
     text = both._summary_lbl.text
     assert ("The run also writes one PowerPoint deck into this folder, a "
             "slide per group, and files a Saved Plots record per figure."
@@ -288,10 +280,10 @@ def test_the_deck_and_the_gallery_are_told_apart_by_their_verbs():
 
 def test_the_summary_says_where_groups_come_from():
     inline = _FormStub(_spec())
-    inline._refresh_run_summary()
+    _output.refresh_run_summary(inline)
     assert "Groups are defined in the Groups card." in inline._summary_lbl.text
     sidebar = _FormStub(_spec(), sidebar=True)
-    sidebar._refresh_run_summary()
+    _output.refresh_run_summary(sidebar)
     assert ("Groups come from Home → Sample Map → Replicates."
             in sidebar._summary_lbl.text)
 
@@ -552,11 +544,11 @@ def test_the_per_cell_csv_follows_the_folder_it_would_sit_in():
 
 def test_only_a_gallery_only_run_skips_the_output_folder_entirely():
     """The deck is a file, so it still needs somewhere to go."""
-    assert _FormStub(_spec(), files=False, gallery=True)._wants_disk_output() \
+    assert _output.wants_disk_output(_FormStub(_spec(), files=False, gallery=True)) \
         is False
-    assert _FormStub(_spec(), files=False, deck=True)._wants_disk_output() \
+    assert _output.wants_disk_output(_FormStub(_spec(), files=False, deck=True)) \
         is True
-    assert _FormStub(_spec(), files=True)._wants_disk_output() is True
+    assert _output.wants_disk_output(_FormStub(_spec(), files=True)) is True
 
 
 def test_a_run_that_saves_no_numbers_says_so_before_it_is_started():
@@ -566,7 +558,7 @@ def test_a_run_that_saves_no_numbers_says_so_before_it_is_started():
     above the Run button rather than left to be discovered in the folder.
     """
     stub = _FormStub(_spec(), files=False, gallery=True)
-    stub._refresh_run_summary()
+    _output.refresh_run_summary(stub)
     text = stub._summary_lbl.text
     assert ("No image files, and no CSVs: the numbers behind each figure are "
             "not saved anywhere." in text)
@@ -580,7 +572,7 @@ def test_a_run_that_saves_no_numbers_says_so_before_it_is_started():
 
 def test_the_bullets_come_back_with_the_image_files():
     stub = _FormStub(_spec(), files=True, gallery=True)
-    stub._refresh_run_summary()
+    _output.refresh_run_summary(stub)
     text = stub._summary_lbl.text
     assert "Each export group produces:" in text
     assert "not saved anywhere" not in text

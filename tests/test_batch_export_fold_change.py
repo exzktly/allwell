@@ -86,7 +86,7 @@ def _panel(ctx, control=None, control_map=None):
     """
     stub = types.SimpleNamespace(
         _ctx=ctx, _fc_control=control, _fc_control_map=control_map or {})
-    for name in ("_control_selections", "_fold_change_control_refs"):
+    for name in ("_fold_change_control_refs",):
         setattr(stub, name,
                 types.MethodType(getattr(LineBatchExportPanel, name), stub))
     return stub

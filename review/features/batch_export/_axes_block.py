@@ -188,7 +188,7 @@ def axes_label_width(panel) -> int:
 
 
 def build_panel_rows(panel, layout: QVBoxLayout) -> None:
-    """One row per panel this mode declares. See ``_build_axes_rows``."""
+    """One row per panel this mode declares. See ``build_axes_rows``."""
     #: ``{panel key: (include checkbox, min edit, max edit, scale combo)}``, the widgets of each row's controls.
     #: Built from ``_PANELS`` rather than written out, so a mode that declares a panel gets its row by declaring it.
     panel._panel_rows: dict = {}

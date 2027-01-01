@@ -327,7 +327,6 @@ class _ParamScopeStub:
 
     _app_group_scope = LineBatchExportPanel._app_group_scope
     _app_val_col_scope = LineBatchExportPanel._app_val_col_scope
-    _control_selections = LineBatchExportPanel._control_selections
     _fold_change_control_refs = LineBatchExportPanel._fold_change_control_refs
     _capture_group_params = LineBatchExportPanel._capture_group_params
     _mode_key = LineBatchExportPanel._mode_key
@@ -799,16 +798,8 @@ class _RunStub(BatchRunMixin):
     # the moment each figure happened to be rendered.
     # The runner asks whether anything lands on disk before it commits, so a
     # stub answering that itself would decide the very thing under test.
-    _ticked_destinations = LineBatchExportPanel._ticked_destinations
-    _destinations = LineBatchExportPanel._destinations
-    _where_it_went = LineBatchExportPanel._where_it_went
-    _set_destination_row_enabled = LineBatchExportPanel._set_destination_row_enabled
-    _wants_image_files = LineBatchExportPanel._wants_image_files
-    _wants_deck = LineBatchExportPanel._wants_deck
-    _wants_gallery = LineBatchExportPanel._wants_gallery
     _wants_cell_rows = LineBatchExportPanel._wants_cell_rows
     _out_path = LineBatchExportPanel._out_path
-    _wants_disk_output = LineBatchExportPanel._wants_disk_output
     _PANELS = LineBatchExportPanel._PANELS
     _SOURCE_TAB = "Line Graphs"
     _mode_key = LineBatchExportPanel._mode_key

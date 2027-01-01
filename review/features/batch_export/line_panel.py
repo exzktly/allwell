@@ -30,6 +30,7 @@ from review.features.batch_export.base_panel import BatchExportPanel
 from ui import theme
 from widgets.form_grid import FormGrid
 from review.features.batch_export import _axes_block
+from review.features.batch_export import _output
 
 # Sibling-feature forms reached through core.lazy proxies — a call, not an import statement. The Line-Graphs tab's
 # shared renderer, reused by the batch line figure (the proxy is callable, so ``_LineAxes(...)`` constructs the
@@ -70,7 +71,7 @@ class LineBatchExportPanel(BatchExportPanel):
 
     def _build_output_panel(self, output: FormGrid, plot: FormGrid) -> None:
         """The Output form (where the files go) and the Plot form (what each figure draws)."""
-        self._build_output_header_and_io(output)
+        _output.build_output_header_and_io(self, output)
         self._build_channel_row(plot, attr="_line_channel_cb")
         self._build_output_tail(plot)
 

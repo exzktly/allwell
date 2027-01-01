@@ -6,7 +6,7 @@ runner reads it — never a widget — so a run is what the state says, whatever
 
 ``to_files`` is the **Image files** destination, which defaults on; the deck and the gallery are offered only where the
 build has Saved Plots, and are off until ticked. ``running`` is set for the length of a run: it locks the destination
-boxes and the per-cell box, so what they show is what the run is using (``base_panel._destinations`` snapshots the same
+boxes and the per-cell box, so what they show is what the run is using (``_output.destinations`` snapshots the same
 answer, which is what keeps a mid-run click harmless).
 """
 

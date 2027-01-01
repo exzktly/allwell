@@ -25,6 +25,7 @@ from review.core.plot_style import (
     set_pref_scope,
 )
 from tests.test_properties_panel_survives_a_dataset_load import _figure, _stub_app
+from review.features.batch_export import _output
 
 pytestmark = pytest.mark.qt
 
@@ -106,7 +107,6 @@ class _BatchStub:
 
     from review.features.batch_export.base_panel import BatchExportPanel as _P
 
-    _apply_export_profile_to_prefs = _P._apply_export_profile_to_prefs
     _batch_style = _P._batch_style
 
     def __init__(self, ctx, mode):
@@ -139,7 +139,7 @@ def test_a_batch_style_preset_styles_the_batch_figures_and_no_plot(qtbot):
 
     formats = []
     for preset in ("Helvetica 22", "Print PDF", "Helvetica 22"):
-        panel._apply_export_profile_to_prefs(preset)
+        _output.apply_export_profile_to_prefs(panel, preset)
         formats.append(panel._out.fmt)
 
     assert panel._batch_style()["tick_label_size"] == 22 and formats[-2] == "pdf"

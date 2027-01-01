@@ -347,6 +347,10 @@ ANALYZE_TAB_FORM_BUDGET = 406
 #: Every module of the MCP server's ``tools/`` stays under this many lines.
 AGENT_TOOL_MODULE_BUDGET = 800
 
+#: Batch Export's shared panel. What a part of the page owns lives beside it (_group_editor, _axes_block, _output,
+#: _fold_change_row, _scopes, _saved_groups) and what one mode owns in that mode's own module.
+BATCH_EXPORT_BASE_PANEL_BUDGET = 1282
+
 
 def _line_count(rel: str) -> int:
     return len((REPO_ROOT / rel).read_text().splitlines())
@@ -427,6 +431,14 @@ def test_remote_fetch_line_budget():
         "budget. It owns bringing a run's output home and proving it arrived; "
         "anything else belongs beside the stage that does it. The ratchet only "
         "moves down."
+    )
+
+
+def test_batch_export_base_panel_line_budget():
+    n = _line_count("review/features/batch_export/base_panel.py")
+    assert n <= BATCH_EXPORT_BASE_PANEL_BUDGET, (
+        f"batch_export/base_panel.py is {n} lines, over the {BATCH_EXPORT_BASE_PANEL_BUDGET} budget. Put a part of "
+        "the page in a module of its own, or a mode's code in that mode's panel. The ratchet only moves down."
     )
 
 

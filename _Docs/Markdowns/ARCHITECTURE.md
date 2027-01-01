@@ -3137,7 +3137,7 @@ review/
 │   ├── crop/         controller.py, region.py        ← support lib (always present)
 │   ├── qc/           controller.py, params.py, tab_view.py   ← support lib
 │   ├── export/       service.py, style.py, properties_view.py (the right-hand Properties panel)
-│   ├── batch_export/ tab_view.py, base_panel.py, bar_panel.py,
+│   ├── batch_export/ tab_view.py, base_panel.py (what every mode shares), line_panel.py, bar_panel.py,
 │   │                 scatter_panel.py, response_panel.py, nanowell_panel.py,
 │   │                 side_views_panel.py (the Segmentation page's side views, per group),
 │   │                 service.py,
@@ -3146,6 +3146,13 @@ review/
 │   │                 _run.py (a run on its worker thread: loop, cancel, progress),
 │   │                 _run_mixin.py (the panel's side of a run: start, progress, cancel, report),
 │   │                 _panels.py (which panels, what axes),
+│   │                 _group_editor.py (the Groups card: plate, group cards, edits),
+│   │                 _saved_groups.py (the groups as persistence.json holds them),
+│   │                 _axes_block.py (the Axes rows and a run's snapshot of them),
+│   │                 _output.py (destinations ticked, run summary, Output head),
+│   │                 _fold_change_row.py (fold change controls and timepoint list),
+│   │                 _scopes.py (the app state a group's collect borrows),
+│   │                 _rows_compute.py (Qt-free CSV rows of the line export),
 │   │                 _modes.py (each mode's name and order),
 │   │                 _cell_rows.py (the raw rows behind a figure)
 │   │                 variable_select_panel.py + _variable_groups.py
@@ -7254,14 +7261,15 @@ Plotting's order — Bar Plots, Line Graphs, Response Curves, Scatter Plot (cell
 Scatter Plot (aggregate), Nanowells — and `_mode_title` reads the same table, so
 the mode bar and the page title cannot name one plot two ways
 (`tests/test_batch_export_modes_are_called_what_plotting_calls_them.py`). Each
-is a `BatchExportPanel` subclass sharing that base's group editor, output
+is a `BatchExportPanel` subclass (`LineBatchExportPanel`, in `line_panel.py`,
+is the Line Graphs one) sharing that base's group editor, output
 settings and job runner, and each declares two things about itself — the
 `_SOURCE_TAB` whose figure it exports, and a `_mode_key()` that names it in a
 file name. Both are read by the extra destinations below, so a subclass that
 inherited them silently would file its figures under the line tab's name.
 
 Each mode's Output and Plot forms are control specs bound to typed state in `state.py` (§8, *Batch Export*), and a run
-reads that state once, at its start, after `_flush_text_fields` (`Binder.flush_text` on the panel's binder).
+reads that state once, at its start, after `_axes_block.flush_text_fields` (`Binder.flush_text` on the panel's binder).
 
 A mode whose figure comes from a **removable** feature names that feature in
 `_MODES`, and `_offered_modes` derives the bar from the registry: Response mode
@@ -7296,12 +7304,12 @@ values is kept and named. Wells with no value join no Quick Setup group and are
 listed rather than dropped.
 
 A group's name is its exported figure's title, and the member-derived
-auto-name (`_default_group_name`) of a group filled by one value is a list of
+auto-name (`_group_editor.default_group_name`) of a group filled by one value is a list of
 twenty wells. So an auto-named group that receives a value leaves
 `_auto_named_group_ids` and is named by its values instead
 (`_vsel_named_groups`: `HeLa`, `HeLa + U2OS`); leaving that set is what stops a
 later drag renaming it back to wells. Removing the last value hands it back to
-auto-naming, and a hand rename (`_grp_rename` → `_vsel_forget_name`) ends value
+auto-naming, and a hand rename (`_group_editor.rename_group` → `_vsel_forget_name`) ends value
 naming for good. The map is keyed by `id(group)`, so every path that drops or
 replaces groups clears it, as it clears `_auto_named_group_ids`. The row's
 status line is cleared whenever it would describe something no longer on
@@ -7595,14 +7603,14 @@ app-wide setting; an unreadable one reads as blank rather than as a kept
 previous value, the rule the Response fit bounds already follow. **Auto is not
 linear**: the scale choice is tri-state, and pinning `False` where the user
 chose nothing would take the Response tab's derived logarithmic dose axis
-linear. `_axes_block_refuses_the_run` is the single pre-flight every mode's
+linear. `_axes_block.axes_block_refuses_the_run` is the single pre-flight every mode's
 `_run_batch` opens with, and it refuses three things before the first job, for
 one reason: each of them *writes a file* per group that looks like every other
 file in the folder. Every panel unticked is a blank page. A `min` at or above
 its `max` is a typo under columns headed `min` and `max`, and matplotlib
 answers the equal case by expanding the range to an interval of its own. A
 `Log` scale bounded at or below zero has no position for that bound, so
-matplotlib drops it and autoscales. `_axes_complaints` names every offending
+matplotlib drops it and autoscales. `_axes_block.axes_complaints` names every offending
 row in one pass — a user who mistyped two rows fixes both before the next run —
 and skips the rows of unticked panels, whose numbers describe nothing that is
 drawn.
@@ -7624,8 +7632,8 @@ a hundred pixels apart meaning different things. Those two modes call
 numbers does not say what unit to type.
 
 **"Each export group produces:" is derived from the controls**, in
-`_refresh_run_summary`, and connected to every control that changes the answer
-(`_wire_run_summary`, which each mode extends through
+`_output.refresh_run_summary`, and connected to every control that changes the answer
+(`_output.wire_run_summary`, which each mode extends through
 `_extra_summary_signals`). It was a static string, and by the time the panel
 could also write a per-cell CSV, a slide deck, a gallery record and three of
 its four panels it was wrong in four ways at once — while being the one block
@@ -7641,8 +7649,8 @@ its answer rather than settings above it. Nothing forces a folder of image
 files to be the base a run pays for: `DestinationSpool.capture` renders its own
 PNG and SVG from the in-memory figure and never opens the file the folder write
 produces, so a deck or a gallery record from a run that wrote no images holds
-the same picture. `_wants_image_files` / `_wants_deck` / `_wants_gallery` are
-the three answers, `_wants_disk_output` is the pair that need a folder, and
+the same picture. `_output.wants_image_files` / `wants_deck` / `wants_gallery` are
+the three answers, `_output.wants_disk_output` is the pair that need a folder, and
 `_sync_destination_widgets` greys what the chosen set does not use — Format
 describes the image files alone, the folder is wanted by those and the deck but
 not the gallery, and the per-cell CSV is a file in that folder. A run with
@@ -7650,7 +7658,7 @@ nothing ticked is refused by `_run_is_refused`, which is also the one pre-flight
 every mode's `_run_batch` opens with.
 
 **The chosen destinations are snapshotted for the life of a run**
-(`_destinations`, filled from `_ticked_destinations` in `_begin_run` and
+(`panel._destinations`, filled from `_output.ticked_destinations` in `_begin_run` and
 cleared in `_finish_run`), for the same reason the spool and the axes are: the
 window is live while an export runs, so the Write to: row would be too (it is
 also greyed for the run's length, which makes the snapshot invisible rather than
@@ -7661,11 +7669,11 @@ written and reported the run a success. Ticking it halfway was worse: staging
 had been placed in a system temp dir on the earlier answer, so the commit
 attempted an `os.replace` across filesystems, the one thing `new_staging_dir`
 exists to prevent, and the exception escaped into the Run slot with no dialog.
-`_set_destination_row_enabled` disables the row for the run's duration so the
+`_output.set_destination_row_enabled` disables the row for the run's duration so the
 panel cannot show a destination that is not the one in use, and re-derives
 each control's idle state on the way back rather than remembering it.
 
-The run's headline is built centrally too (`_where_it_went`): each mode used to
+The run's headline is built centrally too (`_output.where_it_went`): each mode used to
 interpolate the output folder into its own success and status text before the
 run, so a gallery-only run announced `✓ 2 group(s) → out/` and gave the status
 bar an absolute path to a directory that does not exist and received nothing.
@@ -7684,7 +7692,7 @@ is what holds the tenth.
 
 The summary CSVs follow the image files, since they are files in the same
 folder: a deck-only or gallery-only run saves pictures and no numbers, which
-`_refresh_run_summary` states outright before the run rather than leaving as an
+`_output.refresh_run_summary` states outright before the run rather than leaving as an
 absence afterwards. A gallery-only run also stages **outside** the output
 folder and discards rather than commits — `new_staging_dir` creates `out_dir`
 to hold its temp directory, so committing (or even staging there) would leave
@@ -7827,7 +7835,7 @@ appears to configure, so `_INCLUDES_FOLD_CHANGE` is False and the panel's info
 text says where the setting lives instead.
 
 That difference reaches one more place than the controls.
-`_control_selections` carries the replicate set a fold-change control names
+`_scopes.control_selections` carries the replicate set a fold-change control names
 *into* the group scope, hidden, so a control belonging to another export group
 still resolves — and which controls those are comes from
 `_fold_change_control_refs`. The base class answers from its construction-time
@@ -17526,7 +17534,7 @@ Every view that draws one value per cell declines it and, where the user can rea
 - Distribution draws the sentence in place of the plot, and its CSV export (`export.service.export_distribution_data`)
   refuses with it.
 - Line Graphs' CDF panel collects no values for it (`lineplot.controller.collect_line_series`; Batch Export's
-  `_line_series_runner`) and shows the sentence (`_empty_cdf_msg`; `batch_export.base_panel._class_ratio_cdf_msg`).
+  `_line_series_runner`) and shows the sentence (`_empty_cdf_msg`; `batch_export.line_panel._class_ratio_cdf_msg`).
 - Bar Plots' Violin and Beeswarm draw it (`barplot._per_cell_draw._class_ratio_has_no_cells`), while *Show: All points*
   keeps the bars without dots.
 - The Statistics KS test writes it and `compute_pairwise` returns no bracket.
@@ -30004,7 +30012,7 @@ Notable members worth knowing about by name:
 | `owned_action` (`widgets/owned_action.py`) | **A menu or toolbar action released with its owner.** `owner.addAction(text)` creates the `QAction` in C++, and once a Python callable is connected to one of its signals PySide keeps the wrapper for the life of the process, after the menu and the action are both deleted — measured, five menus of one connected action left five wrappers, while the same action built in Python with the menu as parent left none (`addAction(text, callable)` leaves none either). `owned_action(owner, text)` / `(owner, icon, text)` builds it the second way and adds it. Every connected action in the app is built through it; `tests/test_connected_actions_are_owned.py` fails on one built by `addAction`, chained or through a name bound to it, including a name rebound to a second action. |
 | `ModeBar` (`widgets/mode_bar.py`) | The app's top-level Review / Analyze / Datasets selector. These are three applications sharing a window, not three tabs of one screen, and the control says so at rest: **every segment is filled at all times** — the active one accent-filled, the inactive ones on `control` with full-strength `text_primary` and full-opacity glyphs. Nothing here is muted, because muting is how the rail's section list and the centre tab bar express "not currently selected", and borrowing it demotes a switch between applications to a third tab strip. Segments are flush — no gutters, no radius — so the bar is one band rather than three chips. `addSegment` takes a `widgets.icons` glyph *name*, not a `QIcon`, and repaints it in whichever foreground the segment's state calls for; a fixed `QIcon` draws its Normal pixmap in `text_secondary`, which on the accent fill is a dark glyph on saturated blue. The bar's default height is `tab_bar_height()`, measured off a throwaway polished `QTabBar` so the two bands share a bottom edge through any change to tab padding. That measurement is deliberately uncached — it depends on the application stylesheet and font, and a module-level cache freezes whichever were in force at the first call, which for a widget built during startup is a stylesheet that has not been applied yet. |
 | `PlotCard` | The `QFrame` chrome around every matplotlib figure. Provides a custom toolbar (`MplToolbar`), Screen↔Publication mode toggle, and stats chip slot. |
-| `WellPlateSelector` | **The app's only painted well grid.** Every 8×12 plate the user sees is this control — Review's rails and the sample-definitions editor, the Datasets tools' pickers and status maps, Convert OME-TIFF's acquisition-path editor, and Batch Export's group map. What differs between them is which *selection model* the host drives it in (`setSelectionModel`): `"set"` (the default, an unordered selection), `"path"` (an ordered acquisition route — a click appends an off-path well or removes an on-path one, the wells carry their visit numbers derived from the list's own order, and an alpha-blended arrow traces the route across the plate), or `"paint"` (the grid owns **nothing** — it reports the press/drag/release gesture as `wellPaintPressed` / `wellPaintDragged` / `paintDragFinished` and the host applies it to whatever it is editing). The corner select-all toggle appears only in `"set"`, since it toggles a selection set the other two models do not have, and a paint gesture ends with `paintDragFinished` rather than `selectionDragFinished` — the latter means "the selection settled", and a paint gesture never changed one. Supports per-well colour overrides, drag-to-select, and drag mime types for the heatmap layout (a drag source arms on press and applies the ordinary click on release, so clicking still selects — see §9.2). **`setSelectionRim(True)`** is for a host that has spent the fill on data of its own. Normally selection is said by the fill — a selected well is lit and an unselected one recessed — but `_paint_lit` takes a colour override as its `base` whether or not the well is in the selection, so on a plate whose colour *is* the data a selected well and an unselected one render identically, and "select these wells, then act on them" has no feedback at all. The rim is drawn **inset**, because outside is taken: `_paint_ring` annotates a well from 7% beyond its edge and a host may need both marks on one well at once. It is `text_primary` rather than the accent for the same reason — the accent is the ring's, and a near-white rim is the one ink no host value can take, so it cannot read as one more category. Turning it on also stops selection *lighting* an uncoloured well: the rank-cycled `traces` palette a lit selection reaches for opens with the same `#6AB2FB` that `variable_series.VALUE_PICKS` opens with, so picking an unannotated well used to paint it the exact colour of a value nobody had given it. Off by default, so every other plate is unchanged — on a plate whose fill is free, lit-versus-recessed already says it and a second mark saying the same thing is noise. `tests/test_plate_selection_rim.py` measures one well rendered twice, selected and not, at one position: its first version compared two neighbouring wells and reported them different against the *unfixed* painter, because each cell rasterises at its own sub-pixel offset and no two wells ever hash alike whatever is drawn in them. The per-well body is `_paint_well`, lifted out of `paintEvent` — that method carries the headers, the grid, the rubber band, the path and the disabled scrim, and a well is the one part of it with a decision tree of its own. Every lightening of a state colour goes through `_lighten` (an RGB blend toward white), never `QColor.lighter`: Qt's version raises the HSV *value* and, once value is at the ceiling, starts dropping *saturation* — it lightens toward white rather than toward a pale version of the hue. Every state colour in the app sits at value 245–253, so `accent2 #B98CF7` came back as literally `#ffffff`; a dial's unfilled share and the sphere gradient's highlight both used it, which is how an uploaded well rendered as a white disc with no hue left to say which stage it was in. `_blend` is the one lerp behind `_lighten` and `_mix_with_rail`. `darker()` needs no equivalent — lowering value never touches saturation. **The sphere gradient is damped on a dial and only on a dial** (`_DIAL_RELIEF`, scaling the stops `_sphere_stops` returns). Blending toward white keeps the hue but *compresses two tones together* — the nearer both are to white, the smaller the gap — so at a plain well's full relief the done and remaining halves of a green well came within 25 luminance of each other under the highlight, against 39 at the centre, and the completed wedge was itself 35 % of the way to white. Reported as "the completed portion is too light and I can't see the difference between complete and incomplete". At 0.43 relief the highlight is 15 % toward white and that worst case is 33. A plain well keeps the full relief because it has no internal boundary for the highlight to compress; only the dial carries a second signal in the same pixels, so only the dial pays. Tone alone still cannot carry green, so the wedge's radii and arc are **stroked** in `base.darker(170)` — skipped at a full dial, where the boundary *is* the rim the well already has. A non-interactive "lit" mode (`setColoredWellsLit`) paints colour-override wells with the raised/lit style instead of the depressed one, plus three decoration layers that stack independently of each other and of the fill: a `setWellMarker` glyph (in the ink `marker_ink` picks for the fill, or in an ink the host passes when the glyph's colour says something, as the run plate's red ✕ does), a `setWellFraction` / `clearWellFractions` progress dial, and a `setWellRing` / `setWellRings` / `clearWellRings` accent ring drawn just *outside* the well body. The dial is used by every live plate map that reports a run, whether that is a dashboard's own status plate (Analyze, Concatenate, Import Loose, Merge Plates) or a page's input plate doubling as the progress display (Subset's picker, Convert OME-TIFF's path editor); Validate has no dial because it inspects rather than copies. The ring exists because a host can need a third channel: Batch Export colours a well by which group owns it and rings the wells of the group *currently being edited*, two different questions that would otherwise fight over the same fill. **Every Batch Export mode shares one set of export groups.** Line, Bar, Scatter (cells) and Scatter (aggregate) used to persist under four private slots chosen by `_compute_persist_key`, so groups built in one mode were invisible in the others and anyone exporting the same conditions four ways built them four times; the groups describe the dataset's conditions, not the plot type, so they live in one slot (`base_panel.SHARED_PERSIST_KEY`). A document written before that has its four legacy keys merged in a fixed order and de-duplicated by name, and only when the shared key is absent — otherwise deleting a group would be undone by a legacy slot re-supplying it on the next load. The four panels are cached children of one host toggled by `setVisible`, so `tab_view._show_mode` calls `_reload_persisted_groups()` on the panel it reveals; that is not the auto-resync from the *sample-definition* replicate sets which the same function's comment rules out (that one wiped the user's export groups on every visit). No `EventBus` signal — the catalogue is capped at five by contract and a mode switch is local. Batch Export drives the plate in `"paint"` because an export group's model is replicate sets plus solo wells, not a flat set of clicked wells: `_apply_drag` resolves the well under the cursor to the sample definition that owns it and adds or removes that whole **member**, falling back to a solo well only for a well no sample claims. Membership is compared **by name** — `domain.selections_model.replicate_sets_loaded` builds a fresh `ReplicateSet` on every call and the class defines no `__eq__`, so an identity test never matched an already-present member: dragging across two wells of one sample appended it twice (and the group then exported that condition twice), while dragging a sample back off a group removed nothing. The name is already the identity key everywhere else, being what `_serialize_groups` persists and what hydration matches on. All three decorations, plus the path, are pruned by `setEnabledWells` / `setWellEnabled` — a disabled well paints as an empty socket, and a ring or a dial on a socket describes a well that is not there. Per-well rank colours are now pushed on **every** tab (not just the plotting tabs), so a given well reads as the same colour everywhere in the app. Every host sizes and places its plate through `plate_geometry.apply_plate_geometry` (below) rather than setting its own caps. |
+| `WellPlateSelector` | **The app's only painted well grid.** Every 8×12 plate the user sees is this control — Review's rails and the sample-definitions editor, the Datasets tools' pickers and status maps, Convert OME-TIFF's acquisition-path editor, and Batch Export's group map. What differs between them is which *selection model* the host drives it in (`setSelectionModel`): `"set"` (the default, an unordered selection), `"path"` (an ordered acquisition route — a click appends an off-path well or removes an on-path one, the wells carry their visit numbers derived from the list's own order, and an alpha-blended arrow traces the route across the plate), or `"paint"` (the grid owns **nothing** — it reports the press/drag/release gesture as `wellPaintPressed` / `wellPaintDragged` / `paintDragFinished` and the host applies it to whatever it is editing). The corner select-all toggle appears only in `"set"`, since it toggles a selection set the other two models do not have, and a paint gesture ends with `paintDragFinished` rather than `selectionDragFinished` — the latter means "the selection settled", and a paint gesture never changed one. Supports per-well colour overrides, drag-to-select, and drag mime types for the heatmap layout (a drag source arms on press and applies the ordinary click on release, so clicking still selects — see §9.2). **`setSelectionRim(True)`** is for a host that has spent the fill on data of its own. Normally selection is said by the fill — a selected well is lit and an unselected one recessed — but `_paint_lit` takes a colour override as its `base` whether or not the well is in the selection, so on a plate whose colour *is* the data a selected well and an unselected one render identically, and "select these wells, then act on them" has no feedback at all. The rim is drawn **inset**, because outside is taken: `_paint_ring` annotates a well from 7% beyond its edge and a host may need both marks on one well at once. It is `text_primary` rather than the accent for the same reason — the accent is the ring's, and a near-white rim is the one ink no host value can take, so it cannot read as one more category. Turning it on also stops selection *lighting* an uncoloured well: the rank-cycled `traces` palette a lit selection reaches for opens with the same `#6AB2FB` that `variable_series.VALUE_PICKS` opens with, so picking an unannotated well used to paint it the exact colour of a value nobody had given it. Off by default, so every other plate is unchanged — on a plate whose fill is free, lit-versus-recessed already says it and a second mark saying the same thing is noise. `tests/test_plate_selection_rim.py` measures one well rendered twice, selected and not, at one position: its first version compared two neighbouring wells and reported them different against the *unfixed* painter, because each cell rasterises at its own sub-pixel offset and no two wells ever hash alike whatever is drawn in them. The per-well body is `_paint_well`, lifted out of `paintEvent` — that method carries the headers, the grid, the rubber band, the path and the disabled scrim, and a well is the one part of it with a decision tree of its own. Every lightening of a state colour goes through `_lighten` (an RGB blend toward white), never `QColor.lighter`: Qt's version raises the HSV *value* and, once value is at the ceiling, starts dropping *saturation* — it lightens toward white rather than toward a pale version of the hue. Every state colour in the app sits at value 245–253, so `accent2 #B98CF7` came back as literally `#ffffff`; a dial's unfilled share and the sphere gradient's highlight both used it, which is how an uploaded well rendered as a white disc with no hue left to say which stage it was in. `_blend` is the one lerp behind `_lighten` and `_mix_with_rail`. `darker()` needs no equivalent — lowering value never touches saturation. **The sphere gradient is damped on a dial and only on a dial** (`_DIAL_RELIEF`, scaling the stops `_sphere_stops` returns). Blending toward white keeps the hue but *compresses two tones together* — the nearer both are to white, the smaller the gap — so at a plain well's full relief the done and remaining halves of a green well came within 25 luminance of each other under the highlight, against 39 at the centre, and the completed wedge was itself 35 % of the way to white. Reported as "the completed portion is too light and I can't see the difference between complete and incomplete". At 0.43 relief the highlight is 15 % toward white and that worst case is 33. A plain well keeps the full relief because it has no internal boundary for the highlight to compress; only the dial carries a second signal in the same pixels, so only the dial pays. Tone alone still cannot carry green, so the wedge's radii and arc are **stroked** in `base.darker(170)` — skipped at a full dial, where the boundary *is* the rim the well already has. A non-interactive "lit" mode (`setColoredWellsLit`) paints colour-override wells with the raised/lit style instead of the depressed one, plus three decoration layers that stack independently of each other and of the fill: a `setWellMarker` glyph (in the ink `marker_ink` picks for the fill, or in an ink the host passes when the glyph's colour says something, as the run plate's red ✕ does), a `setWellFraction` / `clearWellFractions` progress dial, and a `setWellRing` / `setWellRings` / `clearWellRings` accent ring drawn just *outside* the well body. The dial is used by every live plate map that reports a run, whether that is a dashboard's own status plate (Analyze, Concatenate, Import Loose, Merge Plates) or a page's input plate doubling as the progress display (Subset's picker, Convert OME-TIFF's path editor); Validate has no dial because it inspects rather than copies. The ring exists because a host can need a third channel: Batch Export colours a well by which group owns it and rings the wells of the group *currently being edited*, two different questions that would otherwise fight over the same fill. **Every Batch Export mode shares one set of export groups.** The groups describe the dataset's conditions, not the plot type, so they live in one slot (`_saved_groups.SHARED_PERSIST_KEY`). A document that holds the four per-mode legacy keys has them merged in a fixed order and de-duplicated by name, and only when the shared key is absent — otherwise deleting a group would be undone by a legacy slot re-supplying it on the next load. The four panels are cached children of one host toggled by `setVisible`, so `tab_view._show_mode` calls `_reload_persisted_groups()` on the panel it reveals; that is not the auto-resync from the *sample-definition* replicate sets which the same function's comment rules out (that one wiped the user's export groups on every visit). No `EventBus` signal — the catalogue is capped at five by contract and a mode switch is local. Batch Export drives the plate in `"paint"` because an export group's model is replicate sets plus solo wells, not a flat set of clicked wells: `_group_editor.apply_drag` resolves the well under the cursor to the sample definition that owns it and adds or removes that whole **member**, falling back to a solo well only for a well no sample claims. Membership is compared **by name** — `domain.selections_model.replicate_sets_loaded` builds a fresh `ReplicateSet` on every call and the class defines no `__eq__`, so an identity test never matched an already-present member: dragging across two wells of one sample appended it twice (and the group then exported that condition twice), while dragging a sample back off a group removed nothing. The name is already the identity key everywhere else, being what `_saved_groups.serialize_groups` persists and what hydration matches on. All three decorations, plus the path, are pruned by `setEnabledWells` / `setWellEnabled` — a disabled well paints as an empty socket, and a ring or a dial on a socket describes a well that is not there. Per-well rank colours are now pushed on **every** tab (not just the plotting tabs), so a given well reads as the same colour everywhere in the app. Every host sizes and places its plate through `plate_geometry.apply_plate_geometry` (below) rather than setting its own caps. |
 | `plate_geometry` (`widgets/plate_geometry.py`) | The single sizing and placement rule for every `WellPlateSelector` in the app — Review's five rail pickers, the "New Replicate Set" dialog, the saved-selections compose popover, Subset's well picker, Batch Export's group map, Convert OME-TIFF's acquisition-path plate, and each run dashboard's status map. **Every well grid the user can see goes through it**, with two documented exceptions that are not `WellPlateSelector`s at all: Home's *Well Labels* grid (`features/home/labels/tab_view.py`), which is 96 `QLineEdit`s because each cell takes free text, and the window icon's decorative plate in `allwell.py`, which is a painted graphic with no model behind it. `apply_plate_geometry(plate, *, role)` takes a `role` of `"rail"` (action row hidden, host has its own buttons), `"picker"` (action row shown), `"status"` (action row hidden, selection `"passive"`), `"editor"` (action row hidden, interactive, and — unlike `"rail"` — subject to the size caps) or `"canvas"` (an editor whose plate *is* its page's primary surface, taking the larger `PLATE_CANVAS_WIDTH` / `PLATE_CANVAS_HEIGHT` of 470 × 300); the role decides **only** those behavioural things and which of the three ceilings applies. Size, panel treatment and alignment are identical across all of them, which is the point: the same control used to render at three different cell scales depending on the pane. `"editor"` exists for an interactive plate that sits in a page rather than the rail and supplies its own actions — Convert OME-TIFF's acquisition-path plate, whose Generate/Clear buttons sit beneath it; uncapped it grows to the scroll area's full width and pushes the run button below the fold, which is why that page used to restate `330` / `210` as literals of its own. `"canvas"` exists for the opposite case in the same page: the Variables tab's plate is not one control among several but the surface every gesture on the page operates, and it carries four independent marks at once — a value's colour, a ring for an unannotated well, a selection rim, and a second variable's glyph *inside* the well. At the editor ceiling that resolves to roughly 16.5 px of well with a 10 px glyph in it. It is a named third ceiling rather than the rail's exemption, because the exemption is uncapped and reusing it would both inherit an argument written about Review's rail specifically and let this plate grow to whatever width the page has — the failure the width cap exists to prevent. `PLATE_MAX_WIDTH` (330, the rail's own width) caps the card because the selector paints its panel background across its *entire* allocated box while the grid inside sizes cells to `min(width / 12, height / 8)` — past the height cap, extra width stretches the panel into a wide, mostly-empty card with a small grid floating in it. `PLATE_MAX_HEIGHT` (210) is the budget for a plate with its action row hidden; for a `"picker"` the helper *measures* that row from the widget's own layout and adds its height on top, so the grid budget — and therefore the cell size — is the same either way, and no caller re-derives an empirical "+48". `PLATE_ALIGNMENT` is the alignment flag every host passes to `addWidget`, so a container wider than the width cap centres the card instead of stranding it against an edge. **The `"rail"` role is exempt from both caps.** Review's left-rail picker is the app's primary interaction surface rather than a status readout: it scales to whatever width the rail gives it, with no ceiling. Capping it alongside the others shrank its cells from 23.7px to 20.8px — unifying the two by making the one people actually click on smaller, which is the wrong direction. It still takes the shared size *policy*, because the aspect-locked scaling genuinely is the same rule; only the ceiling differs. The module lives under `widgets/` rather than in `review/core/ui_helpers.py` because `widgets/` and `datasets/` both need it and `widgets/` must not import `review` (`test_architecture_contracts.py::test_widgets_do_not_import_the_app`). Every caller names its own role; Review's sidebar plate asks for `"rail"`. One rule the helper cannot enforce for its callers: a plate's container must add no horizontal inset, since the grid paints from the widget's own `width()` and a gutter on one host shrinks that host's plate in both dimensions. |
 | `BreakingLabel` (`widgets/breaking_label.py`) | A plain-text `QLabel` whose paths wrap: it draws a zero-width space after each `/`, `\` and `_`, returns the text as set from `text()`, and after `selectable()` copies (copy key, context menu, X11 selection) without the spaces. |
 | `PageScrollArea` (`widgets/page_scroll_area.py`) | A resizable `QScrollArea` that `set_unscrolled(True)` makes as tall as its content, following later changes of content and width, so that a scroll area around it does the scrolling; `scroller()` is whichever that is. |
@@ -31073,7 +31081,7 @@ Three modules, each with one job:
   every well's counts at the threshold from before the typing while the box showed the typed one. A page's
   hand-built command button that reads the same state calls `flush_text` itself (Cell Browser's *Generate* and the
   sidebar's *Apply filters*, through `cell_browser.controller.apply_filters`), as do Batch Export's readers that run
-  outside a press (`_flush_text_fields`); `tests/test_a_press_reads_the_typed_text.py` presses with the button at
+  outside a press (`_axes_block.flush_text_fields`); `tests/test_a_press_reads_the_typed_text.py` presses with the button at
   `Qt.TabFocus`. Each rendered widget carries its `Bound` record (`bound_of(widget)`), which is how the
   measured checks below ask a widget on screen what it should show. A refresh drops the records of widgets Qt has
   deleted, leaves a widget that has no parent yet unshown (shown unparented, a widget becomes a window of its own),
@@ -31211,7 +31219,7 @@ show its state at once, so a reader that runs before the first refresh finds the
 `ScatterOptions`, `ResponseOptions` and `NanowellOptions`, rendered from `batch_export/controls.py`
 (`channel_specs`, `FOLD_CHANGE_SPECS`, `axes_row_specs`, `TIMEPOINTS_SPEC`, `BAR_SPECS`, `SCATTER_*`,
 `RESPONSE_SPECS`, `NANOWELL_SPECS`). *Export* is the page's one primary. A run reads the state **once, at its start,
-after `_flush_text_fields`** (which commits a field still being typed in), so what runs is what the state said then,
+after `_axes_block.flush_text_fields`** (which commits a field still being typed in), so what runs is what the state said then,
 and a mid-run click changes nothing. Hand-built, each for a stated reason: *Spread* (the shared `sem` / `fov`
 toggle banks every plotting tab's toolbar also holds) and *Quick setup* (a menu of commands, and the specs have no
 menu kind).
@@ -32014,7 +32022,7 @@ CSV output (additive in both line and bar paths):
      export_service.export_plot_data        (line)
      export_service.export_bar_plot_data    (bar)
    Batch:
-     features/batch_export/base_panel._run_group     (line)
+     features/batch_export/_rows_compute.line_csv_rows (line)
      features/batch_export/bar_panel._run_batch      (bar)
 
    The mean_<ch>_<metric> / err_<band>_<ch>_<metric> columns always
@@ -32254,7 +32262,7 @@ control, and `fold_change_outcome` carries its `ControlOutcome`. Without the
 outcome column a reader with an empty `fold_change_mean` cannot tell a
 normalization that failed from one that was never asked for, and the three
 failures are three different things. Both writers — `export/service.py` for the
-on-tab CSV and `batch_export/base_panel.py` for the batch one — carry the same
+on-tab CSV and `batch_export/_rows_compute.py` for the batch one — carry the same
 shape, because a plate exported one way and a tab exported the other have to be
 comparable.
 
@@ -32472,7 +32480,7 @@ bar panels used to snapshot the channel and re-read the value column and the
 metric, so a user who changed the property mid-run exported channel `gfp` against
 column `mcherry_total_intensity` — one job, one manifest, two halves of a request
 that never coexisted. `_ch_selected`, `_val_col_selected` and `_metric_selected`
-are hoisted together in `base_panel._run_group` and `bar_panel._run_batch`,
+are hoisted together in `_run.read_line_request` and `bar_panel._run_batch`,
 and the threshold lookup reuses `_val_col_selected` rather than taking a live
 read of its own. Scatter carries the same rule in a dataclass: `ScatterAxes` is
 built once by `_snapshot_scatter_axes` before the job loop and threaded through

@@ -69,6 +69,8 @@ from review.domain.time_rescale import (
 )
 from review.core.plot_style import DEFAULT_LOG_BASE
 from review.features.batch_export import _axes_block
+from review.features.batch_export import _output
+from review.features.batch_export import _fold_change_row
 
 # Response Curves is a removable feature, so every symbol comes through a lazy
 # proxy — a call, not an ``import`` statement, so a build without the feature
@@ -174,7 +176,7 @@ class ResponseBatchExportPanel(BatchExportPanel):
         return _modes.label("response")
 
     def _build_output_panel(self, output: FormGrid, plot: FormGrid) -> None:
-        self._build_output_header_and_io(output)
+        _output.build_output_header_and_io(self, output)
         # ``include_fraction`` (which also offers the events count beside it):
         # the fraction above the ON cutoff is often the
         # readout a dose response is actually about, and an EC50 fitted to it is
@@ -189,7 +191,7 @@ class ResponseBatchExportPanel(BatchExportPanel):
         # whatever "X variable" was set to (``_build_output_tail``).
         self._build_output_tail(plot)
 
-        self._build_timepoints_section(plot)
+        _fold_change_row.build_timepoints_section(self, plot)
         self._init_timepoints()
 
     # ── the run summary ──────────────────────────────────────────────────

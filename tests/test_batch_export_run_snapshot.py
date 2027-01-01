@@ -44,6 +44,7 @@ from review.core.channel_state import ChannelState
 from review.core.dataset_state import DatasetState
 from review.core.plot_state import PlotState
 from tests._real_state import app_state, real, viewer_ctx
+from review.features.batch_export import _fold_change_row
 
 
 # ── item 104: the value-column scope restores what was there ────────────────
@@ -236,12 +237,6 @@ class _FcStub:
     _FC_T0_LABEL = LineBatchExportPanel._FC_T0_LABEL
     _FC_PER_SAMPLE_LABEL = LineBatchExportPanel._FC_PER_SAMPLE_LABEL
     _FC_PER_SAMPLE = LineBatchExportPanel._FC_PER_SAMPLE
-    _build_fold_change_widgets = LineBatchExportPanel._build_fold_change_widgets
-    _repopulate_fc_control_combo = LineBatchExportPanel._repopulate_fc_control_combo
-    _fc_control_entries = LineBatchExportPanel._fc_control_entries
-    _fc_per_sample_in_force = LineBatchExportPanel._fc_per_sample_in_force
-    _fc_control_value = LineBatchExportPanel._fc_control_value
-    _set_fc_control = LineBatchExportPanel._set_fc_control
     _fc_state = LineBatchExportPanel._fc_state
 
 
@@ -263,7 +258,7 @@ def _fc_panel(mode, control_map):
 
     s._cmd_binder = Binder(PanelStore(s))
     holder = QWidget()
-    s._build_fold_change_widgets(QHBoxLayout(holder))
+    _fold_change_row.build_fold_change_widgets(s, QHBoxLayout(holder))
     s._holder = holder          # keep the parent alive for the test's lifetime
     return s
 

@@ -109,7 +109,6 @@ def _channel_row_stub(cls):
     """
     class _Stub:
         _build_channel_row = cls._build_channel_row
-        _build_fold_change_widgets = cls._build_fold_change_widgets
         _property_items = cls._property_items
         _reconcile_metric = cls._reconcile_metric
         _set_pick = cls._set_pick
@@ -119,11 +118,6 @@ def _channel_row_stub(cls):
         _selected_export_metric_key = cls._selected_export_metric_key
         _all_export_channels = cls._all_export_channels
         _fold_change_control_refs = cls._fold_change_control_refs
-        _repopulate_fc_control_combo = cls._repopulate_fc_control_combo
-        _fc_control_entries = cls._fc_control_entries
-        _fc_per_sample_in_force = cls._fc_per_sample_in_force
-        _fc_control_value = cls._fc_control_value
-        _set_fc_control = cls._set_fc_control
         _CHANNEL_COMBO_ATTRS = cls._CHANNEL_COMBO_ATTRS
         _groups_for_export = cls._groups_for_export
         _draws_fraction = getattr(cls, "_draws_fraction", None)

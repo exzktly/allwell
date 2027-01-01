@@ -51,6 +51,8 @@ from review.data.metric_labels import (
     CALCULATED_VAL_LABEL, METRIC_LABEL_TO_KEY, spread_label, SYNTHETIC_METRIC_LABEL_TO_KEY,
 )
 from review.core.plot_style import apply_axis_log_scale
+from review.features.batch_export import _output
+from review.features.batch_export import _fold_change_row
 # Lazy for the same reason every other scatter symbol here is: a profile
 # built without the Scatter feature must still import this panel.
 _annotate_agg_points = _lazy("review.features.scatter._annotations",
@@ -203,7 +205,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
         return _modes.label("scatter_cells" if self._scatter_mode == "cells" else "scatter_agg")
 
     def _build_output_panel(self, output: FormGrid, plot: FormGrid) -> None:
-        self._build_output_header_and_io(output)
+        _output.build_output_header_and_io(self, output)
 
         # X / Y selection rows. Each axis carries its own Channel +
         # Property pair so the batch export mirrors the per-tab plot UI
@@ -225,7 +227,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
         # channel those rows just chose (``_build_output_tail``).
         self._build_output_tail(plot)
 
-        self._build_timepoints_section(plot)
+        _fold_change_row.build_timepoints_section(self, plot)
         self._init_timepoint_dropdown()
 
         self._scat = ScatterOptions(agg_xlog=False, agg_ylog=False)

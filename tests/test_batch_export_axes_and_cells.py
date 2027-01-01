@@ -665,13 +665,9 @@ class _RowsStub:
     _cell_scope_kwargs = LineBatchExportPanel._cell_scope_kwargs
     _note_shortfall = LineBatchExportPanel._note_shortfall
     _wants_cell_rows = LineBatchExportPanel._wants_cell_rows
-    _ticked_destinations = LineBatchExportPanel._ticked_destinations
-    _destinations = LineBatchExportPanel._destinations
-    _wants_image_files = LineBatchExportPanel._wants_image_files
     _out_path = LineBatchExportPanel._out_path
     _app_group_scope = LineBatchExportPanel._app_group_scope
     _app_val_col_scope = LineBatchExportPanel._app_val_col_scope
-    _control_selections = LineBatchExportPanel._control_selections
     _fold_change_control_refs = LineBatchExportPanel._fold_change_control_refs
     _CELL_SCOPE = "review.features.lineplot.cell_scope_compute"
     _CELL_SCOPE_FN = "cell_scope"

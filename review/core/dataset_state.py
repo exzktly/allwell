@@ -121,11 +121,6 @@ class DatasetState:
     # is made; this build simply refuses to write over state it cannot
     # read.
     persistence_doc_foreign: bool = False
-    # True once a save was refused because the file could not be read when the dataset was opened and now can be (repaired,
-    # or a share in the way of the first read). ``persistence/_doc.set_section`` says so on screen when it turns true, so once per dataset opened.
-    persistence_doc_reads_again: bool = False
-    # Whether one of those refused saves held an edit.
-    persistence_doc_edit_lost: bool = False
     #: The data folder whose load left something to report on the status line — what did not come back, a refused save,
     #: a load that could not finish — so the window keeps that line instead of naming the dataset over it
     #: (:meth:`reports_on`). ``None`` for a load with nothing to report.
@@ -234,8 +229,6 @@ class DatasetState:
         self.fov_integrity.clear()
         self.persistence_doc_degraded = False
         self.persistence_doc_foreign = False
-        self.persistence_doc_reads_again = False
-        self.persistence_doc_edit_lost = False
         self.field_exclusions.clear()
         self.triage_decisions.clear()
         self.released_wells = []

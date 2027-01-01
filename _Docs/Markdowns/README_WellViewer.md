@@ -3781,11 +3781,9 @@ copied before Review saves its own.
 
 To repair a file, quit All-Well first, correct the copy in a text editor, rename it to the file's own name in place
 of the new one, and open the dataset again. A `persistence.json` that cannot be read at all is copied in the same way
-before Review writes a new one. If `persistence.json` becomes readable
-while the dataset is open because you repaired it, Review does not write over it: a notice says that changes made now
-are not being saved. Open the dataset again to use the file, then make those
-changes again. If you had changed something that was not saved, opening any dataset next says so, with the name of the
-dataset it was changed in. An unreadable `pipeline_info.json`
+before Review writes a new one. If you repair
+`persistence.json` while the dataset is open, Review carries on what you have not changed since opening it, and copies the
+file before it saves a part that you have changed; open the dataset again to see what the file holds. An unreadable `pipeline_info.json`
 is never written to, so changes to your gates or sample definitions are not saved until it is repaired. Each change
 of gates, ON cutoffs, fields of view, sample definitions or sample variables made meanwhile shows a warning; it stays
 in force until you close the dataset.

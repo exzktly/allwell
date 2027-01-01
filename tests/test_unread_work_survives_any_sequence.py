@@ -191,6 +191,42 @@ def test_a_section_both_windows_saved_is_kept_before_it_is_replaced(shell, qtbot
     assert _document(root)["line_order"]["wells"] == ["A01"] and (root / _copy_name(DOC)).read_bytes() == theirs
 
 
+def test_a_repaired_document_that_another_window_used_takes_every_later_edit(shell, qtbot, tmp_path, monkeypatch):
+    """The damaged file was copied at the first save. What is in its place since is another window's, and no reason to refuse."""
+    ctx, window, said = shell
+    root = _new_dataset(tmp_path)
+    (root / DOC).write_bytes(b'{"ratios": [')
+    load_controller.load_directory(ctx, root)
+    _save_line_order(ctx, window, "A01")
+    other, _other_window, _ = build_shell(qtbot, monkeypatch)
+    load_controller.load_directory(other, root)
+    view_state.save_to_data_dir(other)
+    their_view = _document(root)["view_state"]
+    said.clear()
+
+    _edit_exclusions(ctx)
+    _edit_decisions(ctx)
+    window._persistence.flush_all()
+
+    after = _document(root)
+    assert {"field_exclusions", "triage_decisions", "line_order"} <= set(after) and after["view_state"] == their_view
+    assert not [line for line in said if DOC in line] and _copies(root) == [_copy_name(DOC)]
+
+
+def test_an_old_ratios_file_absorbed_at_opening_is_this_sessions_own(shell, tmp_path):
+    ctx, window, said = shell
+    root = _new_dataset(tmp_path)
+    (root / "ratios.json").write_text(json.dumps(_ratio("old")))
+    load_controller.load_directory(ctx, root)
+    said.clear()
+
+    ctx.state.channel.ratio_metrics = ratios_from_dict(_ratio("new"))
+    window._persistence.save("ratios")
+
+    assert _document(root)["ratios"][0]["name"] == "new"
+    assert not _copies(root) and not [line for line in said if DOC in line]
+
+
 def test_an_agents_saves_keep_only_what_others_put_in_a_new_dataset(shell, tmp_path):
     ctx, window, _said = shell
     root = _new_dataset(tmp_path)

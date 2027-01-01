@@ -9100,11 +9100,7 @@ but cannot be read — corrupt JSON, bytes that are not UTF-8 or an OS error —
 holds because one byte failed. `DatasetState.persistence_doc_degraded` records
 that until the dataset is closed. The next save keeps a copy of the file first, so the user's work
 stays recoverable by hand, and then writes a new one (`keep_copy.may_replace_document`, below). If the file can be read
-after all by then (it was repaired), it is not written over: the save is refused, `persistence_doc_reads_again` is set, and `set_section` says `READS_AGAIN_NOTICE` on the
-status line and in a toast, because the edits of that session are lost. While a load is saving the dataset it is leaving
-(`persistence_doc_leaving`) it says nothing, and the load says `_doc.notice_on_leaving` after its own lines instead: the
-dataset by name when another folder is opened, and, when the same folder is opened again, nothing unless a section other
-than `view_state` was refused (`persistence_doc_edit_lost`).
+after all by then, it is taken over section by section and no save is refused.
 
 A `schema_version` this build does not understand is a different case and
 carries its own flag, `persistence_doc_foreign`. That file is not damaged, just
@@ -9159,9 +9155,10 @@ section when they are first shown after a load (`config_loaded`, `config_for`, w
 so no save writes the last dataset's into this one. The files with a name of their own are compared whole (`may_replace`),
 `persistence.json` by section (`may_replace_document`, asked by `_doc.set_section`): a noted section this session has not
 saved is written back as the file has it, a repair made there since included, and one it has saved replaces only what is
-known. A document that was not there when the dataset was opened, which is every newly analysed one, is compared by section
-like that for all of its sections, so what another window or a folder that comes back puts in the file is carried on, and only
-a section that both saved is copied first. One that could not be read, or is another build's, is compared whole. A copy is `<name>.unreadable-<n>.json`; it is never written over, and a
+known. A document noted whole, because it could not be read or was not there (every newly analysed dataset's), is compared by
+section like that for all of its sections as soon as the file can be read: what a repair, another window or a folder that
+comes back puts in it is carried on, and only a section that both have is copied first. While it cannot be read, or is
+another build's, it is compared whole. A copy is `<name>.unreadable-<n>.json`; it is never written over, and a
 copy already holding the same bytes is used again. An `fsync` that fails for any reason but
 the filesystem lacking it is a copy not made. With no copy, nothing is written, through `registry.say_not_saved`. The
 agent's writer, `checked_update.replace_blocks`, asks `before_replacing` first; what was kept is in the worker's answer

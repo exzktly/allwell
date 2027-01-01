@@ -695,7 +695,7 @@ def _load_directory_held(ctx, d: Path, label=None) -> None:
     # ``schedule_save`` timer that survives the swap fires against the *new*
     # dataset's directory and writes the previous dataset's ratios, layouts or
     # curation into it.
-    left = _save_the_outgoing_dataset(ctx, app, d)
+    left = _save_the_outgoing_dataset(ctx)
     # DatasetState resets the per-dataset caches (data dir, well paths, row
     # cache, persistence doc) for the switch to the new data directory.
     app._app_state.dataset.begin_load(d)
@@ -863,19 +863,19 @@ def _reset_unread_heat_map(ctx) -> None:
         sync_widgets_to_slice(ctx)
 
 
-def _save_the_outgoing_dataset(ctx, app, incoming: Path) -> str:
-    """Save the open dataset before *incoming* takes its place. Returns what the load then has to say about it."""
-    dataset = app._app_state.dataset
+def _save_the_outgoing_dataset(ctx) -> str:
+    """Save the open dataset before another takes its place. Returns what the load then has to say about it."""
+    dataset = ctx.state.dataset
     if dataset.data_dir is None:
         return ""
     dataset.persistence_doc_leaving = True
     try:
         try:
-            app._persistence.save("view_state")
+            ctx.persistence.save("view_state")
         except Exception:
             logging.getLogger("review").exception("view_state save on switch failed")
         try:
-            app._persistence.flush_all()
+            ctx.persistence.flush_all()
         except Exception:
             logging.getLogger("review").exception(
                 "pending autosave flush on dataset switch failed")
@@ -883,7 +883,7 @@ def _save_the_outgoing_dataset(ctx, app, incoming: Path) -> str:
         dataset.persistence_doc_leaving = False
     said = " — ".join(dataset.kept_notices)
     dataset.kept_notices.clear()
-    return _after(_doc.notice_on_leaving(ctx.state, incoming), said)
+    return said
 
 
 def _after(first: str, notice: str) -> str:

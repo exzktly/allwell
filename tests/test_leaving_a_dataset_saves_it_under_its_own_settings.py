@@ -63,7 +63,6 @@ def test_a_cut_set_just_before_another_dataset_is_opened_is_stamped_with_its_own
     load_controller.load_path(ctx, y)
 
     assert ctx.state.dataset.pipeline_info["z"]["handling"] == "middle"
-    assert set(ctx.state.channel.smfish_channels) == {"middledots"}
     assert (_section(x)["focus_min"], _section(x)[FOCUS_CUT_STAMP_KEY]["handling"]) == (0.09, "max")
     load_controller.load_path(ctx, x)
     assert (ctx.state.qc.params.focus_min, ctx.state.qc.focus_cut_reset_from) == (0.09, None)
@@ -90,3 +89,20 @@ def test_a_folder_with_no_wells_leaves_the_open_dataset_as_it_was(shell, tmp_pat
     _set_a_focus_cut(ctx)
     ctx.persistence.flush_all()
     assert _section(x)[FOCUS_CUT_STAMP_KEY]["handling"] == "max"
+
+
+def test_a_load_that_stops_after_the_switch_holds_the_new_folder_s_own_facts(shell, tmp_path, monkeypatch):
+    ctx, _window, _said = shell
+    x = _z(build_mini_dataset(tmp_path / "x"), "max")
+    y = _z(build_mini_dataset(tmp_path / "y"), "middle")
+    load_controller.load_path(ctx, x)
+
+    def _stop(*_a, **_k):
+        raise RuntimeError("injected")
+
+    monkeypatch.setattr(load_controller, "_open_wells", _stop)
+    with pytest.raises(RuntimeError, match="injected"):
+        load_controller.load_path(ctx, y)
+
+    assert ctx.state.dataset.pipeline_info["z"]["handling"] == "middle"
+    assert set(ctx.state.channel.smfish_channels) == {"middledots"}

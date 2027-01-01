@@ -5,6 +5,7 @@ the dataset's consolidated ``persistence.json`` under ``export_groups`` and
 re-hydrate on load.
 """
 from __future__ import annotations
+from review.features.batch_export import _group_editor
 
 
 
@@ -21,7 +22,7 @@ def _add_solo_group(panel, app, name="G1"):
     grp.solo_wells.append(well)
     panel._groups.append(grp)
     panel._active_grp = len(panel._groups) - 1
-    panel._refresh_group_list()  # persists to app._ctx.runtime.batch_export.export_groups_doc + schedules save
+    _group_editor.refresh_group_list(panel)  # persists to app._ctx.runtime.batch_export.export_groups_doc + schedules save
     return well
 
 
@@ -130,7 +131,7 @@ def test_groups_get_distinct_colors_by_index(loaded_app):
     g0 = BarGroup("G0"); g0.solo_wells.append(wells[0])
     g1 = BarGroup("G1"); g1.solo_wells.append(wells[1])
     panel._groups = [g0, g1]
-    assert panel._group_color(0) != panel._group_color(1)
+    assert _group_editor.group_color(panel, 0) != _group_editor.group_color(panel, 1)
 
 
 # ── one set of groups for every Batch Export mode ───────────────────────────

@@ -14,6 +14,7 @@ the press, the group colours and disabled wells reaching the plate, and the
 active group's own wells staying distinguishable from the rest.
 """
 from __future__ import annotations
+from review.features.batch_export import _group_editor
 
 
 
@@ -85,11 +86,11 @@ def test_group_colours_and_the_active_ring_reach_the_plate(loaded_app):
     panel._groups.append(BarGroup("G1", solo_wells=[wells[0]]))
     panel._groups.append(BarGroup("G2", solo_wells=[wells[1]]))
     panel._active_grp = 1
-    panel._refresh_map()
+    _group_editor.refresh_map(panel)
 
     grid = _grid(panel)
-    assert grid._colors[_parse_well_id(wells[0])] == QColor(panel._group_color(0))
-    assert grid._colors[_parse_well_id(wells[1])] == QColor(panel._group_color(1))
+    assert grid._colors[_parse_well_id(wells[0])] == QColor(_group_editor.group_color(panel, 0))
+    assert grid._colors[_parse_well_id(wells[1])] == QColor(_group_editor.group_color(panel, 1))
     # Only the active group is ringed.
     assert grid._rings == {_parse_well_id(wells[1])}
 
@@ -100,7 +101,7 @@ def test_wells_the_dataset_lacks_are_disabled_not_hand_tinted(loaded_app):
     from widgets.well_plate_selector import _parse_well_id
 
     panel = _panel(loaded_app)
-    panel._refresh_map()
+    _group_editor.refresh_map(panel)
     grid = _grid(panel)
     have = set(loaded_app._app_state.dataset.well_paths)
     assert grid._enabled == {_parse_well_id(w) for w in have}
@@ -125,7 +126,7 @@ def test_a_dataset_with_no_wells_leaves_every_well_disabled(loaded_app):
     live-looking wells that silently reject every click."""
     panel = _panel(loaded_app)
     panel._ctx.state.dataset.well_paths.clear()
-    panel._refresh_map()
+    _group_editor.refresh_map(panel)
     assert _grid(panel)._enabled == set()
 
 
@@ -140,7 +141,7 @@ def test_the_ring_follows_a_well_out_of_the_active_group_mid_drag(loaded_app):
     well = next(iter(loaded_app._app_state.dataset.well_paths))
     panel._groups.append(BarGroup("G1", solo_wells=[well]))
     panel._active_grp = 0
-    panel._refresh_map()
+    _group_editor.refresh_map(panel)
     assert _parse_well_id(well) in _grid(panel)._rings
 
     panel._plate_press(well)        # starts a remove gesture, mid-drag repaint
@@ -164,7 +165,7 @@ def test_a_real_drag_gesture_reaches_the_group(loaded_app):
         pytest.skip("fixture dataset has fewer than three wells")
     panel._groups.append(BarGroup("G1"))
     panel._active_grp = 0
-    panel._refresh_map()
+    _group_editor.refresh_map(panel)
 
     grid = _grid(panel)
 
@@ -211,7 +212,7 @@ def test_dragging_one_well_of_a_replicate_set_adds_the_whole_set(loaded_app):
     panel = _panel(loaded_app)
     panel._groups.append(BarGroup("G1"))
     panel._active_grp = 0
-    panel._refresh_map()
+    _group_editor.refresh_map(panel)
     panel._map_plate.resize(480, 320)
     grid = _grid(panel)
 

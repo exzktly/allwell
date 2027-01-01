@@ -42,6 +42,7 @@ from ui.controls.spec import ControlSpec, Option
 from review.core.channel_state_controller import NO_COLUMN_TIPS
 from review.data.dataset_dims import dataset_is_volume
 from review.data.metric_labels import metric_display_label, METRIC_LABEL_TO_KEY
+from review.features.batch_export import _group_editor
 
 NO_GROUPS = "There are no export groups to clear."
 RUNNING = "An export is running."
@@ -187,10 +188,10 @@ _SPECS_COMMANDS: tuple[ControlSpec, ...] = (
                 registry="_cancel_btn",
                 tooltip="Stop the export before its next figure. Nothing is kept: the output folder is left as it was."),
     ControlSpec(id="clear_all", kind=k.ACTION, label="Clear all", place=k.card("Groups"), button=k.QUIET,
-                on_press=lambda s: s.panel._grp_clear_all(),
+                on_press=lambda s: _group_editor.clear_all_groups(s.panel),
                 disabled=lambda s: None if s.has_groups() else NO_GROUPS),
     ControlSpec(id="add_group", kind=k.ACTION, label="Add group", place=k.card("Groups"), button=k.DEFAULT,
-                on_press=lambda s: s.panel._grp_add()),
+                on_press=lambda s: _group_editor.add_group(s.panel)),
 )
 
 _SPECS_OUTPUT: tuple[ControlSpec, ...] = (

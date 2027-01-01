@@ -19,6 +19,7 @@ from review.domain.control_ref import ControlRef
 from review.features.batch_export import BarBatchExportPanel
 from review.features.barplot.controller import ordered_bar_keys
 from tests._minimal_shell import minimal_shell
+from review.features.batch_export import _group_editor
 
 WELLS = ("A01", "A02", "B01", "B02")
 _SET = ControlRef.for_replicate_set
@@ -93,7 +94,7 @@ def test_an_export_group_keeps_the_group_in_it(ctx, qtbot):
     ctx.runtime.batch_export.inline_state = {"panels": {"bar": panel}}
     mine, ctrl = panel._groups_from_rep_sets()
     panel._groups = [BarGroup("Ctrl", members=[ctrl.members[0], mine.members[0]])]
-    panel._refresh_group_list()
+    _group_editor.refresh_group_list(panel)
     ctx.runtime.batch_export.export_groups_doc["line"] = [{"name": "old", "members": ["Ctrl"]}]
     _rename(ctx, "Ctrl", "Vehicle")
     doc = ctx.runtime.batch_export.export_groups_doc
@@ -119,7 +120,7 @@ def test_an_export_group_that_was_named_after_its_groups_is_named_anew(ctx, qtbo
         member.name_is_verbatim = True
     panel._groups = [group]
     panel._auto_named_group_ids = {id(group)}
-    panel._refresh_group_list()
+    _group_editor.refresh_group_list(panel)
     _rename(ctx, "Ctrl", "Vehicle")
     assert group.name == "Vehicle, Mine"
     assert "Vehicle, Mine" in _shown(panel)

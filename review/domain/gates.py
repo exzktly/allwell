@@ -54,6 +54,7 @@ def compute_gate_inclusion(df, gates, ratios=None, *, nanowell_values) -> np.nda
     cell's nanowell and timepoint (``join_nanowell_columns``). Pass ``None`` only
     when *df* already carries those columns or no gate names one.
     """
+    # heavy: would load pandas
     from review.data.data_loading import resolve_value_series
     from review.data.observations import join_nanowell_columns
 

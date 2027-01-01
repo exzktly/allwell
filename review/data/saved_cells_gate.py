@@ -14,6 +14,8 @@ from __future__ import annotations
 import pandas as pd
 
 from domain.image_identity import cell_key_tuples_for_dataframe
+from review.core.cell_sets import excluded_cells
+from review.data import data_loading
 
 #: The verdict column (``data_loading.VERDICT_LAYERS``).
 SAVED_CELLS_COLUMN = "Saved_Cells_Pass"
@@ -38,9 +40,6 @@ def _apply(df, cells: frozenset, well: str) -> None:
 
 def apply_saved_cells_gate_to_cache(ctx, label: str | None = None) -> None:
     """Project the excluded set onto *label*'s cached rows, or every held well."""
-    from review.core.cell_sets import excluded_cells
-    from review.data.data_loading import get_rows
-
     cells = excluded_cells(ctx)
     wells = [label] if label is not None else list(ctx.state.dataset.well_paths or ())
     for well in wells:
@@ -48,7 +47,7 @@ def apply_saved_cells_gate_to_cache(ctx, label: str | None = None) -> None:
             repo = ctx.state.repo
             df = repo.rows_or_none(well) if repo is not None else None
         else:
-            df = get_rows(ctx, well)
+            df = data_loading.get_rows(ctx, well)
         if df is None or df.empty:
             continue
         _apply(df, frozenset(c for c in cells if c[0] == well) if cells else frozenset(), well)

@@ -15,6 +15,7 @@ import re
 from pathlib import Path
 from collections.abc import Iterator
 from typing import TYPE_CHECKING, Any
+from math import pi
 
 import numpy as np
 import pandas as pd
@@ -65,6 +66,12 @@ from domain.image_identity import (  # after _METRIC_SUFFIXES decl
     normalize_fov_series as _normalize_fov_series,
 )
 from core.safe import swallowed
+from review.data.parquet_cache import ARROW_THREADS, release_arrow_memory, source_fingerprint
+from review.data import parquet_cache
+import pipeline.shape_features as sfc
+from review.domain.size_classes import class_ratio_of_counts, is_class_ratio_column
+from review.domain import plot_members, selections_model
+from review.domain.selections_model import _DEFAULT_COLOR, color_for_replicate_set
 
 
 def normalize_fov_series(fov: pd.Series) -> pd.Series:
@@ -156,7 +163,6 @@ def _read_well_table(path: Path) -> pd.DataFrame:
         return table
     # A file pyarrow declined may have been parsed most of the way first, and
     # that transient would otherwise stay resident under the pandas parse.
-    from review.data.parquet_cache import release_arrow_memory
     release_arrow_memory()
     return pd.read_csv(path, dtype=text_dtypes, keep_default_na=False, na_values=[""])
 
@@ -169,7 +175,6 @@ def _arrow_read(path: Path, names: list[str], text_dtypes: dict) -> pd.DataFrame
         import pyarrow.csv as pcsv
     except ImportError:
         return None
-    from review.data.parquet_cache import ARROW_THREADS
 
     # Parsed on this worker's thread, not Arrow's pool (``parquet_cache.ARROW_THREADS`` says why).
     read_options = pcsv.ReadOptions(column_names=names, skip_rows=1, use_threads=ARROW_THREADS)
@@ -206,8 +211,7 @@ def _arrow_read(path: Path, names: list[str], text_dtypes: dict) -> pd.DataFrame
     # Consumes the table: the CSV reader's retained blocks and the table's own
     # buffers are returned to the system around the conversion, rather than
     # staying resident under the frame (``parquet_cache.table_to_frame``).
-    from review.data.parquet_cache import table_to_frame
-    return table_to_frame(table)
+    return parquet_cache.table_to_frame(table)
 
 
 def _streamed_csv_read(path: Path, read_options, convert_options) -> pa.Table | None:
@@ -250,7 +254,6 @@ def _streamed_csv_read(path: Path, read_options, convert_options) -> pa.Table | 
     except (pa.ArrowException, ValueError, OSError) as exc:
         _logger.debug("streamed read of %s declined (%s); reading it whole", Path(path).name,
                       str(exc).splitlines()[0][:200] if str(exc) else type(exc).__name__)
-        from review.data.parquet_cache import release_arrow_memory
         release_arrow_memory()
         return None
     return pa.Table.from_batches(batches, schema=reader.schema)
@@ -269,8 +272,6 @@ def _infinities_are_spelled(path: Path, names: list[str], column: str, is_inf) -
     import pyarrow as pa
     import pyarrow.compute as pc
     import pyarrow.csv as pcsv
-
-    from review.data.parquet_cache import ARROW_THREADS
 
     raw = pcsv.read_csv(
         path,
@@ -422,7 +423,6 @@ def load_well_csv(path: Path) -> pd.DataFrame:
         area_col = ("shape_area" if "shape_area" in df.columns
                     else "area_px" if "area_px" in df.columns else None)
         if area_col is not None:
-            from math import pi
             per = pd.to_numeric(df["shape_perimeter"], errors="coerce")
             area = pd.to_numeric(df[area_col], errors="coerce")
             # Mask non-positive perimeters BEFORE dividing (audit S8) so
@@ -467,7 +467,6 @@ def detect_shape_features(df: pd.DataFrame) -> list[str]:
     """
     if df is None or df.empty:
         return []
-    import pipeline.shape_features as sfc
     present = set(df.columns)
     return [c for c in sfc.ALL_COLUMNS if c in present]
 
@@ -682,16 +681,12 @@ def read_well_frame(path: Path) -> pd.DataFrame:
     file's rows whenever something rewrote the CSV in between, and that cache is
     then wrong on every read afterwards with nothing to notice it by.
     """
-    from review.data.parquet_cache import (
-        read_cached, release_arrow_memory, source_fingerprint, write_cache,
-    )
-
-    cached = read_cached(path)
+    cached = parquet_cache.read_cached(path)
     if cached is not None:
         return cached
     before = source_fingerprint(path)
     frame = load_well_csv(path)
-    write_cache(path, frame, before)
+    parquet_cache.write_cache(path, frame, before)
     # The write converted the frame to an Arrow table to encode it; that copy is
     # freed by now but stays resident in Arrow's pool until handed back.
     release_arrow_memory()
@@ -972,6 +967,7 @@ def _timepoint_scan(ctx, *, included: bool) -> list[float]:
     on every open; with the row cache bounded each ask used to read the plate
     from disk whole, once per asker.
     """
+    # cycle: data_loading -> plate_scan -> data_loading
     from review.data.plate_scan import every_well
 
     timepoints: set = set()
@@ -1184,7 +1180,6 @@ def aggregate_with_threshold_df(
     if filtered is None:
         return []
     tp_arr, val_arr, fov_arr, on_arr, fov_trusted = filtered
-    from review.domain.size_classes import is_class_ratio_column
 
     return _aggregate_arrays(tp_arr, val_arr, fov_arr, threshold, use_sem,
                              per_fov_spread, on_arr=on_arr,
@@ -1471,8 +1466,6 @@ def _ratio_timepoint(t, v: np.ndarray, f: np.ndarray | None, *, use_sem: bool, p
     and the fraction the first class's share. With per-field spread on (and field labels trusted) the spread is the
     SD/SEM of each field's own ratio, over the fields whose second class holds a cell; otherwise there is no spread
     (NaN), since the cells of one well are not replicates of a ratio."""
-    from review.domain.size_classes import class_ratio_of_counts
-
     nan = float("nan")
     first = v == 1
     n_above, n_total = int(np.count_nonzero(first)), int(np.count_nonzero(first | (v == 0)))
@@ -1740,10 +1733,8 @@ def plot_group_well_lists(ctx, fallback_to_all: bool = True, *, pool: bool = Tru
     replicates* off. Which wells are plotted is unchanged; only how they are
     grouped is.
     """
-    from review.domain.plot_members import plot_replicate_sets
-
     well_paths = ctx.state.dataset.well_paths or {}
-    rep_sets = list(plot_replicate_sets(ctx))
+    rep_sets = list(plot_members.plot_replicate_sets(ctx))
     selected = set(ctx.state.selection.selected_wells or set())
 
     out: list[tuple[str, list[str], Any]] = []
@@ -1811,14 +1802,8 @@ def plot_group_color(ctx, name: str, rset) -> str:
     pooling (the Distribution tab's large-selection path) colours each group
     exactly as this does.
     """
-    from review.domain.selections_model import (
-        _DEFAULT_COLOR,
-        color_for_replicate_set,
-        color_for_wells,
-    )
-
     if rset is None:
-        return color_for_wells([name])
+        return selections_model.color_for_wells([name])
     try:
         return color_for_replicate_set(rset, ctx.state.selection.selections)
     except Exception:

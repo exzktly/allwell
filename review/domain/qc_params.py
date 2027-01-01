@@ -22,6 +22,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+import pandas as pd
+
+from domain.nanowell_sidecar import is_partly_ordinary
+from pipeline.zstack_record import setting_differs, z_setting
+from review.domain.nanowell_rim_focus import clamp_fraction, DEFAULT_FRACTION, RimFocusRule
 from review.domain.size_classes import SizeClass, SizeClassRule
 
 # CSV columns the gate reads. ``area`` is always present as the base ``area_px``
@@ -129,8 +134,6 @@ def default_exclude_border_cells(info: dict[str, Any] | None) -> bool:
     is counted on the panel and in the funnel, whereas a partial cell kept in
     the ordinary wells is a wrong row nothing marks.
     """
-    from domain.nanowell_sidecar import is_partly_ordinary
-
     if not is_nanowell_run(info):
         return True
     return is_partly_ordinary(info["nanowell"])
@@ -144,8 +147,6 @@ def default_exclude_soft_nanowells(info: dict[str, Any] | None) -> bool:
 
 def _fraction(value: Any) -> float:
     """*value* as a nanowell focus fraction, or the default when it is not one the rule accepts."""
-    from review.domain.nanowell_rim_focus import DEFAULT_FRACTION, clamp_fraction
-
     accepted = clamp_fraction(value)
     return DEFAULT_FRACTION if accepted is None else accepted
 
@@ -153,8 +154,6 @@ def _fraction(value: Any) -> float:
 def recorded_cut_setting(info: dict[str, Any] | None) -> dict:
     """The Z setting (``pipeline.zstack_record.z_setting``) the sidecar's recorded focus cut was typed for: the one the
     run recorded beside it (``qc_options.focus_min_z_setting``), else the setting the run itself measured on."""
-    from pipeline.zstack_record import z_setting
-
     info = info if isinstance(info, dict) else {}
     stamp = (info.get("qc_options") or {}).get("focus_min_z_setting")
     return z_setting(block=stamp if isinstance(stamp, dict) else (info.get("z") or {}))
@@ -163,8 +162,6 @@ def recorded_cut_setting(info: dict[str, Any] | None) -> dict:
 def recorded_cut_is_stale(info: dict[str, Any] | None) -> bool:
     """Whether the recorded focus cut was typed for a Z setting other than the one the dataset was measured on, so it is
     on another scale and is not seeded. A run that recorded no setting beside its cut is taken to have set it on its own."""
-    from pipeline.zstack_record import setting_differs
-
     info = info if isinstance(info, dict) else {}
     stamp = (info.get("qc_options") or {}).get("focus_min_z_setting")
     return isinstance(stamp, dict) and setting_differs(stamp, info.get("z"))
@@ -464,8 +461,6 @@ class QCParams:
 
     def nanowell_focus_rule(self):
         """The :class:`~review.domain.nanowell_rim_focus.RimFocusRule` these parameters put in force."""
-        from review.domain.nanowell_rim_focus import RimFocusRule
-
         return RimFocusRule(bool(self.exclude_soft_nanowells), float(self.nanowell_focus_fraction))
 
     @property
@@ -509,8 +504,6 @@ def compute_qc_pass(df, params: QCParams):
     NaN are treated as **passing** (we never exclude a cell we can't measure).
     When the gate is inactive, every row passes.
     """
-    import pandas as pd
-
     passed = pd.Series(1, index=df.index, dtype=int)
     if not params.is_active or df is None or len(df) == 0:
         return passed

@@ -59,15 +59,22 @@ domain's parameters and nothing above either.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
 
-from review.data.data_loading import get_rows
+import pandas as pd
+
+from review.data.data_loading import df_included_mask, get_rows
 from review.data.cache_projectors import (
     drop_verdict_column, project_verdict_column,
 )
-
-if TYPE_CHECKING:  # annotations only — this module must not import pandas at
-    import pandas as pd  # noqa: F401   module scope (the data layer is light)
+from pipeline.zstack_record import setting_words, z_setting
+from pipeline.field_quality_record import FOCUS_COLUMN
+from review.data.plate_scan import every_well
+from review.domain.qc_params import _pos, recorded_cut_is_stale, recorded_cut_setting
+from review.domain.well_composite import (
+    score_plate_tallies, tally_focus, wells_needing_review as _needing,
+)
+from review.data.field_quality_cache import flagged_detail_by_well
+from review.domain.focus_distribution import distribution_from_values
 
 #: The column this writes. Named like its four siblings (``QC_Pass``,
 #: ``Crop_Pass``, ``Field_Pass``) because it is the same kind of thing: a
@@ -94,8 +101,6 @@ def gate_is_on(ctx) -> bool:
 
 def _on_words(setting: dict) -> str:
     """*setting* (``z_setting``) as ``"on the max projection"`` / ``"on plane 3"``; ``""`` for page 0."""
-    from pipeline.zstack_record import setting_words
-
     if not setting.get("handling"):
         return ""
     words = setting_words(setting)
@@ -126,8 +131,6 @@ def focus_measured_on(ctx) -> str:
     that predates the record (page 0 of each stack), has no stacks, or states ``planes_total`` of 1 or none: its
     column is what it has always been.
     """
-    from pipeline.zstack_record import z_setting
-
     block = _dataset_z_block(ctx)
     return "" if block is None else _on_words(z_setting(block=block))
 
@@ -146,11 +149,8 @@ def focus_values(df) -> "pd.Series | None":
     dataset that measured and could not read a single outline. Only the first
     returns ``None`` here.
     """
-    from pipeline.field_quality_record import FOCUS_COLUMN
-
     if df is None or len(df) == 0 or FOCUS_COLUMN not in df.columns:
         return None
-    import pandas as pd
 
     return pd.to_numeric(df[FOCUS_COLUMN], errors="coerce")
 
@@ -163,8 +163,6 @@ def compute_focus_pass(df, params) -> "pd.Series":
     wherever the value is missing — see the module docstring for why the last
     of those is not a defect.
     """
-    import pandas as pd
-
     passed = pd.Series(1, index=df.index, dtype=int)
     if params is None or not params.focus_gate_is_active:
         return passed
@@ -202,8 +200,6 @@ def candidate_rows(df):
     own evidence by its own verdict would report nothing to exclude the moment
     the gate was switched on.
     """
-    from review.data.data_loading import df_included_mask
-
     if df is None or len(df) == 0:
         return df
     return df.loc[df_included_mask(df, except_layer=FOCUS_PASS_COLUMN)]
@@ -255,9 +251,6 @@ def _every_well_narrow(ctx, kind: str, params, compute) -> dict:
     ``tests/test_focus_tallies_read_narrowly.py`` holds the answers to the whole
     frame's with every verdict layer on.
     """
-    from pipeline.field_quality_record import FOCUS_COLUMN
-    from review.data.plate_scan import every_well
-
     return every_well(ctx, kind, params, compute, columns=(FOCUS_COLUMN,))
 
 
@@ -300,8 +293,6 @@ def dataset_has_focus_column(ctx) -> bool | None:
     rather than saying something false, which is this module's whole contract
     applied to its own state rather than to the data.
     """
-    from pipeline.field_quality_record import FOCUS_COLUMN
-
     # Every well's columns are in its summary, held or not; a dataset opened
     # without summaries (a test seeding frames) answers from the held frames.
     summaries = ctx.state.dataset.summaries or {}
@@ -316,8 +307,6 @@ def dataset_has_focus_column(ctx) -> bool | None:
 
 def focus_input_columns(ctx, label: str | None = None) -> tuple[str, ...]:
     """The column :func:`apply_focus_gate_to_cache`'s verdict reads (``narrow_rows``)."""
-    from pipeline.field_quality_record import FOCUS_COLUMN
-
     return (FOCUS_COLUMN,) if gate_is_on(ctx) else ()
 
 
@@ -461,8 +450,6 @@ def recorded_cut_note(ctx) -> str:
     covers what is left -- a cut the user really did choose -- and it names
     both numbers rather than warning about a mismatch in the abstract.
     """
-    from review.domain.qc_params import _pos, recorded_cut_is_stale, recorded_cut_setting
-
     params = focus_params(ctx)
     if params is None:
         return ""
@@ -541,8 +528,6 @@ def per_well_focus_tallies(ctx, cut: float | None) -> dict:
     "measured and empty" and "never measured" stay distinguishable one layer up
     exactly as an empty value list did.
     """
-    from review.domain.well_composite import tally_focus
-
     if _no_well_has_focus(ctx):
         # Every well's summary lists its columns and none has the focus column:
         # each tally is the empty one :func:`focus_values` returning ``None``
@@ -568,8 +553,6 @@ def _no_well_has_focus(ctx) -> bool:
     without reading it. A well with no summary — a test's bare state — answers
     ``False``, and the caller reads as before.
     """
-    from pipeline.field_quality_record import FOCUS_COLUMN
-
     dataset = ctx.state.dataset
     summaries = dataset.summaries or {}
     labels = list(dataset.well_paths or ())
@@ -587,12 +570,6 @@ def wells_needing_review(ctx) -> dict[str, str]:
     :mod:`review.domain.well_composite`, which takes plain numbers and knows
     nothing about a dataset — this is the adapter that reads them.
     """
-    from review.data.field_quality_cache import flagged_detail_by_well
-    from review.domain.well_composite import score_plate_tallies
-    from review.domain.well_composite import (
-        wells_needing_review as _needing,
-    )
-
     params = focus_params(ctx)
     cut = None if params is None else params.focus_min
     return _needing(score_plate_tallies(per_well_focus_tallies(ctx, cut), cut=cut,
@@ -617,8 +594,6 @@ def well_focus_distribution(ctx, well: str):
     this plot sees the population the cut will actually meet rather than one
     padded with debris the QC gate has already taken.
     """
-    from review.domain.focus_distribution import distribution_from_values
-
     params = focus_params(ctx)
     cut = None if params is None else params.focus_min
     # Read through ``get_rows``, not looked up in the cache: the cache is

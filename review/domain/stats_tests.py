@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from itertools import combinations
 
 import numpy as np
 
@@ -249,8 +250,6 @@ def rank_sum_test(a, b) -> RankSumResult:
         return RankSumResult(u=u, w=w, undefined=(
             "every value in both groups is the same, so there are no ranks to compare"))
     if math.comb(na + nb, na) <= EXACT_RANK_SUM_ARRANGEMENTS:
-        from itertools import combinations
-
         expected = na * (na + nb + 1) / 2.0
         observed = abs(w - expected)
         sums = np.fromiter((sum(c) for c in combinations(ranks.tolist(), na)), dtype=float)

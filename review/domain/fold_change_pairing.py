@@ -26,6 +26,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import Enum
 
+from review.domain import fold_change
 from review.domain.control_ref import ControlRef
 from review.domain.fold_change import resolve_control_wells
 from util.timepoint import hours_label
@@ -420,8 +421,6 @@ def normalize_member_pts(pts, denoms: ControlDenominators, member_key: str, *,
     mean's denominator alone would throw away two panels that were computable,
     and blanking none of them would draw the raw fraction.
     """
-    from review.domain.fold_change import blank_point, normalize_pts
-
     if not pts or not fc.active:
         return pts
     _ref, outcome, ctrl_stats, ctrl_frac, ctrl_n = denoms.series_for(member_key)
@@ -429,8 +428,8 @@ def normalize_member_pts(pts, denoms: ControlDenominators, member_key: str, *,
         fc.vs_control_on, outcome,
         ctrl_stats or None, ctrl_frac or None, ctrl_n or None)
     if nan_mean and nan_frac and nan_n:
-        return [blank_point(pt) for pt in pts]
-    out = normalize_pts(
+        return [fold_change.blank_point(pt) for pt in pts]
+    out = fold_change.normalize_pts(
         pts,
         control_stats=ctrl_stats or None,
         control_frac_stats=ctrl_frac or None,
@@ -446,7 +445,7 @@ def normalize_member_pts(pts, denoms: ControlDenominators, member_key: str, *,
         baseline_sink=baseline_sink,
     )
     if nan_mean or nan_frac or nan_n:
-        out = [blank_point(pt, mean=nan_mean, frac=nan_frac, n=nan_n)
+        out = [fold_change.blank_point(pt, mean=nan_mean, frac=nan_frac, n=nan_n)
                for pt in out]
     return out
 

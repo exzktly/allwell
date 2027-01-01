@@ -46,13 +46,13 @@ domain's parameters and nothing above either.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
 
+import pandas as pd
+
+from pipeline.shape_features import BORDER_COLUMN
 from review.data.cache_projectors import drop_verdict_column, project_verdict_column
+from review.data.data_loading import df_included_mask
 from review.data.plate_scan import every_well
-
-if TYPE_CHECKING:  # annotations only — the data layer does not import pandas
-    import pandas as pd  # noqa: F401   at module scope
 
 #: The column this writes, named like its siblings (``QC_Pass``, ``Focus_Pass``).
 BORDER_PASS_COLUMN = "Border_Pass"
@@ -77,11 +77,8 @@ def border_flags(df) -> pd.Series | None:
     ``None`` (a dataset analysed before the column existed) is a different
     answer from a column of zeros (measured, nothing touches the edge).
     """
-    from pipeline.shape_features import BORDER_COLUMN
-
     if df is None or len(df) == 0 or BORDER_COLUMN not in df.columns:
         return None
-    import pandas as pd
 
     return pd.to_numeric(df[BORDER_COLUMN], errors="coerce")
 
@@ -92,8 +89,6 @@ def compute_border_pass(df, params) -> pd.Series:
     Every row passes when the switch is off, when the column is absent, and
     wherever the flag is missing — an unmeasured cell is kept, not judged.
     """
-    import pandas as pd
-
     passed = pd.Series(1, index=df.index, dtype=int)
     if params is None or not params.exclude_border_cells:
         return passed
@@ -112,8 +107,6 @@ def candidate_rows(df):
     QC gate has already dropped, and does not fall to zero the moment this
     gate is switched on and starts filtering its own evidence.
     """
-    from review.data.data_loading import df_included_mask
-
     if df is None or len(df) == 0:
         return df
     return df.loc[df_included_mask(df, except_layer=BORDER_PASS_COLUMN)]
@@ -153,8 +146,6 @@ def plate_border_counts(ctx) -> tuple[int, int, int]:
     ``tests/test_narrow_rows.py`` holds the narrow verdicts to the whole
     frame's with this layer on.
     """
-    from pipeline.shape_features import BORDER_COLUMN
-
     touching = checked = total = 0
     for t, c, n in every_well(ctx, "border_counts", None, border_counts,
                               columns=(BORDER_COLUMN,)).values():
@@ -172,8 +163,6 @@ def dataset_has_border_column(ctx) -> bool | None:
     measurement" about one that does not would name a remedy — a re-run — that
     is not needed.
     """
-    from pipeline.shape_features import BORDER_COLUMN
-
     summaries = ctx.state.dataset.summaries or {}
     if summaries:
         return any(BORDER_COLUMN in s.columns for s in summaries.values())
@@ -186,8 +175,6 @@ def dataset_has_border_column(ctx) -> bool | None:
 
 def border_input_columns(ctx, label: str | None = None) -> tuple[str, ...]:
     """The column :func:`apply_border_gate_to_cache`'s verdict reads (``narrow_rows``)."""
-    from pipeline.shape_features import BORDER_COLUMN
-
     return (BORDER_COLUMN,) if gate_is_on(ctx) else ()
 
 

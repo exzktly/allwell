@@ -21,13 +21,18 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import ClassVar, Literal
 
-from pipeline.zstack import middle_plane
+from pipeline.zstack import middle_plane, plane_index, plane_number, ZSpec
 from util.z_words import lower_first as _lower_first
 from util.z_words import plane_list, z_step_not_recorded
 
 #: The field-record key holding the plane a best-focus run chose for the segmentation channel, and the one reading of
 #: it (a boolean is not a plane): both are ``pipeline/field_quality_record.py``'s, re-exported here for the viewers that name them.
 from pipeline.field_quality_record import FOCUS_PLANE_KEY, recorded_focus_plane  # noqa: F401
+from pipeline.zstack_record import handling_phrase, measured_on_words, setting_words, z_setting
+from pipeline import zstack_record
+from util.acquisition_record import dataset_z, dataset_z_step_reason
+from pipeline.nanowell_tiles import GEOMETRY_IMAGE_KEY, GEOMETRY_PHASE_BEST_FOCUS
+from pipeline.zstack_volume import fallback_sentence
 #: The field-record key holding the plane a phase channel took under a reduction.
 PHASE_PLANE_KEY = "phase_plane_index"
 
@@ -180,8 +185,6 @@ def reference_read(z_block: dict | None, depth: int, *, blank: bool, phase: bool
     Raises ``ValueError`` for a request the member cannot meet (a plane or a range past its depth), as the run's own reduction
     does.
     """
-    from pipeline.zstack import ZSpec
-
     block = z_block or {}
     handling = block.get("handling")
     if handling is None:
@@ -372,7 +375,6 @@ def is_measured_plane(index: int, z_block: dict | None, *, field_record: dict | 
     planes = measured_planes(z_block, field_record=field_record, well=well)
     if planes is None:
         return True
-    from pipeline.zstack import plane_index
 
     acquisition = plane_index(numbers[int(index)]) if numbers is not None and 0 <= int(index) < len(numbers) else int(index)
     return acquisition in planes
@@ -387,7 +389,6 @@ def _handling_phrase(handling: str) -> str:
     """A handling's name in the middle of a sentence (``max projection``, ``best-focus plane``): the Analyze card's own words,
     lower-cased at the first letter (``pipeline.zstack_record.handling_phrase``), so a sentence here cannot name a handling
     differently from the card."""
-    from pipeline.zstack_record import handling_phrase
     return handling_phrase(handling)
 
 
@@ -760,7 +761,6 @@ def mixed_sentence(n_old: int, n_total: int, handling_words: str) -> str:
 
 def rest_handling_words(z_block: dict | None) -> str:
     """What the dataset's other wells were measured on, lower-cased for the middle of a sentence (``max projection``)."""
-    from pipeline.zstack_record import setting_words, z_setting
     return _lower_first(setting_words(z_setting(block=z_block or {})))
 
 
@@ -782,14 +782,11 @@ def measured_on_sentence(z_block: dict | None, acquisition: dict | None, wells=N
     value = rows.get("Measured on")
     if not value:
         return ""
-    from pipeline.zstack import plane_number
-    from pipeline.zstack_record import HANDLING_WORDS
-    from util.acquisition_record import dataset_z
     imported = dataset_z(acquisition)
     words, sep, mixed = str(value).partition(MIXED_CLAUSE_SEP)    # a mixed dataset's clause is appended after the count
     words = words.partition(" \u00b7 ")[0]       # the sentence counts its planes itself, so the row's range and stride are not said twice
     handling = block.get("handling")
-    if handling == "plane" and words.startswith(HANDLING_WORDS["plane"]) and block.get("plane_index") is not None:
+    if handling == "plane" and words.startswith(zstack_record.HANDLING_WORDS["plane"]) and block.get("plane_index") is not None:
         words = f"plane {plane_number(block['plane_index'])}"       # the sentence's own form: ``plane 6 of 11``
     words = words[0].lower() + words[1:]
     total = rows.get("Z planes")
@@ -835,7 +832,6 @@ def _planes_used(block: dict, handling: str | None, all_page0: bool = False, kep
     block records no planes. The recorded indices are the acquisition's, so on a dataset a converter cut (*kept*, the
     acquisition's index of each page, and *acquired*, its plane count) they read against the planes acquired:
     ``4, 5, 6, 7, 8 of 11``, ``all 7 of 11`` for every plane the file holds."""
-    from pipeline.zstack import plane_number
     total = block.get("planes_total")
     total = int(total) if total else None
     cut = bool(kept) and total is not None and len(kept) == total and bool(acquired)
@@ -889,7 +885,6 @@ def pipeline_info_z_rows(z_block: dict | None, acquisition: dict | None, grids=N
     """
     block = z_block if isinstance(z_block, dict) else {}
     handling = block.get("handling")
-    from util.acquisition_record import dataset_z, dataset_z_step_reason
     imported = dataset_z(acquisition)
     total = block.get("planes_total")
     if total:
@@ -902,7 +897,6 @@ def pipeline_info_z_rows(z_block: dict | None, acquisition: dict | None, grids=N
     step = block.get("z_step_um")
     kept = imported["kept"]
     cut = bool(kept) and planes is not None and len(kept) == planes and bool(imported.get("z_planes"))
-    from pipeline.zstack_record import measured_on_words
     measured_on = measured_on_words(block, execution, import_state=imported, all_page0=all_page0)
     clause = mixed_clause(block, wells)
     if measured_on and clause:
@@ -913,12 +907,10 @@ def pipeline_info_z_rows(z_block: dict | None, acquisition: dict | None, grids=N
         ("Z step", z_step_not_recorded(dataset_z_step_reason(acquisition)) if step is None else f"{float(step):g} µm"),
     ]
     if grids is not None:
-        from pipeline.nanowell_tiles import GEOMETRY_IMAGE_KEY, GEOMETRY_PHASE_BEST_FOCUS
         if any(isinstance(g, dict) and g.get(GEOMETRY_IMAGE_KEY) == GEOMETRY_PHASE_BEST_FOCUS for g in grids):
             rows.append(("Nanowells located on", LOCATED_ON_WORDS))
     fallbacks = [f for f in (block.get("fallbacks") or []) if isinstance(f, dict)]
     if fallbacks:
-        from pipeline.zstack_volume import fallback_sentence
         rows.extend(("Volume segmentation", fallback_sentence(f, engine)) for f in fallbacks)
     return rows
 

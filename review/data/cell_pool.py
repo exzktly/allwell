@@ -82,6 +82,8 @@ import numpy as np
 
 from core.process import OWNER_FILE as PROCESS_OWNER_FILE
 from core.process import owner_alive, write_owner
+from util import safe_delete
+from util.safe_delete import DeleteRefused
 from util.state_dir import gui_temp_dir
 
 _logger = logging.getLogger("review")
@@ -661,7 +663,6 @@ def sweep_stale_spills() -> list[str]:
     removed = []
     # The app's own temp folder, and the system one earlier versions spilled to.
     roots = dict.fromkeys((str(gui_temp_dir()), tempfile.gettempdir()))
-    from util.safe_delete import DeleteRefused, safe_rmtree
 
     for root, path in ((r, p) for r in roots for p in glob.glob(os.path.join(r, SPILL_PREFIX + "*"))):
         try:
@@ -674,7 +675,7 @@ def sweep_stale_spills() -> list[str]:
                 continue
             if alive is None and time.time() - os.path.getmtime(path) < UNMARKED_STALE_S:
                 continue
-            safe_rmtree(path, inside=root)
+            safe_delete.safe_rmtree(path, inside=root)
             removed.append(path)
         except (OSError, DeleteRefused) as exc:
             _logger.debug("cell pool sweep skipped %s (%s)", path, exc)
@@ -693,6 +694,7 @@ def cells_upper_bound(ctx, wells) -> int:
     drawn whole — every included cell is a row, so a selection whose rows fit
     under the cap fits whatever the filters remove.
     """
+    # heavy: would load pandas
     from review.data.data_loading import get_rows
 
     dataset = ctx.state.dataset

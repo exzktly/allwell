@@ -13,8 +13,11 @@ import logging
 from types import SimpleNamespace
 
 from review.domain.control_ref import KIND_WELL
+from review.domain.group_names import _with_well, named_groups
 from review.domain.member_names import any_renamed, renamed, renamed_keys, units_in_labels
+from review.domain.plot_members import plot_replicate_sets_loaded
 from review.domain.sample_variables import VariableSet
+from review.domain.selections_model import well_display_label
 from review.persistence import _doc
 
 _logger = logging.getLogger("review")
@@ -190,9 +193,6 @@ def _page_name(ctx, name: str, grouping: str) -> str:
 
 def _page_names(ctx, vset: VariableSet, grouping: str) -> list[str]:
     """What such a page calls each group and each well when the plate's variables are *vset*, always in one order."""
-    from review.domain.group_names import _with_well, named_groups
-    from review.domain.selections_model import well_display_label
-
     plate = _plate(ctx, vset, grouping)
     sets = _pooled_sets(ctx, vset, grouping)
     placed = {w for rset in sets for w in rset.wells}
@@ -212,6 +212,4 @@ def _plate(ctx, vset: VariableSet, grouping: str) -> SimpleNamespace:
 
 
 def _pooled_sets(ctx, vset: VariableSet, grouping: str) -> list:
-    from review.domain.plot_members import plot_replicate_sets_loaded
-
     return plot_replicate_sets_loaded(_plate(ctx, vset, grouping))

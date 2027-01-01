@@ -20,6 +20,7 @@ import pandas as pd
 
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
+from concurrent.futures import ThreadPoolExecutor
 
 if TYPE_CHECKING:
     from review.data.population_store import PopulationStore
@@ -34,13 +35,16 @@ from review.data.data_loading import (
     resolve_value_series,
 )
 from review.domain.batch_models import ReplicateSet
-from review.domain import thread_scoped
+from review.domain import thread_scoped, well_population
 from domain.text_columns import fov_text
 from review.domain.fov_integrity import check_fov_labels
 from review.domain.ratio_models import RATIO_PREFIX
 from domain.tp_match import tp_close, tp_close_mask
 from review.domain.gating_state import active_fluor_gates
 from review.domain.cutoffs import get_all_fluor_gates, on_cutoff_for_column
+from review.domain.well_population import aggregate as _pop_aggregate, extra_table
+from review.data import data_loading, narrow_rows as data_narrow_rows
+from review.data.narrow_rows import AGGREGATE_COLUMNS, value_inputs
 
 
 # ── Unified replicate model (single source of truth for BOTH stats and plots) ──
@@ -278,7 +282,6 @@ def _extra_table_from_population(ctx, lbl, threshold, val_col, fluor_gates, vers
                       on_col=on_col)
     if pop is None or not pop.extras_complete:
         return None
-    from review.domain.well_population import extra_table
     table = extra_table(pop, threshold)
     return _EXTRA_UNANSWERABLE if table is None else table
 
@@ -687,7 +690,6 @@ def aggregate_well_cached(
                       fluor_gates=fluor_gates, per_fov=per_fov_spread, version=key[-1],
                       on_col=_thresh_on_col(ctx))
     if pop is not None:
-        from review.domain.well_population import aggregate as _pop_aggregate
         result = tuple(_pop_aggregate(pop, threshold=threshold, use_sem=use_sem,
                                       per_fov_spread=per_fov_spread))
     else:
@@ -781,7 +783,6 @@ def prefetch_populations(ctx, labels, *, val_col: str, fluor_gates,
             return False
         return True
 
-    from concurrent.futures import ThreadPoolExecutor
     workers = max(1, min(PREFETCH_WORKERS, os.cpu_count() or 1, len(missing)))
     with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="aw-population") as pool:
         built = sum(pool.map(build, missing))
@@ -820,7 +821,6 @@ def _population(ctx, label: str, *, val_col: str, tp_col: str, fluor_gates,
     pop = store.get(key)
     if pop is not None and (pop.has_fov or not per_fov):
         return pop
-    from review.domain.well_population import build_population
     ratios = ctx.state.channel.ratio_index
     rows = _aggregate_rows(ctx, label, val_col=val_col, tp_col=tp_col,
                            fluor_gates=fluor_gates, on_col=on_col)
@@ -828,7 +828,7 @@ def _population(ctx, label: str, *, val_col: str, tp_col: str, fluor_gates,
     # a population for another timepoint column leaves them to their own path.
     extra_inputs = (_extra_inputs(rows, val_col, fluor_gates, ratios, on_col)
                     if tp_col == "timepoint_hours" else None)
-    pop = build_population(rows, tp_col=tp_col, val_col=val_col, fluor_gates=fluor_gates,
+    pop = well_population.build_population(rows, tp_col=tp_col, val_col=val_col, fluor_gates=fluor_gates,
                            ratios=ratios, on_col=on_col, per_fov=per_fov,
                            extra_inputs=extra_inputs)
     if tp_col != "timepoint_hours":
@@ -925,17 +925,14 @@ def _cdf_rows(ctx, label: str, val_col: str, fluor_gates, compute) -> pd.DataFra
     ``tests/test_cdf_values_read_narrowly.py`` holds the narrow values to the
     whole frame's with every verdict layer on.
     """
-    from review.data.data_loading import _all_fluor_values_filtered
-    from review.data.narrow_rows import narrow_rows, value_inputs
-
-    if compute is not _all_fluor_values_filtered:
+    if compute is not data_loading._all_fluor_values_filtered:
         return get_rows(ctx, label)
     inputs = value_inputs(val_col, ctx.state.channel.ratio_index)
     if inputs is None:
         return get_rows(ctx, label)
     want = inputs | {"area_px"} | {
         f"{channel}_mean_intensity" for channel in active_fluor_gates(fluor_gates or {})}
-    return narrow_rows(ctx, label, want)
+    return data_narrow_rows.narrow_rows(ctx, label, want)
 
 
 
@@ -1260,8 +1257,6 @@ def _aggregate_rows(ctx, label: str, *, val_col: str, tp_col: str,
     ``tests/test_narrow_rows.py`` holds the aggregate of a narrow frame to the
     aggregate of the full one.
     """
-    from review.data.narrow_rows import AGGREGATE_COLUMNS, narrow_rows, value_inputs
-
     inputs = value_inputs(val_col, ctx.state.channel.ratio_index)
     if inputs is None:
         return get_rows(ctx, label)
@@ -1269,7 +1264,7 @@ def _aggregate_rows(ctx, label: str, *, val_col: str, tp_col: str,
         f"{channel}_mean_intensity" for channel in active_fluor_gates(fluor_gates or {})}
     if on_col:
         want.add(on_col)
-    return narrow_rows(ctx, label, want)
+    return data_narrow_rows.narrow_rows(ctx, label, want)
 
 
 def aggregate_group(

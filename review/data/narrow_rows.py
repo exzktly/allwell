@@ -46,7 +46,11 @@ import pandas as pd
 
 from domain.image_identity import IDENTITY_COLUMN_NAMES
 from domain.text_columns import TEXT_COLUMNS
+from review.data import data_loading, parquet_cache
 from review.data.cache_projectors import iter_projector_declarations
+from review.data.data_loading import _announce_read, run_projectors, VERDICT_LAYERS
+from review.data.parquet_cache import cached_column_names
+from review.data.well_repository import WellRepository
 from review.domain.ratio_models import is_ratio_key
 
 _logger = logging.getLogger("review")
@@ -123,8 +127,6 @@ def verdict_copy(frame: pd.DataFrame, want: Iterable[str]) -> pd.DataFrame:
     curation keys and frame tokens are read from, so the inclusion map and the
     per-cell lookups built from it equal the held frame's.
     """
-    from review.data.data_loading import VERDICT_LAYERS
-
     return frame[_select(list(frame.columns), set(want) | set(VERDICT_LAYERS))].copy()
 
 
@@ -162,8 +164,6 @@ def scratch_context(ctx, cache: dict, *, populations=None):
     lookup, which reads off the GUI thread and so must not touch the held
     frames the gating pass and curation rewrite in place.
     """
-    from review.data.well_repository import WellRepository
-
     dataset = _Overlay(ctx.state.dataset, cache=cache)
     replaced = {}
     stats = ctx.state.stats_cache
@@ -182,9 +182,6 @@ def narrow_rows(ctx, label: str, want: Iterable[str] | None) -> pd.DataFrame:
     frame). The result is not put in the row cache, so it is the caller's to
     keep or drop; a held well is returned as held. See the module docstring.
     """
-    from review.data.data_loading import get_rows, run_projectors
-    from review.data.parquet_cache import cached_column_names, read_cached
-
     dataset = ctx.state.dataset
     cache = dataset.cache
     held = cache.get(label) if cache is not None else None
@@ -192,18 +189,17 @@ def narrow_rows(ctx, label: str, want: Iterable[str] | None) -> pd.DataFrame:
         return held
     path = (dataset.well_paths or {}).get(label)
     if want is None or path is None:
-        return get_rows(ctx, label)
+        return data_loading.get_rows(ctx, label)
     verdicts = verdict_columns(ctx, label)
     if verdicts is None:
-        return get_rows(ctx, label)
+        return data_loading.get_rows(ctx, label)
     names = cached_column_names(Path(path))
     if names is None:
-        return get_rows(ctx, label)
-    from review.data.data_loading import _announce_read
+        return data_loading.get_rows(ctx, label)
     _announce_read(dataset, label)
-    frame = read_cached(Path(path), columns=_select(names, set(want) | verdicts))
+    frame = parquet_cache.read_cached(Path(path), columns=_select(names, set(want) | verdicts))
     if frame is None:
-        return get_rows(ctx, label)
+        return data_loading.get_rows(ctx, label)
     run_projectors(_detached(ctx, label, frame), label)
     return frame
 
@@ -218,9 +214,6 @@ def well_column_names(ctx, label: str) -> set[str]:
     The names are the measurement table's: the verdict columns the projectors add to a loaded frame appear only when
     the frame is held or read whole.
     """
-    from review.data.data_loading import get_rows
-    from review.data.parquet_cache import cached_column_names
-
     dataset = ctx.state.dataset
     cache = dataset.cache
     held = cache.get(label) if cache is not None else None
@@ -231,5 +224,5 @@ def well_column_names(ctx, label: str) -> set[str]:
         names = cached_column_names(Path(path))
         if names is not None:
             return set(names)
-    df = get_rows(ctx, label)
+    df = data_loading.get_rows(ctx, label)
     return set() if df is None else {str(c) for c in df.columns}

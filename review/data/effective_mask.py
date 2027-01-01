@@ -184,6 +184,7 @@ def read_label_stack(archive: Path, member: str) -> tuple[np.ndarray, tuple[int,
 def _open_member(archive: Path, member: str) -> Iterator:
     """The label member *member* of *archive* opened as a stack, no pixel decoded: the one open of :func:`read_label_frame` and
     :func:`read_label_stack`."""
+    # heavy: would load tifffile
     from pipeline.zstack import open_stack
 
     with zipfile.ZipFile(archive) as zf:
@@ -197,6 +198,7 @@ def _held_planes(stack) -> tuple[int, ...]:
     (``pipeline.zstack.held_planes``), else ``0 .. depth-1``. No kept-plane list is passed as the second argument: a label
     member a run writes always carries its own record, and these readers know no dataset to take one from (the same reading
     on both, so a page and its index never differ between the two)."""
+    # heavy: would load tifffile
     from pipeline.zstack import held_planes
 
     return held_planes(stack.plane_indices, None, stack.depth) or tuple(range(stack.depth))
@@ -322,6 +324,7 @@ def load_effective_mask(ctx, cache, well, tp, fov, decode_errors: set | None = N
     ``ctx.state.dataset`` (``data_dir`` and ``pipeline_info``). A mask edits problem is logged; the original mask is
     returned then, and the Tracking page says it through the store's report.
     """
+    # heavy: would load tifffile
     from review.data import frame_load
 
     original = frame_load.load_mask_array(ctx, cache, well, tp, fov, decode_errors=decode_errors)

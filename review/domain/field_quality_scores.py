@@ -96,6 +96,7 @@ class FieldVerdict:
     def compared(self) -> bool:
         """Whether a plate-relative metric was held against enough other fields of the plate to say whether this one
         is unlike them."""
+        # heavy: would load numpy
         from pipeline.field_quality import ACQUISITION_METRICS
 
         return any(v.metric in ACQUISITION_METRICS and (v.z is not None or v.declined == SAME_VALUE)
@@ -165,6 +166,7 @@ def score_fields(records, *, z_threshold: float = DEFAULT_Z_THRESHOLD,
     fields — a field scored on three metrics has a larger maximum than one
     scored on one, for no reason to do with the pictures.
     """
+    # heavy: would load numpy
     from pipeline.field_quality import (
         ACQUISITION_METRICS, BIOLOGICAL_METRICS,
     )

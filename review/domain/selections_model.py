@@ -36,6 +36,10 @@ from typing import Any
 from collections.abc import Iterable
 
 from domain.selections_format import _clean_wells, well_rank
+from review.domain.batch_models import ReplicateSet
+from review.domain.plate_layout import WELL_COLORS
+from review.domain.sample_variables import label_for_well
+from review.domain.viewer_state import extract_well_token
 from ui import theme
 
 _DEFAULT_COLOR = theme.Colors.selection_default
@@ -66,7 +70,6 @@ def color_for_wells(wells: Any) -> str:
     layer reaches through the god-object for a colour. Indexes the raw
     ``WELL_COLORS`` palette directly to preserve the exact historical colours.
     """
-    from review.domain.plate_layout import WELL_COLORS
     ranks = [well_rank(w) for w in (wells or [])]
     ranks = [r for r in ranks if r < (1 << 30)]
     return WELL_COLORS[(min(ranks) if ranks else 0) % len(WELL_COLORS)]
@@ -75,7 +78,6 @@ def color_for_wells(wells: Any) -> str:
 def color_for_well(token: Any) -> str:
     """Rank colour for a single well token — the pure core of the
     ``ReviewApp._rank_color_well`` god-method (A8 teardown)."""
-    from review.domain.plate_layout import WELL_COLORS
     return WELL_COLORS[well_rank(token) % len(WELL_COLORS)]
 
 
@@ -123,8 +125,6 @@ def figure_names_map(ctx) -> dict:
     for a plate re-run over fewer wells. Composed names are only ever added for
     loaded wells: there is no figure to name an absent one on.
     """
-    from review.domain.sample_variables import label_for_well
-
     out = dict(ctx.state.dataset.well_labels or {})
     vset = ctx.state.selection.variables
     if vset is None:
@@ -158,8 +158,6 @@ def well_display_label_and_source(ctx, lbl: str) -> tuple[str, str]:
     about a label being cleared in the session that typed it — and a tick with
     no text at all is not what clearing a label asks for.
     """
-    from review.domain.sample_variables import label_for_well
-    from review.domain.viewer_state import extract_well_token
     tok = extract_well_token(lbl) or lbl
     custom = str((ctx.state.dataset.well_labels or {})
                  .get(tok, "") or "").strip()
@@ -243,6 +241,7 @@ def groups_relabelled_on_figures(ctx) -> list[tuple[str, str]]:
     # Deferred: ``plot_members`` imports this module at module scope, so the
     # seam has to be reached from inside the function. It is the one answer to
     # "is a variable pooling", and re-deriving it here would be a second one.
+    # cycle: selections_model -> plot_members -> selections_model
     from review.domain.plot_members import variable_grouping_in_force
 
     if variable_grouping_in_force(ctx):
@@ -290,7 +289,6 @@ def active_replicate_sets(selections: Iterable[Any], well_paths: Any):
     and :func:`replicate_display_label`'s auto-generated-name heuristic, and a
     flag dropped in the one function every plot reaches the groups through is a
     flag nothing reads."""
-    from review.domain.batch_models import ReplicateSet
     out = []
     for s in selections:
         if s.get("hidden"):
@@ -310,7 +308,6 @@ def replicate_sets_loaded(selections: Iterable[Any], well_paths: Any):
     ``ReviewApp._rep_sets_loaded`` (A8 R-leaf), so the heatmap reads it
     without a feature import. Carries ``name_is_verbatim`` for the reason
     :func:`active_replicate_sets` does."""
-    from review.domain.batch_models import ReplicateSet
     out = []
     for s in selections:
         wells = s.get("wells") or []

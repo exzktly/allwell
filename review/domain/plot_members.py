@@ -28,8 +28,11 @@ same indirection ``core/scope_registry.py`` uses for redraw callables.
 
 from __future__ import annotations
 
+from itertools import product
+
 from review.domain.batch_models import ReplicateSet
 from review.domain.plot_order import apply_order
+from review.domain.sample_variables import roll_up, unassigned_wells
 from review.domain.selections_model import active_replicate_sets, replicate_sets_loaded
 from review.domain.viewer_state import parse_rc
 
@@ -102,8 +105,6 @@ def solo_well_sets(ctx, rsets) -> list:
     is also a group's name is skipped rather than given a second member under
     the same key.
     """
-    from review.domain.batch_models import ReplicateSet
-
     sel = ctx.state.selection
     if not sel.selections:
         return []
@@ -439,8 +440,6 @@ def variable_replicate_sets(ctx, variable_id: str):
     is the same refusal :func:`member_variable_values` makes and for the same
     reason; the count of what was left out is the caller's to report.
     """
-    from review.domain.batch_models import ReplicateSet
-
     vset = ctx.state.selection.variables
     variable = vset.by_id(variable_id) if vset is not None else None
     if variable is None:
@@ -486,10 +485,6 @@ def crossed_replicate_sets(ctx, variable_ids):
     moving slowest, which is the order ``variable_replicate_sets`` follows for
     one variable and the order the legend and the colours then take.
     """
-    from itertools import product
-
-    from review.domain.batch_models import ReplicateSet
-
     vset = ctx.state.selection.variables
     variables = [vset.by_id(vid) for vid in variable_ids] if vset is not None else []
     variables = [v for v in variables if v is not None]
@@ -530,8 +525,6 @@ def variable_values_for(vset, variable_id: str, wells_by_key) -> dict:
     the rule and letting each provide its own key space is what keeps a batch
     figure and the tab it mirrors from disagreeing about a well.
     """
-    from review.domain.sample_variables import roll_up
-
     if vset is None or not variable_id or vset.by_id(variable_id) is None:
         return {}
     return {key: roll_up(vset, variable_id, wells) if wells else None
@@ -579,8 +572,6 @@ def wells_the_grouping_adds(ctx, variable_id: str) -> list[str]:
     poolings, so it is one of the few callers entitled to name the one the
     substitution replaced.
     """
-    from review.domain.selections_model import active_replicate_sets
-
     selected = set(ctx.state.selection.selected_wells or ())
     if not selected:
         return []
@@ -630,8 +621,6 @@ def groups_the_variable_replaced(ctx) -> list:
 
 def wells_without_variable(ctx, variable_id: str) -> list[str]:
     """The dataset's wells that :func:`variable_replicate_sets` leaves out."""
-    from review.domain.sample_variables import unassigned_wells
-
     vset = ctx.state.selection.variables
     if vset is None or vset.by_id(variable_id) is None:
         return []

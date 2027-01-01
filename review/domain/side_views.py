@@ -25,6 +25,10 @@ from dataclasses import dataclass
 
 import numpy as np
 
+import pipeline.flatfield as ffc
+from util.acquisition_record import effective_z_step
+from util.z_words import plane_list
+
 #: The thinnest a strip is drawn, in screen pixels, before Z is stretched (Q161).
 MIN_STRIP_PX = 96
 
@@ -143,6 +147,7 @@ def side_cuts(stack: np.ndarray, x: int, y: int, region: Region, mode: str, labe
 def cell_centre(labels: np.ndarray, nid: int) -> tuple[int, int] | None:
     """``(x, y)`` of cell *nid*: the mean of its voxels' (or, in a 2-D label image, pixels') coordinates, by the app's one rule for a
     cell's centroid (``pipeline.zstack_cells.cell_centroids_3d``). ``None`` when the cell has no pixel here."""
+    # heavy: would load scipy
     from pipeline.zstack_cells import cell_centroids_3d
 
     stack = np.asarray(labels)
@@ -246,6 +251,7 @@ def considered_pages(z_block: dict | None, held: tuple[int, ...]) -> tuple[int, 
     the planes the run's ``ZSpec`` considers (``ZSpec.planes``, read as ``mean`` reads them, so a whole-volume run's
     ``range_index`` and stride are the run's own), each found among *held*. Every page for a dataset with no Z handling. Raises
     ``ValueError`` for a range the member does not hold, as the run's own read does."""
+    # heavy: would load tifffile
     from pipeline.zstack import ZSpec
 
     block = dict(z_block or {})
@@ -261,8 +267,6 @@ def gaussian_field(stack: np.ndarray, pages: tuple[int, ...] | None = None) -> n
     ``None``), so every plane is divided by the same field (Q209). The mean is summed one plane at a time into one ``float32``
     plane, the order and the type ``ndarray.mean(axis=0)`` of the run's ``float32`` stack sums in, so the field is the run's to
     the byte without a ``float32`` copy of the whole stack."""
-    import pipeline.flatfield as ffc
-
     pages = tuple(range(stack.shape[0])) if pages is None else tuple(pages)
     if not pages:
         return None
@@ -288,8 +292,6 @@ def flatfielded(stack: np.ndarray, field: np.ndarray | None, estimate: bool = Fa
     (``pipeline.flatfield.apply_flatfield``): by *field* when there is one; when *estimate*, by the one Gaussian field of the
     stack itself (:func:`gaussian_field` over *pages*, the run's rule for a whole volume, Q209); and not at all (the stack as
     given) otherwise. A field of another shape leaves a plane as it was, which ``apply_flatfield`` warns of."""
-    import pipeline.flatfield as ffc
-
     if field is None and estimate:
         field = gaussian_field(stack, pages)
     if field is None:
@@ -345,9 +347,8 @@ def uneven_plane_list(kept) -> str:
     spaced, ``""`` when one spacing describes them (or none was cut). The evenness is ``util.acquisition_record.effective_z_step``'s,
     the rule a whole-volume run's Z step uses. The one place the rule is applied for every viewer that cuts a stack: the side views'
     sentence below and the 3-D view's refusal both name what this returns."""
+    # heavy: would load tifffile
     from pipeline.zstack import plane_number
-    from util.acquisition_record import effective_z_step
-    from util.z_words import plane_list
 
     if not kept or len(kept) < 2:
         return ""

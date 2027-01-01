@@ -22,8 +22,10 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+import math
 
 import pandas as pd
+from domain.tp_match import tp_close
 from util.timepoint import hours_label
 
 CELLS = "cells"
@@ -192,7 +194,6 @@ def well_medians(table: ObservationTable, key: str, wells, timepoints_h=None, *,
     name ``median`` so every caller reads one shape. Left unset, *how* is the metric's own (:func:`well_statistic`).
     """
     how = how or well_statistic(table, key)
-    from domain.tp_match import tp_close
 
     frame = table.frame
     cols = ["well", "timepoint", "timepoint_hours", "median", "n", "total"]
@@ -226,8 +227,6 @@ def group_points(medians: pd.DataFrame, groups) -> list[GroupPoint]:
 
     Nanowells are never pooled across wells into one sample — that would treat nanowells as replicates.
     """
-    import math
-
     out: list[GroupPoint] = []
     if medians.empty:
         return out
@@ -245,8 +244,6 @@ def group_points(medians: pd.DataFrame, groups) -> list[GroupPoint]:
 def scoped_counts(table: ObservationTable, key: str, wells, timepoints_h=None) -> tuple[int, int, dict[str, int]]:
     """``(used, total, excluded by reason)`` of metric *key* over the rows a figure draws — *wells* at
     *timepoints_h* — so a footer's numbers add up: ``used + sum(excluded) == total``."""
-    from domain.tp_match import tp_close
-
     frame = table.frame
     if frame.empty:
         return 0, 0, {}

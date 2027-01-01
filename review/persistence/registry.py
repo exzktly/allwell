@@ -33,8 +33,9 @@ from collections.abc import Callable
 from PySide6.QtCore import Qt, QTimer
 
 from review.persistence import keep_copy
-from review.persistence._io import background_writes
+from review.persistence._io import background_writes, suppressed_writes, writes_suspended
 from review.persistence._writer import PersistenceWriter
+from review.persistence.provenance import record_event
 
 _DEBOUNCE_MS = 500
 _logger = logging.getLogger("review")
@@ -175,17 +176,14 @@ class PersistenceRegistry:
 
     def writes_suspended(self, *roots):
         """``_io.writes_suspended`` — nothing written at or under *roots*."""
-        from review.persistence._io import writes_suspended
         return writes_suspended(*roots)
 
     def suppressed_writes(self) -> int:
         """How many writes a suspension has dropped in this process."""
-        from review.persistence._io import suppressed_writes
         return suppressed_writes()
 
     def record_event(self, event: str, *, source: str, detail: dict) -> bool:
         """Append *event* to the open dataset's provenance log."""
-        from review.persistence.provenance import record_event
         return record_event(self._ctx, event, source=source, detail=detail)
 
     # -- the background writer -------------------------------------------

@@ -19,6 +19,8 @@ from __future__ import annotations
 
 from ui import theme
 from review.domain.sample_variables import MIXED
+from review.domain.plate_layout import WELL_COLORS
+from review.domain.plot_members import member_variable_values, variable_values_for
 
 #: What a member whose wells disagree is called, wherever it is named. The same
 #: string ``sample_variables`` already uses on the plate, so the figure and the
@@ -147,8 +149,6 @@ def _pick_order() -> list:
     the sequence continues through every remaining entry — 96 distinct colours,
     with the ones a dichromat can separate at the front.
     """
-    from review.domain.plate_layout import WELL_COLORS
-
     picked = [WELL_COLORS[i] for i in VALUE_PICKS if i < len(WELL_COLORS)]
     taken = set(VALUE_PICKS)
     return picked + [c for i, c in enumerate(WELL_COLORS) if i not in taken]
@@ -292,10 +292,6 @@ def member_bands(ctx, scope: str, variable_id: str, wells_by_key=None) -> dict:
 
 def _values(ctx, scope: str, variable_id: str, wells_by_key) -> dict:
     """The resolved values, over the caller's key space or the scope's."""
-    from review.domain.plot_members import (
-        member_variable_values, variable_values_for,
-    )
-
     if wells_by_key is None:
         return member_variable_values(ctx, scope, variable_id)
     # getattr: written for a caller that passes no context, or a partial one.

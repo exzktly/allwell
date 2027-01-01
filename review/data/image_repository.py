@@ -48,7 +48,11 @@ today, and hold no state of their own beyond the context.
 
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING
+
+from core.safe import swallow
+from review.data import zipfile_cache
 
 if TYPE_CHECKING:  # pragma: no cover
     import numpy as np
@@ -73,6 +77,7 @@ class ImageRepository:
         ``pipeline_info`` — are read from ``ctx.state.dataset`` here rather than
         assembled at the call site.
         """
+        # heavy: would load numpy, pandas, tifffile
         from review.data.image_discovery import find_well_images_and_masks
 
         ds = self._ctx.state.dataset
@@ -105,6 +110,7 @@ class ImageRepository:
         planes. ``None`` is page 0, and a one-page member ignores it. It is part of the cache key. ``cache=False``
         stores nothing, for callers that hold their own store (the nanowell tile readers).
         """
+        # heavy: would load numpy, pandas, tifffile
         from review.data.image_discovery import open_imgref_as_array
 
         return open_imgref_as_array(ref, greyscale=greyscale, z=z, cache=cache)
@@ -112,6 +118,7 @@ class ImageRepository:
     @staticmethod
     def page_count(ref: ImgRef | None) -> int:
         """How many planes *ref*'s member holds, decoding no pixel (1 for a 2-D or colour image)."""
+        # heavy: would load numpy, pandas, tifffile
         from review.data.image_discovery import imgref_page_count
 
         return imgref_page_count(ref)
@@ -120,9 +127,7 @@ class ImageRepository:
     def voxel_count(ref: ImgRef | None) -> int:
         """How many pixels *ref*'s member holds over its planes, decoding one of them; 0 for a member that cannot be read, which
         its reader then says."""
-        import logging
-
-        from core.safe import swallow
+        # heavy: would load numpy, tifffile
         from pipeline.zstack import read_plane
         from review.data.zip_members import read_member_bytes
 
@@ -134,6 +139,7 @@ class ImageRepository:
     @staticmethod
     def plane_indices(ref: ImgRef | None) -> list[int] | None:
         """The acquisition planes *ref*'s member records for its own pages, or ``None`` (no pixel decoded)."""
+        # heavy: would load numpy, pandas, tifffile
         from review.data.image_discovery import imgref_plane_indices
 
         return imgref_plane_indices(ref)
@@ -147,6 +153,7 @@ class ImageRepository:
         The zip handles are kept: they are small and still describe the dataset
         that is open (``review/core/idle_memory.py``).
         """
+        # heavy: would load numpy, pandas, tifffile
         from review.data.image_discovery import invalidate_decode_cache
 
         return invalidate_decode_cache()
@@ -160,8 +167,8 @@ class ImageRepository:
         handle. The zip cache also re-opens on an mtime change by itself, so this
         is belt and braces for the case where a new dataset reuses a path.
         """
+        # heavy: would load numpy, pandas, tifffile
         from review.data.image_discovery import invalidate_decode_cache
-        from review.data.zipfile_cache import invalidate as invalidate_zip_cache
 
         invalidate_decode_cache()
-        invalidate_zip_cache()
+        zipfile_cache.invalidate()

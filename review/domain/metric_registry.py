@@ -26,6 +26,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from pipeline.shape_features import is_shape_column
+from review.domain.gating_state import FLUOR_GATE_OFF
+
 
 @dataclass(frozen=True)
 class MetricDef:
@@ -82,6 +85,7 @@ def column_gating_exempt(col: str) -> bool:
     """
     if not isinstance(col, str):
         return False
+    # heavy: would load numpy, pandas
     from review.domain.observation import is_nanowell_cell_column
     if is_nanowell_cell_column(col):
         return True                     # a cell's own nanowell's metric is not a fluorescence intensity
@@ -90,7 +94,6 @@ def column_gating_exempt(col: str) -> bool:
             return True
     # Shape/morphology columns aren't metrics in the combo sense, but share the
     # same "not an intensity → don't fluor-gate" property.
-    from pipeline.shape_features import is_shape_column
     return is_shape_column(col)
 
 
@@ -110,7 +113,6 @@ def fluor_floor_judges_column(col: str, floor: float) -> bool:
     maximum, which are on other scales; a cell failing the floor is already out
     of the ``Included`` layer the gating pass writes, whichever metric is drawn.
     """
-    from review.domain.gating_state import FLUOR_GATE_OFF
     if not isinstance(col, str) or float(floor) == FLUOR_GATE_OFF:
         return False
     return col.endswith(f"_{FLUOR_GATE_METRIC_KEY}") and not column_gating_exempt(col)
@@ -189,12 +191,12 @@ def cutoff_kind_for_column(col: str) -> str:
     """
     if not isinstance(col, str):
         return CUTOFF_INTENSITY
+    # heavy: would load numpy, pandas
     from review.domain.observation import is_nanowell_cell_column
     if is_nanowell_cell_column(col):
         return CUTOFF_NONE              # a nanowell metric has no ON cutoff
     if count_metric_of_column(col):
         return CUTOFF_COUNT
-    from pipeline.shape_features import is_shape_column
     if is_shape_column(col):
         return CUTOFF_NONE
     return CUTOFF_INTENSITY

@@ -107,6 +107,7 @@ def note_section(state, key: str, name: str, why: str = UNREAD) -> None:
 
 def note_document(state, why: str) -> None:
     """Note that nothing of ``persistence.json`` was read."""
+    # cycle: keep_copy -> _doc -> keep_copy
     from review.persistence import _doc
 
     state.dataset.unread[_doc.PERSISTENCE_FILENAME] = Noted(why, _doc.PERSISTENCE_FILENAME)
@@ -126,6 +127,7 @@ def note_read(state, domain: str) -> None:
 
 def note_unread_by_a_failed_load(state) -> None:
     """Note everything a load that stopped had not read: it is not on screen, so a save would write over it."""
+    # cycle: keep_copy -> _doc -> keep_copy
     from review.persistence import _doc
 
     _doc.unread_sections(state)             # notes the sections of the wrong type, read or not
@@ -151,6 +153,7 @@ def _known(ds, mark: str) -> bool:
 
 def _keep(ds, path: Path) -> Path:
     """:func:`keep_copy`, and what the copy holds from here on counts as kept."""
+    # cycle: keep_copy -> _doc -> keep_copy
     from review.persistence import _doc
 
     alt = keep_copy(path)
@@ -181,6 +184,7 @@ def may_replace(ctx, path: Path) -> bool:
 
 def _section_name(key: str) -> str:
     """What a message calls section *key* of ``persistence.json``; ``""`` for one with no name on screen."""
+    # cycle: keep_copy -> _doc -> keep_copy
     from review.persistence import _doc
 
     return _doc.SECTION_TYPES[key][1] if key in _doc.SECTION_TYPES else CURATION_SECTIONS.get(key, "")
@@ -194,6 +198,7 @@ def _each_section(keys, why: str) -> dict[str, Noted]:
 def may_replace_document(ctx, path: Path, doc: dict, saving: str) -> bool:
     """:func:`may_replace` for ``persistence.json`` about to be written as *doc*, for the save of section *saving*. The
     noted sections this session has not saved are first put into *doc* as the file has them."""
+    # cycle: keep_copy -> _doc -> keep_copy
     from review.persistence import _doc
 
     ds = ctx.state.dataset
@@ -252,6 +257,7 @@ def _what(path: Path, names: list[str]) -> str:
 def before_replacing(ctx, path: Path, new: dict, absent: object) -> None:
     """For a writer that changes named blocks of a file as it stands (``checked_update``): keep the copy the file is owed
     before *new* replaces a section, or any of a file, that was not read. Raises ``OSError`` when none can be made."""
+    # cycle: keep_copy -> _doc -> keep_copy
     from review.persistence import _doc
 
     ds = ctx.state.dataset
@@ -298,6 +304,7 @@ def say_kept(ctx, what: str, why: str, kept_as: str) -> None:
 def say_refused(ctx, what: str, why: str, error: str, edited: bool = True) -> None:
     """The refused-save warning, for a file left as it is because no copy of it could be made. *edited* is false when
     all that was to be saved is the view, which a load left unread."""
+    # heavy: would load PySide6
     from review.persistence.registry import say_not_saved
 
     ds = ctx.state.dataset

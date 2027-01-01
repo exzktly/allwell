@@ -28,9 +28,12 @@ from typing import TYPE_CHECKING
 
 import pandas as pd
 
+from review.data import well_summary as data_well_summary
 from review.data.data_loading import (
-    get_all_timepoints, get_rows, load_and_project,
+    get_all_timepoints, get_rows, load_and_project, record_fov_integrity,
 )
+from review.data.parquet_cache import source_fingerprint
+from review.data.well_summary import read_summary, well_summary, write_summary
 
 if TYPE_CHECKING:  # pragma: no cover
     from review.core.dataset_state import DatasetState
@@ -73,10 +76,6 @@ class WellRepository:
         read of the Parquet cache, else a parse. Either way the FOV-label verdict
         is recorded, and the well's rows are one ``get_rows`` away.
         """
-        from review.data.data_loading import record_fov_integrity
-        from review.data.parquet_cache import source_fingerprint
-        from review.data.well_summary import read_summary, summarize_frame, well_summary, write_summary
-
         dataset = self.dataset
         dataset.well_paths[label] = path
         if load_rows:
@@ -84,7 +83,7 @@ class WellRepository:
             fingerprint = source_fingerprint(path)
             frame = load_and_project(self._ctx, label, path)
             if summary is None:
-                summary = summarize_frame(frame)
+                summary = data_well_summary.summarize_frame(frame)
                 write_summary(path, summary, fingerprint)
         else:
             summary = well_summary(path)

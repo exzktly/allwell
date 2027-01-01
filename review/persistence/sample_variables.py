@@ -30,12 +30,16 @@ from __future__ import annotations
 
 import json
 import logging
+from pathlib import Path
 
 from core.safe import swallow
 from util.json_write import JSON_READ_ERRORS
 from review.domain.sample_variables import (
     VariableSet, from_block, to_block,
 )
+from review.domain.viewer_state import resolve_pipeline_info_path
+from review.persistence._io import defer_io
+from review.persistence import _io
 
 _logger = logging.getLogger("review")
 
@@ -57,10 +61,6 @@ def save_to_data_dir(ctx) -> None:
     dataset = ctx.state.dataset
     if not dataset.data_dir:
         return
-    from pathlib import Path
-
-    from review.domain.viewer_state import resolve_pipeline_info_path
-    from review.persistence._io import defer_io, update_json_atomic
 
     vset = ctx.state.selection.variables or VariableSet()
     block = to_block(vset)
@@ -87,7 +87,7 @@ def save_to_data_dir(ctx) -> None:
         # with only an INFO line recording it. ``durable=False`` because this is
         # a debounced autosave, which is exactly the case
         # ``update_json_atomic``'s own docstring names for it.
-        if not update_json_atomic(path, _mutate, create_missing=True,
+        if not _io.update_json_atomic(path, _mutate, create_missing=True,
                                   durable=False):
             return False, (
                 f"{path.name} is missing or could not be updated")
@@ -140,10 +140,6 @@ def read_block(data_dir) -> dict | None:
     ``None`` for an absent file, unreadable JSON, or no block; the caller turns
     that into an empty set rather than into "keep what is loaded".
     """
-    from pathlib import Path
-
-    from review.domain.viewer_state import resolve_pipeline_info_path
-
     info_path = resolve_pipeline_info_path(Path(data_dir))
     if not info_path.exists():
         return None

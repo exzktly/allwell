@@ -4,6 +4,8 @@ and shows it."""
 
 from __future__ import annotations
 
+import copy
+
 from review.domain.cutoffs import seg_channel_token_of, stored_fluor_gates
 from review.domain.gating_state import (
     CELL_GATING_KEY,
@@ -160,8 +162,6 @@ def note_sidecar_block(ctx, block: dict | None = None) -> None:
     *block* is the block the caller has just read and is about to apply; passing it records exactly that block, so no
     second read can see a file a run rewrote in between. Without it the file is read here (after Review's own write).
     """
-    import copy
-
     if block is None:
         block = read_gating_params(ctx.state.dataset.data_dir)
     ctx.state.cell_gating.sidecar_present |= pipeline_info_available(ctx.state.dataset.data_dir)

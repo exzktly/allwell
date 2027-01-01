@@ -22,9 +22,16 @@ from collections import OrderedDict
 import numpy as np
 
 from pipeline.zstack import held_planes, plane_index, plane_number
+from review.data import dataset_dims, frame_load
+from review.data.dataset_dims import measured_page
 from review.data.image_discovery import source_stamp
+from review.data.image_repository import ImageRepository
+from review.data.inclusion import drop_excluded_labels
 from review.data.mask_source import edit_frame_mask, mask_signature
-from review.domain.z_view import ZRead, ZView, is_look_only, measured_read, volume_default_plane
+from review.domain.side_views import LABELS_UNPLACED
+from review.domain.z_view import (
+    ZRead, ZView, is_look_only, measured_read, volume_default_plane, delete_notice,
+)
 
 __all__ = ["PROJECTION_CACHE_KEY", "cell_plane_span", "clear_edited", "delete_note", "edit_mask", "edited_stack", "is_volume", "label_stack", "look_only", "open_on_plane", "pages_of", "placed_on_stack", "stack_at_labels",
            "plane_slice", "projection", "shown_plane", "stack_of", "stack_planes"]
@@ -54,8 +61,6 @@ def open_on_plane(ctx, z_block: dict, depth: int, numbers: tuple[int, ...] | Non
     """The plane view a whole-volume dataset opens on (its middle measured plane, a page of the shown member), made the shared
     view so the bar and the chip say it. Never restored from disk: ``ImageViewState.reset_for_new_dataset`` clears it. The one
     opening of every viewer of a volume (Segmentation and Tracking's film and editor)."""
-    from review.data.dataset_dims import measured_page
-
     page = measured_page(volume_default_plane(z_block), depth, numbers)
     view = ZView("plane", page if page is not None else 0)
     ctx.state.image_view.set_z_view(view)
@@ -80,18 +85,13 @@ def plane_slice(ref, plane: int, kept: tuple[int, ...] | None = None) -> np.ndar
     """The label image of acquisition plane *plane* from *ref*'s stack, ``None`` when the member is not there or does not
     decode. Raises ``review.data.zip_members.ZReadError`` for a plane the member does not hold (the run's range or stride left
     it out), which a caller turns into the ``not measured`` view."""
-    from review.data.image_repository import ImageRepository
-
     return ImageRepository.array(ref, greyscale=True, z=measured_read(ZRead("plane", int(plane)), kept))
 
 
 def stack_of(ref, kept: tuple[int, ...] | None = None) -> tuple[np.ndarray, tuple[int, ...]] | None:
     """``(labels, planes)``: *ref*'s whole label stack as ``ZYX`` ``int32`` and the acquisition plane index of each page
     (the member's own list, else *kept* when it fits, else every page its own index), ``None`` when it does not decode."""
-    from review.data.frame_load import field_stack
-    from review.data.image_repository import ImageRepository
-
-    labels = field_stack(ref, convert=lambda page: np.rint(np.asarray(page)).astype(np.int32))
+    labels = frame_load.field_stack(ref, convert=lambda page: np.rint(np.asarray(page)).astype(np.int32))
     if labels is None:
         return None
     depth = len(labels)
@@ -102,20 +102,15 @@ def stack_of(ref, kept: tuple[int, ...] | None = None) -> tuple[np.ndarray, tupl
 def label_stack(ctx, mask_ref, well: str, fov, tp) -> tuple[np.ndarray, tuple[int, ...]] | None:
     """:func:`stack_of` of *mask_ref*, with the saved mask corrections applied to the whole stack when the well has any
     (:func:`edited_stack`), ``None`` when it does not decode: the label volume the projection and the side views read."""
-    from review.data.dataset_dims import source_planes
-
     found = edited_stack(ctx, mask_ref, well, fov, tp) if mask_signature(ctx, well) is not None else None
-    return found if found is not None else stack_of(mask_ref, source_planes(ctx)[0])
+    return found if found is not None else stack_of(mask_ref, dataset_dims.source_planes(ctx)[0])
 
 
 def stack_planes(ctx, ref, depth: int) -> tuple[int, ...]:
     """The acquisition plane index of each of the *depth* pages of an image member *ref*: its own record, else the dataset's kept
     planes when they are its depth, else each page its own index (``pipeline.zstack.held_planes``, the rule the label stack's
     planes are found by, :func:`stack_of`). Reads the member's header only."""
-    from review.data.dataset_dims import source_planes
-    from review.data.image_repository import ImageRepository
-
-    held = held_planes(ImageRepository.plane_indices(ref), source_planes(ctx)[0], depth)
+    held = held_planes(ImageRepository.plane_indices(ref), dataset_dims.source_planes(ctx)[0], depth)
     return held if held is not None else tuple(range(depth))
 
 
@@ -140,8 +135,6 @@ def placed_on_stack(ctx, found, mask_ref, stack: np.ndarray, stack_ref) -> tuple
     so which planes it holds is not known) the labels are ``None`` and *note* is
     :data:`review.domain.side_views.LABELS_UNPLACED`, said on the figure rather than the outlines dropped silently. ``(None, "")``
     with no label stack. Worker thread: the placement allocates a stack-sized array."""
-    from review.domain.side_views import LABELS_UNPLACED
-
     if found is None:
         return None, ""
     labels, planes = found
@@ -178,8 +171,6 @@ def stack_at_labels(ctx, found, mask_ref, stack: np.ndarray, stack_ref) -> np.nd
 def _matched_pages(labels: np.ndarray, planes, mask_ref, held) -> list[int] | None:
     """:func:`pages_of` *planes* in *held*, or ``None`` when the labels hold another number of pages than the image and their member
     records no planes of its own (its planes are then each page its own index, a guess, not a record)."""
-    from review.data.image_repository import ImageRepository
-
     if labels.shape[0] != len(held) and ImageRepository.plane_indices(mask_ref) is None:
         return None
     return pages_of(planes, held)
@@ -187,6 +178,7 @@ def _matched_pages(labels: np.ndarray, planes, mask_ref, held) -> list[int] | No
 
 def _projected(stack: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """``(labels, outlines)`` of a ``ZYX`` *stack* under a projection (:func:`projection`)."""
+    # heavy: would load scipy
     from pipeline.zstack_cells import footprint_outlines
 
     return stack.max(axis=0), footprint_outlines(stack)
@@ -211,12 +203,9 @@ def delete_note(ctx, mask_ref, nid: int) -> str:
     dataset (``""`` elsewhere, and for a stack that does not decode or holds no voxel of the cell). The planes are the cell's voxels'
     in the label stack, not the cell table's ``z_extent_planes``, so the sentence and the table cannot disagree about where the cell
     is. Segmentation's and Tracking's delete both say it through this one function."""
-    from review.data.dataset_dims import source_planes
-    from review.domain.z_view import delete_notice
-
     if not is_volume(ctx) or mask_ref is None:
         return ""
-    span = cell_plane_span(mask_ref, int(nid), source_planes(ctx)[0])
+    span = cell_plane_span(mask_ref, int(nid), dataset_dims.source_planes(ctx)[0])
     return "" if span is None else " " + delete_notice(*span)
 
 
@@ -243,13 +232,11 @@ def edited_stack(ctx, mask_ref, well: str, fov, tp) -> tuple[np.ndarray, tuple[i
     ``int32`` stack is 185 MB), so stepping the Z bar or cutting a page of tiles from one field applies the corrections, and
     decodes the stack, once. Segmentation's plane view and the Image Table's (:func:`edit_mask`) and the cell tiles
     (``review.data.cell_crop``) both read it, so a tile and the page draw the same edited cell."""
-    from review.data.dataset_dims import source_planes
-
     key = (getattr(mask_ref, "full_path_str", id(mask_ref)), source_stamp(mask_ref), str(well), str(fov), str(tp),
            mask_signature(ctx, well))
     found = _EDITED.get(key)
     if found is None:
-        stack = stack_of(mask_ref, source_planes(ctx)[0])
+        stack = stack_of(mask_ref, dataset_dims.source_planes(ctx)[0])
         if stack is None:
             return None
         found = (np.asarray(edit_frame_mask(ctx, well, fov, tp, stack[0], plane_indices=stack[1])), stack[1])
@@ -282,8 +269,6 @@ def projection(ctx, mask_ref, well: str, fov, tp, drop=()) -> tuple[np.ndarray, 
     saved mask corrections applied to the whole stack first when the well has any (:func:`edited_stack`), and the labels in *drop*
     removed from every plane (the cells the inclusion rules leave out, so neither the labels nor an outline carries them);
     ``None`` when the stack does not decode. A well with no corrections file reads the stack as it is, as :func:`edit_mask` does."""
-    from review.data.inclusion import drop_excluded_labels
-
     if mask_ref is None:
         return None
     found = label_stack(ctx, mask_ref, well, fov, tp)

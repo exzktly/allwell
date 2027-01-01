@@ -31,6 +31,7 @@ from __future__ import annotations
 
 from domain.image_identity import normalize_fov
 from review.data.cache_projectors import drop_verdict_column, project_verdict_column
+from review.data.field_quality_cache import untrusted_wells
 
 #: The verdict column this layer owns. 1 = the row's field was not excluded.
 EXCLUDED_FIELD_COLUMN = "Excluded_Field_Pass"
@@ -49,6 +50,7 @@ def excluded_fields(ctx) -> dict[tuple[str, str, str], dict]:
 def _verdict(df, well: str, keys: set[tuple[str, str, str]]):
     import pandas as pd
 
+    # heavy: would load numpy, pandas
     from domain.text_columns import text_column, timepoint_text
 
     fovs = text_column(df, "fov")
@@ -82,8 +84,6 @@ def apply_field_exclusions_to_cache(ctx, label: str | None = None) -> list[str]:
     Wells with no exclusion, and wells whose FOV labels are untrusted, carry no
     column — see the module docstring.
     """
-    from review.data.field_quality_cache import untrusted_wells
-
     exclusions = excluded_fields(ctx)
     by_well: dict[str, set[tuple[str, str, str]]] = {}
     for key in exclusions:

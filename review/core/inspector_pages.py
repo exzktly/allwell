@@ -134,7 +134,7 @@ _COLOURS, _COLOUR_HANDLER = "_aw_colour_pages", "_aw_colour_handler"
 
 
 def open_colour(ctx, anchor: QWidget, *, key: str, title: str, color,
-                on_pick: Callable[[object], None], recents: Iterable = (),
+                on_pick: Callable[[object], None],
                 tab: str = "appearance") -> QWidget | None:
     """Show the colour page in the inspector, from the swatch *anchor*.
 
@@ -152,7 +152,7 @@ def open_colour(ctx, anchor: QWidget, *, key: str, title: str, color,
         setattr(anchor, _COLOURS, mine)
     page = mine.get(key)
     if page is None or not shiboken6.isValid(page):
-        page = ColourPage(anchor, recents=list(recents) or None)
+        page = ColourPage(anchor)
         page.setObjectName(f"ColourPage:{key}")
         page.hide()
         page.colorPicked.connect(lambda c, p=page: getattr(p, _COLOUR_HANDLER)(c))
@@ -161,8 +161,6 @@ def open_colour(ctx, anchor: QWidget, *, key: str, title: str, color,
         inspector_service.pop(ctx)
         return None
     setattr(page, _COLOUR_HANDLER, on_pick)
-    if recents:
-        page.swatches.setRecents(list(recents))        # picked since the page was built
     page.setColor(color)
     inspector_service.push(ctx, key, title, page, tab=tab, anchor=anchor)
     return page

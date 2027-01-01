@@ -7,8 +7,8 @@ Built against the ``Selection`` model implemented in
 ``source``) and emits granular signals plus a coarse ``selectionsChanged(list)``
 as the user edits.
 
-Per row: drag handle (drag-to-reorder) · visibility eye · colour dot (opens a
-``ColorSwatchRow`` recolour popover) · inline-renamable name · count chip
+Per row: drag handle (drag-to-reorder) · visibility eye · colour dot (opens the
+colour page, ``widgets.colour_page``) · inline-renamable name · count chip
 (``len(wells)``) · kebab → ``QMenu`` (Rename / Recolour / Duplicate / Hide /
 Move up / Move down / Export / Delete). Clicking the row body activates it;
 clicking the chevron expands it to the selection's well chips.
@@ -917,12 +917,11 @@ class SavedSelectionsList(QWidget):
         if s is None:
             return
         from widgets.colour_page import ColourPage
-        recents = [x["color"] for x in self._selections if x["id"] != sel_id][:8]
         # The one colour page: the palette's swatches over the custom picker.
         old = self._recolour_page
         if old is not None and shiboken6.isValid(old) and old.isHidden():
             old.deleteLater()                         # the page of a previous Recolour, given back
-        page = ColourPage(self, recents=recents)
+        page = ColourPage(self)
         page.hide()
         page.setColor(s["color"])
 

@@ -200,8 +200,6 @@ class AnalyzeJobEditMixin:
             widget = getattr(self, attr, None)
             if widget is not None and key in opts and not opts[key]:
                 widget.setText("")
-        if "scratch_dir" in opts:
-            self._form_shared.scratch_user_set = bool(opts["scratch_dir"])
 
         # ``allow_low_disk`` is the one option ``_apply_pipeline_info``
         # deliberately declines to restore: a sidecar is a description of some

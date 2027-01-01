@@ -389,17 +389,13 @@ class AllWellApp(QMainWindow):
         # window, and switching between them replaces the whole interface. Every
         # segment is a filled control at all times so the bar says that at rest,
         # rather than reading as a third strip of tabs (see widgets/mode_bar.py).
-        # It spans the rail's width exactly and fills the strip's height, so it
-        # is one solid band down the left edge rather than a floating chip row.
         from widgets.mode_bar import ModeBar as _ModeBar
         self._mode_seg = _ModeBar()
         self._mode_seg.addSegment("Review", icon="eye", data="review")
         self._mode_seg.addSegment("Analyze", icon="sliders-horizontal", data="analyze")
         self._mode_seg.addSegment("Datasets", icon="boxes", data="datasets")
-        # Width tracks the left panel of whichever mode is showing, so the bar
-        # and the panel under it are one column — see ``sync_mode_bar``.
-        # The rail's width is only the starting value, for the first paint
-        # before any panel has been laid out.
+        # The rail's width is only the starting value, for the first paint:
+        # ``sync_mode_bar`` then sizes the bar to what its segments need.
         self._mode_seg.setFixedWidth(theme_v2.Metrics.rail_w)
         hl.addWidget(self._mode_seg)
 

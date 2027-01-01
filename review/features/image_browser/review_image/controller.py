@@ -583,18 +583,14 @@ def pick_review_image_color(ctx, which: str) -> None:
         return
 
     r, g, b = review_image_get_color(ctx, which)
-    recents = list(ctx.runtime.review_image.color_recents or [])
 
     def _apply(c: QColor, _which=which) -> None:
         if not c.isValid():
             return
         review_image_set_color(ctx, _which, (c.red(), c.green(), c.blue()))
-        rec = [c] + [QColor(x) for x in (ctx.runtime.review_image.color_recents or [])
-                     if QColor(x).rgb() != c.rgb()]
-        ctx.runtime.review_image.color_recents = rec[:8]
 
     open_colour(ctx, anchor, key=f"segmentation/colour/{which}", title=f"{str(which).capitalize()} color",
-                color=QColor(int(r), int(g), int(b)), on_pick=_apply, recents=recents)
+                color=QColor(int(r), int(g), int(b)), on_pick=_apply)
 
 
 def set_review_cell_included(ctx, fov: str, tp: str, nid: str, included: str) -> None:

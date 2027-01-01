@@ -7,15 +7,9 @@ from PySide6.QtCore import QObject
 from core.safe import swallow, swallowed
 from review.persistence import group_rename
 
-# Selection-behaviour fallbacks for registry-less callers (e.g. lightweight test
-# mocks). The real app always resolves these from the feature registry's
-# ``per_well_selection`` / ``single_well_selection`` descriptor flags — see the
-# helpers below; these tuples only seed the fallback.
-#
-# Per-well tabs keep per-well plate selection even when replicate sets / stat
-# groups exist (rep-set mode otherwise makes the plate passive): Home /
-# Review CSV need user-chosen wells for Cell Gating / Add Prefix /
-# row-loading, and the Cell Browser draws its gallery from the active selection.
+# The fallback for registry-less callers (e.g. lightweight test mocks). The real
+# app resolves this from the feature registry's ``single_well_selection``
+# descriptor flag — see the helper below; the tuple only seeds the fallback.
 _SINGLE_WELL_TAB_NAMES = ("smFISH",)
 
 

@@ -1,11 +1,9 @@
 """The one way to pick a colour: swatches, then a custom colour, on one page.
 
-Picking a colour was a chain of pop-ups — a panel, a popover of swatches over
-it, and a colour-picker popover over that for a custom colour.
-:class:`ColourPage` is one page holding both halves: the palette's swatches at
-the top, and under them the custom picker (a saturation/value square, a hue
-strip and a hex field) that the swatch row's *Custom* tile used to open in a
-pop-up of its own. Nothing opens on top of it.
+:class:`ColourPage` is one page holding both halves of a colour choice: the
+palette's swatches at the top, and under them the custom picker (a
+saturation/value square, a hue strip and a hex field). Nothing opens on top of
+it.
 
 :attr:`colorPicked` carries the colour on every change — a swatch pressed, the
 square or the strip dragged, a hex value entered. A caller that only wants the
@@ -43,14 +41,14 @@ class ColourPage(QWidget):
 
     colorPicked = Signal(QColor)
 
-    def __init__(self, parent: QWidget | None = None, *, colors=None, recents=None) -> None:
+    def __init__(self, parent: QWidget | None = None, *, colors=None) -> None:
         super().__init__(parent)
         self._color = QColor(theme.Colors.accent)
         self._updating = False
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(theme.Spacing.sm)
-        self.swatches = ColorSwatchRow(colors, self, allow_custom=False, recents=recents)
+        self.swatches = ColorSwatchRow(colors, self)
         self.swatches.colorPicked.connect(self._on_swatch)
         outer.addWidget(self.swatches)
         caption = QLabel("Custom", self)

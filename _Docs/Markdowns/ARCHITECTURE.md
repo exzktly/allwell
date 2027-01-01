@@ -3553,9 +3553,9 @@ Browser levels so the rest of the app can pattern-match on a leaf name (e.g.
 `"Bar Plots"`, `"Segmentation"`) — that one-level descent is exactly what keeps
 the `on_tab_change` leaf dispatch working unchanged after the consolidation.
 It deliberately does **not** descend into Home: every one of Home's tabs resolves
-to `"Home"`, so the page-level predicates (`per_well_selection`, and
-`selection_controller._WELL_EDITING_TAB_NAMES`, which keeps the rail plate an
-active per-well selector when groups exist) apply across the whole page —
+to `"Home"`, so the page-level predicate
+(`selection_controller._WELL_EDITING_TAB_NAMES`, which keeps the rail plate an
+active per-well selector when groups exist) applies across the whole page —
 Overview included, where the plate's clicks already select wells. Home's own
 sub-tab handler does the per-tab work a descent would otherwise dispatch, so a
 Home sub-leaf's `on_activate` would never fire and none declares one. The one
@@ -3655,11 +3655,7 @@ control that *narrows* the data rather than choosing which data is shown, so it
 reads last; but `add_scope` appends in call order and each tab's builder runs in
 its own order, which left Threshold mid-row with Timepoints after it. The flag
 keeps the rule with the control instead of asking every builder to remember to
-call it last. A `flow_layout.flow_break` item in a `FlowLayout` ends the
-flow's line while it is shown — the new line starts at the next item shown, so a
-break with nothing shown after it adds no gap — takes no room, adds no empty line
-when the line is already empty, and is skipped while hidden; the phone form (`control_band_form.BandForm`)
-skips it, being one row per control already. `FlowLayout.move_to_end` does the reordering — `removeWidget`
+call it last. `FlowLayout.move_to_end` does the reordering — `removeWidget`
 followed by `addWidget` cannot, because Qt deletes the `QWidgetItem` that
 `takeAt` returns and the re-add would then operate on a dead object.
 
@@ -3864,33 +3860,19 @@ layout's larger text was on does not keep the phone's chrome at the desk.
 
 #### The rail head
 
-The window's left column is one thing from the top down. `theme.Metrics.rail_w`
-is the single statement of the Review rail's width, and the mode bar starts
-there; it fills the header strip's height (`ModeBar.setFillHeight`) and sits
-flush, with no inset — the topbar's left content margin is zero and the widgets
-after the bar carry their own leading pad, so the bar and the panel below it are
-one column rather than a chip row floating over one.
+`theme.Metrics.rail_w` is the single statement of the Review rail's width. The
+mode bar is not part of that column: at the desk it is the header's pill beside
+the application's name, at the height of a tab bar (`widgets/mode_bar.tab_bar_height`).
 
 All three modes put a fixed-width panel down the left edge: Review's rail and
 the Datasets sidebar at `rail_w`, and Analyze's form column at
 `Metrics.form_column_w` (430) — the design language gives Analyze no rail, its
 form a column of cards with a label column beside the fields (`form_chrome._row`,
 which declares a label-above phone form through `widgets.form_registry`).
-`AllWellApp.sync_mode_bar` keeps the bar at `rail_w` in every mode, re-running
-on every mode switch and panel resize, so the control a switch is made with
-never moves under the pointer; it floors at the bar's own natural width, so
-three segments that need more elide nothing.
-
-Because the bar and the panel are one column, they collapse together. The same
-method hides the bar whenever the rail is collapsed (`Ctrl+B`, or the button
-floating on the rail's edge), and the page tab strip then runs to the window's
-left edge. It is driven off the panels' own show/hide events, so it follows
-both routes into `tab_controller.apply_sidebar_visibility` without either of
-them having to know the bar exists. Left behind, the bar was a rail-width band
-of chrome hanging above an empty column, squeezed to a natural width its three
-labels do not fit inside. Re-expanding the rail brings it back — which is also
-the only way back to Analyze and Datasets while collapsed, since the bar is the
-app's sole mode switch.
+`AllWellApp.sync_mode_bar` sizes the mode bar: at the desk it is as wide as its
+three segments need and stays shown when the rail is collapsed, being the app's
+sole mode switch; in phone layout it is a control of its own on the phone's bar,
+with no pinned width.
 
 The small icon buttons do not sit in the band. They sit at the right end of the
 title bar's header row, on the same line as the logo and the version pill, so
@@ -8062,8 +8044,8 @@ everything core used to hard-code:
   _loaded_image_table`'s post-load reset checks this flag and skips wiping the
   grid back to fresh-tab defaults when a saved one was just restored earlier in
   the same load;
-- `per_well_selection` / `single_well_selection` — selection-behaviour flags
-  that replaced the hard-coded tab-name sets in `selection_controller`;
+- `single_well_selection` — the tab works on one well at a time:
+  `selection_controller` cuts a selection of several down to one;
 - `services` — named callables the feature offers to core, keyed
   `"<area>.<verb>"` (`"labels.grid_refresh"`, `"cell_gating.start_worker"`,
   `"heatmap.build_layout_sidebar"`), each a lazy factory exactly as `redraw` is.
@@ -15172,9 +15154,11 @@ record does not say which end of the axis such a line was at, so it is named
 that do not touch (a negative overlap) are refused with the gap named: a tile is
 missing from between them, or the plan has none, and either way they cannot be
 registered or assembled.
-Data with no record is placed by `place_from_pattern` from one of sixteen
-`ScanPattern`s (four starting corners, row- or column-major, plain or
-serpentine) and a nominal overlap; nothing there is checked against the images.
+Data with no record is placed the same way, from a record that
+`pipeline/nanowell_pattern_record.py` builds in memory: `scan_cells` orders the
+grid's cells by one of sixteen `ScanPattern`s (four starting corners, row- or
+column-major, plain or serpentine), and each field gets the mosaic position its
+cell has at the nominal overlap. Nothing there is checked against the images.
 A timepoint short of its grid is `incomplete_grid` and names the missing cells
 (`r2c3`); `GridPlan.usable` is true only for a complete, placed grid, which is
 the only kind a montage is built from.
@@ -21888,7 +21872,7 @@ Analyze form (the record's `provenance.frame_interval_min`); uneven spacing is r
 hours only when the dataset carries a pixel size and an interval, naming the unit it used.
 
 **The Tracking page.** `review/features/tracking/` is a page of the **Assays** group beside Nanowells, registered by one
-`FeatureDescriptor` (`lazy_only`, `per_well_selection`, on the phone) with a `tracking` state slice, view-state I/O for Saved
+`FeatureDescriptor` (`lazy_only`, on the phone) with a `tracking` state slice, view-state I/O for Saved
 Plots (`view_state_io.py`; the page's settings are not written to the dataset's persistence file) and two services,
 `tracking.show_track` and `tracking.track_of`. It follows the file naming of §3: `controller.py` (hooks, collection off the GUI
 thread, empty states, focus), `controls.py` (the controls as `ui.controls` specs), `collect.py`, `state.py`, `renderer.py`,
@@ -30201,7 +30185,7 @@ The **Upload rail** counts wells off `[remote] ↑ …<well>.zip` lines, which u
 | `SegmentedControl`, `ChipGroup`, `Stepper`, `StyledSlider`, `ToggleSwitch`, `ValueCombo`, `TextCombo`, `SchemaPicker`, `MultiSelectButton` | Form controls; each exposes `bindingAdapter()` returning `(getter, setter, change_signal)`, which `ui.controls.build.adopt` and the Export Style sidebar's binding loop drive; `MultiSelectButton` also offers `bindingSetOptions`, `refreshFace` and a *plain* face. `StyledSlider` paints itself: the groove past the handle in `field_edge` (`groove_color`), the part before it in the accent, and the handle in `text_secondary` (`handle_color`) with a 2 px `rail` ring that parts it from the accent fill, so the handle and the track are at least 3 : 1 on the canvas and on a card in every palette (handle 7.4 : 1 on the canvas; groove 3.6 in blue and 4.4 in grey); disabled, the handle takes `text_disabled` and the groove the hairline. `tests/test_the_shared_slider_stands_off_the_canvas.py` measures the colours and samples the painted pixels. A `SegmentedControl` is one track with its chosen segment filled `Colors.selected`: its rules (`segmented_control.qss`, carried by `ui.component_qss.WIDGET_SHEETS`) select the class, so a host that names its control (`InspectorTabs`, `PlotCardThemeToggle`) keeps the look (`tests/test_segmented_control_is_styled.py`). |
 | `SavedSelectionsList` | The rich saved-selection list with composition (drag-to-reorder, per-group flat well editing, recolour — the last two as pages through `setPageOpener`). A group is one condition — its wells are its implicit replicate set, so there are no replicate sub-partitions / solo strips. An expanded row draws its wells as disabled `ChipGroup` chips, and a row with **no** wells draws a named `(no wells)` placeholder instead — an empty strip and a strip that failed to build otherwise look identical. Nothing wraps the chip build, deliberately: `widgets/chip_group` ships in every profile and every frozen bundle (`all_well.spec` filters by excluded *feature* directory, never by widget), so a catch there could only ever swallow a real fault and render a comma list that reads as a deliberate compact style. Where the row does fall back — a caller's `plate_factory` raising, which leaves the wells chooser on a full-grid plate rather than the caller's narrowed one — it logs at WARNING with the exception, because that substitution changes which wells the chooser offers. |
 | `LutSelector`, `GradientStrip` | The colour-map picker and its preview strip. |
-| `ColorSwatchRow`, `ColorPickerPopover` | The colour picker, in two layers. `ColorSwatchRow` is the constrained one — a row of curated swatches, then the recents, then a conic-gradient **Custom** tile; the Cell Browser's per-channel tint, the Review Image colour and the saved-selection recolour all open it from a button and take its `colorPicked`. The Custom tile opens nothing itself: it emits `customRequested`, and every colour choice in the application is the one colour page (`widgets/colour_page.ColourPage`: the swatches over an SV square, a hue strip and a hex field), shown as a page. `ColorPickerPopover` is constructed nowhere in the application; its `SvSquare` and `HueStrip` are what the colour page is built from. **The two signals mean different things and must not be collapsed.** `colorPicked` is live: it fires on every drag and every field edit, and a caller uses it to preview. `colorCommitted` fires once, when the choice is finished — Return in the hex field, clicking a recent, or dismissing the popover with the colour changed — and it is what writes a recent. A picker that committed on every drag would fill the recents with the colours the cursor crossed on the way. Committing is keyed on a baseline (`_committed`) that `setColor` moves, so opening the popover on a colour is not itself a choice; the corollary is that a handler which commits must not route through `setColor` first, or it resets the baseline and compares the colour against itself. The selection ring is drawn *outside* the swatch, in the margin `sizeHint` reserves for it, so it surrounds the colour rather than eating two pixels of it on each side. |
+| `ColorSwatchRow`, `ColorPickerPopover` | Colour picking. `ColorSwatchRow` is the constrained half: one row of curated swatches, emitting `colorPicked` on a press. Every colour choice in the application is the one colour page (`widgets/colour_page.ColourPage`: that row over an SV square, a hue strip and a hex field), shown as a page; the Cell Browser's per-channel tint, the Review Image colours and the saved-selection recolour all open it from a button and take its `colorPicked`. `ColorPickerPopover` is constructed nowhere in the application; its `SvSquare` and `HueStrip` are what the colour page is built from. **The two signals mean different things and must not be collapsed.** `colorPicked` is live: it fires on every drag and every field edit, and a caller uses it to preview. `colorCommitted` fires once, when the choice is finished — Return in the hex field, clicking a recent, or dismissing the popover with the colour changed — and it is what writes a recent. A picker that committed on every drag would fill the recents with the colours the cursor crossed on the way. Committing is keyed on a baseline (`_committed`) that `setColor` moves, so opening the popover on a colour is not itself a choice; the corollary is that a handler which commits must not route through `setColor` first, or it resets the baseline and compares the colour against itself. The selection ring is drawn *outside* the swatch, in the margin `sizeHint` reserves for it, so it surrounds the colour rather than eating two pixels of it on each side. |
 | `lut_cmaps.lut_cmap` | Qt-free resolver that maps a LUT name to a matplotlib colormap: single-hue names (Reds/Greens/Blues/Purples/Oranges) become a **black→colour** `LinearSegmentedColormap` (so a dark background reads as "off"), Greys stays black→white, everything else is the builtin (`_r`-aware). Routed through `ui_helpers.make_fluor_thumb` / `lut_colormap_to_rgb` and `LutSelector._cmap_stops`, so thumbnails, the Image Table compose/composite/export paths, Playground, and the picker strip all flip together. |
 | `ContextBanner` (`widgets/context_banner.py`) | An information `Notice` — sentence, a confirming button, a close symbol that cancels — saying a page is being used for something other than its own job — the Job Queue borrows a tool's page to set up or correct a queued job (§6b). Host-agnostic: it knows nothing about queues or jobs, and whoever shows it decides what confirming means. Deliberately not a dialog and it does not block the page beneath, since the point is that the user is editing that page. It is laid out as one row while the width allows, which is why it suits a *page* and not a rail: the Analyze pane's two folder banners (§6.5) answer the same brief in the 329-px sidebar and stack their text above their own action row instead. `EmptyState` is *not* a substitute for a one-line caption in the same situations — it is `Expanding/Expanding`, so a single sentence in one renders as a page-height bordered box. |
 | `removable_row` (`widgets/removable_row.py`) | **A list row whose remove button appears while the pointer is over it.** Built for the recent-datasets list, which two surfaces draw — Home's card and the no-dataset placeholder — and which wants the row itself to be the target with a small × on its right edge. Two decisions carry the widget. The ×'s **space is reserved in both states**: a control that appears by widening the row shifts the label at the instant the pointer arrives, so the button lives inside a fixed-width slot and only the button inside it is hidden. And **hover is counted, not sampled** — moving from the row onto the × is a Leave on one and an Enter on the other, so a handler hiding on any Leave removes the button exactly as the user reaches for it; Enter and Leave are counted across the row and every child, and the count is order-independent because Qt does not promise Enter-before-Leave across a parent/child crossing. `row_entry` and `row_remove_button` are named accessors, because a caller holding "the row at index 2" cannot otherwise tell a wrapped row from the bare widget an unremovable one returns, and a lookup spelled five ways is five places to fix. |
@@ -31515,10 +31499,11 @@ selections (replicate sets / groups) defined, `_refresh_sidebar_map_now` puts
 the plate in `"passive"` mode on most tabs: per-well plate clicks are ignored
 and the plate paints group membership; clicks instead toggle a group's `hidden`
 flag (plotting tabs) or its visibility. The exceptions are
-`selection_controller._PER_WELL_TAB_NAMES` = **Home, Review CSV,
-Cell Browser** — these stay in `"select"` mode and honour `selected_wells` even with
-groups defined (the Cell Browser sources its gallery from `selected_wells`, so
-single replicate wells must be pickable there). Because the plate is passive in
+`selection_controller._WELL_EDITING_TAB_NAMES` = **Home, Review CSV**: while one
+is on screen the plate stays in `"select"` mode and honours `selected_wells` even
+with groups defined. The Cell Browser is not one of them: with groups its gallery
+draws the wells of the visible groups and the solo wells, so in a Scatter + Cell
+Browser split one click changes both panes. Because the plate is passive in
 group mode, the plate's **corner all/none toggle** (only shown in `"select"`
 mode) would vanish; it now also shows in passive mode and emits `cornerToggled`,
 which `on_sidebar_plate_corner_toggled` routes to `select_all` / `select_none`

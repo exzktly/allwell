@@ -1,9 +1,8 @@
-"""ColorPickerPopover: the picker behind Custom, and the two signals it owes.
+"""ColorPickerPopover: a free-form picker, and the two signals it owes.
 
 The largest of the five modules the combined-lane zero-coverage inventory named
-(306 statements, no executed lines). It is reached only from
-``ColorSwatchRow._open_picker``, so it sat one level below a widget that was
-itself never driven.
+(306 statements, no executed lines). The application constructs it nowhere; the
+colour page is built from its ``SvSquare`` and ``HueStrip``.
 
 Two signals carry the whole contract and they mean different things.
 ``colorPicked`` is *live* — it fires on every drag and edit, and a caller uses it
@@ -384,7 +383,10 @@ def test_picking_a_recent_selects_it_and_commits_in_one_go(picker):
     picker.colorPicked.connect(picked.append)
     picker.colorCommitted.connect(committed.append)
 
-    picker._recents_row._on_picker_committed(QColor("#00BB00"))
+    row = picker._recents_row
+    row.resize(row.sizeHint())
+    centre = row._tile_rects()[1].center()                  # the second recent, #00BB00
+    _press(row, centre.x(), centre.y())
 
     assert _hexes(picked) == ["#00BB00"]
     assert _hexes(committed) == ["#00BB00"]

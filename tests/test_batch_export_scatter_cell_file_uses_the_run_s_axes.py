@@ -131,11 +131,13 @@ def test_the_per_cell_file_of_a_cells_export_is_cut_on_the_export_s_axes(qtbot, 
 
 
 @pytest.mark.parametrize("page_built", [True, False], ids=["page on another axis", "page never built"])
-def test_the_per_cell_file_of_an_aggregate_export_is_cut_on_the_export_s_x(qtbot, shell, tmp_path, page_built):
+@pytest.mark.parametrize("split_tp", [True, False], ids=["per timepoint", "all timepoints"])
+def test_the_per_cell_file_of_an_aggregate_export_is_cut_on_the_export_s_x(qtbot, shell, tmp_path, page_built,
+                                                                           split_tp):
     ctx = shell
     page = _build_scatter_page(ctx) if page_built else None
     out = tmp_path / "out"
-    panel = _run(qtbot, ctx, "aggregate", out, split_tp=True)
+    panel = _run(qtbot, ctx, "aggregate", out, split_tp=split_tp)
 
     assert "per-cell" not in panel._prog_lbl.text(), panel._prog_lbl.text()
     notes, rows = _read(_cells_file(out))

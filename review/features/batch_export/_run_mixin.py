@@ -325,9 +325,6 @@ class BatchRunMixin:
                 spool.discard()
             self._spool = None
             self._run_axes = None
-            # Set by the scatter panel for the life of one run; cleared here with the rest, so a figure written
-            # outside a run cannot read the previous run's columns.
-            self._run_scatter_axes = None
             run_notes = list(self._run_notes or [])
             self._run_notes = None
             figures = list(getattr(self, "_run_figures", None) or [])

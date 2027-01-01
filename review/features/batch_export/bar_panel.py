@@ -471,7 +471,8 @@ class BarBatchExportPanel(BatchExportPanel):
             except Exception as exc:
                 return f"{grp.name} {_tps_text(tp_strs)} figure: {exc}"
             self._write_cell_rows_for(grp, write_dir, base,
-                                      val_col=_val_col, timepoints=target_ts)
+                                      val_col=_val_col, timepoints=target_ts,
+                                      run_scope={"per_cell_overlay": display_mode != "bar"})
             return None
 
         self._run_batch_jobs(

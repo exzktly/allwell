@@ -239,9 +239,6 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
         self._run_notes: list[str] | None = None
         #: Each figure this run has drawn (``_run.EndedRun.figures``), or ``None`` between runs.
         self._run_figures: list[tuple[str, str, str]] | None = None
-        #: Only the scatter panel fills this; declared here so the shared
-        #: runner can clear it without knowing which mode it is running.
-        self._run_scatter_axes = None
         #: The destinations this run is writing to, or ``None`` between runs.
         #: Read through :func:`_output.destinations`, which says why it is a snapshot.
         self._run_dests: frozenset | None = None
@@ -808,8 +805,9 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
 
     def _write_cell_rows_for(self, grp, write_dir, stem: str,
                              *, val_col: str | None = None,
-                             timepoints=None) -> None:
-        """Write this group's per-cell CSV, if the run asked for one.
+                             timepoints=None, run_scope: dict | None = None) -> None:
+        """Write this group's per-cell CSV, if the run asked for one. *run_scope* is what else the run was started
+        with that the mode's scope takes (axes, display): handed in, never read back off the panel.
 
         **Enters the group scope itself**, for the reason
         :meth:`_capture_group_params` does: the scope the mode's source tab
@@ -834,6 +832,7 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
             column = val_col or self._ctx.state.channel.active_val_col
             kwargs = self._cell_scope_kwargs(val_col=val_col,
                                              timepoints=timepoints)
+            kwargs.update(run_scope or {})
             with self._app_group_scope(grp), self._app_val_col_scope(column):
                 scope = build(self._ctx, **kwargs)
                 if scope is None:

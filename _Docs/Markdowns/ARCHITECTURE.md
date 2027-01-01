@@ -7443,6 +7443,10 @@ a run is `_run_mixin.BatchRunMixin`, which `BatchExportPanel` inherits.
   group editors and Home edit those in place), and the Nanowells page's
   distribution style, beeswarm spacing and Cell Gating size classes (in the
   run's `_run_settings`).
+* **The per-cell file is cut on what the run drew.** `_write_cell_rows_for`
+  takes what the mode's scope needs beyond the column and the hours as
+  `run_scope` (`ScatterAxes.scope_kwargs`, the bar mode's per-cell display), so
+  it never falls back to the source tab's axes or display, built or not.
 * **The shared state a figure's draw swaps is the worker's alone.** The plot
   collectors the export reuses read `selection.selections`,
   `selection.selected_wells`, `channel.active_val_col` and the Scatter page's

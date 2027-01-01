@@ -180,7 +180,7 @@ def test_erasing_a_cell_on_a_volume_says_it_leaves_every_plane_in_segmentations_
     driver.click(8.5, 8.5)
     op = _the_one_saved(ds, editor)
     assert (op["op"], op["label"]) == ("delete", 1) and "plane_index" not in op     # the whole cell, on no plane
-    assert editor.message_text() == "Erased cell 1. Delete removes the cell from every plane (2 to 6). Cell 1 was removed."     # the editor's own report follows
+    assert editor.message_text() == "Erased cell 1. Delete removes the cell from every plane (2 to 6). Cell 1 at 00h30m now has no parent and starts a track of its own."     # the editor's own report follows
     assert volume_mask.delete_note(ctx, _mask_ref(ctx, TP0), 1).strip() in editor.message_text()      # Segmentation's own sentence
     after, _planes = _stack(ctx)
     assert not (after == 1).any()                                                  # and it did: no plane holds the cell

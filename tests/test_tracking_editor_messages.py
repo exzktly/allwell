@@ -187,7 +187,8 @@ def test_a_pending_merge_is_the_notice_with_confirm_and_the_saved_merge_is_a_suc
     assert editor.toast() is None                                          # nothing has happened yet
     page.qtbot.mouseClick(confirm, Qt.LeftButton)
     assert len(page.mask_ops()) == 1
-    saved = "Merged cells 3, 4 into 3. Cell 4 was removed."
+    saved = ("Merged cells 3, 4 into 3. Cell 4 was removed. Cell 3 at 02h00m, cell 3 at 02h30m and cell 4 at 02h30m now have "
+             "no parent and start tracks of their own.")
     assert _toast(page) == (saved, _ink("success"))
     assert editor.last_report() == (saved, hc.DONE)
     # the merge is done; Merge stays armed, so the notice goes back to its first step and offers no Confirm

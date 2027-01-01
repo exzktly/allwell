@@ -275,8 +275,9 @@ rules 7–11 explain each.
    So a test may share no path with another test running at the same moment —
    each gets its own `ALLWELL_SCRATCH_DIR` — and a test that leaves a thread
    running is joined before its widgets are deleted, because a crash a serial
-   run survives by luck stops a worker here. `ALLWELL_TEST_WORKERS=0` runs
-   serially, which is what a `--durations` profile needs: a parallel run splits
+   run survives by luck stops a worker here. `ALLWELL_TEST_WORKERS=0
+   ALLWELL_TEST_WORKERS_WHY=profile` runs serially, which is what a `--durations`
+   profile needs: a parallel run splits
    the timings across workers.
 
 **A run says what it will cost.** Before pytest starts, `scripts/test.sh` prints an estimate from the lane's recorded
@@ -579,7 +580,7 @@ a subagent:
      workers had reached most of the container is a cause, not a victim — two
      restarts in one afternoon, both during a three-worker fast lane whose
      workers had reached 4–5 GB each on a 16 GB container, were that — so lower
-     `ALLWELL_TEST_WORKERS` before going on. Then finish it with
+     `ALLWELL_TEST_WORKERS` (with `ALLWELL_TEST_WORKERS_WHY`) before going on. Then finish it with
      `ALLWELL_RESUME=1 scripts/test.sh`.
    - For a subagent: read its output file's tail, or use `TaskGet`.
 3. **Re-arm until the work is done, then delete the trigger.** When the run
@@ -625,19 +626,35 @@ workers of runs that had done nothing wrong, more than once in one night.
 xdist worker, and only with 4 GB plus 1.5 GB per slot free. What a run takes follows
 its size (`scripts/run_estimate.py --size`):
 
-- **Heavy**, the whole fast lane or over 5,000 tests: one heavy run at a time. It
-  waits its turn, then takes every free slot (two at least) and runs a worker for each.
+- **Heavy**, any lane, whole or narrowed to what the change reaches (past three files), or
+  over 5,000 tests: one heavy run at a time. It waits its turn, then takes every free
+  slot (two at least) and runs a worker for each.
 - **Light**, up to three test files: one slot, one worker. When every slot is taken
   and a heavy run is going, it takes a fifth, spare slot instead of waiting.
 - **Ordinary**, anything else: one slot per worker, the CPU count by default.
 
-So leave `ALLWELL_TEST_WORKERS` unset for a whole lane: a count set by hand wins over
-the free slots, and a lane started with one worker takes an hour alone. The every-page
-tour takes two. The script says on stderr why a run is waiting and what it will get. A
+So leave `ALLWELL_TEST_WORKERS` unset. A lane ignores a count set by hand and says so,
+because one started with two workers took 40 to 55 minutes where four took 20 to 25;
+`ALLWELL_TEST_WORKERS_WHY="<reason>"` beside it keeps the count, for a `--durations`
+profile or a container short of memory. The every-page tour takes two. The script says on stderr why a run is waiting and what it will get. A
 run that another run starts passes through (`ALLWELL_TEST_GATE_HELD`).
 So never start pytest except through `scripts/test.sh`, and never set
 `ALLWELL_TEST_GATE=0` in a shared container. ARCHITECTURE.md §10.4 has the
 mechanism; `tests/test_test_runs_share_a_gate.py` holds it.
+
+**These rules are enforced where a program can see them broken**, because sessions that had
+read them broke them anyway, mostly after their context had been summarised.
+`.claude/hooks/check-command.py` runs before every shell command and every agent start,
+subagents' included, and stops: pytest run directly, `timeout` around `scripts/test.sh`, a
+whole lane in the foreground, test files taken from a variable or a command that may be
+empty, the gate switched off, an agent testing in the main checkout, `pkill -f` and
+`pgrep -f`, deleting other runs' temp directories, a bare `git stash`, and an agent
+started without a worktree or while the backup loop is down. Its message says what to do
+instead; do that, never a way around it. A list of test files goes through
+`scripts/test.sh --files-from <file>`, which stops when the list is empty or names a file
+that does not exist. A rule that is broken again and can be seen by a program gets a
+check there, with its case in `tests/test_commands_are_checked_before_they_run.py`, not
+another paragraph here.
 
 **Keep scratch output out of the repo.** `SLOW_REPORT_DIR` and friends put JUnit
 XML wherever you point them; a `git add -A` then sweeps it into the commit, and

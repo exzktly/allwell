@@ -33865,7 +33865,7 @@ help while `qtbot` still holds the app).
    `tests/requirements-dev.txt`): one worker process per CPU, and every test of
    a file on the same worker, so a module-scoped fixture is still built once and
    tests that rely on running in order within their file still do.
-   `ALLWELL_TEST_WORKERS=0` runs serially — the setting for a `--durations`
+   `ALLWELL_TEST_WORKERS=0`, with `ALLWELL_TEST_WORKERS_WHY` on a whole lane, runs serially — the setting for a `--durations`
    profile, which a parallel run splits across workers — and any other number
    sets the worker count. Parallel workers share the machine, so a test may not
    share a path with another test: the pipeline's scratch directory defaults to
@@ -33907,13 +33907,15 @@ help while `qtbot` still holds the app).
    slot is one xdist worker, and a run starts only when
    `ALLWELL_TEST_GATE_MIN_MB` (4,000) plus 1,500 MB per slot is free, against a
    measured lane-worker peak of about 2.7 GB. `scripts/run_estimate.py --size`
-   calls a run heavy (the whole fast lane, or over 5,000 tests, counted from the
-   recorded `.collected` lists), light (up to three test files) or ordinary. Heavy
+   calls a run heavy (any lane, whole or narrowed to what a change reaches, or over
+   5,000 tests, counted from the recorded `.collected` lists), light (up to three test files) or ordinary. Heavy
    runs hold the `heavy` lock and so go one at a time; each then takes every free
    slot, at least two and no more than the CPUs or the memory allow, and runs that
    many workers. A light run takes one slot and one worker; an ordinary one takes a
    slot per worker, the CPU count by default. A worker count set by hand
-   (`ALLWELL_TEST_WORKERS` or `-n`) wins in all three. The every-page tour takes
+   (`ALLWELL_TEST_WORKERS` or `-n`) wins for a light or ordinary run; a heavy one
+   ignores it and says so, unless `ALLWELL_TEST_WORKERS_WHY` gives a reason to keep
+   it. The every-page tour takes
    two slots, since it renders three cases at a time in subprocesses. When every
    slot is taken and the `heavy` lock is held, a one-slot run takes the `spare`
    lock instead of waiting out the lane. A run started by another run
@@ -34420,7 +34422,23 @@ while a session's worker is being replaced can be lost with nothing queued
 afterwards. It is a separate hook rather than a branch of `session-start.sh`
 so that a failing install step there cannot stop it printing, and it never
 exits non-zero. `tests/test_resume_hook_rereads_open_prs.py` holds its
-registration and the steps it prints.
+registration and the steps it prints. It ends with the rules for running tests
+and working in parallel that no program can check.
+
+**A `PreToolUse` hook, `.claude/hooks/check-command.py`, runs before every Bash
+call and every agent start**, a subagent's calls included, and refuses the ones
+that break CLAUDE.md's rules for running tests and working in parallel. Its
+`RULES` list is the roster: each entry is a check and the message that goes back
+with what to do instead. It splits the command as a shell would, so a commit
+message or a here-document that only mentions a forbidden command passes, and it
+lets through whatever it cannot read: it catches slips and is no sandbox, and it
+does not see inside script files. Its entry in `.claude/settings.json` first asks
+whether the file is there, because `python3` exits 2 for a missing file, which
+would refuse every command in a checkout that predates the hook.
+`tests/test_commands_are_checked_before_they_run.py` drives it with a command
+for each rule and with near misses that must pass. `scripts/test.sh` itself
+refuses an empty argument and a `--files-from` list that is empty or names a
+missing file (`tests/test_a_file_list_is_never_empty.py`).
 
 ---
 

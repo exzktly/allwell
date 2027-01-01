@@ -31,5 +31,10 @@ cat <<EOF
 [resume-check]   4. pull_request_read get and read mergeable_state; confirm with: git fetch origin main && git merge-tree --write-tree HEAD origin/main
 [resume-check]   5. While the CI of a PR is still running, make sure a send_later check-in is armed (CLAUDE.md section 6).
 [resume-check]   6. If agents are working in worktrees: scripts/backup_loop.sh --status must say it is running; if not, start it detached (setsid nohup scripts/backup_loop.sh >/dev/null 2>&1 </dev/null &).
+[resume-check] Running tests and working in parallel (CLAUDE.md sections 2 and 6.3; a hook and scripts/test.sh stop the slips they can see, these are yours):
+[resume-check]   - Re-read section 2 before the first test run. Whole lanes go one after another, with no worker count set by hand.
+[resume-check]   - Follow a whole lane with lane_status.py --watch under the Monitor tool, started in the same turn.
+[resume-check]   - Check that a run collected the tests you meant before reporting it, and name the commit it ran at.
+[resume-check]   - Keep to the number of agents the user allowed, and arm one hourly check-in while any agent or run is in flight.
 EOF
 exit 0

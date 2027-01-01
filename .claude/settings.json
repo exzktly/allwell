@@ -32,6 +32,18 @@
           }
         ]
       }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Agent|Task",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ ! -f \"$CLAUDE_PROJECT_DIR/.claude/hooks/check-command.py\" ] || python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/check-command.py\"",
+            "timeout": 20
+          }
+        ]
+      }
     ]
   }
 }

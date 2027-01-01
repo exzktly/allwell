@@ -518,6 +518,11 @@ def usable_view(view: dict, lost: list | None = None) -> dict:
     return out
 
 
+def _gap_names(lost: list) -> list[str]:
+    """What a restore calls the keys in *lost*, each once. It names the focused timepoint itself."""
+    return list(dict.fromkeys(_GAP_NAMES.get(key, key.replace("_", " ")) for key in lost if key != "focus_timepoint"))
+
+
 def view_losses(view: dict) -> Dropped | None:
     """What of a saved view cannot be read, for the load's report."""
     lost: list = []
@@ -556,7 +561,7 @@ def restore(ctx, state: dict, *, prefer_home: bool = False) -> list[str]:
         return failed
     lost: list[str] = []
     state = member_names.for_view(ctx, usable_view(state, lost))
-    failed.extend(dict.fromkeys(_GAP_NAMES.get(key, key.replace("_", " ")) for key in lost if key != "focus_timepoint"))
+    failed.extend(_gap_names(lost))
 
     # Cross-cutting state — apply eagerly.
 

@@ -16,7 +16,7 @@ import pytest
 from review.domain import fold_change as fc
 from review.domain.baseline_reliability import MARK, NONE_WEAK, NOTE, REASON, below_its_sem, weak_baseline
 from review.domain.control_ref import ControlRef
-from review.features.barplot.collect import collect_bar_items, collect_bar_items_for_group
+from review.features.barplot.collect import FC_STATE_OFF, collect_bar_items, collect_bar_items_for_group
 from review.features.lineplot.controller import collect_line_series
 from tests.test_batch_export_cell_plots_follow_fold_change import _page, _shape
 from tests.test_the_older_fold_change_faults import CUT, TPS, _values, shell  # noqa: F401 - a fixture
@@ -55,7 +55,7 @@ def _batch(ctx, group, use_sem=True) -> dict:
 
 @pytest.mark.parametrize("value, sem, weak", [
     (30.0, 4.2, False), (5.0, 4.2, False), (1.0, 4.2, True), (-1.0, 4.2, True), (-5.0, 4.2, False),
-    (4.2, 4.2, False), (0.0, 4.2, False), (1.0, 0.0, False), (math.nan, 4.2, False), (1.0, math.nan, False),
+    (4.2, 4.2, False), (4.2, 4.2 * (1 + 1e-15), False), (4.2, 4.21, True), (0.0, 4.2, False), (1.0, 0.0, False), (math.nan, 4.2, False), (1.0, math.nan, False),
 ])
 def test_a_baseline_is_weak_when_its_sem_exceeds_it(value, sem, weak):
     assert below_its_sem(value, sem) is weak
@@ -133,25 +133,20 @@ def test_a_set_is_judged_by_its_replicates(shell, use_sem):  # noqa: F811
 
 
 def test_each_panel_is_judged_on_its_own(shell):  # noqa: F811
-    """The pair's mean is firm at the baseline while its ON fraction is a small number with a larger error."""
+    """At 0 h the pair's ON cells are far brighter than the control's, and its share of ON cells is about the same."""
+    lit = {"A01": 3, WEAK: 5, FIRM: 2}
+
     def rule(well, t, fov, cell):
-        if t == 0 and well in (WEAK, FIRM):
-            on = cell == 1 and well == WEAK and fov == 1
-            return 90 + fov if on else 5
-        return 60 + cell + fov + 10 * (well != "A01")
+        if t == 0:
+            return (90 if well == "A01" else 150) + 2 * cell + fov if cell <= lit[well] else 5
+        return 60 + cell + fov + 10 * (well != "A01") if cell <= (2 if well == "A01" else 6) else 5
 
-    ctx, _plate_dir, group = shell(rule, groups=(("pair", [WEAK, FIRM]),), wells=BOTH, fc_vs_control_on=False,
-                                   fc_vs_t0_on=True, fc_baseline_tp="0", fc_op_t0="ratio", use_fov_replicates=True)
-    weak = {source: tuple(bars["pair", 48.0].weak) for source, bars in (("tab", _tab(ctx)), ("batch", _batch(ctx, group)))}
-    assert weak["tab"] == weak["batch"] == _lines(ctx)["pair"].weak
-    member = ctx.state.selection.selections[0]
-    from review.domain.batch_models import ReplicateSet
-    from review.domain.stats_compute import compute_rep_n_above_stats, compute_rep_stats
-
-    rset = ReplicateSet(member["name"], member["wells"])
-    mean, err, frac, frac_err, *_rest = compute_rep_stats(ctx, rset, 0.0, CUT, True, val_col="gfp_mean_intensity")
-    n, n_err, *_rest = compute_rep_n_above_stats(ctx, rset, 0.0, True, CUT, val_col="gfp_mean_intensity")
-    assert weak["tab"] == (below_its_sem(mean, err), below_its_sem(frac, frac_err), below_its_sem(n, n_err))
+    ctx, _plate_dir, group = shell(lambda w, *a: rule(w if w in lit else FIRM, *a), groups=(("pair", [WEAK, FIRM]),),
+                                   wells=BOTH, **SUBTRACT)
+    raw = {(i.key, i.tp): i for i in collect_bar_items(ctx, TPS, fc_state=FC_STATE_OFF)[1]}["pair", 0.0]
+    assert abs(raw.frac - 0.5) < raw.frac_spread and raw.mean - 97 > raw.spread
+    assert _tab(ctx)["pair", 48.0].weak == _batch(ctx, group)["pair", 48.0].weak == (False, True, True)
+    assert _lines(ctx)["pair"].weak == (False, True, True)
 
 
 # ── what the figure shows ────────────────────────────────────────────────────
@@ -279,22 +274,22 @@ def test_the_batch_bar_csv_says_it_too(shell, tmp_path, monkeypatch):  # noqa: F
 
 
 @pytest.mark.parametrize("use_sem", [True, False])
-@pytest.mark.parametrize("wells, weak", [((99.5, 101.0, 102.5), False), ((96.0, 101.0, 106.0), True)])
+@pytest.mark.parametrize("wells, weak", [((-0.5, 1.0, 2.5), False), ((-4.0, 1.0, 6.0), True)])
 def test_then_relative_to_marks_a_bar_whose_baseline_bar_is_within_its_sem(monkeypatch, use_sem, wells, weak):
-    """Mut-veh, the baseline of Mut-drug, is 1 above its control. In the first case that is outside its SEM (0.87) and
+    """Mut-veh, the baseline of Mut-drug, is 1 over a control of 100. In the first case 1 is outside its SEM (0.87) and
     inside its SD (1.5), so a rule reading the SD the bars show would mark it."""
     from tests import test_bar_relative_to as rel
 
-    monkeypatch.setitem(rel._GROUPS, "Mut-veh", ("C", "Mut", "Vehicle", 101.0))
+    monkeypatch.setitem(rel._GROUPS, "Mut-veh", ("C", "Mut", "Vehicle", 1.0))
     values, real = iter(wells), rel.make_agg
-    monkeypatch.setattr(rel, "make_agg", lambda t, mean: real(t, next(values) if mean == 101.0 else mean))
+    monkeypatch.setattr(rel, "make_agg", lambda t, mean: real(t, next(values) if mean == 1.0 else mean))
     ctx, ids = rel._app(factors=(1.0, 1.0, 1.0))
     rel._on(ctx, ids)
-    ctx.state.plot.fc_op_ctrl, ctx.state.plot.use_sem = "subtract", use_sem
+    ctx.state.plot.use_sem = use_sem
     bar = ctx.state.feature_slice("bar")
     drug = rel._items(ctx)["Mut-drug"]
     assert bar.rel_applied and drug.has_mean and drug.weak[0] is weak
-    assert drug.mean
+    assert drug.mean == pytest.approx((150 / 200) / (1 / 100))
 
 
 # ── Response Curves ──────────────────────────────────────────────────────────

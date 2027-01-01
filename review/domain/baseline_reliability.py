@@ -32,8 +32,13 @@ NONE_WEAK = (False, False, False)
 
 
 def below_its_sem(value, sem) -> bool:
-    """Whether a baseline is a number that its own SEM exceeds. Zero divides nothing, so its value is blank already."""
-    return is_number(value) and is_number(sem) and value != 0 and abs(float(value)) < float(sem)
+    """Whether a baseline is a number that its own SEM exceeds. Zero divides nothing, so its value is blank already.
+
+    Equal is not smaller, up to rounding: when one replicate of *n* holds a value and the others are 0, the mean and the
+    SEM are the same number worked out two ways, and the last digit must not decide the mark."""
+    if not (is_number(value) and is_number(sem)) or value == 0:
+        return False
+    return abs(float(value)) < float(sem) * (1 - 1e-9)
 
 
 def weak_baseline(member, control, *, op_ctrl: str, op_t0: str, order: str) -> bool:

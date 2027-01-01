@@ -32,7 +32,7 @@ import numpy as np
 import numpy as _np
 
 from review.data import (
-    dataset_dims, frame_load, inclusion, volume_mask, volume_mask as data_volume_mask,
+    dataset_dims, frame_load, inclusion, volume_mask,
 )
 from review.data.dataset_dims import source_numbering
 # Resolving a channel token and loading the pixels it names is the data layer's
@@ -55,7 +55,7 @@ from review.data.frame_load import (  # noqa: F401
     load_well_channel,
     nanowell_frame_of,
 )
-from review.data.frame_load import base_channel, field_label, mask_ref
+from review.data.frame_load import field_label, mask_ref
 from review.data.inclusion import drop_excluded_labels
 from review.data.mask_source import edit_frame_mask, edit_notice_line, mask_signature
 from review.data.nanowell_images import (
@@ -120,7 +120,7 @@ def measured_mfi_suffix(ctx, suffix: str) -> str:
     """The hover readout's MFI suffix, led with ``measured:`` while the table is pinned to a plane or projection: the cell's
     value belongs to the image the run measured, not to the plane the pixel beside it was read from. On a whole volume a plane
     **is** the measured data (``is_look_only(view, volume=)``, the rule the dashed outline follows), so only a projection is led."""
-    if not suffix or not is_look_only(pinned_z_view(ctx), volume=data_volume_mask.is_volume(ctx)):
+    if not suffix or not is_look_only(pinned_z_view(ctx), volume=volume_mask.is_volume(ctx)):
         return suffix
     return f"  {MEASURED_PREFIX}{suffix.lstrip()}"
 
@@ -171,7 +171,7 @@ def _load_well_channel(ctx, cache, well, chan_lower, *, use_tophat: bool = False
 def _volume_pinned_view(ctx) -> ZView | None:
     """The :class:`~review.domain.z_view.ZView` a whole-volume dataset's grid is pinned to (a plane or a projection), ``None``
     for every other grid: a dataset of 2-D images, a table on ``As measured``, and no ``ctx``."""
-    if ctx is None or not data_volume_mask.is_volume(ctx):
+    if ctx is None or not volume_mask.is_volume(ctx):
         return None
     view = pinned_z_view(ctx)
     return None if view.kind == "measured" else view
@@ -1705,7 +1705,7 @@ def cell_z_token(ctx, cell, view=None) -> str:
     if is_nanowell_frame(chan):
         return ""
     well, fov, tp = cell.get("well"), cell.get("fov"), cell.get("tp")
-    lower = base_channel(chan).lower()
+    lower = _base_channel(chan).lower()
     # The member's own page count, as Segmentation passes it, so a channel cut differently from the first well's numbers by its own
     # planes; a cell with no member here falls back to the dataset's depth.
     cache = ctx.state.image_table.image_cache

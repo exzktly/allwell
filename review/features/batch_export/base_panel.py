@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from review.data.metric_labels import (
     CALCULATED_VAL_LABEL, events_per_fov_title, events_total_title, fraction_title,
-    listable_metric_labels, METRIC_KEY_TO_LABEL, METRIC_KEY_TO_LABEL as _MLB, METRIC_LABEL_TO_KEY,
+    listable_metric_labels, METRIC_KEY_TO_LABEL, METRIC_LABEL_TO_KEY,
     spread_label, SYNTHETIC_METRIC_LABEL_TO_KEY, threshold_qualifier,
 )
 
@@ -98,8 +98,6 @@ _LIMIT_EDIT_CHARS = 7
 _OUT_DIR_EDIT_MIN_W = 240
 _PROG_BAR_W = 180
 _TP_LB_MIN_H = 120
-# Sibling-feature ctx forms reached through core.lazy proxies — a call, not an
-# import statement, so no module-load cycle and no deferred-import-budget hit.
 from review.domain.baseline_reliability import unreliable_cell, weak_at
 from review.domain.numeric import is_number
 from review.persistence.member_names import MARK
@@ -163,6 +161,8 @@ def _rep_sets_loaded(ctx):
     return plot_replicate_sets_loaded(ctx)
 
 
+# Sibling-feature ctx forms reached through core.lazy proxies — a call, not an
+# import statement, so no module-load cycle and no deferred-import-budget hit.
 _col_for_scatter_axis = _lazy("review.features.scatter.controller", "col_for_scatter_axis")
 _get_all_profile_names = _lazy("review.features.export.style", "get_all_profile_names_ctx")
 _ensure_custom_export_profiles = _lazy("review.features.export.style", "ensure_custom_export_profiles_ctx")
@@ -928,7 +928,7 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
         control: ``active_replicate_sets`` skips hidden entries, so nothing
         extra is drawn, and ``resolve_control`` does not, so the control
         resolves."""
-        # replaced by tests; a guard also reads this file for the call by name
+        # replaced by tests: and a guard reads this file for the call by name
         from domain.selections_format import make_selection
         sel = self._ctx.state.selection
         # For the exporting thread only (``review.domain.thread_scoped``): the window keeps seeing, and an autosave keeps
@@ -976,7 +976,7 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
         :meth:`_fold_change_control_refs`, because the answer is not the same
         on every mode — see that method.
         """
-        # replaced by tests; a guard also reads this file for the call by name
+        # replaced by tests: and a guard reads this file for the call by name
         from domain.selections_format import make_selection
         wanted: list[str] = []
         for ref in self._fold_change_control_refs():
@@ -1101,7 +1101,7 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
         Kept on the panel (``_profile_overrides``) and laid over the source plot's style when a figure is drawn
         (:meth:`_batch_style`). It used to be written into the app-wide preferences, which put a batch preset —
         Helvetica 22 at every size — on every plot in the app, and kept it there after the preset was set back."""
-        # the feature can be removed
+        # the feature can be removed: a build profile may leave it out
         from review.features.export.style import EXPORT_PROFILES
 
         name = str(profile_name or "Custom")
@@ -2854,7 +2854,7 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
             # reads ``active_val_col``.
             with self._app_group_scope(grp), self._app_val_col_scope(_val_col):
                 try:
-                    # the feature can be removed
+                    # the feature can be removed: a build profile may leave it out
                     from review.features.export.service import (
                         _control_cell, figure_names_map,
                         line_metric_fieldnames, line_metric_row,
@@ -3037,7 +3037,7 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
         _ch_key = self._selected_export_channel() or self._ctx.state.channel.active_channel
         _ch = _ch_key.upper()
         _metric_key = self._selected_export_metric_key("_line_channel_cb")
-        _metric_label = _MLB.get(_metric_key, "Mean Intensity")
+        _metric_label = METRIC_KEY_TO_LABEL.get(_metric_key, "Mean Intensity")
         _thr_q = threshold_qualifier(cut_applies(self._ctx, _val_col, channel=self._resolved_channel_key(_ch_key)))
         _fov_active = bool(self._ctx.state.plot.use_fov_replicates)
         # The exported figure's title counts the controls the exported figure

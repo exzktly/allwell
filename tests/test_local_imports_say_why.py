@@ -3,7 +3,7 @@
 An import belongs at the top of its module. One stays inside a function only for a reason the next reader cannot
 guess from the line: it would close an import cycle, load a heavy package the module does not otherwise load, miss a
 name that a test or the application replaces at its source, or tie a removable feature to the module. The reason is a
-comment starting with one of :data:`TAGS`, on the import's own line or above it (one comment covers the imports that
+comment of the form ``tag: why``, the tag one of :data:`TAGS`, on the import's own line or above it (one comment covers the imports that
 follow it without a gap). A module in which every such import has the same reason says so once, in a comment line
 starting ``# local imports:``.
 
@@ -21,7 +21,7 @@ from tests._repo_scan import parse_source, python_sources, rel
 TAGS = ("cycle", "heavy", "optional", "replaced by tests", "rebound", "name", "start-up", "dispatch",
         "the feature can be removed")
 
-_REASON = re.compile(r"#\s*(?:%s)\b" % "|".join(map(re.escape, TAGS)))
+_REASON = re.compile(r"#\s*(?:%s):\s+\S" % "|".join(map(re.escape, TAGS)))
 _WHOLE_FILE = re.compile(r"^# local imports:\s*\S", re.MULTILINE)
 
 
@@ -70,4 +70,4 @@ def test_every_local_first_party_import_says_why():
                       unexplained_imports(tree, path.read_text(encoding="utf-8"), first_party)]
     assert not offenders, (
         "A first-party import inside a function gives no reason. Move it to the top of its module, or say on the line "
-        f"above why it cannot be there, starting with one of {TAGS}:\n  " + "\n  ".join(offenders))
+        f"above why it cannot be there, as 'tag: why', the tag one of {TAGS}:\n  " + "\n  ".join(offenders))

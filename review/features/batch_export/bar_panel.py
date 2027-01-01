@@ -62,9 +62,9 @@ from review.domain.selections_model import (
 from review.domain.bar_colors import mono_bar_color as _mono_bar_color
 from review.domain.fold_change import parse_fc_op_ctrl as _parse_fc_op_ctrl
 from util.timepoint import label as timepoint_label
-from review.domain import fold_change, fold_change as _fc
+from review.domain import fold_change
 from review.domain.time_rescale import (
-    format_scaled as _rescale_tp, rescale_for as _time_rescale_for, rescale_for as _tr_for,
+    format_scaled as _rescale_tp, rescale_for as _tr_for,
 )
 from review.core.threshold_note import cut_applies
 from review.domain.fold_change_pairing import build_per_member_controls
@@ -308,7 +308,7 @@ class BarBatchExportPanel(BatchExportPanel):
             fig_path = self._out_path(write_dir, f"{base}.{fmt}")
 
             try:
-                # the feature can be removed
+                # the feature can be removed: a build profile may leave it out
                 from review.features.barplot.collect import (
                     FC_STATE_OFF,
                     collect_bar_items_for_group,
@@ -494,7 +494,7 @@ class BarBatchExportPanel(BatchExportPanel):
         # deferred-feature-import budget is a down-only ratchet, so every bar
         # helper this method needs rides in through these two doors rather
         # than opening one per name.
-        # the feature can be removed
+        # the feature can be removed: a build profile may leave it out
         from review.features.barplot._annotations import (
             annotate_decorations,
             cluster_header_pad,
@@ -506,7 +506,7 @@ class BarBatchExportPanel(BatchExportPanel):
             collect_bar_items_for_group,
         )
 
-        fc = _fc.coerce_fc_state(fc_state)
+        fc = fold_change.coerce_fc_state(fc_state)
         fc_vs_ctrl = fc.vs_control_on
         fc_ctrl_lbl = fc.control
         fc_vs_t0 = fc.vs_t0_on
@@ -524,7 +524,7 @@ class BarBatchExportPanel(BatchExportPanel):
         # follows the Properties sidebar's rescale factor. Built from the
         # numeric targets rather than the incoming strings, which are selection
         # keys and stay in the hours the pipeline parsed.
-        _tp_rescale = _time_rescale_for(self._ctx.state.plot)
+        _tp_rescale = _tr_for(self._ctx.state.plot)
         _tp_titles = [_rescale_tp(t, _tp_rescale) for t in target_ts]
         tp_title = _tps_text(_tp_titles)
         spec = self._axes_spec()
@@ -559,11 +559,11 @@ class BarBatchExportPanel(BatchExportPanel):
                 render=fc.control_render,
             )
         def _fc_words(fallback=None, count=True) -> str:
-            return _fc.fold_change_suffix(
+            return fold_change.fold_change_suffix(
                 fc_vs_ctrl, fc_vs_t0,
                 fc_ctrl_lbl.display_name if fc_ctrl_lbl is not None else "",
-                op_ctrl=_fc.parse_fc_op_ctrl(self._ctx), op_t0=_fc.parse_fc_op_t0(self._ctx),
-                baseline_label=_fc.baseline_words(self._ctx, fallback, count=count), controls=_fc_controls,
+                op_ctrl=fold_change.parse_fc_op_ctrl(self._ctx), op_t0=fold_change.parse_fc_op_t0(self._ctx),
+                baseline_label=fold_change.baseline_words(self._ctx, fallback, count=count), controls=_fc_controls,
             ) if fc_active else ""
 
         _fc_suffix = _fc_words()
@@ -649,10 +649,10 @@ class BarBatchExportPanel(BatchExportPanel):
         if not draw_items:
             return fig
         # The titles and labels were written before the bars were collected; each panel counts its own members.
-        for ax, panel in ((ax_mean, _fc.PANEL_MEAN), (ax_frac, _fc.PANEL_FRAC), (ax_n, _fc.PANEL_EVENTS)):
+        for ax, panel in ((ax_mean, fold_change.PANEL_MEAN), (ax_frac, fold_change.PANEL_FRAC), (ax_n, fold_change.PANEL_EVENTS)):
             if ax is None or not _fc_suffix:
                 continue
-            counted = _fc.baseline_fallbacks(self._ctx, _fc.bar_baselines_used(draw_items, panel))
+            counted = fold_change.baseline_fallbacks(self._ctx, fold_change.bar_baselines_used(draw_items, panel))
             for text, count in ((ax.title, True), (ax.yaxis.label, False)):
                 text.set_text(text.get_text().replace(_fc_suffix, _fc_words(counted, count)))
 
@@ -802,7 +802,7 @@ class BarBatchExportPanel(BatchExportPanel):
         member *Controls: hide* takes off the bars is left out here too.
         *fc_words* writes the clause the titles and labels carry.
         """
-        # the feature can be removed
+        # the feature can be removed: a build profile may leave it out
         from review.features.barplot.collect import batch_members, batch_wells_by_key, cluster_x_for_group_keys
         from review.features.barplot._per_cell_draw import (
             column_scaling,
@@ -888,7 +888,7 @@ class BarBatchExportPanel(BatchExportPanel):
         # selection keys and stay in the hours the pipeline parsed; reading the
         # labels off them left this figure printing "t=1" under a suptitle
         # reading "t = 4 h", with the rescale marker beneath both.
-        _tp_rescale = _time_rescale_for(self._ctx.state.plot)
+        _tp_rescale = _tr_for(self._ctx.state.plot)
         tp_labels = [_rescale_tp(t, _tp_rescale) for t in target_ts]
         if group_mode == "timepoint":
             for t, t_str in zip(target_ts, tp_labels):

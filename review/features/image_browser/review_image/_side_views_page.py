@@ -43,7 +43,7 @@ from review.core.z_bar_view import ONE_PLANE
 from review.data.image_repository import ImageRepository
 from review.core.ui_helpers import norm_timepoint
 from review.data import (
-    dataset_dims, frame_load, image_resolver, volume_mask, volume_mask as data_volume_mask,
+    dataset_dims, frame_load, image_resolver, volume_mask,
 )
 from review.data.frame_load import base_channel, read_for_field
 from review.domain.z_view import ZView
@@ -345,7 +345,7 @@ def _measured_read(ctx, f: _Fields, channel: str) -> ZRead | None | bool:
     """The read of the frame the run measured this field on (``frame_load.read_for_field`` under ``ZView.MEASURED``), whose
     Gaussian estimate is the field a run other than a whole volume divided the field by; ``False`` when a best-focus field has no
     recorded plane (the measured view then shows no frame, so no strips are drawn to divide). ``None`` for a whole volume, whose field is the stack's own (Q209) and needs no frame named."""
-    if data_volume_mask.is_volume(ctx):
+    if volume_mask.is_volume(ctx):
         return None
     return read_for_field(ctx, ZView.MEASURED, f.well, base_channel(channel.upper()).strip().lower(), f.tp, f.fov)
 
@@ -367,7 +367,7 @@ def _on_flat_ready(ctx) -> None:
 
 
 def _key(ctx, f: _Fields, flat_token) -> tuple:
-    volume = data_volume_mask.is_volume(ctx) and f.mask_ref is not None
+    volume = volume_mask.is_volume(ctx) and f.mask_ref is not None
     return (getattr(f.stack_ref, "full_path_str", id(f.stack_ref)), source_stamp(f.stack_ref),
             (getattr(f.mask_ref, "full_path_str", id(f.mask_ref)), source_stamp(f.mask_ref), mask_signature(ctx, f.well)) if volume else None,
             f.well, f.fov, f.tp, flat_token)

@@ -828,7 +828,7 @@ def segment_cellpose_volume(plan: VolumePlan, nir_corr, fluor_raws, *, fluor_tok
     Cellpose's own stitching of each plane's masks. The nucleus channel is the one ``--cellpose_nuclei_channel`` names, as
     in 2-D. A ``3d`` plan with no scale never arrives: :func:`plan_volume` has already fallen back to ``linked`` and recorded
     it."""
-    # replaced by tests in sys.modules
+    # replaced by tests: in sys.modules
     from pipeline import cellpose
 
     started = time.perf_counter()

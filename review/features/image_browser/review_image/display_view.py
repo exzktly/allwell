@@ -47,7 +47,7 @@ from review.features.image_browser.review_image import _side_views_page as side_
 from review.features.image_browser.review_image import _cell_detail, volume_view
 from review.features.image_browser.review_image.worker import request_decode
 from review.core.ui_helpers import (
-    norm_timepoint, norm_timepoint as _norm_timepoint, set_combo_values as _set_combo_values,
+    norm_timepoint, set_combo_values as _set_combo_values,
 )
 from review.domain.cutoffs import get_all_fluor_gates
 from review.domain import cutoffs
@@ -312,7 +312,7 @@ def _resolve_review_fov_tp(ctx, widgets, status, _set_combo_values, *, well, cha
     if tp_values and tp_menu.currentText() not in tp_values:
         tp_menu.setCurrentText(tp_values[0])
     tp_raw = str(tp_menu.currentText() or "").strip()
-    tp = _norm_timepoint(ctx, tp_raw)
+    tp = norm_timepoint(ctx, tp_raw)
     if not tp_raw or not tp:
         if status is not None:
             status.setText("No timepoint selected.")
@@ -1191,7 +1191,7 @@ def _crop_applies_to_displayed_frame(ctx) -> bool:
     were being excluded, and a frame whose CSV has no timepoint column read as
     in-scope while no row of it could match.
     """
-    # the feature can be removed
+    # the feature can be removed: a build profile may leave it out
     from review.features.crop.controller import crop_covers_frame
     well, fov, tp = current_frame(ctx)
     return crop_covers_frame(ctx, well, fov, tp)

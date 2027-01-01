@@ -25,7 +25,7 @@ from agent import jobs
 from agent.job_process import Stopped
 from agent.protocol import Refused
 from pipeline.stardist_cache import pretrained_weights
-from services import frame_preview, frame_preview as services_frame_preview
+from services import frame_preview
 from util.aw_safe import swallow
 from version import __version__
 
@@ -133,7 +133,7 @@ def _asked_of(job_id: str, names: set[str]) -> Going | None:
 
 
 def _refuse_unless_it_can() -> None:
-    if missing := services_frame_preview.missing_stardist_deps():
+    if missing := frame_preview.missing_stardist_deps():
         raise Refused(_INSTALL.format(missing=", ".join(missing)))
 
 

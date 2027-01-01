@@ -56,10 +56,6 @@ _CMAP_CB_MAX_W = 220
 
 
 def build_heatmap_tab(ctx, parent: QWidget) -> None:
-    # Defer matplotlib + heatmap_controller imports until the tab actually
-    # builds. heatmap_controller pulls in matplotlib.patches and numpy at
-    # module load, so importing it lazily keeps utility entry points like
-    # ``refresh_heatmap_timepoints`` cheap.
     # A8 burn-down: widget handles go through the WidgetRegistry (``ctx.widgets``),
     # which also stamps ``app._<name>`` so legacy ``app._heatmap_*`` readers in the
     # heatmap controller keep resolving. Non-widget state (scale mode / flags /
@@ -277,7 +273,7 @@ def refresh_heatmap_timepoints(ctx, *, redraw: bool = True) -> None:
     if not ctx.widgets.has("_heatmap_binder"):
         return
     try:
-        # the feature can be removed
+        # the feature can be removed: a build profile may leave it out
         from review.features.scatter.controller import get_all_timepoints
         tps = list(get_all_timepoints(ctx))
     except Exception:

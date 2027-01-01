@@ -58,7 +58,7 @@ from review.features.image_browser.image_table.image_compose import (
     LUT_COLOR_NAMES, LUT_COLORS, _is_binary_variant, _is_nuc_seg,
 )
 from review.data.nanowell_images import (
-    BASELINE_RULES, baseline_text, baseline_timepoint_code, display_token, is_metric_map,
+    BASELINE_RULES, baseline_text, baseline_timepoint_code, display_token,
     is_metric_map as _is_metric_token, is_nanowell_frame, metric_baseline, metric_label,
     METRIC_MAP_COLORMAP, metric_token, montage_channel,
 )
@@ -768,7 +768,7 @@ def _default_colormap_for(ctx, name: str) -> str:
     swatch shows *and* what the channel adopts when dragged in — so the colour
     carries through instead of resetting to grey — and it stays fully editable in
     the LUT box below."""
-    if is_metric_map(name):
+    if _is_metric_token(name):
         # A metric is not a fluorophore, even when its name carries one, and a black-based ramp would draw its
         # lowest values in the black of the background (``nanowell_images``). A fold change diverges about "no
         # change", so it gets a diverging map that the pooled window centres there.

@@ -368,7 +368,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
         figure are drawn from different sets of cells and nothing said so. This
         is the announcement, not a behaviour change.
         """
-        # the feature can be removed
+        # the feature can be removed: a build profile may leave it out
         from review.features.scatter.collect import scatter_points_gated
         if scatter_points_gated(self._ctx):
             _logger.warning(
@@ -525,7 +525,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
         self, grp: BarGroup, tp_h: float, csv_path: Path | None, fig_path: Path | None, fmt: str,
         axes: ScatterAxes,
     ) -> str | None:
-        # the feature can be removed
+        # the feature can be removed: a build profile may leave it out
         from review.features.scatter.controller import collect_scatter_data as _collect_scatter_data
         self._warn_if_live_gates_ignored()
         # *axes*, not the combos: the run's definition of X and Y was fixed
@@ -547,7 +547,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
             # meanings for the same return and neither looked wrong.
             return SkippedJob(f"{grp.name}: no scatter-cells data at {hours_label(tp_h)}")
         try:
-            # the feature can be removed
+            # the feature can be removed: a build profile may leave it out
             from review.features.export.service import figure_names_map, well_name_for
             _well_labels = figure_names_map(self._ctx)
             rows: list[dict] = []
@@ -671,7 +671,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
         self, grp: BarGroup, tp_h: float, csv_path: Path | None, fig_path: Path | None, fmt: str,
         axes: ScatterAxes,
     ) -> str | None:
-        # the feature can be removed
+        # the feature can be removed: a build profile may leave it out
         from review.features.scatter.controller import collect_scatter_agg_data as _collect_scatter_agg_data
         stat_x, stat_y = axes.stat_x, axes.stat_y
         with self._app_group_scope(grp):
@@ -688,7 +688,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
             # meanings for the same return and neither looked wrong.
             return SkippedJob(f"{grp.name}: no scatter-aggregate data at {hours_label(tp_h)}")
         try:
-            # the feature can be removed
+            # the feature can be removed: a build profile may leave it out
             from review.features.export.service import (
                 figure_names_map, _well_paths_keys, spread_cell,
                 spread_unit_for, well_name_for,
@@ -764,7 +764,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
         csv_path: Path | None, fig_path: Path | None, fmt: str,
         axes: ScatterAxes,
     ) -> str | None:
-        # the feature can be removed
+        # the feature can be removed: a build profile may leave it out
         from review.features.scatter.controller import collect_scatter_data as _collect_scatter_data
         combined_rows: list[dict] = []
         combined_series: list[tuple] = []
@@ -781,7 +781,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
                     fluor_gate_x=_get_fluor_gate(self._ctx, axes.ch_x_base),
                     fluor_gate_y=_get_fluor_gate(self._ctx, axes.ch_y_base),
                 )
-            # the feature can be removed
+            # the feature can be removed: a build profile may leave it out
             from review.features.export.service import figure_names_map, well_name_for
             _well_labels = figure_names_map(self._ctx)
             for label, data in scatter_data.items():
@@ -842,7 +842,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
         csv_path: Path | None, fig_path: Path | None, fmt: str,
         axes: ScatterAxes,
     ) -> str | None:
-        # the feature can be removed
+        # the feature can be removed: a build profile may leave it out
         from review.features.scatter.controller import collect_scatter_agg_data as _collect_scatter_agg_data
         stat_x, stat_y = axes.stat_x, axes.stat_y
         with self._app_group_scope(grp):
@@ -859,7 +859,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
             # meanings for the same return and neither looked wrong.
             return SkippedJob(f"{grp.name}: no scatter-aggregate data for selected timepoints")
         try:
-            # the feature can be removed
+            # the feature can be removed: a build profile may leave it out
             from review.features.export.service import (
                 figure_names_map, _well_paths_keys, spread_cell,
                 spread_unit_for, well_name_for,

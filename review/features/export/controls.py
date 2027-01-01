@@ -401,7 +401,7 @@ class StyleStore:
         """Rename the gates whose name now differs; a name the gating module refuses (blank or taken) leaves the old one,
         which the binder's refresh then puts back in the field. The sidebar is told a rename is under way, so the
         notification it causes does not rebuild the field being edited."""
-        # the feature can be removed
+        # the feature can be removed: a build profile may leave it out
         from review.features.scatter.gating import rename_gate
 
         sidebar = self.sidebar

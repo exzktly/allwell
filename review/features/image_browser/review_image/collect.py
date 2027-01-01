@@ -39,7 +39,6 @@ from domain.image_identity import (
     cell_key_tuples_for_dataframe, cell_keys_for_dataframe, map_distinct, normalize_nucleus_id,
     normalize_tp, NUCLEUS_ID_COLUMN_NAMES, resolve_identity_column,
 )
-import pipeline.flatfield as _ffc
 import pipeline.flatfield as ffc
 from review.data.image_repository import ImageRepository
 from review.domain import cutoffs, side_views as sv
@@ -230,7 +229,7 @@ def _estimate_flatfield(ctx, mode: str, chan: str, tp, jobs, blanks) -> tuple:
                                                    chan_lower=chan, blank=blank))
         if not arrs:
             return None, "none of the frames could be read"
-        field = _ffc.estimate_basic_flatfield(arrs)
+        field = ffc.estimate_basic_flatfield(arrs)
         return (field, "") if field is not None else (None, "the frames do not give a flat-field")
     except Exception as exc:  # a failed preview field falls back to raw, and says so
         _logger.exception("flat-field preview recompute failed (mode=%s)", mode)
@@ -322,7 +321,7 @@ def _flatfield_setup(ctx, channel: str, fluor_arr, tp, well, stack_ref=None, mea
         if key is not None:
             return None, key, mode, chan, []
         # Self-referential (one image) — cheap, recomputed per frame.
-        return ((_ffc.estimate_gaussian_flatfield(fluor_arr) if fluor_arr is not None else None),), None, mode, "", []
+        return ((ffc.estimate_gaussian_flatfield(fluor_arr) if fluor_arr is not None else None),), None, mode, "", []
     key, blanks = _flatfield_key(ctx, mode, chan, tp, well)
     return None, key, mode, chan, blanks
 

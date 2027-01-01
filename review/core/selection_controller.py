@@ -18,7 +18,7 @@ from review.domain.plot_members import (
     plot_replicate_sets_loaded, variable_grouping_in_force, variable_replicate_sets,
 )
 from ui import theme
-from domain import selections_format, selections_format as _sel
+from domain import selections_format
 from domain.selections_format import _clean_wells, _unique_name as _uq, to_block
 from review.core import fold_change_scopes, inspector_panels, ui_helpers
 from review.domain.viewer_state import parse_rc
@@ -701,7 +701,7 @@ def imported_selection_items(payload) -> list | None:
     if isinstance(items, list):
         return items or None
     if block.get("rep_sets") or block.get("groups"):
-        migrated = _sel.from_block(block)[0]
+        migrated = selections_format.from_block(block)[0]
         return migrated or None
     return None
 

@@ -446,7 +446,7 @@ def build_qc_gate_controls(ctx, parent: QWidget) -> QWidget:
 
     def _after_apply(counts: tuple[int, int]) -> None:
         try:
-            # the feature can be removed
+            # the feature can be removed: a build profile may leave it out
             from review.features.image_browser.review_image.display_view import refresh_review_image_ctx
             refresh_review_image_ctx(ctx)  # reflect QC in the segmentation overlay
         except Exception:

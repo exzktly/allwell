@@ -34,8 +34,7 @@ import json
 import numpy as np
 
 from pipeline import (
-    nanowell_detect, nanowell_infer, nanowell_lattice, nanowell_measure as nm, nanowell_parallel,
-    nanowell_reference as nref, nanowell_reference as ref, nanowell_seams, nanowell_sites,
+    nanowell_detect, nanowell_infer, nanowell_lattice, nanowell_measure as nm, nanowell_parallel, nanowell_reference as ref, nanowell_seams, nanowell_sites,
     tile_register,
 )
 from pipeline.nanowell_detect import (
@@ -49,8 +48,7 @@ from pipeline.nanowell_infer import (
 )
 from pipeline.nanowell_inspect import inspection_sites
 from pipeline.nanowell_lattice import (
-    _disk_covered, ArrayBoundary, fiducial_accepted, index_points, nearest_site,
-    nearest_site as lattice_snap, roster, roster as disk_roster, TileRectangle,
+    _disk_covered, ArrayBoundary, fiducial_accepted, index_points, nearest_site, roster, TileRectangle,
 )
 from pipeline.nanowell_measure import CROP_REACH, MEASURE_VERSION
 from pipeline.nanowell_outlines import OUTLINE_COLUMN, encode_footprint_outlines, encode_outlines, extend_aligned
@@ -958,7 +956,7 @@ def _unaddressed_positions(located: Located, radius_um: float | None, settings: 
     # The array's centre is a site (the square sits there), so the roster is counted from the site nearest the fitted
     # outline's centre rather than the centre itself: a circle fitted to the rim was 31 um (a fifth of a pitch) off on
     # a rendered plate, which swapped five rim sites for five outside the array.
-    _, middle = lattice_snap(fit, centre)
+    _, middle = nearest_site(fit, centre)
     site = phase + basis @ np.asarray(middle, dtype=float)
     provisional = replace(located, origin_montage=tuple(site), indexed=index_points(detected, fit, tuple(site)))
     supported = _evidence_roster({located.timepoint: provisional}, [located.timepoint], radius_um, settings)
@@ -1890,7 +1888,7 @@ def _empty_well_backgrounds(norm: Normalisation, reference, timepoint, channels,
         backgrounds[channel] = level
         if level is None:
             reason = reason or f"the empty reference well has no {channel} floor level there"
-            notes.append(f"{nref.FLUOR_NOTE_PREFIX} {channel}: {reason}")
+            notes.append(f"{ref.FLUOR_NOTE_PREFIX} {channel}: {reason}")
     norm.backgrounds = backgrounds
     return notes
 
@@ -2737,7 +2735,7 @@ def _evidence_roster(located: dict, anchored, radius_um: float, settings: Nanowe
     """
     first = located[anchored[0]]
     pitch = float(first.fit.pitch)
-    candidates = disk_roster(first.fit, first.origin_montage, radius_um + 0.75 * pitch)
+    candidates = roster(first.fit, first.origin_montage, radius_um + 0.75 * pitch)
     basis = np.column_stack((first.fit.a1, first.fit.a2))
     distance = {a: float(np.linalg.norm(basis @ np.asarray(a, dtype=float))) for a in candidates}
     found = {tp: {(e.q, e.r) for e in located[tp].indexed if e.q is not None} for tp in anchored}

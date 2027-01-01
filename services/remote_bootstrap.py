@@ -29,8 +29,6 @@ import time
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from services.remote_conda import CONDA_ENV_SHELL_HELPERS
-
 
 # Repo root resolved from this file's location. Used to locate the
 # required pipeline files to sync to the remote (and, when frozen, resolves
@@ -356,7 +354,7 @@ def _ssh_binary() -> str:
     accept-new (everywhere) consistency.
     """
     sys.path.insert(0, str(REPO_ROOT))
-    # replaced by tests or the app at its source module
+    # replaced by tests: or by the app, at the module that defines the name
     from services.remote_config import resolve_ssh_binary
     return resolve_ssh_binary()
 
@@ -373,7 +371,7 @@ def _rsync_binary() -> str:
     deep inside the bandwidth probe.
     """
     sys.path.insert(0, str(REPO_ROOT))
-    # replaced by tests or the app at its source module
+    # replaced by tests: or by the app, at the module that defines the name
     from services.remote_config import resolve_rsync_binary
     return resolve_rsync_binary()
 
@@ -508,7 +506,7 @@ def _load_existing_key(alias: str) -> str:
     # time the path may not include it yet.
     sys.path.insert(0, str(REPO_ROOT))
     try:
-        # replaced by tests or the app at its source module
+        # replaced by tests: or by the app, at the module that defines the name
         from services.remote_config import get_remote
         host = get_remote(alias)
     except Exception:  # best-effort
@@ -953,6 +951,9 @@ def force_clean_script() -> str:
     corrupt"). The prefix is resolved through conda and removed too, and
     anything that is not the env's own directory is refused. Both envs, ``allwell`` and ``allwell-cellpose``.
     """
+    # start-up: this file is run by path, where sys.path holds services/ and not the repository root
+    from services.remote_conda import CONDA_ENV_SHELL_HELPERS
+
     envs = f"{ENV_NAME} {CELLPOSE_ENV_NAME}"
     return (
         CONDA_ENV_SHELL_HELPERS
@@ -999,6 +1000,9 @@ def env_setup_script(env_name: str = ENV_NAME) -> str:
     # if_missing is correctly skipped for the system-conda case but the
     # next step here used to fail with "source: no such file or
     # directory" on $HOME/miniforge3/etc/profile.d/conda.sh.
+
+    # start-up: this file is run by path, where sys.path holds services/ and not the repository root
+    from services.remote_conda import CONDA_ENV_SHELL_HELPERS
 
     return (
         f"set -euo pipefail\nENV_NAME={env_name}\n"
@@ -1361,7 +1365,7 @@ def measure_bandwidth(alias: str, *, ssh_key_path: str = "") -> float:
     # start-up: the environment or sys.path is set first
     from services.remote_config import keepalive_options, known_hosts_options, resolve_ssh_for_rsync
     from services.remote_transport import rsync_remote
-    # replaced by tests or the app at its source module
+    # replaced by tests: or by the app, at the module that defines the name
     from util.bounded_run import run_bounded
     rsync_argv = [_rsync_binary(), "-a"]
     ssh_inner = [
@@ -1604,7 +1608,7 @@ def main(argv: list[str] | None = None) -> int:
     ssh_target = args.alias
     sys.path.insert(0, str(REPO_ROOT))
     try:
-        # replaced by tests or the app at its source module
+        # replaced by tests: or by the app, at the module that defines the name
         from services.remote_config import get_remote
         host_entry = get_remote(args.alias)
     except Exception:  # best-effort

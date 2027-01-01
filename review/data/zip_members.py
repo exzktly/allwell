@@ -27,7 +27,7 @@ import zipfile
 from pathlib import Path
 from collections.abc import Callable
 
-from core import debug_flags, debug_flags as _debug_flags
+from core import debug_flags
 from core.safe import swallowed
 from pipeline.tiff_codecs import MissingCodecError, codec_error
 from pipeline.zstack import ZSpec, held_planes, open_stack, plane_words, reduce_pages, reduce_stack
@@ -262,7 +262,7 @@ def scan_zip_members(
             # well, so it filled the log drawer (which shows DEBUG) with
             # thousands of lines about frames the grid was never going to draw.
             # The summary line above and the "Result:" line below always print.
-            trace = _debug_flags.review_image_load_debug_enabled()
+            trace = debug_flags.review_image_load_debug_enabled()
             for info in zf_src.infolist():
                 iname = Path(info.filename).name
                 if not iname or iname.startswith("."):

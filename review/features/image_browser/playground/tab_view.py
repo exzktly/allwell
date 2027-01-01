@@ -15,7 +15,7 @@ from __future__ import annotations
 from review.features.image_browser.playground._lut_slider import build_lut_slider
 from functools import partial
 
-from PySide6.QtCore import QEvent, QObject, Qt, Qt as _Qt
+from PySide6.QtCore import QEvent, QObject, Qt
 from PySide6.QtWidgets import (
     QBoxLayout, QComboBox, QHBoxLayout, QLabel,
     QScrollArea, QVBoxLayout, QWidget,
@@ -521,7 +521,7 @@ def build_playground_tab(ctx, parent: QWidget) -> None:
         playground_pan_press(ctx, ev)
 
     def _on_move(ev) -> None:
-        if ev.buttons() & _Qt.LeftButton:
+        if ev.buttons() & Qt.LeftButton:
             playground_pan_move(ctx, ev)
         else:
             playground_hover(ctx, ev)

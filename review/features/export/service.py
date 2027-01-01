@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import csv
 import math
-import math as _math
 from pathlib import Path
 import queue
 import threading
@@ -24,8 +23,6 @@ from core.safe import swallow, swallowed
 from review.core.lazy import lazy as _lazy
 from review.features.export import cell_scope_compute as csc
 from review.features.export.worker import DONE, CellExportWriter
-# Bound lazily so export imports without scatter / barplot present — keeps those
-# features deletable. Each proxy resolves its target on first call.
 from review.domain.selections_model import figure_names_map
 from review.domain.stats_compute import replicate_unit
 from review.domain import cutoffs, fold_change as _fc, stats_compute
@@ -37,6 +34,8 @@ from review.core.z_note import measured_on_line
 from review.core.progress_jobs import busy as _panel_job_busy
 from core import worker_bridge
 
+# Bound lazily so export imports without scatter / barplot present — keeps those
+# features deletable. Each proxy resolves its target on first call.
 _scatter_collect_agg_data = _lazy("review.features.scatter.collect", "collect_scatter_agg_data")
 _scatter_collect_data = _lazy("review.features.scatter.collect", "collect_scatter_data")
 _scatter_points_gated = _lazy("review.features.scatter.collect", "scatter_points_gated")
@@ -741,7 +740,7 @@ def export_plot_data(ctx) -> None:
 
 
 def export_bar_plot_data(ctx) -> None:
-    # the feature can be removed
+    # the feature can be removed: a build profile may leave it out
     from review.features.barplot.collect import FC_STATE_OFF
 
     # Pull EVERY selected timepoint from the multi-select popup, falling
@@ -1130,9 +1129,9 @@ def export_heatmap_data(ctx) -> None:
     rows_out = []
     for r in range(layout.rows):
         for c in range(layout.cols):
-            val = float(arr[r, c]) if not _math.isnan(arr[r, c]) else ""
+            val = float(arr[r, c]) if not math.isnan(arr[r, c]) else ""
             e = ""
-            if spread is not None and not _math.isnan(spread[r, c]):
+            if spread is not None and not math.isnan(spread[r, c]):
                 e = float(spread[r, c])
             wells = sorted((cell_index or {}).get((r, c), []))
             wells_str = ";".join(wells)
@@ -1200,13 +1199,13 @@ def export_distribution_data(ctx) -> None:
     # control: asked of the registry, since export may not import the page.
     shown = ctx.features.query("distribution.shown_timepoint", ctx, default=None)
     tp_h = float("nan") if shown is None else float(shown)
-    tp_filter = tp_h if _math.isfinite(tp_h) else None
+    tp_filter = tp_h if math.isfinite(tp_h) else None
 
     ch = ctx.state.channel.active_channel
     well_labels = figure_names_map(ctx)
     well_paths = _well_paths_keys(ctx)
     chunks = []
-    tp_tag_str = f"{tp_h:g}" if _math.isfinite(tp_h) else ""
+    tp_tag_str = f"{tp_h:g}" if math.isfinite(tp_h) else ""
     # The figure's grouping: with *Pool replicates* off the tab draws each well
     # of a replicate set as its own series, and the file says the same.
     pool = bool(getattr(getattr(ctx.state, "distribution", None), "pool_replicates", True))
@@ -1234,7 +1233,7 @@ def export_distribution_data(ctx) -> None:
         _warn(ctx.window, "Export", "No distribution data — select wells and a timepoint first.")
         return
 
-    tp_tag = f"_t{tp_h:g}h" if _math.isfinite(tp_h) else ""
+    tp_tag = f"_t{tp_h:g}h" if math.isfinite(tp_h) else ""
     out_path = ask_save_csv(
         ctx, "Export distribution data",
         f"distribution_{ch}_{val_col}{tp_tag}.csv",

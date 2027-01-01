@@ -95,7 +95,7 @@ def _refusing_segmenter(reason: str):
     """A segmenter that refuses to load, as Cellpose does when it is not installed: the preview then measures
     without counting and names *reason*."""
     def segment(*_args, **_kwargs):
-        # replaced by tests in sys.modules
+        # replaced by tests: in sys.modules
         from pipeline.cellpose import CellposeUnavailable
 
         raise CellposeUnavailable(reason)

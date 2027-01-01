@@ -56,10 +56,9 @@ from collections.abc import Callable
 from pathlib import Path
 import multiprocessing as mp
 from concurrent.futures import (
-    ProcessPoolExecutor, as_completed, ThreadPoolExecutor, as_completed as _as_completed,
+    ProcessPoolExecutor, as_completed, ThreadPoolExecutor,
 )
 import sys as _sys
-import sys as _sys2
 import ssl as _ssl
 
 import tifffile                                      # noqa: F401  (side-effects)
@@ -207,7 +206,7 @@ from pipeline.zip_members import ZipMemberReader
 from util import frozen_io
 import pipeline.shape_features as sfc
 from pipeline.suspend import exit_with_parent as _exit_with_parent
-from pipeline import nanowell_task, suspend
+from pipeline import nanowell_task
 
 
 def _report_worker_failure(well_label: str, output_dir: Path | None, exc: BaseException) -> None:
@@ -934,7 +933,7 @@ def _segment_image_group(
         # Deferred import so a StarDist-only build (Cellpose profiled out) can
         # omit pipeline/cellpose.py entirely; the error only surfaces here, when
         # a Cellpose method is actually selected.
-        # replaced by tests or the app at its source module
+        # replaced by tests: or by the app, at the module that defines the name
         from pipeline.cellpose import _segment_cellpose, nucleus_channel
         nucleus_image = nucleus_channel(cellpose_nuclei_channel, fluor_tokens, fluor_raws)
         labels = _segment_cellpose(
@@ -1388,7 +1387,7 @@ def _worker_init(force_cpu: bool = False, threads_per_worker: int = 0,
     On all other platforms we default to CPU to avoid unexpected CUDA usage.
     """
     _exit_with_parent()         # a killed run must not leave its workers behind
-    suspend.install_handlers()          # a group signal reaches every worker
+    _suspend.install_handlers()          # a group signal reaches every worker
     os.environ["TF_CPP_MIN_LOG_LEVEL"] = "3"
 
     # Determine effective device policy before any TF import.
@@ -1427,19 +1426,19 @@ def _worker_init(force_cpu: bool = False, threads_per_worker: int = 0,
     # to be repointed at the live stream so the worker's logs actually
     # reach the parent's pipe.
     try:
-        if _sys2.stderr is not None and not getattr(_sys2.stderr, "closed", False):
-            _sys2.stderr.write("")
-            _sys2.stderr.flush()
+        if _sys.stderr is not None and not getattr(_sys.stderr, "closed", False):
+            _sys.stderr.write("")
+            _sys.stderr.flush()
         else:
             raise OSError("sys.stderr is None or closed")
     except (OSError, AttributeError):
         try:
             import os as _os2
             _os2.dup2(1, 2)
-            _sys2.stderr = _sys2.stdout
+            _sys.stderr = _sys.stdout
             for _h in list(logging.getLogger().handlers):
                 if isinstance(_h, logging.StreamHandler):
-                    _h.stream = _sys2.stdout
+                    _h.stream = _sys.stdout
         except Exception:
             swallowed()  # was: pass (silent except)
 
@@ -1748,7 +1747,7 @@ def _process_groups_in_worker(
                 tex.submit(_process_or_resume, nuc, fluors): nuc
                 for nuc, fluors in groups if not _suspend.is_suspended()
             }
-            for fut in _as_completed(future_map):
+            for fut in as_completed(future_map):
                 nuclear_path = future_map[fut]
                 try:
                     all_records.extend(fut.result())

@@ -23,11 +23,11 @@ from matplotlib.colors import LogNorm
 from matplotlib.legend import Legend
 from matplotlib.ticker import (
     FixedLocator, FuncFormatter, LogFormatterSciNotation, LogLocator, MaxNLocator, NullFormatter,
-    NullLocator, NullLocator as _NullLocator,
+    NullLocator,
 )
 import numpy as _np
 
-from ui import theme, theme as _theme
+from ui import theme
 from core.safe import swallow, swallowed
 from review.core import figure_fit, margin_fit
 from widgets.plot_card import paired_ticklabel_colours, plot_tokens
@@ -69,7 +69,7 @@ def plot_font_family() -> str:
         except Exception:
             swallowed()
     try:
-        return _theme.Typography.family or "Helvetica"
+        return theme.Typography.family or "Helvetica"
     except Exception:
         return "Helvetica"
 
@@ -2042,7 +2042,7 @@ def _apply_tick_prefs(ax, idx: int, axis_prefs: _AxisPrefs) -> None:
         for w in ("x", "y"):
             if w not in log_axes:
                 (ax.xaxis if w == "x" else ax.yaxis).set_minor_locator(
-                    _NullLocator())
+                    NullLocator())
     for w in log_axes:
         apply_log_minor_ticks(
             ax, w,

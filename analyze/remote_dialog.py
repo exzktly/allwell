@@ -87,8 +87,8 @@ _PROBE_POLL_MS = 120
 # How long one bootstrap-log drain slice may hold the GUI thread, and how many
 # lines it may carry — the same pair, for the same reason, as
 # ``analyze.tab._POLL_BUDGET_S`` / ``_POLL_MAX_LINES``. Restated rather than
-# imported: ``analyze.tab`` imports this module (lazily, from the Manage…
-# button), so importing it back would close the cycle.
+# imported: ``analyze.tab`` imports this module, for the Manage…
+# button, so importing it back would close the cycle.
 _POLL_BUDGET_S = 0.015
 _POLL_MAX_LINES = 500
 # The gap between slices when the queue has run dry. A slice that stopped

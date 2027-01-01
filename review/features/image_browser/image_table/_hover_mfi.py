@@ -368,9 +368,7 @@ def cell_mfi(ctx, label, chan: str, well: str, tp: str, fov: str,
 
 
 def _review_collect():
-    """``review_image.collect``, imported on first use (the one deferred import
-    of it here: it pulls the Segmentation tab's data layer, which a hover that
-    never lands on a cell does not need)."""
+    """``review_image.collect``."""
     return collect
 
 

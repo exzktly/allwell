@@ -812,7 +812,7 @@ def image_table_save_to_gallery(ctx) -> None:
         cols = len(cells[0]) if rows and cells[0] else 0
         label = f"Image grid ({rows}×{cols})" if rows and cols else "Image grid"
 
-        # the feature can be removed
+        # the feature can be removed: a build profile may leave it out
         from review.features.saved_plots.controller import save_plot_from_card
         outcome = save_plot_from_card(ctx, "Image Table", buf.getvalue(), label,
                                       frames_bytes=_frame_plan_bytes(collector))

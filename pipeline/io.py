@@ -37,8 +37,6 @@ from pathlib import Path
 import stat as _stat
 import csv
 import gzip
-import csv as _csv
-import io as _io
 
 from util.well_token import safe_well
 
@@ -1497,8 +1495,8 @@ def merge_fetched_csvs(tmp_csv_dir: Path | str, target_dir: Path | str, *,
             continue
         try:
             with open_csv_text(partial) as fh:
-                rows = list(_csv.DictReader(fh))
-        except (OSError, *GZ_READ_ERRORS, UnicodeDecodeError, _csv.Error) as exc:
+                rows = list(csv.DictReader(fh))
+        except (OSError, *GZ_READ_ERRORS, UnicodeDecodeError, csv.Error) as exc:
             if log_fn:
                 log_fn(f"[remote] warn: reading fetched CSV {partial.name} "
                        f"failed: {exc}\n")
@@ -1517,7 +1515,7 @@ def merge_fetched_csvs(tmp_csv_dir: Path | str, target_dir: Path | str, *,
             # that would not read — where the existing file is left exactly as it is.
             total += _merge_onto_cut_csv(target, rows, exc, log_fn=log_fn)
             continue
-        except (OSError, UnicodeDecodeError, _csv.Error) as exc:
+        except (OSError, UnicodeDecodeError, csv.Error) as exc:
             if log_fn:
                 log_fn(f"[remote] warn: merging into {partial.name} failed "
                        f"({exc}); the existing CSV is unchanged and this "
@@ -1548,7 +1546,7 @@ def _salvage_cut_csv(path: Path) -> tuple[list[dict], tuple[str, str] | None]:
         pass                                     # the cut: everything before it is in `lines`
     if lines and not lines[-1].endswith("\n"):
         lines.pop()
-    rows = list(_csv.DictReader(_io.StringIO("".join(lines))))
+    rows = list(csv.DictReader(io.StringIO("".join(lines))))
     if not rows:
         return [], None
     cut = (str(rows[-1].get("fov", "")), str(rows[-1].get("timepoint", "")))

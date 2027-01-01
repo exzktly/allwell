@@ -9,8 +9,6 @@ registry (``ctx.widgets``), and the only remaining god-object touches are the
 two genuinely app/window-level UI services — the status bar (``_set_status``)
 and the Save-As dialog (``_save_matplotlib_fig``) — kept as explicit, named
 escape hatches in one place instead of scattered across six builders.
-
-Qt-free at import time; the clipboard helper is imported lazily.
 """
 
 from __future__ import annotations

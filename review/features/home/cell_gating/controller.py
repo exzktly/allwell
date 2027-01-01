@@ -34,7 +34,6 @@ import time
 import weakref
 from dataclasses import dataclass
 from functools import partial
-import logging as _logging
 import traceback as _tb
 
 import numpy as np
@@ -1373,7 +1372,7 @@ class _AutoThresholdWorker(QThread):
         # Stream traceback into the log drawer too — the previous "fail
         # silently with just an exception message" behaviour made it
         # impossible to tell *why* the button hung up.
-        _log = _logging.getLogger("review.data.auto_threshold")
+        _log = logging.getLogger("review.data.auto_threshold")
         try:
             # heavy: would load scipy, skimage
             from review.data.auto_threshold import compute_auto_thresholds
@@ -1523,7 +1522,7 @@ def cell_gating_auto_threshold(ctx) -> None:
             swallowed()  # was: pass (silent except)
 
     def _on_failed(ctx, msg: str) -> None:
-        _logging.getLogger("review.data.auto_threshold").error(
+        logging.getLogger("review.data.auto_threshold").error(
             "Auto-threshold failed: %s", msg,
         )
         try:
@@ -1533,7 +1532,7 @@ def cell_gating_auto_threshold(ctx) -> None:
 
     well_labels = list(ctx.state.dataset.well_paths or {})
     in_dir = ctx.state.dataset.in_dir
-    _logging.getLogger("review.data.auto_threshold").info(
+    logging.getLogger("review.data.auto_threshold").info(
         "Auto-threshold: starting — data_dir=%s in_dir=%s wells=%d channels=%s",
         out_dir, in_dir, len(well_labels), ",".join(channels),
     )

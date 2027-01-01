@@ -424,7 +424,7 @@ def on_review_image_release(ctx, event) -> None:
             # Sanctioned deferred import: crop.controller imports back into
             # review_image, so keeping this function-local breaks the genuine
             # crop↔review_image cycle (counted by the deferred-import ratchet).
-            # the feature can be removed
+            # the feature can be removed: a build profile may leave it out
             from review.features.crop.controller import (
                 set_crop_edit_mode, set_crop_region,
             )

@@ -31,7 +31,7 @@ from review.core.channel_state_controller import ratio_label_for
 from review.data.metric_labels import METRIC_LABEL_TO_KEY, split_metric_col
 from review.core.plot_style import style_legend
 from review.domain.stats_tests import bh_adjust, effect_size, omnibus as _omnibus, rank_sum_test
-from review.domain.batch_models import BarGroup as _BarGroup, ReplicateSet
+from review.domain.batch_models import ReplicateSet
 from review.domain.sample_variables import MIXED, roll_up
 from review.domain import stats_tests as _st
 from review.domain.plot_members import plot_replicate_sets_loaded
@@ -449,7 +449,7 @@ def collect_group_values_by_variable(ctx, grp, target_t, variable_id, *,
         if not isinstance(value_id, str) or value_id == MIXED:
             continue
         vals = collect_group_values(
-            ctx, _BarGroup(grp.name, solo_wells=[well]), target_t,
+            ctx, BarGroup(grp.name, solo_wells=[well]), target_t,
             val_col=val_col, threshold=threshold, statistic=statistic,
             use_fov=use_fov)
         if vals:
@@ -683,7 +683,7 @@ def _two_way_rows(ctx, grp, target_t, id_a, id_b, *,
         if not isinstance(vb, str) or vb == MIXED:
             continue
         for value in collect_group_values(
-                ctx, _BarGroup(grp.name, solo_wells=[well]), target_t,
+                ctx, BarGroup(grp.name, solo_wells=[well]), target_t,
                 val_col=val_col, threshold=threshold, statistic=statistic,
                 use_fov=use_fov):
             rows.append((var_a.display_label(va), var_b.display_label(vb),

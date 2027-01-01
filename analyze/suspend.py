@@ -40,7 +40,7 @@ from dataclasses import dataclass
 
 from ui.page_chrome import ActionRow
 from ui import text_roles, theme
-from services import input_resolution_service, run_journal, run_journal as _journal
+from services import input_resolution_service, run_journal
 from analyze.run_spec import tracked_resume_note
 from services.run_spec import RunSpec, RunSpecError
 from services.suspend_record import (
@@ -812,12 +812,12 @@ class AnalyzeSuspendMixin:
         """
         if any(same_dir(r.input_dir, raw_input) for r in _suspended_runs()):
             return self._UNFINISHED_CAUSE["suspended"]
-        for entry in _journal.unfinished_runs():
+        for entry in run_journal.unfinished_runs():
             out = str(entry.get("output_dir") or "")
             if not out:
                 continue
             with swallow(f"reading the run journal in {out}"):
-                rec = _journal.read_journal(out)
+                rec = run_journal.read_journal(out)
                 if rec is not None and _journal_names_input(rec, raw_input):
                     # ``None`` is the *record left open* case, and it is
                     # keyed on the record being open rather than reached as a

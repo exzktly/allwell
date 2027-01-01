@@ -80,7 +80,7 @@ class Given:
 
 
 def _app():
-    """The agent's worker, imported here: it is an entry point, and loads the app only when it is asked something."""
+    """The agent's worker: an entry point, which loads the app only when it is asked something."""
     return allwell_agent
 
 

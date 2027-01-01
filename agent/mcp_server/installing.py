@@ -25,9 +25,6 @@ import time
 from pathlib import Path
 
 from agent.mcp_server.detach import detached_kwargs
-from util import bounded_run
-from util.process_identity import process_started, still_running
-from util.state_dir import gui_state_dir  # of the source, which is there whenever something can be installed
 
 REPO = Path(__file__).resolve().parents[2]
 REQUIREMENTS = REPO / "requirements.txt"
@@ -80,10 +77,13 @@ def missing(modules=NEEDED) -> list[str]:
 
 def look(python: str) -> dict | None:
     """What *python* has: its version, the packages it lacks and the parts that need them. ``None`` when it does not run."""
+    # start-up: the extension's bundle holds agent/mcp_server and no util
+    from util.bounded_run import run_bounded
+
     code = ("import json, sys; sys.path.insert(0, sys.argv[1]); from agent.mcp_server import installing as i; "
             "print(json.dumps({'python': '%d.%d.%d' % sys.version_info[:3], 'missing': i.missing(), 'parts': i.missing(i.PARTS)}))")
     try:
-        done = bounded_run.run_bounded([python, "-c", code, str(REPO)], capture_output=True, text=True, encoding="utf-8", errors="replace",
+        done = run_bounded([python, "-c", code, str(REPO)], capture_output=True, text=True, encoding="utf-8", errors="replace",
                            timeout=60, stdin=subprocess.DEVNULL, **quietly())
         return json.loads(done.stdout.strip().splitlines()[-1])
     except (OSError, subprocess.SubprocessError, ValueError, IndexError):
@@ -102,6 +102,9 @@ def quietly() -> dict:
 # ── where it goes ───────────────────────────────────────────────────────────
 
 def home() -> Path:
+    # start-up: the extension's bundle holds agent/mcp_server and no util
+    from util.state_dir import gui_state_dir        # of the source, which is there whenever something can be installed
+
     return Path(gui_state_dir())
 
 
@@ -122,6 +125,9 @@ def state() -> dict:
     if not isinstance(held, dict):
         return {}
     if held.get("state") == RUNNING:
+        # start-up: the extension's bundle holds agent/mcp_server and no util
+        from util.process_identity import still_running
+
         if not still_running(int(held.get("pid") or 0), held.get("began")):
             return {**held, "state": FAILED, "error": "It stopped before it was done, as when the computer was restarted."}
     return held
@@ -174,8 +180,11 @@ def _prefix_of(python: Path) -> Path:
 
 
 def _is_right(command: list[str]) -> bool:
+    # start-up: the extension's bundle holds agent/mcp_server and no util
+    from util.bounded_run import run_bounded
+
     try:
-        said = bounded_run.run_bounded([*command, "-c", "import sys; print('%d.%d' % sys.version_info[:2])"], capture_output=True, text=True,
+        said = run_bounded([*command, "-c", "import sys; print('%d.%d' % sys.version_info[:2])"], capture_output=True, text=True,
                            encoding="utf-8", errors="replace", timeout=60, stdin=subprocess.DEVNULL, **quietly()).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return False
@@ -222,6 +231,9 @@ def _why(log: Path) -> str:
 
 def install(app_python: str | None = None, *, unchecked: bool = False, tell=print) -> Path:
     """Make the environment and fill it. Returns its Python. Raises :class:`CannotInstall`, which the state then says too."""
+    # start-up: the extension's bundle holds agent/mcp_server and no util
+    from util.process_identity import process_started
+
     env = the_environment()
     facts = {"state": RUNNING, "pid": os.getpid(), "began": process_started(os.getpid()), "since": time.time(), "folder": str(env)}
     settings = {**os.environ, **TRUST, **(UNCHECKED if unchecked else {}), "PYTHONUTF8": "1"}

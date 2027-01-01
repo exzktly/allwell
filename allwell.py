@@ -19,7 +19,6 @@ import sys
 from pathlib import Path
 import html as _htmllib
 import re
-import logging as _logging
 
 # Startup diagnostics FIRST — before PySide6 — so a silent launch failure (a
 # native crash in the Qt DLL import, a Qt platform-plugin abort, or a cold-cache
@@ -1245,7 +1244,7 @@ class AllWellApp(QMainWindow):
                     readme_text = trim_readme_for_profile(
                         readme_text, _prof.features, _prof.subtabs)
                 except Exception:
-                    _logging.getLogger("review").warning(
+                    logging.getLogger("review").warning(
                         "Could not trim the manual to the active feature "
                         "profile; showing the full manual, which may describe "
                         "features this build does not have.", exc_info=True)
@@ -1854,7 +1853,7 @@ class AllWellApp(QMainWindow):
         relay = GuiLogRelay(self._append_log_line)
         self._log_relay = relay
 
-        class _RingHandler(_logging.Handler):
+        class _RingHandler(logging.Handler):
             def emit(self, record):
                 try:
                     line = self.format(record)
@@ -1872,17 +1871,17 @@ class AllWellApp(QMainWindow):
         # Default level is WARNING — that hides every ``logger.info`` call
         # (progress streams, status updates, …). Lower the handler and each
         # target logger to INFO so the user sees what the app is doing.
-        h.setLevel(_logging.INFO)
+        h.setLevel(logging.INFO)
         for _name in ("review", ""):
-            lg = _logging.getLogger(_name)
-            if lg.level == _logging.NOTSET or lg.level > _logging.INFO:
-                lg.setLevel(_logging.INFO)
+            lg = logging.getLogger(_name)
+            if lg.level == logging.NOTSET or lg.level > logging.INFO:
+                lg.setLevel(logging.INFO)
             lg.addHandler(h)
         # Python ``warnings.warn`` calls (numpy, pandas, matplotlib, our own)
         # print to stderr by default, which a double-clicked app does not
         # have. Captured, they arrive on ``py.warnings``, which propagates to
         # the root handler above.
-        _logging.captureWarnings(True)
+        logging.captureWarnings(True)
         self._log_ring_attached = True
 
     def _open_dataset(self) -> None:

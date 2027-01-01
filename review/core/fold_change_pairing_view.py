@@ -41,7 +41,7 @@ from PySide6.QtWidgets import (
 from ui import theme
 from core.safe import swallow
 from widgets import menu_exec
-from review.domain import fold_change, plot_members, plot_members as _members
+from review.domain import fold_change, plot_members as _members
 from review.domain.control_ref import ControlRef
 from review.domain.fold_change_pairing import (
     CONTROL_FIRST,
@@ -149,7 +149,7 @@ def member_color(ctx, scope: str, member: str) -> str:
     bar on the plate. The row is meant to be findable in the figure.
     """
     if _members._keys_are_replicate_sets(ctx, scope):
-        for rset in plot_members.plot_replicate_sets(ctx):
+        for rset in _members.plot_replicate_sets(ctx):
             if rset.name == member:
                 return color_for_replicate_set(rset, ctx.state.selection.selections)
     return color_for_well(member)

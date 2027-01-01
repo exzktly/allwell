@@ -982,13 +982,13 @@ def cellpose_segmenter(diameter_px: float = 0.0, **options):
     ``pipeline.cellpose._segment_cellpose`` (``model_type``: ``nanowell_run.CELLPOSE_MODELS``).
     """
     def segment(image, lowhigh=None, max_size_fraction=None):
-        # replaced by tests or the app at its source module
+        # replaced by tests: or by the app, at the module that defines the name
         from pipeline.cellpose import _segment_cellpose
         return _segment_cellpose(image, diameter=diameter_px, lowhigh=lowhigh, max_size_fraction=max_size_fraction,
                                  **options)
 
     def segment_many(images, lowhigh, max_size_fraction=None):
-        # replaced by tests in sys.modules
+        # replaced by tests: in sys.modules
         from pipeline.cellpose import _segment_cellpose_many
         return _segment_cellpose_many(images, diameter=diameter_px, lowhigh=lowhigh,
                                       max_size_fraction=max_size_fraction, **options)
@@ -1006,13 +1006,13 @@ def cellpose_segmenter(diameter_px: float = 0.0, **options):
         then the precision the built model records (``cellpose.built_precision``), which differs only when a
         bfloat16 model's first pass failed and it was rebuilt in float32. The store asks again after each segmenter
         call (``MaskStore.wrap``), so masks made by such a model are written under the precision they were made in."""
-        # replaced by tests in sys.modules
+        # replaced by tests: in sys.modules
         from pipeline import cellpose
 
         if not identity:
             import torch
 
-            # replaced by tests in sys.modules
+            # replaced by tests: in sys.modules
             from pipeline import cellpose
 
             try:
@@ -1046,7 +1046,7 @@ def cellpose_volume_segmenter(diameter_px: float, plan, **options):
     :func:`cellpose_segmenter`'s attributes, and its ``cache_identity`` adds the anisotropy and whether the labelling is
     native 3-D to what the 2-D one holds, so the kept masks (``pipeline.nanowell_masks``) never answer a 3-D crop with a
     2-D, a stitched or another scale's labels."""
-    # replaced by tests in sys.modules
+    # replaced by tests: in sys.modules
     from pipeline import cellpose
 
     scale = plan.scale

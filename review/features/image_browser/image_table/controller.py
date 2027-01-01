@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 import logging
 from typing import Any
 
-from PySide6.QtCore import QEvent, QObject, Qt, Qt as _Qt
+from PySide6.QtCore import QEvent, QObject, Qt
 from PySide6.QtWidgets import (
     QLabel, QToolTip, QVBoxLayout, QWidget,
 )
@@ -554,7 +554,7 @@ def _install_cell_events(
     readout = readout_chan or chan
     label.setMouseTracking(True)
     if crop_tool is not None:
-        label.setCursor(_Qt.CrossCursor)
+        label.setCursor(Qt.CrossCursor)
 
     def _cell_array(_lbl):
         # A label that carries its own array (Segmentation's single review image)

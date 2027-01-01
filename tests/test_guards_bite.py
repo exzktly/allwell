@@ -9465,3 +9465,8 @@ def test_local_import_guard_catches(body):
 ])
 def test_local_import_guard_clears_an_explained_or_third_party_import(body):
     assert _unexplained(body) == []
+
+
+@pytest.mark.parametrize("comment", ["# heavy", "# heavy:", "# name of the thing", "# the feature can be removed"])
+def test_local_import_guard_wants_words_after_the_tag(comment):
+    assert len(_unexplained(f"def f():\n    {comment}\n    from review.domain import cutoffs\n")) == 1

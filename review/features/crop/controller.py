@@ -147,7 +147,7 @@ def _save_redraw_refresh(ctx) -> None:
         # crop). review_image.controller imports crop.controller, so this stays
         # function-local to break that cycle (counted by the deferred-import
         # ratchet in tests/test_deferred_imports.py).
-        # the feature can be removed
+        # the feature can be removed: a build profile may leave it out
         from review.features.image_browser.review_image.display_view import refresh_review_image_ctx
         refresh_review_image_ctx(ctx)
     except Exception:
@@ -365,7 +365,7 @@ def set_crop_edit_mode(ctx, enabled: bool) -> None:
     # One deferred import for both review-image touches (keeps the crop↔
     # review_image cycle broken without adding a second deferred-import hit —
     # see the note in _save_redraw_refresh).
-    # the feature can be removed
+    # the feature can be removed: a build profile may leave it out
     from review.features.image_browser.review_image.display_view import (
         apply_review_image_cursor, set_review_image_include_mode,
     )

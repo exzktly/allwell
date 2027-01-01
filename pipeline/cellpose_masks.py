@@ -30,8 +30,6 @@ neither.
 
 from __future__ import annotations
 
-from importlib.metadata import PackageNotFoundError, version
-
 import numpy as np
 
 #: The Cellpose release whose mask code this module reproduces. Its loops were copied from 4.1.1's ``dynamics.py``;
@@ -46,6 +44,8 @@ def supported(version: str | None) -> bool:
 
 def installed_version() -> str | None:
     """The installed Cellpose's version from its package metadata (imports neither Cellpose nor Torch), or ``None``."""
+    from importlib.metadata import PackageNotFoundError, version
+
     try:
         return version("cellpose")
     except PackageNotFoundError:

@@ -1289,7 +1289,7 @@ class ExportStyleSidebar(QWidget):
             if tab == "Bar Plots":
                 redraw_bars(app._ctx)
             elif tab == "Scatter Plot":
-                # the feature can be removed
+                # the feature can be removed: a build profile may leave it out
                 from review.features.scatter.tab_view import scatter_redraw_active
                 scatter_redraw_active(app._ctx)
             elif (tab in _FEATURES_THAT_REDRAW_THEMSELVES

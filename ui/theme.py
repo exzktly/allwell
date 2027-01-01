@@ -17,7 +17,6 @@ must agree on them.
 
 from __future__ import annotations
 
-import os
 import sys
 
 # ── Well palette ─────────────────────────────────────────────────────────────
@@ -743,8 +742,8 @@ def _icon_path(name: str) -> str:
     # its chevron with nothing logged. A frozen build keeps `_MEIPASS`, the
     # bundle root, where the spec ships `assets/icons` directly.
     base = getattr(sys, "_MEIPASS",
-                   os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    return os.path.join(base, "assets", "icons", name).replace(os.sep, "/")
+                   _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+    return _os.path.join(base, "assets", "icons", name).replace(_os.sep, "/")
 
 
 def size_class_inks() -> tuple:

@@ -19,16 +19,9 @@ import multiprocessing as mp
 import os
 import threading
 from contextlib import contextmanager
-from importlib.metadata import PackageNotFoundError, version as installed
-import gc
-import time
-import inspect
 
 import numpy as np
 
-from pipeline import cellpose_masks
-from pipeline.nanowell_parallel import ON_GPU_ATTR
-from pipeline.parallelism import GPU_SHARERS_ENV
 from util.aw_safe import swallowed
 
 log = logging.getLogger("process_microscopy")
@@ -64,6 +57,9 @@ def cellpose_major(version: str | None = None) -> int | None:
     """The installed Cellpose's major version (or *version*'s), ``None`` when it is not installed. Read from the
     package metadata, so asking imports neither Cellpose nor Torch."""
     if version is None:
+        from importlib.metadata import PackageNotFoundError
+        from importlib.metadata import version as installed
+
         try:
             version = installed("cellpose")
         except PackageNotFoundError:
@@ -124,6 +120,8 @@ def _cellpose_model(model_type: str = DEFAULT_MODEL):
         # states where segmentation actually happened: the main process can
         # count GPUs, but only Torch in the worker knows whether it can use one.
         log.info("Cellpose %s on %s (worker %d).", key, where, os.getpid())
+        # name: kept local, so that the digest of this module's code, which keys stored nanowell masks, does not move
+        from pipeline.nanowell_parallel import ON_GPU_ATTR
 
         setattr(model, ON_GPU_ATTR, device.type == "cuda")   # a nanowell worker's threads follow where it runs
         # Cellpose logs "No cell pixels found." for every image it finds no cell in. A nanowell run gives it one image
@@ -219,6 +217,8 @@ LOAD_OOM_GIVE_UP_S = 7200.0
 def _free_gpu_memory() -> None:
     """Give back what a failed load left on the GPU: the half-built model's tensors, once nothing refers to them,
     and the cache Torch's allocator keeps."""
+    import gc
+
     import torch
 
     gc.collect()
@@ -254,6 +254,8 @@ def _load_with_gpu_room(build, device, where: str, key: str):
     others carried on. It never falls back to the CPU (``LOAD_OOM_FIRST_WAIT_S`` says why). After
     ``LOAD_OOM_GIVE_UP_S`` of waiting in all it raises ``CellposeUnavailable``, naming the tries and the wait. A
     failure that is not out-of-memory, or one on the CPU, is raised as before."""
+    import time
+
     tries, wait, waited = 0, LOAD_OOM_FIRST_WAIT_S, 0.0
     while True:
         try:
@@ -542,6 +544,9 @@ def segment_volume(
     An out-of-memory error on the GPU is not retried at a smaller batch (``_eval_halving_on_oom`` serves the 2-D path; the ``m2``
     measurement recorded no 3-D failure that halving would have cured): it is the field's failure, with its traceback in ``errors/``.
     """
+    # name: a measurement constant of the volume module; this module does not offer it
+    from pipeline.zstack_volume import STITCH_THRESHOLD
+
     shape = tuple(np.asarray(stack).shape)
     if len(shape) != 3:
         raise ValueError(f"A volume is a ZYX stack; got an array of shape {shape}.")
@@ -554,8 +559,6 @@ def segment_volume(
     if native_3d:
         kwargs.update(do_3D=True, anisotropy=float(anisotropy))
     else:
-        # name: a measurement constant of the volume module; this module does not offer it
-        from pipeline.zstack_volume import STITCH_THRESHOLD
         kwargs.update(do_3D=False, stitch_threshold=STITCH_THRESHOLD)
     masks = np.asarray(model.eval(seg, **kwargs)[0], dtype=np.int32)
     if masks.shape != shape and shape[0] == 1 and masks.size == int(np.prod(shape)):
@@ -613,6 +616,8 @@ def _segment_cellpose_many(
         stack[i, y:y + im.shape[0], x:x + im.shape[1], 0] = (im.astype(np.float32) - lo) / (hi - lo if hi > lo else 1.0)
     diam = float(diameter) if diameter and diameter > 0 else None
     capped = {} if max_size_fraction is None else {"max_size_fraction": float(max_size_fraction)}
+    # name: kept local, so that the digest of this module's code, which keys stored nanowell masks, does not move
+    from pipeline import cellpose_masks
 
     ours = cellpose_masks.supported(cellpose_masks.installed_version())
     with _deliberate_batch():
@@ -681,6 +686,9 @@ def _free_bytes(torch, index: int) -> float | None:
 def _gpu_sharers() -> int:
     """The workers sharing this worker's GPU, as the run told it (``pipeline.parallelism.GPU_SHARERS_ENV``); 1 when
     it was not told, which is a single process (Test detection) or a caller outside a run."""
+    # name: kept local, so that the digest of this module's code, which keys stored nanowell masks, does not move
+    from pipeline.parallelism import GPU_SHARERS_ENV
+
     try:
         return max(1, int(os.environ.get(GPU_SHARERS_ENV, "1")))
     except ValueError:
@@ -767,6 +775,12 @@ def _batched_masks(model, flows, n: int, shape, *, diameter, flow_threshold, cel
     together by ``pipeline.cellpose_masks`` rather than one image at a time, with Cellpose's own defaults for what
     the caller does not set. Times itself into ``CELLPOSE_SECONDS["masks"]``, since Cellpose logs no mask time for
     a call that builds none."""
+    import inspect
+    import time
+
+    # name: kept local, so that the digest of this module's code, which keys stored nanowell masks, does not move
+    from pipeline import cellpose_masks
+
     started = time.perf_counter()
     defaults = inspect.signature(model.eval).parameters
     dP = np.asarray(flows[1], dtype=np.float32).reshape(2, n, *shape)

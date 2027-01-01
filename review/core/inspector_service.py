@@ -69,7 +69,7 @@ from core import app_settings as _settings
 from core.safe import swallowed
 from core.weak_slot import weak_ctx_slot
 from review.core import (
-    desk_data_band, split_view, tab_controller, tab_controller as core_tab_controller,
+    desk_data_band, split_view, tab_controller,
 )
 from ui import theme
 from widgets.control_band import ControlBand
@@ -290,7 +290,7 @@ def is_open(ctx) -> bool:
 # ── which page ───────────────────────────────────────────────────────────────
 
 def current_leaf(ctx) -> str:
-    return core_tab_controller.current_centre_tab(ctx)
+    return tab_controller.current_centre_tab(ctx)
 
 
 def serve_widget(ctx, widget: QWidget | None) -> None:

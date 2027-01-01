@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from review.features.image_browser.playground._lut_slider import sync_lut_slider
 import logging
-from pathlib import Path, Path as _Path
+from pathlib import Path
 from typing import NamedTuple
 
 from PySide6.QtGui import QCursor
@@ -76,7 +76,6 @@ from pipeline.stardist import parse_threshold
 from review.core.ui_helpers import set_widget_text
 from pipeline import zstack
 from core.safe import swallowed
-from review.domain.cutoffs import get_thresh_frac_on
 from services.frame_preview import model_prob_threshold
 from review.domain.threshold_sweep import curve_from_counts, NOT_SWEPT_FLAT, sweep_grid
 from pipeline.field_quality_record import FOCUS_COLUMN
@@ -927,6 +926,9 @@ def _effective_threshold(ctx) -> float:
     if st.threshold is not None:
         return float(st.threshold)
     try:
+        # name: only this function may reach the raw cutoff (tests/test_on_cutoff_sweep.py), so the module does not bind it
+        from review.domain.cutoffs import get_thresh_frac_on
+
         return float(get_thresh_frac_on(ctx, (st.channel or "").lower()))
     except Exception:
         return 0.0
@@ -1410,7 +1412,7 @@ def _sweep_subject(ctx) -> str:
     """
     st = _st(ctx)
     if st.loose_image_path:
-        return _Path(st.loose_image_path).name
+        return Path(st.loose_image_path).name
     parts = [st.channel, st.well,
              f"FOV {st.fov}" if st.fov else None, st.timepoint]
     return " · ".join(str(p) for p in parts if p)

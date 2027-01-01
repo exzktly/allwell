@@ -628,7 +628,7 @@ def _summary_metric_label(key: str) -> tuple[str, str]:
 
 
 def sp_state_metric_catalog():
-    """Local import to avoid a module-scope cycle."""
+    """The summary metrics a reader may choose from."""
     return SUMMARY_METRICS
 
 

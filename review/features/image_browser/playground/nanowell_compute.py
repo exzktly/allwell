@@ -29,7 +29,7 @@ import zipfile
 
 import numpy as np
 
-from pipeline import nanowell_detect, nanowell_lattice, nanowell_run, nanowell_run as nr
+from pipeline import nanowell_detect, nanowell_lattice, nanowell_run as nr
 from pipeline.nanowell_detect import (
     describe_fiducial, MIN_SQUARENESS, SQUARE_AXIS_TOLERANCE_DEG, square_search_points,
     SQUARE_SIZE_FACTORS,
@@ -126,7 +126,7 @@ def choose_format(pitch_um: float, diameter_um: float) -> tuple[str, str]:
     would raise no disagreement against it. Custom carries the measured numbers and is always faithful.
     """
     near = None
-    for name, (pitch, diameter) in nanowell_run.PLATE_FORMATS.items():
+    for name, (pitch, diameter) in nr.PLATE_FORMATS.items():
         diameter_ok = abs(diameter_um / diameter - 1.0) <= DIAMETER_AGREEMENT
         pitch_ok = abs(pitch_um / pitch - 1.0) <= PITCH_AGREEMENT
         if diameter_ok and pitch_ok:
@@ -333,7 +333,7 @@ def suggest_from_image(image, um_per_px: float, *, covered=None, source: str = "
     pitch, diameter = float(fit.pitch), float(wells.diameter_um)
     # The diameter as a run measures it: the light blobs read nanowells up to a tenth small, so the sites' edges are
     # fitted on the image itself, and the blobs' reading stands only when none can be (review F20e).
-    fitted, fits, _ = nanowell_run.fitted_diameter({"image": image}, {"image": (0.0, 0.0)}, um_per_px, wells.points_um, diameter,
+    fitted, fits, _ = nr.fitted_diameter({"image": image}, {"image": (0.0, 0.0)}, um_per_px, wells.points_um, diameter,
                                       pitch)
     how = (f"the median of {len(wells.points_um)} light blobs: {fits} nanowell(s) fitted, too few to measure "
            f"it" if fitted is None else
@@ -364,8 +364,8 @@ def suggest_from_image(image, um_per_px: float, *, covered=None, source: str = "
     if square is not None:
         out.square_px = tuple(to_px(square.position_um))
     refusal = describe_fiducial(candidate, scores, near_centre=centre_um is not None)["reason"]
-    resolved = nanowell_lattice.resolve_origin(fit, fiducial=candidate, array_centre=centre_um, fiducial_margin=nanowell_run.FIDUCIAL_MARGIN,
-                              fiducial_ratio=nanowell_run.FIDUCIAL_RATIO,
+    resolved = nanowell_lattice.resolve_origin(fit, fiducial=candidate, array_centre=centre_um, fiducial_margin=nr.FIDUCIAL_MARGIN,
+                              fiducial_ratio=nr.FIDUCIAL_RATIO,
                               fiducial_refusal=refusal)
     rings = None
     if resolved.status == "anchored":

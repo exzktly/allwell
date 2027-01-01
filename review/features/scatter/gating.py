@@ -12,7 +12,7 @@ Two flow-cytometry-style helpers for the per-cell scatter:
 
 The pure numeric half (``compute_point_density`` / ``compute_gate_stats``) is
 matplotlib-free so it can be unit-tested with just numpy. The rendering /
-selector half imports matplotlib lazily inside each function, mirroring the
+selector half uses matplotlib, mirroring the
 ``collect.py`` ↔ ``controller.py`` split.
 """
 

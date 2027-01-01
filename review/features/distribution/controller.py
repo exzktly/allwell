@@ -30,7 +30,7 @@ from review.core.plot_style import (
     follows_theme, forget_renderer_marks, mark_position_axes, own_xtick_angle,
     reconfigure_stacked_axes, tokens_for,
 )
-from ui import theme, theme as _theme
+from ui import theme
 from widgets.plot_card import apply_axes_style, plot_tokens
 from review.domain import cutoffs, plot_members
 from review.domain.metric_registry import CUTOFF_COUNT, cutoff_kind_for_column, CUTOFF_NONE
@@ -597,7 +597,7 @@ def _retint_axes_text(ctx) -> None:
     card = ctx.widgets.get_or_none("_distribution_card")
     mode = getattr(card, "_plot_theme", "screen") if card is not None else "screen"
     _bg, fg, _muted, _grid, _spine = plot_tokens(mode)
-    sec = fg if mode == "publication" else _theme.Colors.text_secondary
+    sec = fg if mode == "publication" else theme.Colors.text_secondary
     for ax in fig.axes:
         try:
             if ax.get_title():

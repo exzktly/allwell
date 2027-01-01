@@ -70,7 +70,8 @@ def _keys_in_tree(tree: ast.AST) -> set[str]:
         # app matches — a predicate applied outside its domain. A process with
         # no window (``allwell_agent.py``) builds one where it asks.
         recv = fn.value
-        built_here = isinstance(recv, ast.Call) and isinstance(recv.func, ast.Name) and recv.func.id == "build_feature_registry"
+        built_here = isinstance(recv, ast.Call) and "build_feature_registry" == getattr(
+            recv.func, "id", getattr(recv.func, "attr", None))
         if not (built_here or isinstance(recv, ast.Attribute) and recv.attr in _REGISTRY_ATTRS):
             continue
         if not node.args:
@@ -189,6 +190,7 @@ def _keys_in(source: str) -> set[str]:
     ('ctx.features.query("a.b", ctx, default=0.0)', {"a.b"}),
     ('self._features.call("a.b", ctx)', {"a.b"}),
     ('build_feature_registry().service("a.b")', {"a.b"}),
+    ('registry.build_feature_registry().service("a.b")', {"a.b"}),
     ('build_something_else().service("a.b")', set()),
     # The lookup that hands back the callable (a presence check, then a call through the name it returns).
     ('opener = ctx.features.service("a.b")', {"a.b"}),

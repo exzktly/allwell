@@ -51,7 +51,7 @@ def _rows(ctx) -> list[int]:
     apart are one row; a new row ends more than half an item's height lower."""
     host = _band(ctx)._scope_host
     items = [w for w in host.children() if getattr(w, "isWidgetType", lambda: False)() and w.isVisibleTo(host)
-             and w.height() > 0]                 # a line break (``flow_break``) has no height and is no row
+             and w.height() > 0]                 # an item with no height is no row
     rows: list[int] = []
     for bottom in sorted(w.geometry().bottom() for w in items):
         if not rows or bottom - rows[-1] > 16:

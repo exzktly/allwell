@@ -3650,11 +3650,7 @@ control that *narrows* the data rather than choosing which data is shown, so it
 reads last; but `add_scope` appends in call order and each tab's builder runs in
 its own order, which left Threshold mid-row with Timepoints after it. The flag
 keeps the rule with the control instead of asking every builder to remember to
-call it last. A `flow_layout.flow_break` item in a `FlowLayout` ends the
-flow's line while it is shown — the new line starts at the next item shown, so a
-break with nothing shown after it adds no gap — takes no room, adds no empty line
-when the line is already empty, and is skipped while hidden; the phone form (`control_band_form.BandForm`)
-skips it, being one row per control already. `FlowLayout.move_to_end` does the reordering — `removeWidget`
+call it last. `FlowLayout.move_to_end` does the reordering — `removeWidget`
 followed by `addWidget` cannot, because Qt deletes the `QWidgetItem` that
 `takeAt` returns and the re-add would then operate on a dead object.
 

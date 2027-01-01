@@ -199,7 +199,7 @@ def _block_known(ds, block: str, doc: dict) -> bool:
 def record_of(ds, *written: str) -> Callable[[dict], set | None] | None:
     """What ``update_json_atomic`` records the writing of the blocks *written* with; ``None`` when nothing is noted.
 
-    It is asked about each document about to land. Each noted block of *written* is this session's from there on, whatever
+    It is asked about each document about to land. Each block of *written* is this session's from there on, whatever
     another writer does to the rest of the file. The whole file is this session's only if every other noted block in it is
     known too: one that another writer put there since the file was looked at is still owed a copy."""
     noted = _noted_blocks(ds)
@@ -208,7 +208,7 @@ def record_of(ds, *written: str) -> Callable[[dict], set | None] | None:
 
     def record(doc: dict) -> set | None:
         ds.wrote.update(section_mark(_BLOCK + block, doc[block])
-                        for block in written if block in noted and doc.get(block) is not None)
+                        for block in written if doc.get(block) is not None)
         return ds.wrote if all(_block_known(ds, block, doc) for block in noted) else None
 
     return record

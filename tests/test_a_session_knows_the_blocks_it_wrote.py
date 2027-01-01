@@ -17,8 +17,8 @@ from review.persistence import _io, smfish  # noqa: E402
 from review.persistence.checked_update import replace_blocks  # noqa: E402
 from tests.test_a_damaged_curation_file_is_kept import _copies  # noqa: E402
 from tests.test_saved_blocks_and_rows_are_kept import (  # noqa: E402, F401
-    COPY, GOOD_BLOCKS, INFO, _block, _dataset, _definitions, _edit_definitions, _edit_gates, _gap_line, _said_kept,
-    _selection, _stop, shell,
+    COPY, GOOD_BLOCKS, INFO, _agent, _block, _copy_setup, _dataset, _definitions, _edit_definitions, _edit_gates, _explicit_save,
+    _gap_line, _said_kept, _selection, _stop, shell,
 )
 
 UNREAD = "could not be read in full when this dataset was opened"
@@ -92,6 +92,19 @@ def test_a_bad_row_is_copied_once_whatever_else_writes_the_file(shell, tmp_path,
 
     assert _copies(x) == [COPY] and (x / COPY).read_bytes() == content
     assert _kept_lines(said) == [_said_kept("sample definitions", UNREAD)]
+
+
+@pytest.mark.parametrize("save", [_explicit_save, _copy_setup, _agent], ids=["Save", "a setup copy", "the agent"])
+def test_what_every_other_writer_of_definitions_writes_is_known_too(shell, tmp_path, save):
+    ctx, window, said = shell
+    x = _one_bad_row(tmp_path)
+    load_controller.load_directory(ctx, x)
+    for number in range(2):
+        save(ctx)
+        _save_a_spot_threshold(ctx, x, number)
+    _name_a_selection(ctx, window, "LAST")
+
+    assert _copies(x) == [COPY] and len(_kept_lines(said)) == 1
 
 
 def test_gates_this_session_saved_are_known_after_another_writer(shell, tmp_path):

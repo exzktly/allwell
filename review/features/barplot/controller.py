@@ -37,7 +37,7 @@ from review.features.barplot.collect import (
     drop_redundant_cluster_keys,
 )
 from review.core.plot_style import own_xtick_angle
-from review.core.weak_baseline_mark import marked_names
+from review.core.weak_baseline_mark import marked_bar_names
 from ui import theme
 
 
@@ -63,11 +63,6 @@ def ordered_bar_keys(ctx) -> list:
     seen = set(ordered)
     ordered.extend(k for k in keys if k not in seen)
     return ordered
-
-
-def _marks_panel(item, panel: int) -> bool:
-    """Whether *item*'s bar on *panel* (mean, fraction, events) has a value, and one whose baseline is unreliable."""
-    return bool(item.weak[panel]) and is_number((item.mean, item.frac, item.n_above)[panel])
 
 
 def render_bar_items(
@@ -235,11 +230,10 @@ def render_bar_items(
         axes_to_label.append(ax_n)
     rot = 45 if n > 8 else 0
     ha = "right" if n > 8 else "center"
-    xlim_lo = (min(xs) - 0.6) if xs else -0.6
-    xlim_hi = (max(xs) + 0.6) if xs else 0.4
+    xlim_lo, xlim_hi = (min(xs) - 0.6, max(xs) + 0.6) if xs else (-0.6, 0.4)
     for panel, ax in enumerate(axes_to_label):
         ax.set_xticks(xs)
-        ax.set_xticklabels(marked_names(ax, xlabels, [_marks_panel(item, panel) for item in items]), rotation=rot, ha=ha, fontsize=theme.PlotType.caption)
+        ax.set_xticklabels(marked_bar_names(ax, xlabels, items, panel), rotation=rot, ha=ha, fontsize=theme.PlotType.caption)
         own_xtick_angle(ax, rot, ha)
         ax.set_xlim(xlim_lo, xlim_hi)
         # Mark categorical x-axis so downstream styling does not reset tick formatters.

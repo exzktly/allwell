@@ -8,6 +8,7 @@ uses, so the panels are moved clear of it and a saved or exported figure carries
 from __future__ import annotations
 
 from review.domain.baseline_reliability import MARK, NOTE
+from review.domain.numeric import is_number
 
 
 def marked(name: str, weak: bool) -> str:
@@ -23,6 +24,12 @@ def marked_names(ax, names, weak) -> list[str]:
     weak = list(weak) or [False] * len(names)
     ax._aw_weak_baseline = any(weak)
     return [marked(name, flag) for name, flag in zip(names, weak)]
+
+
+def marked_bar_names(ax, names, items, panel: int) -> list[str]:
+    """:func:`marked_names` for the ``BarItem``s of one panel (mean, fraction, events): a bar with no value is not marked."""
+    return marked_names(ax, names, [bool(it.weak[panel]) and is_number((it.mean, it.frac, it.n_above)[panel])
+                                    for it in items])
 
 
 def mark_point(ax, x: float, y: float, color) -> None:

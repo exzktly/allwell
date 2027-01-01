@@ -1,28 +1,30 @@
-"""A copy is kept of a curation file that could not be read, before anything is saved over it.
+"""Saved work that was not read when its dataset was opened is never replaced before a copy of it is kept.
 
-A file of the user's work that a load could not read, in whole or in part, leaves that part of the screen empty, and the
-next save of it writes that over the file. So the load notes it (:func:`note_layer`, :func:`note_section`), and the
-first save that would replace it keeps the file beside it first, as ``<name>.unreadable-<n>.json``
-(:func:`may_replace`). The kept copy is never written again. When no copy can be made, nothing is saved over the file.
+Work is not read when its file is damaged, when the load stops before it, or when the file is not there and turns up
+later. What was not read is noted (``DatasetState.unread``) and stays noted until the dataset is closed. While a note
+stands, a save first looks at what is on the disk. What this session wrote itself, or what a copy kept in this session
+holds, may be replaced; anything else is copied beside the file first, as ``<name>.unreadable-<n>.json``, and when no copy
+can be made nothing is saved. The comparison is of contents, so nothing has to be settled when a write fails, a file comes
+and goes, or a person repairs it meanwhile. With nothing noted, nothing is compared.
 
-``cell_overrides.json`` and ``cell_sets.json`` are noted by file. ``persistence.json`` is noted by section, with the
-value it held: a write that carries a section on as it was replaces nothing and needs no copy. A section stays noted
-until it is replaced, so a repair made to it in the file is carried on whatever else has been copied and saved.
+``cell_overrides.json`` and ``cell_sets.json`` are noted by file, ``persistence.json`` by section. A noted section this
+session has not saved is written back as the file has it. A ``persistence.json`` that was not read at all is noted whole,
+and one that can be read after all is not written to (``_doc.READS_AGAIN_NOTICE``).
 """
 
 from __future__ import annotations
 
-import copy
 import errno
+import json
 import logging
 import os
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterator
 from pathlib import Path
 from typing import NamedTuple
 
 from core.safe import swallow
 from review.domain.dataset_name import dataset_display_name
-from review.persistence._io import is_suspended
+from review.persistence._io import content_mark, is_suspended
 
 _logger = logging.getLogger("review")
 
@@ -32,9 +34,10 @@ OWN_FILES = {"cell_overrides": "cell_overrides.json", "cell_sets": "cell_sets.js
 CURATION_SECTIONS = {"field_exclusions": "field exclusions", "triage_decisions": "triage decisions",
                      "qc_params": "QC thresholds", "crop_region": "crop region"}
 
-#: Why a file is noted: the load read it and could not use all of it, or the load stopped before reading it.
+#: Why something is noted: the load could not use all of it, stopped before reading it, or did not find it.
 UNREAD = "could not be read in full when {dataset} was opened"
 NOT_LOADED = "was not read, because {dataset} did not finish loading"
+ABSENT = "was not there when {dataset} was opened"
 
 #: What ``fsync`` answers on a filesystem that has no such call. Anything else means the bytes may not be on disk.
 _NO_FSYNC = {errno.EINVAL, errno.ENOTSUP, errno.EOPNOTSUPP, errno.ENOSYS}
@@ -43,10 +46,8 @@ _READ_WHEN_USED = "saved_plots"
 
 
 class Noted(NamedTuple):
-    why: str                #: :data:`UNREAD` or :data:`NOT_LOADED`
+    why: str                #: :data:`UNREAD`, :data:`NOT_LOADED` or :data:`ABSENT`
     name: str               #: what the message calls it
-    held: object = None     #: a section's value as the load, or the last look at the file, found it
-    copied: bool = False    #: a kept copy holds the section as *held* has it
 
 
 def kept_names(p: Path) -> Iterator[Path]:
@@ -91,9 +92,9 @@ def keep_copy(p: Path) -> Path:
 
 
 def note_layer(state, domain: str, why: str = UNREAD) -> None:
-    """Note that *domain*'s saved work is there and was not all read."""
+    """Note that *domain*'s saved work was not all read."""
     if domain in OWN_FILES:
-        state.dataset.damaged_files.setdefault(OWN_FILES[domain], Noted(why, OWN_FILES[domain]))
+        state.dataset.unread.setdefault(OWN_FILES[domain], Noted(why, OWN_FILES[domain]))
     elif domain in CURATION_SECTIONS:
         note_section(state, domain, CURATION_SECTIONS[domain], why)
 
@@ -102,17 +103,27 @@ def note_section(state, key: str, name: str, why: str = UNREAD) -> None:
     """Note that section *key* of ``persistence.json`` was not all read; nothing is noted when it holds nothing."""
     from review.persistence import _doc
 
-    value = _doc.read(state).get(key)
-    if value is not None:
-        state.dataset.damaged_sections.setdefault(key, Noted(why, name, copy.deepcopy(value)))
+    if _doc.read(state).get(key) is not None:
+        state.dataset.unread.setdefault(key, Noted(why, name))
+
+
+def note_document(state, why: str) -> None:
+    """Note that nothing of ``persistence.json`` was read."""
+    from review.persistence import _doc
+
+    state.dataset.unread[_doc.PERSISTENCE_FILENAME] = Noted(why, _doc.PERSISTENCE_FILENAME)
 
 
 def note_read(state, domain: str) -> None:
-    """Note that *domain*'s loader has run: what is saved for it is on screen, however late after a failed load."""
-    state.dataset.layers_read.add(domain)
-    noted = state.dataset.damaged_sections.get(domain)
-    if noted is not None and noted.why == NOT_LOADED:
-        del state.dataset.damaged_sections[domain]
+    """Note that *domain*'s loader has run: what is saved for it is on screen, however late after a failed load. A file
+    of its own that was not there is noted, in case it turns up."""
+    ds = state.dataset
+    ds.layers_read.add(domain)
+    key = OWN_FILES.get(domain, domain)
+    if key in ds.unread and ds.unread[key].why == NOT_LOADED:
+        del ds.unread[key]
+    if domain in OWN_FILES and ds.data_dir and not (Path(ds.data_dir) / key).exists():
+        note_layer(state, domain, ABSENT)
 
 
 def note_unread_by_a_failed_load(state) -> None:
@@ -129,36 +140,45 @@ def note_unread_by_a_failed_load(state) -> None:
             note_section(state, key, name, NOT_LOADED)
 
 
+def _mark(key: str, value: object) -> str:
+    """What section *key* holding *value* is known by, the same before it is written and after it is read back."""
+    plain = json.loads(json.dumps(value))           # keys become text, as in the file
+    return f"{key} {content_mark(json.dumps(plain, sort_keys=True).encode())}"
+
+
+def _known(ds, mark: str) -> bool:
+    """Whether what *mark* stands for was written by this session or is in a copy it kept."""
+    return mark in ds.wrote or mark in ds.kept
+
+
+def _keep(ds, path: Path) -> Path:
+    """:func:`keep_copy`, and what the copy holds from here on counts as kept."""
+    from review.persistence import _doc
+
+    alt = keep_copy(path)
+    data = alt.read_bytes()
+    ds.kept.add(content_mark(data))
+    if path.name == _doc.PERSISTENCE_FILENAME:
+        held = _doc.parsed(data, alt) or {}
+        ds.kept.update(_mark(key, held[key]) for key in ds.unread if held.get(key) is not None)
+    return alt
+
+
 def may_replace(ctx, path: Path) -> bool:
-    """Whether *path*, a file of its own, may be written: it was read, or a copy of it has been kept just now."""
-    noted = ctx.state.dataset.damaged_files.get(path.name)
+    """Whether *path*, a file of its own, may be written: what it holds is known, or has been copied just now."""
+    ds = ctx.state.dataset
+    noted = ds.unread.get(path.name)
     if noted is None or is_suspended(path):
         return True
-    if not path.exists():
-        del ctx.state.dataset.damaged_files[path.name]
-        return True
     try:
-        alt = keep_copy(path)
+        if not path.exists() or _known(ds, content_mark(path.read_bytes())):
+            return True
+        alt = _keep(ds, path)
     except OSError as exc:
-        say_refused(ctx, path.name, noted.why, str(exc))
+        say_refused(ctx, noted.name, noted.why, str(exc))
         return False
-    del ctx.state.dataset.damaged_files[path.name]
-    say_kept(ctx, path.name, noted.why, alt.name)
+    say_kept(ctx, noted.name, noted.why, alt.name)
     return True
-
-
-def _owed(noted: Noted, key: str, on_disk: dict | None) -> bool:
-    """Whether replacing section *key* needs a copy of the file first: no kept copy holds it as the file has it now."""
-    return not noted.copied or on_disk is None or on_disk.get(key) != noted.held
-
-
-def _settle(damaged: dict, replaced: Iterable[str], copied: bool) -> None:
-    """Drop the sections being *replaced* from *damaged*. The rest stay noted, as held by the copy when one was made."""
-    for key in replaced:
-        del damaged[key]
-    if copied:
-        for key, noted in damaged.items():
-            damaged[key] = noted._replace(copied=True)
 
 
 def _section_name(key: str) -> str:
@@ -168,94 +188,96 @@ def _section_name(key: str) -> str:
     return _doc.SECTION_TYPES[key][1] if key in _doc.SECTION_TYPES else CURATION_SECTIONS.get(key, "")
 
 
-def may_replace_sections(ctx, path: Path, doc: dict, saving: str) -> bool:
-    """:func:`may_replace` for ``persistence.json`` about to be written as *doc*, for the save of section *saving*. One
-    copy of the file holds every section that was not read, so the others need none of their own while they stay as they
-    are in it.
+def may_replace_document(ctx, path: Path, doc: dict, saving: str) -> bool:
+    """:func:`may_replace` for ``persistence.json`` about to be written as *doc*, for the save of section *saving*. The
+    noted sections this session has not saved are first put into *doc* as the file has them."""
+    from review.persistence import _doc
 
-    A noted section is compared with the file as it stands: one repaired there since is carried on as repaired, and a
-    change to it keeps a copy of the repaired file.
-    """
-    damaged = ctx.state.dataset.damaged_sections
-    if not damaged or is_suspended(path):
+    ds = ctx.state.dataset
+    notes = {key: noted for key, noted in ds.unread.items() if key not in OWN_FILES.values()}
+    if not notes or is_suspended(path):
         return True
-    if not path.exists():
-        damaged.clear()
-        return True
-    on_disk = _on_disk(path)
-    changed = {}
-    for key, noted in damaged.items():
-        if doc.get(key) != noted.held:
-            changed[key] = noted
-        elif on_disk is not None and on_disk.get(key) != noted.held:
-            _carry(doc, key, on_disk.get(key))
-            damaged[key] = noted._replace(held=copy.deepcopy(on_disk.get(key)), copied=False)
-    replaced = list(changed)
-    if on_disk is None:
-        changed = dict(damaged)             # the file has stopped parsing: whatever is written replaces all of it
-    owed = {key: noted for key, noted in changed.items() if _owed(noted, key, on_disk)}
-    if not owed:
-        _settle(damaged, replaced, copied=False)
-        return True
-    names = [noted.name for noted in owed.values()]
-    why = next(iter(owed.values())).why
+    ds.wrote.add(_mark(saving, doc.get(saving)))
+    owed = notes
     try:
-        alt = keep_copy(path)
+        if not path.exists():
+            return True
+        data = path.read_bytes()
+        on_disk = _doc.parsed(data, path)
+        if on_disk is not None and path.name not in notes:
+            owed = _sections_to_keep(ds, notes, doc, on_disk)
+            if not owed:
+                return True
+        elif _known(ds, content_mark(data)):
+            return True
+        elif on_disk is not None:
+            ds.persistence_doc_reads_again = True
+            _logger.warning("Not writing %s: it was not read when this dataset was opened and now can be. Open the "
+                            "dataset again to use it.", path)
+            return False
+        alt = _keep(ds, path)
     except OSError as exc:
-        if saving not in owed and (name := _section_name(saving)):
+        names = [noted.name for noted in owed.values()]
+        if saving not in owed and path.name not in owed and (name := _section_name(saving)):
             names.append(name)              # what this save was for is not saved either
-        say_refused(ctx, f"{path.name} ({', '.join(names)})", why, str(exc),
+        say_refused(ctx, _what(path, names), next(iter(owed.values())).why, str(exc),
                     edited=saving != "view_state" or set(owed) != {"view_state"})
         return False
-    _settle(damaged, replaced, copied=on_disk is not None)
-    say_kept(ctx, f"{path.name} ({', '.join(names)})", why, alt.name)
+    say_kept(ctx, _what(path, [noted.name for noted in owed.values()]), next(iter(owed.values())).why, alt.name)
     return True
+
+
+def _sections_to_keep(ds, notes: dict, doc: dict, on_disk: dict) -> dict:
+    """The noted sections whose value *on_disk* would be replaced by *doc* and is not known. One this session has not
+    saved is put into *doc* as the file has it."""
+    owed = {}
+    for key, noted in notes.items():
+        theirs = on_disk.get(key)
+        if _mark(key, doc.get(key)) not in ds.wrote:
+            if theirs is None:
+                doc.pop(key, None)
+            else:
+                doc[key] = theirs
+        elif theirs is not None and not _known(ds, _mark(key, theirs)):
+            owed[key] = noted
+    return owed
+
+
+def _what(path: Path, names: list[str]) -> str:
+    return path.name if names == [path.name] else f"{path.name} ({', '.join(names)})"
 
 
 def before_replacing(ctx, path: Path, new: dict, absent: object) -> None:
     """For a writer that changes named blocks of a file as it stands (``checked_update``): keep the copy the file is owed
-    before *new* replaces a section, or the whole file, that was not read. Raises ``OSError`` when none can be made."""
+    before *new* replaces a section, or any of a file, that was not read. Raises ``OSError`` when none can be made. A
+    ``persistence.json`` that was not read at all needs nothing here: that writer compares each block with what it read."""
     from review.persistence import _doc
 
     ds = ctx.state.dataset
     own = path.name in OWN_FILES.values()
-    if not (own or path.name == _doc.PERSISTENCE_FILENAME):
+    if not own and path.name != _doc.PERSISTENCE_FILENAME:
         return
-    noted_here = ds.damaged_files if own else ds.damaged_sections
-    if not noted_here or not path.exists():
-        return
-    on_disk = None if own else _on_disk(path)
-    if own:
-        replaced = [path.name] if path.name in ds.damaged_files else []
-        owed = [ds.damaged_files[key] for key in replaced]
-    else:
-        replaced = [key for key, noted in ds.damaged_sections.items()
-                    if key in new and (new[key] is absent or new[key] != noted.held)]
-        owed = [ds.damaged_sections[key] for key in replaced if _owed(ds.damaged_sections[key], key, on_disk)]
+    owed = {key: noted for key, noted in ds.unread.items() if key in ([path.name] if own else new)}
     if not owed:
-        _settle(noted_here, replaced, copied=False)
         return
-    what = path.name if own else f"{path.name} ({', '.join(noted.name for noted in owed)})"
     try:
-        alt = keep_copy(path)
+        if not path.exists():
+            return
+        data = path.read_bytes()
+        if not own:
+            to_be = {key: None if new[key] is absent else new[key] for key in owed}
+            ds.wrote.update(_mark(key, value) for key, value in to_be.items())
+            owed = _sections_to_keep(ds, owed, to_be, _doc.parsed(data, path) or {})
+        elif _known(ds, content_mark(data)):
+            return
+        if not owed:
+            return
+        alt = _keep(ds, path)
     except OSError as exc:
-        raise OSError(f"{what} {owed[0].why.format(dataset='this dataset')}, and no copy of it could be made: {exc}") from exc
-    _settle(noted_here, replaced, copied=on_disk is not None)
-    say_kept(ctx, what, owed[0].why, alt.name)
-
-
-def _on_disk(path: Path) -> dict | None:
-    """``persistence.json`` as it stands, ``None`` when it cannot be read."""
-    from review.persistence import _doc
-
-    return _doc._parsed(path)
-
-
-def _carry(doc: dict, key: str, value: object) -> None:
-    if value is None:
-        doc.pop(key, None)
-    else:
-        doc[key] = copy.deepcopy(value)
+        first = next(iter(owed.values()))
+        raise OSError(f"{_what(path, [noted.name for noted in owed.values()])} {first.why.format(dataset='this dataset')}, "
+                      f"and no copy of it could be made: {exc}") from exc
+    say_kept(ctx, _what(path, [noted.name for noted in owed.values()]), next(iter(owed.values())).why, alt.name)
 
 
 def _dataset_words(ds) -> str:

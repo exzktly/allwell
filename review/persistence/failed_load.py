@@ -25,8 +25,7 @@ def hold(ctx) -> None:
     if not dataset.view_restored:
         # Still the previous dataset's: its blocks waiting for their pages, and the wells it was saved with that this one
         # does not hold.
-        ctx.runtime.view_state.pending = None
-        view_state.forget_absent_wells(ctx)
+        view_state.forget_the_last_view(ctx)
     dataset.view_at_failed_load = view_state.snapshot(ctx)
 
 

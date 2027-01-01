@@ -57,7 +57,7 @@ def replace_blocks(ctx, path: Path, new: dict[str, Any], read: dict[str, Any], *
     ctx.persistence.flush_all()
     keep_copy.before_replacing(ctx, path, new, ABSENT)
     with writes_allowed(path):
-        written = update_json_atomic(path, mutate, create_missing=create_missing)
+        written = update_json_atomic(path, mutate, create_missing=create_missing, record=ctx.state.dataset.wrote)
     if changed:
         raise ChangedUnderneath(path, changed)
     if not written:

@@ -543,12 +543,9 @@ def _persistence_doc_gaps(ctx) -> list[_Gap]:
     """``persistence.json`` as one missing item, when none of it can be read; otherwise its sections that cannot.
 
     An unread document's sections then all look absent to their loaders, exactly like a plate nobody has ever configured, and the natural
-    next move is to define all of it again. *Degraded*: the file cannot be parsed, and ``_doc.write`` sets it aside on
-    the next save. *Foreign*: another build's ``schema_version``, so this session writes nothing to it and an edit made
+    next move is to define all of it again. *Degraded*: the file cannot be parsed, and the next save keeps a copy of
+    it first. *Foreign*: another build's ``schema_version``, so this session writes nothing to it and an edit made
     now is lost when the window closes.
-
-    Asked before any section is loaded: a loader that writes (absorbing a legacy ``qc_params.json``) sets the
-    unreadable file aside and clears the flag.
     """
     _doc.read(ctx.state)
     ds = ctx.state.dataset

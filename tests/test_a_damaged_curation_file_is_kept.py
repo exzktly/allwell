@@ -337,7 +337,7 @@ def test_a_damaged_file_deleted_since_is_written_anew(shell, tmp_path):
     assert _copies(root) == []
 
 
-def test_a_truncated_document_is_moved_aside_and_that_is_said(shell, qtbot, tmp_path):
+def test_a_truncated_document_is_copied_and_that_is_said(shell, qtbot, tmp_path):
     ctx, window, said = shell
     root = build_mini_dataset(tmp_path / "x")
     content = b'{"field_exclusions": [{"well": "A0'
@@ -352,23 +352,23 @@ def test_a_truncated_document_is_moved_aside_and_that_is_said(shell, qtbot, tmp_
                         "persistence.unreadable-1.json before saving over it."), said[-3:]
 
 
-def test_a_truncated_document_that_cannot_be_moved_is_left_and_that_is_said(shell, qtbot, tmp_path, monkeypatch):
+def test_a_truncated_document_that_cannot_be_copied_is_left_and_that_is_said(shell, qtbot, tmp_path, monkeypatch):
     ctx, window, said = shell
     root = build_mini_dataset(tmp_path / "x")
     content = b'{"field_exclusions": [{"well": "A0'
     (root / DOC).write_bytes(content)
     load_controller.load_directory(ctx, root)
 
-    def read_only(self, _target):
+    def read_only(_path):
         raise OSError("Read-only file system")
 
-    monkeypatch.setattr(Path, "replace", read_only)
+    monkeypatch.setattr(keep_copy, "keep_copy", read_only)
     _edit_exclusions(ctx)
     qtbot.wait(1)
 
     assert (root / DOC).read_bytes() == content
     assert said[-1] == ("WARNING — persistence.json could not be saved to disk (it could not be read in full when this "
-                        "dataset was opened, and no copy of it could be made: it could not be renamed). The file is left "
+                        "dataset was opened, and no copy of it could be made: Read-only file system). The file is left "
                         "as it is. A later save tries again; the edit is lost if none succeeds before you open a dataset "
                         "or quit. See the log."), said[-3:]
 
@@ -432,7 +432,7 @@ def test_the_marks_of_one_dataset_are_not_carried_to_the_next(shell, tmp_path):
     _edit_overrides(ctx)
     window._persistence.flush_all()
 
-    assert _copies(y) == [] and ctx.state.dataset.damaged_files == {}
+    assert _copies(y) == [] and ctx.state.dataset.unread == {}
 
 
 def test_a_running_gating_pass_is_left_the_message_to_say_again(shell, tmp_path):
@@ -541,7 +541,7 @@ def test_the_message_is_dropped_once_another_load_has_begun(shell, qtbot, tmp_pa
 
 @pytest.mark.parametrize("gated", [False, True])
 def test_a_copy_made_during_a_load_is_said_after_it(shell, tmp_path, monkeypatch, gated):
-    """An old ``qc_params.json`` is absorbed into a document that cannot be read, which moves the document aside."""
+    """An old ``qc_params.json`` is absorbed into a document that cannot be read, which keeps a copy of it first."""
     ctx, _window, said = shell
     root = build_mini_dataset(tmp_path / "x")
     (root / DOC).write_bytes(b'{"field_exclusions": [{"well": "A0')
@@ -597,7 +597,7 @@ def test_the_noted_sections_of_one_dataset_are_not_carried_to_the_next(shell, tm
     y = build_mini_dataset(tmp_path / "y")
     load_controller.load_directory(ctx, y)
 
-    assert ctx.state.dataset.damaged_sections == {}
+    assert "field_exclusions" not in ctx.state.dataset.unread
     _edit_exclusions(ctx)
     window._persistence.flush_all()
     assert _copies(y) == []
@@ -609,10 +609,10 @@ def test_a_save_refused_during_a_load_is_said_after_its_lines(shell, tmp_path, m
     (root / DOC).write_bytes(b'{"field_exclusions": [{"well": "A0')
     (root / "qc_params.json").write_text(json.dumps({"qc_params": {"min_area": 7}}))
 
-    def read_only(self, _target):
+    def read_only(_path):
         raise OSError("Read-only file system")
 
-    monkeypatch.setattr(Path, "replace", read_only)
+    monkeypatch.setattr(keep_copy, "keep_copy", read_only)
     load_controller.load_directory(ctx, root)
 
     assert said[-1].startswith("Loaded with") and said[-1].endswith(
@@ -908,7 +908,6 @@ def test_the_agents_save_of_a_damaged_file_of_its_own_keeps_it(shell, tmp_path):
     replace_blocks(ctx, root / "cell_sets.json", {"sets": []}, {})
 
     assert (root / "cell_sets.unreadable-1.json").read_bytes() == content
-    assert ctx.state.dataset.damaged_files == {}
 
 
 def test_the_agent_answers_with_what_was_kept_once(monkeypatch):

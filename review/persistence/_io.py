@@ -18,6 +18,7 @@ transient handle conflicts so the smFISH writer doesn't surface
 from __future__ import annotations
 
 import gzip
+import hashlib
 import json
 import logging
 import os
@@ -273,8 +274,13 @@ def _replace_with_text(path: Path, text: str, *, durable: bool) -> None:
     _provenance.after_write(path, before, text, durable=durable)
 
 
+def content_mark(data: bytes) -> str:
+    """What the bytes of a file are known by; line ends as Windows writes them do not count."""
+    return hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()
+
+
 def atomic_write_json(path: Path, data: Any, *, indent: int = 2,
-                      durable: bool = True, deferrable: bool = False) -> None:
+                      durable: bool = True, deferrable: bool = False, record: set[str] | None = None) -> None:
     """Serialise *data* as JSON to *path*, atomically.
 
     Writes to a uniquified ``<path>.<pid>.<rand>.tmp`` then
@@ -290,6 +296,8 @@ def atomic_write_json(path: Path, data: Any, *, indent: int = 2,
     autosaves on the GUI thread pass False: an fsync on a network share is a
     visible pause there, and the value is rewritten seconds later anyway.
 
+    *record* is given the :func:`content_mark` of what is written.
+
     Raises ``OSError`` on filesystem failure — callers decide whether to
     catch (usually yes, with a logger.warning) or propagate (Save-via-dialog
     paths where the user should see the error).
@@ -303,6 +311,9 @@ def atomic_write_json(path: Path, data: Any, *, indent: int = 2,
     # payload that cannot be serialised raising here, in the caller's frame,
     # rather than on a thread with nobody to tell.
     text = json.dumps(data, indent=indent)
+    if record is not None:
+        # Before the write: a file that holds this text was written by this session, whenever the write lands.
+        record.add(content_mark(text.encode("utf-8")))
     if deferrable and defer_io(
             lambda: _write_result(path, text, durable=durable)):
         return
@@ -372,6 +383,7 @@ def update_json_atomic(
     attempts: int = 4,
     durable: bool = True,
     deferrable: bool = False,
+    record: set[str] | None = None,
 ) -> bool:
     """Read *path*, apply *mutate* to the object in it, and write it back.
 
@@ -403,6 +415,8 @@ def update_json_atomic(
     is deliberate; the alternative is a lock protocol every writer of the file,
     in every process, would have to honour.
 
+    *record* is passed to :func:`atomic_write_json`.
+
     *mutate* is called with the parsed object and returns the object to write,
     or ``None`` to abandon the update. It must be free of side effects the
     caller cannot afford to repeat, because a concurrent write re-runs it.
@@ -426,12 +440,12 @@ def update_json_atomic(
     path = Path(path)
     if deferrable and defer_io(lambda: (
             _update_json_now(path, mutate, create_missing=create_missing,
-                             attempts=attempts, durable=durable),
+                             attempts=attempts, durable=durable, record=record),
             f"{path.name} refused the update; see the log",
     )):
         return True
     return _update_json_now(path, mutate, create_missing=create_missing,
-                            attempts=attempts, durable=durable)
+                            attempts=attempts, durable=durable, record=record)
 
 
 def _update_json_now(
@@ -441,6 +455,7 @@ def _update_json_now(
     create_missing: bool,
     attempts: int,
     durable: bool,
+    record: set[str] | None,
 ) -> bool:
     """:func:`update_json_atomic`'s loop, always inline on the calling thread."""
     for attempt in range(max(1, attempts)):
@@ -484,7 +499,7 @@ def _update_json_now(
             continue
 
         try:
-            atomic_write_json(path, updated, durable=durable)
+            atomic_write_json(path, updated, durable=durable, record=record)
         except OSError as exc:
             _logger.warning("Could not write %s: %s", path, exc)
             return False

@@ -64,6 +64,8 @@ def test_a_long_list_runs_the_files_it_names(tmp_path):
     (tmp_path / "files").write_text("\n".join(names))
     asked = _files_in(_run(tmp_path, f"--files-from={tmp_path / 'files'}", "--collect-only", "-m", ""))
     assert len(names) == 25 and asked == set(names)
+    # Handed to pytest as one lane file: named as arguments, tests/ is collected again for each of them.
+    assert [f.read_text().split() for f in tmp_path.glob("allwell-lane-files.*")] == [names]
 
 
 def test_a_list_and_a_lane_cannot_be_given_together(tmp_path):

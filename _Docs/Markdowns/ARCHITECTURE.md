@@ -15143,9 +15143,11 @@ record does not say which end of the axis such a line was at, so it is named
 that do not touch (a negative overlap) are refused with the gap named: a tile is
 missing from between them, or the plan has none, and either way they cannot be
 registered or assembled.
-Data with no record is placed by `place_from_pattern` from one of sixteen
-`ScanPattern`s (four starting corners, row- or column-major, plain or
-serpentine) and a nominal overlap; nothing there is checked against the images.
+Data with no record is placed the same way, from a record that
+`pipeline/nanowell_pattern_record.py` builds in memory: `scan_cells` orders the
+grid's cells by one of sixteen `ScanPattern`s (four starting corners, row- or
+column-major, plain or serpentine), and each field gets the mosaic position its
+cell has at the nominal overlap. Nothing there is checked against the images.
 A timepoint short of its grid is `incomplete_grid` and names the missing cells
 (`r2c3`); `GridPlan.usable` is true only for a complete, placed grid, which is
 the only kind a montage is built from.

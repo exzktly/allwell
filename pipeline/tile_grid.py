@@ -1,8 +1,9 @@
 """Where each tile of a (well, timepoint) sits, and how much they overlap.
 
-Qt-free; numpy only. Positions come from the dataset's acquisition record
-(``util/acquisition_record``) when it has them and from an explicit scan
-pattern when it does not. The tile plan changes between experiments, and
+Qt-free; numpy only. Positions come from an acquisition record
+(``util/acquisition_record``): the dataset's own, or, for a dataset with none,
+one built from the scan pattern the run is given
+(``pipeline/nanowell_pattern_record``). The tile plan changes between experiments, and
 possibly between two acquisitions of one dataset, so the grid's shape, the
 overlap and the tile size are read for each (well, timepoint) and never carried
 from one to another.
@@ -57,7 +58,7 @@ class TilePlacement:
     top_um: float
     width_um: float
     height_um: float
-    source: str                 # "mosaic", "stage" or "pattern"
+    source: str                 # "mosaic" or "stage"
     row: int
     col: int
 
@@ -139,46 +140,6 @@ def _extent_um(tile_size_px, pixel_size_um) -> tuple[float, float] | None:
             return None
         sizes.append(float(size) * float(scale))
     return tuple(sizes)
-
-
-def place_from_pattern(tile_ids, rows: int, cols: int, pattern: ScanPattern, *,
-                       tile_size_px: dict, pixel_size_um: dict,
-                       overlap_percent: float) -> GridPlan:
-    """Place tiles listed in acquisition order on a grid the user described.
-
-    This is the path for data with no acquisition record: the grid, the scan
-    pattern and a nominal overlap are the user's, and nothing here checks them
-    against the images. Fewer tiles than ``rows * cols`` is an incomplete grid
-    whose missing cells are the ones the scan had not reached.
-    """
-    ids = list(tile_ids)
-    if rows < 1 or cols < 1:
-        return GridPlan(BAD_GRID, f"A {rows} x {cols} grid has no cells")
-    extent = _extent_um(tile_size_px, pixel_size_um)
-    if extent is None:
-        return GridPlan(BAD_GRID, "Tile size or pixel size is missing, so tiles cannot be placed")
-    if not 0 <= overlap_percent < 100:
-        return GridPlan(BAD_GRID, f"Nominal overlap {overlap_percent!r}% is not in [0, 100)")
-    if len(set(ids)) != len(ids):
-        return GridPlan(BAD_GRID, "Tile ids are not unique")
-    cells = scan_cells(rows, cols, pattern)
-    if len(ids) > len(cells):
-        return GridPlan(BAD_GRID, f"{len(ids)} tiles do not fit a {rows} x {cols} grid", rows=rows, cols=cols)
-    step = tuple(e * (1 - overlap_percent / 100) for e in extent)
-    placements = tuple(
-        TilePlacement(tile_id, col * step[0], row * step[1], extent[0], extent[1], "pattern", row, col)
-        for tile_id, (row, col) in zip(ids, cells))
-    missing = tuple(_cell_name(r, c) for r, c in cells[len(ids):])
-    measured = (extent[0] - step[0] if cols > 1 else None, extent[1] - step[1] if rows > 1 else None)
-    plan = dict(placements=placements, rows=rows, cols=cols, missing=missing,
-                overlap_um=measured,
-                overlap_fraction=tuple(None if m is None else m / e for m, e in zip(measured, extent)),
-                declared_overlap_percent=(overlap_percent, overlap_percent),
-                notes=("Placed from the scan pattern and a nominal overlap, not from recorded positions",))
-    if missing:
-        return GridPlan(INCOMPLETE_GRID,
-                        f"{len(missing)} of {len(cells)} tiles are missing: " + ", ".join(missing), **plan)
-    return GridPlan(OK, "", **plan)
 
 
 # ── placement from recorded positions ────────────────────────────────────────

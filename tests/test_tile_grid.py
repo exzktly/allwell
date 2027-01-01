@@ -5,7 +5,7 @@ import pytest
 
 from pipeline.tile_grid import (
     ALL_PATTERNS, BAD_GRID, INCOMPLETE_GRID, OK, RecordedTile, ScanPattern, ownership_report,
-    place_from_pattern, place_from_record, scan_cells, tiles_from_record,
+    place_from_record, scan_cells, tiles_from_record,
 )
 from tests._nanowell_synth import make_array
 
@@ -164,25 +164,6 @@ def test_named_patterns_visit_cells_in_the_order_the_stage_would():
         (0, 2), (0, 1), (0, 0), (1, 0), (1, 1), (1, 2)]
 
 
-def test_pattern_placement_puts_the_first_tile_in_the_start_corner():
-    plan = place_from_pattern(list("abcdef"), 2, 3, ScanPattern("bottom-left", "row", False),
-                              tile_size_px={"x": 100, "y": 100}, pixel_size_um={"x": 1.0, "y": 1.0},
-                              overlap_percent=10)
-    assert plan.status == OK
-    first = plan.placements[0]
-    assert (first.tile_id, first.row, first.col) == ("a", 1, 0)
-    assert (first.left_um, first.top_um) == (0.0, 90.0)
-    assert plan.overlap_um == (pytest.approx(10.0), pytest.approx(10.0))
-    assert plan.notes and "scan pattern" in plan.notes[0]
-
-
-def test_an_unfinished_pattern_scan_names_the_cells_not_reached():
-    plan = place_from_pattern(list("abcd"), 2, 3, ScanPattern("top-left", "row", False),
-                              tile_size_px={"x": 100, "y": 100}, pixel_size_um={"x": 1.0, "y": 1.0},
-                              overlap_percent=10)
-    assert plan.status == INCOMPLETE_GRID and plan.missing == ("r1c1", "r1c2")
-
-
 def _sites(pitch=172.0, radius=2600.0):
     return make_array(radius=radius, pitch=pitch, diameter=100.0).points
 
@@ -291,6 +272,3 @@ def test_unusable_inputs_are_refused_not_crashed_on():
     nan = place_from_record([RecordedTile("A", (0.0, 0.0))], tile_size_px={"x": float("nan"), "y": 10},
                             pixel_size_um={"x": 1.0, "y": 1.0})
     assert nan.status == BAD_GRID
-    empty = place_from_pattern(["a"], 0, 3, ScanPattern(), tile_size_px={"x": 10, "y": 10},
-                               pixel_size_um={"x": 1.0, "y": 1.0}, overlap_percent=10)
-    assert empty.status == BAD_GRID and "no cells" in empty.reason

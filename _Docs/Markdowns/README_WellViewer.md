@@ -3751,7 +3751,8 @@ settings). Only what you change after the failure is saved. *Reset view* still s
 A dataset opens even when a file of saved work beside it is damaged. The status line and a notice then say what
 did not come back, for example *Loaded with 2 item(s) missing: saved cells; field exclusions for A01, B02*, and
 the log lists every well when there are more than six. The status line keeps it after the load; the window title
-names the dataset. A long report is cut to its first six items on screen, each in a
+names the dataset and counts its wells and timepoints, always for the dataset that is loaded, whatever folder you
+last tried to open. A long report is cut to its first six items on screen, each in a
 few words, and ends in *see the log*. This covers `persistence.json` and each part of it,
 `cell_overrides.json`, `cell_sets.json`, and `pipeline_info.json` as a whole, which holds your gates, ON cutoffs,
 sample definitions and sample variables.
@@ -9556,7 +9557,10 @@ picked for **Swap parents** it shows each cell's parent now and after the swap; 
 
 **Undo** (Ctrl+Z, or the toolbar's arrow) and **Redo** (Ctrl+Shift+Z or Ctrl+Y) walk back and forward through what you saved in this window, one edit at a
 time; a new edit clears Redo. Every edit is checked before it is saved: if it cannot apply, a message says `Not saved:` and
-why, and nothing is written. Erase cell, Remove from tracks and Segmentation's **Delete** are three different things: erase removes a
+why, and nothing is written. A mask edit that leaves a cell without its
+parent names it (*Cell 3 at 02h00m now has no parent and starts a track of its own.*). On a volume, a cell you redrew, or one a
+drawn shape cut into, says *Cell 41 reshaped on plane 6. Volume and Z extent re-measured.* once its new values are in.
+Erase cell, Remove from tracks and Segmentation's **Delete** are three different things: erase removes a
 cell's pixels, remove takes it out of the tracks only, and Segmentation's **Delete** leaves the cell's pixels and excludes its numbers.
 
 **Edits are an overlay, and they can be withdrawn.** Saving an edit writes it to `<WELL>_mask_corrections.json` (outlines) or
@@ -10877,6 +10881,9 @@ rather than a single panel.
   - **It does not take the dataset's own drawn gates away.** The figure is drawn with the scatter gates it was saved with, and with no
     others. Gates of the dataset that the plot did not have are kept with the dataset: the next change you make to the gating puts them back
     in the list, used by nothing, and the status line names them. One that has the name of another gate gets a number after it.
+  - **A gate or cutoff in the saved plot that cannot be used is named.** The others are restored, and the status line says what was
+    not read from the saved plot, such as *scatter gates: 1 of 2 gates unreadable*. A report that redraws the plot says it under the
+    figure.
   - A saved **Image Table** grid comes back as its settings: wells, timepoints,
     channels, LUTs, layout and scope, all filled back into the shelf. The
     pictures are not re-read from disk — that tab draws when you press

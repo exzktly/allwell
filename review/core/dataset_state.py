@@ -19,8 +19,8 @@ from collections.abc import Callable
 from core.open_datasets import WindowRecord
 from util.fov import sort_key as _fov_sort_key
 from review.domain.acquisition_time import read_acquisition_record
+from review.domain.dataset_name import dataset_display_name
 from review.data.data_loading import parse_timepoint_hours
-from review.data.dataset_layout import resolve as resolve_layout
 from review.data.row_cache import RowCache
 from review.data.well_summary import WellSummary, well_summaries
 from review.data.image_resolver import normalize_numeric_token
@@ -73,6 +73,10 @@ class DatasetState:
     # length so the status bar can say which well each phase is reading
     # (``review/core/load_progress.py``); ``None`` otherwise.
     read_listener: Callable[[str], None] | None = None
+
+    #: Called when a dataset load has ended, however it ended (``load_controller.load_directory``), by whoever shows
+    #: which dataset is held: the main window's title. Set by that window.
+    after_load: Callable[[], None] | None = None
     # The folder a load is reading, from the moment ``load_controller.load_path``
     # (or ``load_directory`` on its own) starts until it returns; ``None``
     # otherwise. While it is set every page's placeholder says the dataset is
@@ -125,8 +129,8 @@ class DatasetState:
     # read.
     persistence_doc_foreign: bool = False
     #: The data folder whose load left something to report on the status line — what did not come back, a refused save,
-    #: a load that could not finish — so the window keeps that line instead of naming the dataset over it
-    #: (:meth:`reports_on`). ``None`` for a load with nothing to report.
+    #: a load that could not finish — so the window keeps that line instead of naming the dataset over it.
+    #: ``None`` for a load with nothing to report.
     reported_for: Path | None = None
     #: The load has restored this dataset's saved view, so the view on screen is this dataset's.
     view_restored: bool = False
@@ -203,6 +207,11 @@ class DatasetState:
     def has_data(self) -> bool:
         return bool(self.well_paths)
 
+    @property
+    def display_name(self) -> str:
+        """The name of the open dataset (``domain/dataset_name.py``); ``""`` with none."""
+        return dataset_display_name(self.data_dir)
+
     # ── load lifecycle ───────────────────────────────────────────────────────
 
     def begin_load(self, data_dir: Path) -> None:
@@ -229,6 +238,10 @@ class DatasetState:
         self.well_paths.clear()
         self.summaries.clear()
         self.cache.clear()
+        # Rebuilt once the wells are open; until then there are none to name.
+        self.all_timepoints_cache = []
+        self.measured_timepoints_cache = []
+        self.all_fovs_cache = []
         self.fov_integrity.clear()
         self.persistence_doc_degraded = False
         self.persistence_doc_foreign = False
@@ -252,11 +265,6 @@ class DatasetState:
         # there would hand the new plate the old plate's numbers under the new
         # plate's name. Ticking here makes the key itself carry the swap.
         self.note_rows_changed()
-
-    def reports_on(self, path: Path) -> bool:
-        """Whether the load of *path* (a dataset folder or its ``out/``) was the last and left a report on the status
-        line. A later message may have replaced it since."""
-        return self.reported_for is not None and resolve_layout(path).out_dir.resolve() == self.reported_for.resolve()
 
     def reset_crop_scope(self) -> None:
         """Widen the crop back to every frame in the dataset.

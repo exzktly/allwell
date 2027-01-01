@@ -190,8 +190,7 @@ def source_planes(ctx) -> tuple[tuple[int, ...] | None, int | None]:
     The record is the dataset's loaded copy (``DatasetState.acquisition_record``, read once by ``begin_load``): this runs on the
     GUI thread and opens no file.
     """
-    # getattr: the flat-field preview's worker snapshot (review_image/collect.py) carries no acquisition_record.
-    return planes_of_record(getattr(ctx.state.dataset, "acquisition_record", None))
+    return planes_of_record(ctx.state.dataset.acquisition_record)
 
 
 def planes_of_record(record: dict | None) -> tuple[tuple[int, ...] | None, int | None]:

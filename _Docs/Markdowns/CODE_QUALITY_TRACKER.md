@@ -311,6 +311,7 @@ merged: it is absent from the integration branch.
 | A44 | The Tracking editor jumps to the first frame after a mask edit lands, and loads leave smaller things unsaid | A34, A35 | open | Found building and reviewing A34 to A39. The jump was measured in the real app: after Erase at `01h30m` the editor showed `00h00m` within about a second. The rest was read, not run; the brief says which. |
 | A45 | Two windows on one dataset: a window that opened a good `persistence.json` writes its older copy over what the other window has saved since | A18 | open | Reproduced by the fifth A18 review at `1cb4a1404`: window 1 saves, window 2 opens, window 1 excludes a field, window 2 saves its line order, and the exclusion is gone from the file with no copy and no message until window 1 saves again. |
 | A46 | Batch Export's scatter per-cell CSV does not use the axes chosen for the export | C22 | open | Found by the C22 review at `090d57f8d`, and the same at `32a741229` and on `main`: `_run_scatter_axes` is set to `None` and read, and never assigned. With X = DAPI on the scatter page and X = GFP in the batch, the per-cell file held `dapi_mean_intensity` beside a GFP figure. |
+| A47 | Changing Channel while Batch Export runs puts the new channel's name on figures drawn from the old one | C22 | open | Found by the C22 recheck, the same at `32a741229` and `e3035b68b`: two groups exported on GFP through the real line panel, Channel changed to MCHERRY after the first figure. The second figure's title and axis say MCHERRY over GFP values; its CSV is right. |
 | B1a | `getattr` with a default on declared fields: `pipeline`, `process_microscopy.py`, `services`, `analyze` | A1, A5 | in progress | PARTIAL. `getattr_with_default`: 2450 to 2291 app-wide, 159 converted (`process_microscopy.py` 4, `pipeline` 32, `services` 106, `analyze` 17); `hasattr_calls` 249, unchanged. Left in these packages: 170 on `self` in `analyze` (C9), 21 in the files other batches hold (`remote_transport` 8, `remote_fetch` 4, `remote_fetch_nanowells` 3, `remote_hold` 3, `remote_plate_grids` 2, `remote_upload` 1), and 169, by reason: 41 object may be `None`, 38 third-party object, 29 union, optional protocol or introspection, 17 platform attribute, 16 `args` built by a producer that can lack the flag, 15 computed name, 8 attribute set only later or by an optional section, 4 stand-in runner of `RunWindow`, 1 identity-rules digest (`Timepoint._loader`: declaring it would change the digest `IDENTITY_VERSION` pins). A classical-threshold plate run through `process_microscopy.py` in two settings gives identical CSVs and archives, and the same JSON apart from times and paths; the argument list from three Analyze form states is identical. |
 | B1b | `getattr` with a default on declared fields: `review` outside `features` | A2 | in progress | PARTIAL. `getattr_with_default`: 2280 to 2078 app-wide, 202 converted (`review/core` 75, `review/data` 70, `review/domain` 42, `review/persistence` 15). 520 left in these packages: 88 are chains that start at the bare context, written for a caller that passes none or a partial one (commented); 16 read a runtime namespace a stand-in page may not carry; 1 is read by the flat-field preview's worker on a snapshot without the field (`dataset_dims.source_planes`); 11 name a field the class does not declare (feature slices); 130 are third-party objects and `_aw_` marks; 95 are on the window, application or a panel; 179 are on receivers whose class was not established. 38 more are in the files other batches hold (`load_controller.py`, `cell_gating.py`, `_doc.py`). A real window over the mini dataset draws the same figure data, warnings and dataset files (apart from the summary fingerprints' file times) at base and head. |
 | B1c | `getattr` with a default on declared fields: `review/features` |  | in progress | PARTIAL. `getattr_with_default`: 3041 to 2452 app-wide, 1396 to 807 in `review/features` (589 converted). The 807 left, by reason: 612 untyped receiver, 55 computed name, 49 `ctx` may be `None`, 47 field not declared on the class, 31 `data` may be `None`, 9 feature slice (absent when its feature is disabled), 3 facade may be `None`, 1 not on `AppState`; they carry no per-site comment. A reviewer's sample of 30 untyped sites suggests about 490 of the 612 could be typed in a later round. Test stand-ins carry the fields the real classes declare, and `tests/_real_state.py` refuses a name a class does not declare. |
@@ -412,7 +413,7 @@ they depend on, or a row in the same files, is still being built.
 | 5 | `c3-a`, `c3-b`, `c3-c` | C3, the functions dealt out by file so no two workers share one | The files of the functions each has |
 | 6 | `c16-a`, `c16-b`, `c16-c` | C16 by package: `review/features`; the rest of `review`; every other package | Those packages |
 | 7 | `c22` | C22 | `review/features/batch_export/` |
-| 7 | `a46` | A46 | `review/features/batch_export/`, after C22 |
+| 7 | `a46` | A46, A47 | `review/features/batch_export/`, after C22 |
 | 7 | `a-loads-2` | A43, A40, A41, A44, A45 | `review/persistence`, `review/core/load_controller.py`, `review/features/tracking`, `allwell.py` |
 | 7 | `c26` | C26 | `tests/_repo_scan.py` and the checks it names |
 | 7 | `h3` | H3, H4 | `_Docs/Markdowns/ARCHITECTURE.md`, `CLAUDE.md` |
@@ -1570,6 +1571,22 @@ once C22 has merged.
 
 **Done when** a test through the real panel, with the scatter page on one X and the batch on another, reads the batch's
 column in the per-cell file, and a second writes the file with the scatter page never built. Both fail today.
+
+### A47 — figure titles read the Channel menu during the run
+
+A batch export hands its job the column it was started with, but the functions that draw a figure ask the live menus for
+the channel and the metric when they write the title and the axis labels. Channel and Property are not locked while a run
+goes on, so changing one relabels every figure still to come. Measured for the line export (`line_panel.py`,
+`_render_group_figure`: `_selected_export_channel()` and `_selected_export_metric_key("_line_channel_cb")`). Bar
+(`bar_panel.py`, five reads) and response (`response_panel.py`, one) have the same reads, found by reading and not run.
+
+Pass the run's channel and metric into every renderer, from the request or snapshot the run was started with. Then extend
+`tests/test_batch_export_run_snapshot.py` to the render functions, and close the two ways the guard can go blind: a job
+that only calls a module function counts as checked, and one recognised job per file is enough even where a file has six.
+
+**Done when** a test through each real panel changes Channel after the first figure of a two-group run and reads the
+second figure's title, axis label and CSV header as the channel the run was started with; the guard names a live read put
+into a renderer and into a job moved to a module function.
 
 ### B1a, B1b, B1c — `getattr` with a default on objects whose fields are declared
 

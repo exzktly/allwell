@@ -491,7 +491,7 @@ failure, a test that parsed a source file for itself, was corrected and passes.
 |---|---|---|---|---|
 | `a18` | `claude/quality-a18` `51bf9d372`, with `c4` merged in | none yet | A18 and A36, rejected once: after a failed load, edits of sections other than curation still replace the saved ones; in the fix round | none |
 | `c17` | `claude/quality-c17`, on top of `a18` | none yet | C17, being built | none |
-| `merge-main` | `claude/quality-merge-main` `a4446964e` | none yet | `main` with pull request 1455, fifteen conflicts resolved; an Opus review of the resolved files next | none |
+| `merge-main` | `claude/quality-merge-main` `a4446964e` | `main` with pull request 1455: accepted (Opus; 695 figures equal byte for byte, no clash found) | full-app files running; then `a18`, `a22` and `c17` join it and every lane runs whole, once | 69 guard tests and `main`'s 93 changed test files (3,509) passed |
 | `a22` | `claude/quality-a22` `68077e027`, on top of `ec81de571` | none yet | A22 and A28 built and in their first review | none |
 
 ## Extra sessions
@@ -2002,6 +2002,11 @@ hold `picture_files`, whose names differ at each call; compare them without that
 `tests/test_lazy_targets_resolve.py` does not see a module name built with an f-string, which is how a renamed module
 broke the agent's `field_image`: make it evaluate those too, or refuse them.
 
+Also found in the review of the merge of `main` (`a4446964e`): `tests/test_guards_bite.py` defines
+`test_feature_slice_guard_catches` and `test_feature_slice_guard_clears` twice (lines 1825 and 1834, and again 2662 and
+2669), so the first pair never runs. Give the first pair names of their own, see both pairs run, and add a guard that fails
+on a test name defined twice in one file.
+
 ### C25 — widgets that keep themselves alive
 
 Row A14 fixed one reference cycle: a run dashboard stored its own bound method on its child plate, so a dropped
@@ -2123,6 +2128,9 @@ no test asserts it; add the assertion.
 
 **Done when** `git grep` finds none of these names, and the scorecard's two counts of unused definitions have not risen.
 
+Also: `CollapsibleSection.body` is defined twice in `widgets/collapsible_section.py` (lines 193 and 239 at
+`a4446964e`); the second hides the first.
+
 ### H1 — history narration in comments and docstrings
 
 **Where.** About 1,170 lines in application code match the scorecard's history pattern (`previously`, `used to`, `no
@@ -2168,6 +2176,10 @@ add or remove a section, and do not change a version reference (`tests/test_doc_
 
 **Done when** fewer than twenty such lines remain and each describes present behaviour (for example "the pipeline no
 longer running" as a state, not as history).
+
+Also: ARCHITECTURE.md line 4292 (at `a4446964e`) says that `barplot/renderer.py` draws the text shown with no dataset; it
+is `barplot/controller.py`. Six more references were stale before the merge of `main`, `scatter/controller.on_scatter_click`
+among them: resolve every `module.name` reference by script and correct those that resolve to nothing.
 
 ### H4 — figures in `CLAUDE.md` the repository no longer has
 

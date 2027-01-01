@@ -81,7 +81,7 @@ from review.domain.z_view import (  # noqa: F401  (measured_read is re-exported:
 from domain.tp_match import tp_close
 from review.data.zip_members import ZReadError
 from util.well_token import canonical_well_label
-from review.data.field_quality_cache import field_quality_block
+from review.data import field_quality_cache
 from review.data.image_repository import ImageRepository
 from pipeline.zstack import best_focus_index, held_planes, ZSpec
 from review.domain.z_view import chip_text, label_token, volume_default_plane
@@ -661,7 +661,7 @@ def find_field_record(block: dict | None, well: str, fov, tp) -> dict | None:
 
 def field_record(ctx, well: str, fov, tp) -> dict | None:
     """The field-quality record of one ``(well, fov, timepoint)`` of the loaded dataset, or ``None`` when the run recorded none."""
-    return find_field_record(field_quality_block(ctx), well, fov, tp)
+    return find_field_record(field_quality_cache.field_quality_block(ctx), well, fov, tp)
 
 
 def read_for_field(ctx, z_view: ZView, well: str, chan_lower: str, tp, fov) -> ZRead | None | bool:

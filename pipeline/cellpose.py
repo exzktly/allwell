@@ -29,7 +29,6 @@ import numpy as np
 from pipeline import cellpose_masks
 from pipeline.nanowell_parallel import ON_GPU_ATTR
 from pipeline.parallelism import GPU_SHARERS_ENV
-from pipeline.zstack_volume import STITCH_THRESHOLD
 from util.aw_safe import swallowed
 
 log = logging.getLogger("process_microscopy")
@@ -555,6 +554,8 @@ def segment_volume(
     if native_3d:
         kwargs.update(do_3D=True, anisotropy=float(anisotropy))
     else:
+        # name: a measurement constant of the volume module; this module does not offer it
+        from pipeline.zstack_volume import STITCH_THRESHOLD
         kwargs.update(do_3D=False, stitch_threshold=STITCH_THRESHOLD)
     masks = np.asarray(model.eval(seg, **kwargs)[0], dtype=np.int32)
     if masks.shape != shape and shape[0] == 1 and masks.size == int(np.prod(shape)):

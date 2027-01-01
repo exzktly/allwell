@@ -31,7 +31,7 @@ from __future__ import annotations
 
 from domain.image_identity import normalize_fov
 from review.data.cache_projectors import drop_verdict_column, project_verdict_column
-from review.data.field_quality_cache import untrusted_wells
+from review.data import field_quality_cache
 
 #: The verdict column this layer owns. 1 = the row's field was not excluded.
 EXCLUDED_FIELD_COLUMN = "Excluded_Field_Pass"
@@ -88,7 +88,7 @@ def apply_field_exclusions_to_cache(ctx, label: str | None = None) -> list[str]:
     by_well: dict[str, set[tuple[str, str, str]]] = {}
     for key in exclusions:
         by_well.setdefault(key[0], set()).add(key)
-    skip = set(untrusted_wells(ctx))
+    skip = set(field_quality_cache.untrusted_wells(ctx))
     cache = ctx.state.dataset.cache
     labels = [label] if label is not None else list(cache.keys())
     failed: list[str] = []

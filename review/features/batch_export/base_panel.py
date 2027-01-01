@@ -111,7 +111,6 @@ from ui.page_chrome import PageHeader
 from review.data.dataset_dims import dataset_is_volume
 from review.domain.metric_registry import channel_supports_metric
 from review.domain.ratio_models import is_ratio_key as _is_ratio_key
-from domain import selections_format
 from review.domain.control_ref import ControlRef, KIND_SET
 from review.domain.dataset_name import dataset_display_name
 from review.core import statistics_specs
@@ -929,6 +928,8 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
         control: ``active_replicate_sets`` skips hidden entries, so nothing
         extra is drawn, and ``resolve_control`` does not, so the control
         resolves."""
+        # replaced by tests; a guard also reads this file for the call by name
+        from domain.selections_format import make_selection
         sel = self._ctx.state.selection
         # For the exporting thread only (``review.domain.thread_scoped``): the window keeps seeing, and an autosave keeps
         # writing, the user's own selections while a worker draws this group.
@@ -944,7 +945,7 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
         # name, so a `Dose` group came out ``10`` on one panel and
         # ``A01,A02`` on the next.
         selections = [
-            selections_format.make_selection(name=m.name, wells=list(m.wells), source="rep_set",
+            make_selection(name=m.name, wells=list(m.wells), source="rep_set",
                            name_is_verbatim=getattr(m, "name_is_verbatim", False),
                            used_names=used_names, used_ids=used_ids,
                            fallback_color_idx=i)
@@ -952,7 +953,7 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
         ]
         for j, w in enumerate(grp.solo_wells):
             selections.append(
-                selections_format.make_selection(name=w, wells=[w], source="well",
+                make_selection(name=w, wells=[w], source="well",
                                used_names=used_names, used_ids=used_ids,
                                fallback_color_idx=len(grp.members) + j)
             )
@@ -975,6 +976,8 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
         :meth:`_fold_change_control_refs`, because the answer is not the same
         on every mode — see that method.
         """
+        # replaced by tests; a guard also reads this file for the call by name
+        from domain.selections_format import make_selection
         wanted: list[str] = []
         for ref in self._fold_change_control_refs():
             if ref is None or getattr(ref, "kind", "") != KIND_SET:
@@ -992,7 +995,7 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
                 # vocabulary reports it as unresolved rather than a synthetic
                 # empty group standing in for one the user deleted.
                 continue
-            out.append(selections_format.make_selection(
+            out.append(make_selection(
                 name=name, wells=list(src.get("wells") or []), source="rep_set",
                 name_is_verbatim=bool(src.get("name_is_verbatim")),
                 hidden=True, used_names=used_names, used_ids=used_ids,

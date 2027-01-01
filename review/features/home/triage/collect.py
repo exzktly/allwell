@@ -53,7 +53,8 @@ from .. import collect as hc
 from pipeline.completeness import epoch_of, whole_since
 from review.domain.viewer_state import resolve_pipeline_info_path
 from pipeline.error_records import current_records
-from review.data.field_quality_cache import field_quality_block, scoring_rows, untrusted_wells
+from review.data.field_quality_cache import scoring_rows
+from review.data import field_quality_cache
 from review.domain.field_quality_scores import score_fields, summarise
 from pipeline.field_quality_record import recorded_focus_plane
 
@@ -349,7 +350,7 @@ def _field_quality_rows(ctx) -> list[TriageRow]:
             key=_key(KIND_FIELD_QUALITY, extra="declined"), kind=KIND_FIELD_QUALITY,
             stage=STAGE_ACQUISITION, severity="warn", well="", fov="",
             timepoint="", detail=f"Field quality could not be scored: {summary.declined}")]
-    untrusted = set(untrusted_wells(ctx))
+    untrusted = set(field_quality_cache.untrusted_wells(ctx))
     rows = []
     for verdict, rec in zip(score_fields(scored), scored, strict=True):
         if not verdict.flagged:
@@ -420,12 +421,12 @@ def _focus_edge_rows(ctx) -> list[TriageRow]:
     # heavy: would load numpy, tifffile
     from review.data.dataset_dims import source_planes
 
-    block = field_quality_block(ctx)
+    block = field_quality_cache.field_quality_block(ctx)
     if not block:
         return []
     info = ctx.state.dataset.pipeline_info or {}
     z = info.get("z") if isinstance(info.get("z"), dict) else {}
-    untrusted = set(untrusted_wells(ctx))
+    untrusted = set(field_quality_cache.untrusted_wells(ctx))
     held = source_planes(ctx)
     rows = []
     for well_id, record in (block.get("wells") or {}).items():
@@ -453,7 +454,7 @@ def _exclusion_rows(ctx, flagged_rows) -> list[TriageRow]:
     no Reopen to put them back.
     """
     shown = {field_key(r.well, r.fov, r.timepoint) for r in flagged_rows}
-    untrusted = set(untrusted_wells(ctx))
+    untrusted = set(field_quality_cache.untrusted_wells(ctx))
     rows = []
     for (well, fov, tp), meta in sorted(excluded_fields(ctx).items()):
         if (well, fov, tp) in shown:

@@ -51,16 +51,13 @@ import threading
 from collections import deque
 from collections.abc import Callable, Collection, Iterable
 from pathlib import Path
-import subprocess
 
-from pipeline import nanowell_parallel, suspend
+from pipeline import suspend
 from pipeline.file_lock import exclusive_file_lock
 # PARENT_PID_ENV, set for the step to the pid that launched it, is defined where it is read: launcher_watch imports
 # nothing beyond the standard library, so it cannot take it from here (it is re-exported for the callers here).
 from pipeline.launcher_watch import PARENT_PID_ENV
-from util import foreign_python, json_write, safe_delete
 from util.aw_safe import swallow, swallowed
-from util.foreign_python import child_environment, without_app_dll_folder
 from util.track_models import model_for_volume
 from util.well_token import canonical_well_label
 
@@ -133,6 +130,9 @@ def remove_well_files(tracks_dir: Path, well: str) -> None:
     step's, it is written only by the tracking controller, and the staleness check already declines edits recorded
     against frames that have since changed.
     """
+    # heavy: would load fcntl, which importing the tracking launcher must not
+    from util.safe_delete import safe_rmtree
+
     tracks_dir = Path(tracks_dir)
     for name in track_file_names(well):
         (tracks_dir / name).unlink(missing_ok=True)
@@ -141,7 +141,7 @@ def remove_well_files(tracks_dir: Path, well: str) -> None:
                 # Best effort, like the unlinks beside it, but logged as a warning: a folder that cannot be removed (or
                 # that `safe_rmtree` refuses) is left behind, and that must be visible in the log, not only at DEBUG.
                 with swallow(f"removing the staging folder {staging}", level=logging.WARNING):
-                    safe_delete.safe_rmtree(staging, inside=tracks_dir)
+                    safe_rmtree(staging, inside=tracks_dir)
             else:
                 staging.unlink(missing_ok=True)
 
@@ -153,12 +153,15 @@ def write_not_tracked_record(tracks_dir: Path, well: str, *, status: str, reason
     timepoint, and it may not import the record builder. ``not_tracked`` is an optional top-level key that only
     this function writes; every reader treats a record that has it as a well with no tracks and that reason.
     """
+    # heavy: would load fcntl, which importing the tracking launcher must not
+    from util.json_write import write_json_atomic
+
     tracks_dir = Path(tracks_dir)
     tracks_dir.mkdir(parents=True, exist_ok=True)
     remove_well_files(tracks_dir, well)
     record = {"format_version": RECORD_FORMAT_VERSION, "well": well, "timepoints": [], "provenance": {},
               "parameters": {}, "columns": {}, "fields": {}, "not_tracked": {"status": status, "reason": reason}}
-    json_write.write_json_atomic(tracks_dir / track_file_names(well)[3], record)
+    write_json_atomic(tracks_dir / track_file_names(well)[3], record)
 
 
 def _record_has_tracks(path: Path) -> bool:
@@ -194,7 +197,7 @@ def wells_without_tracks(output_dir: Path, wells: Iterable[str]) -> list[str]:
 
 def _node_local_folder() -> Path | None:
     """The node's own disk (``pipeline.nanowell_tiles.local_temp_dir``), or ``None`` when it has none."""
-    # heavy: would load numpy, tifffile
+    # heavy: would load fcntl, which importing the tracking launcher must not
     from pipeline.nanowell_tiles import local_temp_dir
 
     return local_temp_dir()
@@ -248,8 +251,10 @@ def _step_argv(*, well: str, in_zip: Path, out_zip: Path, tracks_dir: Path, opti
         argv += ["--phase_token", str(options["phase_token"])]
     if options["interval_min"] is not None:
         argv += ["--interval_min", repr(options["interval_min"])]
+    # heavy: would load fcntl, which importing the tracking launcher must not
+    from pipeline.nanowell_parallel import gpu_in_use
 
-    if nanowell_parallel.gpu_in_use():
+    if gpu_in_use():
         argv += ["--device", "cpu"]
     return argv
 
@@ -296,6 +301,9 @@ def step_environ(environ=None, *, python: str = "", app_run: bool | None = None)
     if app_run is None:
         app_run = _is_app_run(environ)
     if app_run:
+        # heavy: would load fcntl, which importing the tracking launcher must not
+        from util.foreign_python import child_environment
+
         env = child_environment(environ, keep_allwell=True)
         env["PYTHONPATH"] = str(step_code_dir())
         env["PYTHONDONTWRITEBYTECODE"] = "1"
@@ -321,6 +329,8 @@ READER_JOIN_S = 10.0
 
 def _stop(proc) -> None:
     """End the step: ``terminate``, a grace period, then ``kill``."""
+    import subprocess
+
     proc.terminate()
     try:
         proc.wait(timeout=TERMINATE_GRACE_S)
@@ -392,12 +402,17 @@ def _run_step(argv: list[str], log: logging.Logger) -> tuple[int, list[str], boo
     a well whose tracking was cut off, or may have been, is never sealed (row D3). Raises ``OSError`` when the
     process cannot be started.
     """
+    import subprocess
+
+    # heavy: would load fcntl, which importing the tracking launcher must not
+    from util.foreign_python import no_window_kwargs, without_app_dll_folder
+
     tail: deque[str] = deque(maxlen=TAIL_LINES)
     hide = environment_hider(argv[0])
     with without_app_dll_folder():
         proc = subprocess.Popen(argv, cwd=step_code_dir(), env=step_environ(python=argv[0]), stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
-                                **foreign_python.no_window_kwargs())
+                                **no_window_kwargs())
 
     def _read() -> None:
         for raw in proc.stdout:
@@ -673,9 +688,11 @@ def carry_tracking_block_into(info_path: Path, prior: dict | None, tracks_dir: P
     if not isinstance(info, dict) or TRACKING_BLOCK in info:
         return False
     info[TRACKING_BLOCK] = prior
+    # heavy: would load fcntl, which importing the tracking launcher must not
+    from util.json_write import write_json_atomic
 
     try:
-        json_write.write_json_atomic(path, info)
+        write_json_atomic(path, info)
     except OSError:
         return False
     return True

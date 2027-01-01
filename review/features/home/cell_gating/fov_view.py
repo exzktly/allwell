@@ -24,7 +24,7 @@ from collections.abc import Callable
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from review.core import inspector_pages
-from review.data.field_quality_cache import untrusted_wells
+from review.data import field_quality_cache
 from review.data.fov_selection import (
     available_fovs,
     fov_button_text,
@@ -105,7 +105,7 @@ def refresh_fov_selection_widgets(ctx) -> None:
         return
     text = ""
     if selection is not None:
-        text = fov_selection_status(selection, available_fovs(ctx), untrusted_wells(ctx))
+        text = fov_selection_status(selection, available_fovs(ctx), field_quality_cache.untrusted_wells(ctx))
     status.setText(text)
     status.setVisible(bool(text))
 

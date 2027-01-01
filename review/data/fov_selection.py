@@ -37,7 +37,7 @@ import re
 from collections.abc import Iterable
 
 from review.data.cache_projectors import drop_verdict_column, project_verdict_column
-from review.data.field_quality_cache import untrusted_wells
+from review.data import field_quality_cache
 from util.fov import parse_fov, sort_key as fov_sort_key
 
 #: The verdict column this layer owns. 1 = the row's field is in the selection.
@@ -150,7 +150,7 @@ def apply_fov_selection_to_cache(ctx, label: str | None = None) -> list[str]:
             drop_verdict_column(ctx, lbl, column=FOV_PASS_COLUMN)
         return []
     keys = {fov_match_key(f) for f in selection}
-    skip = set(untrusted_wells(ctx))
+    skip = set(field_quality_cache.untrusted_wells(ctx))
     failed: list[str] = []
     for lbl in labels:
         if lbl in skip:

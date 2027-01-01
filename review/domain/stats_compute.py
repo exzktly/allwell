@@ -42,7 +42,8 @@ from review.domain.ratio_models import RATIO_PREFIX
 from domain.tp_match import tp_close, tp_close_mask
 from review.domain.gating_state import active_fluor_gates
 from review.domain.cutoffs import get_all_fluor_gates, on_cutoff_for_column
-from review.domain.well_population import aggregate as _pop_aggregate, extra_table
+from review.domain.well_population import extra_table
+from review.domain import well_population
 from review.data import data_loading, narrow_rows as data_narrow_rows
 from review.data.narrow_rows import AGGREGATE_COLUMNS, value_inputs
 
@@ -690,7 +691,7 @@ def aggregate_well_cached(
                       fluor_gates=fluor_gates, per_fov=per_fov_spread, version=key[-1],
                       on_col=_thresh_on_col(ctx))
     if pop is not None:
-        result = tuple(_pop_aggregate(pop, threshold=threshold, use_sem=use_sem,
+        result = tuple(well_population.aggregate(pop, threshold=threshold, use_sem=use_sem,
                                       per_fov_spread=per_fov_spread))
     else:
         result = tuple(aggregate_well(

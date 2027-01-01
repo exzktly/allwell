@@ -18,11 +18,8 @@ has written it) it is taken section by section in the same way.
 
 from __future__ import annotations
 
-import errno
 import json
 import logging
-import os
-from collections.abc import Iterator
 from pathlib import Path
 from typing import NamedTuple
 
@@ -30,6 +27,7 @@ from core.safe import swallow
 from review.domain.dataset_name import dataset_display_name
 from review.domain.viewer_state import PIPELINE_INFO_FILENAME, SAVED_BLOCKS, resolve_pipeline_info_path
 from review.persistence._io import content_mark, is_suspended
+from domain.kept_copy import keep_copy
 
 _logger = logging.getLogger("review")
 
@@ -47,8 +45,6 @@ UNREAD = "could not be read in full when {dataset} was opened"
 NOT_LOADED = "was not read, because {dataset} did not finish loading"
 ABSENT = "was not there when {dataset} was opened"
 
-#: What ``fsync`` answers on a filesystem that has no such call. Anything else means the bytes may not be on disk.
-_NO_FSYNC = {errno.EINVAL, errno.ENOTSUP, errno.EOPNOTSUPP, errno.ENOSYS}
 #: A section read from the file each time it is used, so a load that stopped has not left it unread.
 _READ_WHEN_USED = "saved_plots"
 
@@ -56,47 +52,6 @@ _READ_WHEN_USED = "saved_plots"
 class Noted(NamedTuple):
     why: str                #: :data:`UNREAD`, :data:`NOT_LOADED` or :data:`ABSENT`
     name: str               #: what the message calls it
-
-
-def kept_names(p: Path) -> Iterator[Path]:
-    """The names a kept copy of *p* may take: numbered ones, then one that cannot already be taken, so running out of
-    tidy names never turns into abandoning every save from here on."""
-    for n in range(1, 100):
-        yield p.with_name(f"{p.stem}.unreadable-{n}{p.suffix}")
-    yield p.with_name(f"{p.stem}.unreadable-{os.getpid()}-{os.urandom(4).hex()}{p.suffix}")
-
-
-def keep_copy(p: Path) -> Path:
-    """Copy *p* beside itself and return the copy, or the copy already there that holds the same bytes. Raises
-    ``OSError`` when no copy can be made; no file that exists is written."""
-    data = p.read_bytes()
-    for alt in kept_names(p):
-        if alt.exists():
-            with swallow(f"reading the kept copy {alt}"):
-                if alt.read_bytes() == data:
-                    return alt
-            continue
-        try:
-            fh = open(alt, "xb")
-        except FileExistsError:             # a link that leads nowhere, or another program took the name just now
-            continue
-        try:
-            with fh:
-                fh.write(data)
-                fh.flush()
-                try:
-                    os.fsync(fh.fileno())
-                except OSError as exc:
-                    if exc.errno not in _NO_FSYNC:
-                        raise
-                    _logger.debug("fsync unsupported for %s: %s", alt, exc)
-        except OSError:
-            # A copy cut short must not pass for one.
-            with swallow(f"removing the part-written {alt}"):
-                alt.unlink()
-            raise
-        return alt
-    raise OSError(f"no free name to keep a copy of {p.name} under")
 
 
 def note_layer(state, domain: str, why: str = UNREAD) -> None:

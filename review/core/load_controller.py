@@ -575,7 +575,7 @@ def _persistence_doc_gaps(ctx) -> list[_Gap]:
     if ds.persistence_doc_degraded:
         return [_Gap(f"everything in persistence.json ({_IN_THE_DOC}), which could not be read and will be kept beside "
                      "a new one", brief="persistence.json")]
-    return [_Gap(name) for name in _doc.unread_sections(ctx.state)]
+    return [_Gap(name) for name in _doc.unread_sections(ctx.state) + losses.in_document(ctx.state)]
 
 
 def _run_record_gaps(ctx) -> list[_Gap]:

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import errno
 import json
+import os
 from dataclasses import fields
 from pathlib import Path
 from types import SimpleNamespace
@@ -492,7 +493,7 @@ def test_a_copy_cut_short_is_removed(tmp_path, monkeypatch):
             raise OSError("No space left on device")
 
     real = open
-    monkeypatch.setattr(keep_copy, "open", lambda *a: _Full(real(*a)), raising=False)
+    monkeypatch.setattr("domain.kept_copy.open", lambda *a: _Full(real(*a)), raising=False)
     with pytest.raises(OSError, match="No space"):
         keep_copy.keep_copy(p)
 
@@ -807,7 +808,7 @@ def test_a_copy_that_did_not_reach_the_disk_stops_the_save(tmp_path, monkeypatch
     def fail(_fd):
         raise OSError(getattr(errno, code), code)
 
-    monkeypatch.setattr(keep_copy.os, "fsync", fail)
+    monkeypatch.setattr(os, "fsync", fail)
     with pytest.raises(OSError, match=code):
         keep_copy.keep_copy(p)
     assert _copies(tmp_path) == []
@@ -820,7 +821,7 @@ def test_a_filesystem_without_fsync_still_keeps_the_copy(tmp_path, monkeypatch):
     def unsupported(_fd):
         raise OSError(errno.EINVAL, "Invalid argument")
 
-    monkeypatch.setattr(keep_copy.os, "fsync", unsupported)
+    monkeypatch.setattr(os, "fsync", unsupported)
 
     assert keep_copy.keep_copy(p).read_bytes() == b"damage"
 

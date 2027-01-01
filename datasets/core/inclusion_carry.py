@@ -27,7 +27,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from util.aw_safe import swallowed
 from util.json_write import write_json_atomic
+from domain.kept_copy import keep_copy
 
 PERSISTENCE_FILENAME = "persistence.json"
 #: A standalone QC file older datasets carry; Review absorbs it into ``persistence.json`` on first load.
@@ -74,9 +76,24 @@ def _read_doc(out_dir: Path, emit: Callable[[str], None], label: str) -> dict:
     return doc
 
 
-def carry_inclusion(sources, dest_out_dir: Path, emit: Callable[[str], None]) -> dict:
-    """Write the inclusion sections of every source into *dest_out_dir*'s ``persistence.json``; returns what was
-    carried (``{section: value}``). Sections none of the sources holds are left as the destination has them, so an
+def _destination(dest: Path) -> tuple[dict, str]:
+    """The destination's ``persistence.json`` (``{}`` when it has none), and what the run's summary says when it could not
+    be read: it is copied first. Raises ``OSError`` when no copy of it can be made."""
+    if not dest.is_file():
+        return {}, ""
+    try:
+        loaded = json.loads(dest.read_text(encoding="utf-8-sig"))
+        if isinstance(loaded, dict):
+            return loaded, ""
+    except (OSError, ValueError) as exc:
+        swallowed(f"reading {dest}: {exc}")
+    copy = keep_copy(dest)
+    return {}, f"{dest.name} could not be read. It was kept as {copy.name} before saving over it."
+
+
+def carry_inclusion(sources, dest_out_dir: Path, emit: Callable[[str], None]) -> str:
+    """Write the inclusion sections of every source into *dest_out_dir*'s ``persistence.json``; returns what the run's
+    summary has to say about the destination's file, or ``""``. Sections none of the sources holds are left as the destination has them, so an
     in-place Concatenate whose second dataset set nothing keeps the first's untouched; every other section of an
     existing destination file is kept."""
     docs = [(source, _read_doc(Path(source.out_dir), emit, source.label)) for source in sources]
@@ -108,18 +125,20 @@ def carry_inclusion(sources, dest_out_dir: Path, emit: Callable[[str], None]) ->
         emit(f"{dropped} field exclusion(s) were of wells or timepoints this dataset does not keep, and were left "
              "behind.")
     if not carried:
-        return carried
+        return ""
     dest = Path(dest_out_dir) / PERSISTENCE_FILENAME
-    existing: dict = {}
-    if dest.is_file():
-        try:
-            loaded = json.loads(dest.read_text(encoding="utf-8"))
-            existing = loaded if isinstance(loaded, dict) else {}
-        except (OSError, ValueError) as exc:
-            emit(f"Warning: the destination's {PERSISTENCE_FILENAME} could not be read ({exc}); it is replaced.")
+    try:
+        existing, kept = _destination(dest)
+    except OSError as exc:
+        left = (f"{dest.name} could not be read, and no copy of it could be made: {exc}. It was left as it is; the QC "
+                "limits, crop region and fields excluded by hand were not carried.")
+        emit(left)
+        return left
+    if kept:
+        emit(kept)
     write_json_atomic(dest, {**existing, **carried})
     emit("Carried " + ", ".join(said) + f" ({PERSISTENCE_FILENAME}), so the same cells count in the new dataset.")
-    return carried
+    return kept
 
 
 def _renamed_crop(crop, source: InclusionSource, emit: Callable[[str], None]):

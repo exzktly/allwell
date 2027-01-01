@@ -9344,15 +9344,20 @@ first shown, takes the note of its section away. Saved Plots are read from the f
 noted by a stopped load.
 
 **A bad row among good ones is noted too** (`persistence/losses.py`), so that the four curation layers' loaders are not
-the only ones that say what they dropped. The load's report calls `losses.in_pipeline_info`
-before any loader runs: each block that has a row or value its reader would not keep gets one item such as
-`sample definitions: 1 of 3 records unreadable` and a note. Only what is wrong in itself counts,
-never a well or group the open dataset does not have, so a block this app wrote counts nothing.
+the only ones that say what they dropped. The load's report calls `losses.in_document` and `losses.in_pipeline_info`
+before any loader runs: each section or block that has a row or value its reader would not keep gets one item such as
+`ratios: 1 of 3 records unreadable` and a note, also a section no page has read yet. Only what is wrong in itself counts,
+never a well or group the open dataset does not have, so a block this app wrote counts nothing. The rows of the
+Nanowells and Multivariate sections are judged by what the page's own state takes (`in_page_section`).
 
 **The blocks of `pipeline_info.json` that hold saved work** (`cell_gating`, `sample_definitions`, `variables`) are noted
 and copied the same way, each on its own: after a load that stopped, for a bad row, for a block of the wrong type, and
 for all three when the file could not be read at all. Their writers ask `may_replace_block` first and record what they
 write (`wrote_block`); the copy is the whole file, `pipeline_info.unreadable-<n>.json`.
+
+The copy itself is made by `domain/kept_copy.keep_copy`, which `datasets/core/inclusion_carry.py` uses too: before it
+writes the inclusion sections over a destination `persistence.json` that is not a readable JSON object (it reads it as
+`utf-8-sig`, as Review does), it keeps a copy, Concatenate's summary names it, and with no copy the file is left alone.
 
 `_clear_the_last_dataset` begins with everything a save writes (gates, cell overrides,
 saved cells, QC thresholds, sample definitions, selections, plot settings, ratios, heat-map layouts, Batch Export groups and

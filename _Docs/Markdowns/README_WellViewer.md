@@ -3773,8 +3773,13 @@ In the saved gating, a floor or ON cutoff that is not a number, a drawn gate wit
 gate name of the wrong kind are left out and counted, for example *ThreshFracOn: 1 of 3 values unreadable*. Nothing is
 converted: `"5"` in quotes is not read as 5. The next change of gating writes only what was loaded.
 
-The same is said of one bad entry among good ones in the sample definitions and sample variables, for example *sample
-definitions: 1 of 4 records unreadable*.
+The same is said of one bad entry among good ones elsewhere, for example *ratios: 1 of 3 records unreadable*, *sample
+definitions: 1 of 4 records unreadable* or *saved view: 1 of 12 values unreadable*: ratios, saved selections, line order,
+heat map layouts, Batch Export groups, Saved Plots, Nanowells and Multivariate settings, the saved view, sample
+definitions and sample variables.
+
+Concatenate does the same for the dataset it writes into: a `persistence.json` there that it cannot read is copied as
+`persistence.unreadable-1.json` before the inclusion settings are written, and the run's summary says so.
 
 **A copy is kept before anything is saved over work that could not be read.** The first time your change would
 replace `cell_overrides.json`, `cell_sets.json` or a part of `persistence.json` or `pipeline_info.json` that the notice

@@ -814,10 +814,75 @@ def left_out_remotes(path: Path | None = None) -> dict[str, str]:
     return {name: str(refused) for name, refused in refusals.items() if refused}
 
 
+def left_out_refusal(name: str, path: Path | None = None) -> str:
+    """The sentence that refuses *name*, an entry remotes.toml holds and :func:`load_remotes` leaves out, or ``""``."""
+    p = path or default_config_path()
+    why = left_out_remotes(p).get(name)
+    return f"'remote.{name}' is in {p} but is left out: {why} Correct or delete that entry there." if why else ""
+
+
 def _refuse_left_out(name: str, path: Path) -> None:
     """Raise :class:`EntryRefused` when *path* holds *name* as an entry that is left out."""
-    if why := left_out_remotes(path).get(name):
-        raise EntryRefused(f"'remote.{name}' is in {path} but is left out: {why} Correct or delete that entry there.")
+    if refused := left_out_refusal(name, path):
+        raise EntryRefused(refused)
+
+
+#: What *Run on* holds when remotes.toml could not be read as the form was built and the person has chosen no place since:
+#: not ``None``, which is this computer.
+UNCHOSEN = ""
+
+#: ``{path: (stamp, usable names, {name: refusal}, why the file cannot be read)}``, for :func:`why_unusable`.
+_UNUSABLE: dict[Path, tuple] = {}
+
+
+def why_unusable(name: str | None, path: Path | None = None) -> str:
+    """Why a run cannot use *name*, what *Run on* holds: a saved server whose entry is left out or that remotes.toml no
+    longer holds, a file that cannot be read, or :data:`UNCHOSEN` until the file names a server. ``""`` for a server that
+    can be used, for :data:`UNCHOSEN` once there is a server to open on (:func:`opening_remote`), and for ``None``, this
+    computer. The file is read again only when its stamp changes, so a form may ask on a timer."""
+    if name is None:
+        return ""
+    p = path or default_config_path()
+    try:
+        stat = p.stat()
+        stamp = (stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size)
+    except OSError:
+        stamp = None
+    held = _UNUSABLE.get(p)
+    if held is None or held[0] != stamp:
+        try:
+            usable = list(load_remotes(p))       # refuses a fault that makes the whole file unusable
+            held = (stamp, usable, {left: left_out_refusal(left, p) for left in left_out_remotes(p)}, "")
+        except (ValueError, OSError) as exc:
+            held = (stamp, [], {}, str(exc))
+        _UNUSABLE[p] = held
+    _stamp, usable, refusals, unreadable = held
+    if name == UNCHOSEN:
+        if unreadable:
+            return (f"remotes.toml cannot be read, so no place is chosen under Run on: {unreadable.rstrip('.')}. Repair the "
+                    "file, or choose a place.")
+        if usable or refusals:
+            return ""
+        what = f"There is no {p} any more" if stamp is None else f"{p} names no server"
+        return f"{what}, so no place is chosen under Run on. Choose Local, or press Manage… to add a server."
+    if unreadable:
+        return f"Could not load remote {name!r}: {unreadable}"
+    if name in usable:
+        return ""
+    return refusals.get(name) or f"'remote.{name}' is no longer in {p}. Choose another place under Run on."
+
+
+def opening_remote(names: list[str]) -> str | None:
+    """The server a run goes to when none is named, of *names*, those that can be used: the first
+    (:func:`default_remote_index`). With none, the first left out, so that the run is refused and not started on this
+    computer. ``None`` when remotes.toml holds no server, or cannot be read."""
+    chosen = default_remote_index(len(names) + 1)
+    if chosen:
+        return names[chosen - 1]
+    try:
+        return next(iter(left_out_remotes()), None)
+    except (ValueError, OSError):
+        return None
 
 
 def default_remote_index(n_combo_items: int) -> int:

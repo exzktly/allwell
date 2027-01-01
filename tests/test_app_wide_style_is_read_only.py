@@ -20,7 +20,7 @@ from tests._repo_scan import parse_source, python_sources, rel
 #: Each module entitled to touch the app-wide dict, and why.
 OWNERS = {
     "review/core/plot_style.py": "seeds the dict with the defaults and reads it as the fallback for an unset key",
-    "review/persistence/view_state.py": "restores the dict from a settings file and saves its non-default keys",
+    "review/core/view_state_controller.py": "restores the dict from a settings file and saves its non-default keys",
     "review/core/export_prefs_state.py": "declares the field",
 }
 

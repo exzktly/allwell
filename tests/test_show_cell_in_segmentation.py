@@ -105,5 +105,5 @@ def test_a_cell_the_field_does_not_hold_is_said_rather_than_silently_not_shown(a
     statuses = []
     app._ctx.notify.set_status = statuses.append
     _show(app, qtbot, 9)
-    assert statuses and statuses[-1] == ("Opened A01 · F001 · 0h, but cell #9 is not in the "
+    assert statuses and statuses[-1] == ("Opened A01 · F001 · 0h, but cell 9 is not in the "
                                          "segmentation shown, so it is not outlined.")

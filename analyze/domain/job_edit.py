@@ -51,6 +51,7 @@ from __future__ import annotations
 
 from core.safe import swallowed
 from pipeline.background import LEGACY_BACKGROUND_METHOD
+from services.remote_config import why_unusable
 
 
 def _opts_as_pinfo_keys(opts: dict) -> dict:
@@ -199,8 +200,6 @@ class AnalyzeJobEditMixin:
             widget = getattr(self, attr, None)
             if widget is not None and key in opts and not opts[key]:
                 widget.setText("")
-        if "scratch_dir" in opts:
-            self._form_shared.scratch_user_set = bool(opts["scratch_dir"])
 
         # ``allow_low_disk`` is the one option ``_apply_pipeline_info``
         # deliberately declines to restore: a sidecar is a description of some
@@ -227,14 +226,13 @@ class AnalyzeJobEditMixin:
             idx = remote.findData(wanted)
             if idx >= 0:
                 remote.setCurrentIndex(idx)
-            elif wanted:
-                # The remote was deleted from remotes.toml, or renamed. Falling
-                # through silently would leave whatever was selected and save
-                # the job onto a different machine than it named.
-                problems.append(
-                    f"This job runs on “{wanted}”, which is no longer a "
-                    f"configured remote — saving will move it to "
-                    f"“{remote.currentText()}”.")
+            elif wanted is not None:
+                # Not among the places listed: a server that cannot be used, or that was saved since the list was made, and
+                # ``UNCHOSEN`` in a form that is put back. What was there stays there; the form does not start the first and last.
+                self._form_state.remote_name = wanted
+                self._form_binder.refresh()
+                if wanted and (why := why_unusable(wanted)):
+                    problems.append(f"This job runs on “{wanted}”, which cannot be used: {why}")
 
         cleanup = getattr(self, "_cleanup_remote_cb", None)
         if cleanup is not None:

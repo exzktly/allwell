@@ -9,7 +9,7 @@ selection.
 
 from __future__ import annotations
 
-from review.domain.fold_change_scopes import plots_held
+from review.core.fold_change_scopes import plots_held
 # Names used only in annotations. Under ``from __future__ import
 # annotations`` these are never evaluated, so importing them for real would
 # add startup cost and, for several of these, an import cycle.
@@ -27,7 +27,7 @@ from matplotlib import patches as mpatches
 from matplotlib import colormaps as mpl_colormaps
 
 
-from review.features.heatmap.models import (
+from review.domain.heatmap_layout import (
     PLATE_DEFAULT_NAME,
     HeatmapLayout,
     make_plate_layout,
@@ -42,13 +42,11 @@ from review.domain.stats_compute import (
 from core.safe import swallowed
 from review.core.plot_style import apply_export_style_to_current
 from review.core.plot_state import error_bar_settings, spread_kind_label
-from review.core.channel_state_controller import (
-    active_channel_label,
-    get_all_fluor_gates,
-    on_cutoff_for_column,
-)
+from review.core.channel_state_controller import active_channel_label
+from review.domain.cutoffs import get_all_fluor_gates, on_cutoff_for_column
 from review.core.threshold_note import cut_applies
-from review.core.timepoint_sync import current_focus_tp, nearest_index
+from review.core.timepoint_sync import current_focus_tp
+from review.domain.numeric import nearest_index
 from domain.tp_match import tp_close
 
 

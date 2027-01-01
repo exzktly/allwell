@@ -15,7 +15,7 @@ from review.core.lazy import lazy, lazy_names
 from review.core.observation_band import band_mode, effective_observations
 from core.safe import swallow, swallowed
 from review.domain.dataset_name import dataset_display_name
-from review.persistence import view_state
+from review.core import view_state_controller as view_state
 from review.features.saved_plots._deck import build_saved_plots_deck
 from review.features.saved_plots._report import BuiltReport, build_saved_plots_report
 from review.features.saved_plots._describe import derived_title
@@ -23,6 +23,7 @@ from review.features.saved_plots.collect import build_summary, _capture_gating_b
 from review.features.saved_plots.state import (
     SavedPlot, SavedPlotsStore, get_store,
 )
+from review.persistence.cell_gating import usable_block
 from widgets.outcome import Outcome
 
 _logger = logging.getLogger("review")
@@ -261,11 +262,30 @@ def restore_saved_plot(ctx, plot_id: str, *, adopt_groups: bool = False) -> None
     # report about groups when the caller adopted the record's: the figure is
     # then drawn from exactly what the record carried — except for wells this
     # dataset does not have, which no adoption can supply.
-    unsaid = " ".join(filter(None, (absent_wells_sentence(ctx, rec), unrecorded_observations_sentence(ctx, rec))))
+    lost = unusable_gating_sentence(rec)
+    unsaid = " ".join(filter(None, (absent_wells_sentence(ctx, rec), unrecorded_observations_sentence(ctx, rec),
+                                    lost)))
+    said = ""
     if not adopt_groups:
-        _report_group_drift(ctx, rec, also=unsaid)
+        said = _report_group_drift(ctx, rec, also=unsaid)
     elif unsaid:
-        ctx.notify.set_status(f"Restored “{rec.title}”. {unsaid}")
+        said = f"Restored “{rec.title}”. {unsaid}"
+        ctx.notify.set_status(said)
+    if lost:
+        _say_again_after_the_pass(ctx, said)
+
+
+def unusable_gating_sentence(rec) -> str:
+    """What of *rec*'s gating block cannot be used and so is not restored (``persistence/cell_gating.usable_block``),
+    or ``""``."""
+    lost = usable_block(rec.thresholds or {})[1]
+    return f"Not read from the saved plot: {'; '.join(lost)}." if lost else ""
+
+
+def _say_again_after_the_pass(ctx, line: str) -> None:
+    """The gating pass the restore started ends with its own status line; have it say *line* again."""
+    if ctx.state.cell_gating.pass_pending:
+        ctx.state.cell_gating.restore_notice = line
 
 
 def absent_wells(ctx, rec) -> list[str]:
@@ -394,12 +414,12 @@ def _restore_thresholds(ctx, block) -> None:
     ``build_gating_block``): fluor gates, ON cutoffs, and the scatter-gate
     inclusion/thresholding config.
 
-    Delegates to ``persistence.cell_gating.restore_gating_block``, which resets
+    Delegates to ``core.cell_gating_controller.restore_gating_block``, which resets
     the live gating slice to defaults FIRST (so a gate the user added after saving
     is cleared), applies the saved block, and kicks the gating worker so the
     Included population is recomputed → plots update. No-op-safe on any error / an
     empty block (older records saved with all-default gating)."""
-    from review.persistence.cell_gating import restore_gating_block, set_own_gates_aside
+    from review.core.cell_gating_controller import restore_gating_block, set_own_gates_aside
     try:
         restore_gating_block(ctx, block)
         set_own_gates_aside(ctx)
@@ -475,7 +495,7 @@ def _adopt_record_groups(ctx, sels) -> None:
                       exc_info=True)
 
 
-def _report_group_drift(ctx, rec, *, also: str = "") -> None:
+def _report_group_drift(ctx, rec, *, also: str = "") -> str:
     """Say so when the record's own groups no longer describe this dataset.
 
     **A restore reproduces a view; it must never rewrite a declaration.** This
@@ -499,17 +519,19 @@ def _report_group_drift(ctx, rec, *, also: str = "") -> None:
 
     *also* is a further sentence about the same restore (the wells it names
     that this dataset lacks), said with the drift on the one status line, or
-    alone when there is no drift — two calls would leave only the second.
+    alone when there is no drift — two calls would leave only the second. Returns the line it put there, ``""`` for none.
     """
     from review.domain.selections_model import group_drift
 
+    said = ""
     with swallow("report a restored plot's group drift"):
         missing, changed = group_drift(
             rec.params.get("selections"), ctx.state.selection.selections)
         if not missing and not changed:
             if also:
-                ctx.notify.set_status(f"Restored “{rec.title}”. {also}")
-            return
+                said = f"Restored “{rec.title}”. {also}"
+                ctx.notify.set_status(said)
+            return said
         parts = []
         if missing:
             parts.append(f"groups this dataset no longer defines "
@@ -517,11 +539,12 @@ def _report_group_drift(ctx, rec, *, also: str = "") -> None:
         if changed:
             parts.append(f"groups that now hold different wells "
                          f"({_named(changed)})")
-        ctx.notify.set_status(
-            f"Restored “{rec.title}” — it was saved with "
-            f"{' and '.join(parts)}. The figure is drawn from your current "
-            f"groups; your sample definitions were left as they are."
-            + (f" {also}" if also else ""))
+        said = (f"Restored “{rec.title}” — it was saved with "
+                f"{' and '.join(parts)}. The figure is drawn from your current "
+                f"groups; your sample definitions were left as they are."
+                + (f" {also}" if also else ""))
+        ctx.notify.set_status(said)
+    return said
 
 
 #: How many group names the drift sentence spells out before it counts the

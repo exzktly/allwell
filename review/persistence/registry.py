@@ -32,6 +32,7 @@ from collections.abc import Callable
 
 from PySide6.QtCore import Qt, QTimer
 
+from review.persistence import keep_copy
 from review.persistence._io import background_writes
 from review.persistence._writer import PersistenceWriter
 
@@ -39,13 +40,11 @@ _DEBOUNCE_MS = 500
 _logger = logging.getLogger("review")
 
 
-def say_not_saved(ctx, name: str, detail: str) -> str:
-    """Put on screen that an edit of *name* did not reach the disk, and return the words used."""
-    msg = (
-        f"WARNING — {name} could not be saved to disk ({detail}). The edit "
-        f"stays in memory for this session and will be lost when it ends. "
-        f"See the log."
-    )
+def say_not_saved(ctx, name: str, detail: str,
+                  then: str = "The edit stays in memory for this session and will be lost when it ends.") -> str:
+    """Put on screen that an edit of *name* did not reach the disk, and return the words used. *then* says what becomes
+    of the edit."""
+    msg = f"WARNING — {name} could not be saved to disk ({detail}). {then} See the log."
     # getattr: written for a caller that passes no context, or a partial one.
     notify = getattr(ctx, "notify", None)
     fn = getattr(notify, "set_status", None)
@@ -78,14 +77,20 @@ class PersistenceRegistry:
         """Run *name*'s save immediately."""
         self._save[name](self._ctx)
 
-    def load(self, name: str):
+    def load(self, name: str) -> object | None:
         """Run *name*'s load (a no-op when the domain registered none) and hand back what it says.
 
         The curation domains say ``False`` when what is saved is there and cannot be read, or name the part of it that
         cannot; ``view_state`` says which settings did not come back.
         """
         load = self._load.get(name)
-        return load(self._ctx) if load is not None else None
+        if load is None:
+            return None
+        said = load(self._ctx)
+        state = getattr(self._ctx, "state", None)        # a caller may pass no context, as for ``say_not_saved``
+        if state is not None:
+            keep_copy.note_read(state, name)
+        return said
 
     def schedule_save(self, name: str) -> None:
         """Debounced save — coalesces a burst of edits into one disk write.
@@ -213,84 +218,3 @@ class PersistenceRegistry:
         indistinguishable from good output, which is the defect itself.
         """
         say_not_saved(self._ctx, name, detail)
-
-
-def build_persistence_registry(ctx) -> PersistenceRegistry:
-    """Create the registry and register every data-dir persistence domain."""
-    from review.persistence import (
-        cell_overrides, cell_sets, crop_region, field_exclusions, heatmap_layouts,
-        line_order, qc_params, plot_groups, ratios, sample_definitions,
-        sample_variables, triage_decisions, view_state,
-    )
-
-    registry = PersistenceRegistry(ctx)
-    registry.register("ratios",
-                      save=ratios.save_to_data_dir,
-                      load=ratios.load_from_data_dir)
-    registry.register("heatmap_layouts",
-                      save=heatmap_layouts.save_to_data_dir,
-                      load=heatmap_layouts.load_from_data_dir)
-    registry.register("cell_overrides",
-                      save=cell_overrides.save_to_data_dir,
-                      load=cell_overrides.load_from_data_dir)
-    registry.register("cell_sets",
-                      save=cell_sets.save_to_data_dir,
-                      load=cell_sets.load_from_data_dir)
-    registry.register("line_order",
-                      save=line_order.save_to_data_dir,
-                      load=line_order.load_from_data_dir)
-    registry.register("view_state",
-                      save=view_state.save_to_data_dir,
-                      load=view_state.load_from_data_dir)
-    registry.register("plot_groups",
-                      save=plot_groups.save_to_data_dir,
-                      load=plot_groups.load_from_data_dir)
-    registry.register("notes", save=sample_definitions.save_notes)
-    registry.register("sample_definitions",
-                      save=sample_definitions.autosave_to_pipeline_info)
-    registry.register("sample_variables",
-                      save=sample_variables.save_to_data_dir,
-                      load=sample_variables.load_from_data_dir)
-    registry.register("qc_params",
-                      save=qc_params.save_to_data_dir,
-                      load=qc_params.load_from_data_dir)
-    registry.register("crop_region",
-                      save=crop_region.save_to_data_dir,
-                      load=crop_region.load_from_data_dir)
-    registry.register("field_exclusions",
-                      save=field_exclusions.save_to_data_dir,
-                      load=field_exclusions.load_from_data_dir)
-    registry.register("triage_decisions",
-                      save=triage_decisions.save_to_data_dir,
-                      load=triage_decisions.load_from_data_dir)
-
-    # Feature-owned removable domains. Their modules (persistence/export_groups.py
-    # → Batch Export, persistence/multivariate.py → Multivariate) are physically
-    # stripped from a subset bundle, so importing them unconditionally crashes a
-    # frozen thin build at startup. Gate on the active profile — the same
-    # removability contract every other startup site follows. (This registration
-    # ultimately belongs on each feature's descriptor via the PersistenceSpec
-    # machinery scaffolded in core/feature_registry.py, which this function is
-    # meant to "fold in"; until that lands, gate here.)
-    from core.profile import active_profile
-    prof = active_profile()
-
-    def _admits(feature: str) -> bool:
-        return prof.features is None or feature in prof.features
-
-    if _admits("Batch Export"):
-        from review.persistence import export_groups
-        registry.register("export_groups",
-                          save=export_groups.save_to_data_dir,
-                          load=export_groups.load_from_data_dir)
-    if _admits("Multivariate"):
-        from review.persistence import multivariate
-        registry.register("multivariate",
-                          save=multivariate.save_to_data_dir,
-                          load=multivariate.load_from_data_dir)
-    if _admits("Nanowells"):
-        from review.persistence import nanowell
-        registry.register("nanowell",
-                          save=nanowell.save_to_data_dir,
-                          load=nanowell.load_from_data_dir)
-    return registry

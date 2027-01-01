@@ -17,7 +17,7 @@ Properties would be a control that does nothing, which is the same defect wearin
 the opposite face.
 
 And it pins the re-seed. The sidebar is built once per figure and cached for the
-life of the process, while ``persistence.view_state`` writes the same field on
+life of the process, while ``core.view_state_controller`` writes the same field on
 every dataset load and on a reset. A segment left showing the previous dataset's
 mode is not merely a stale label: re-selecting the option a ``SegmentedControl``
 already believes is current emits nothing, so clicking the mode the user wants

@@ -305,7 +305,7 @@ def test_every_sample_of_the_catalogue_is_what_it_promises(app, host, tmp_path, 
 def test_the_samples_own_settings_are_those_the_page_puts_on_the_form(app, host, tmp_path, qtbot, monkeypatch, sample_id):
     """The page's own hand-off fills a real Analyze form; the agent's run has what that form then collects."""
     if catalogue.entry(sample_id).preset["execution_options"]["track"]:
-        pytest.importorskip("analyze.tracking_section")     # its settings track cells
+        pytest.importorskip("analyze.tracking_section", reason="the Tracking feature is not in this build")     # its settings track cells
     dest = tmp_path / "data" / sample_id
     planned = A.plan(P.PlanSample(sample_id, str(dest)))
     makes = A._checked(P.StartSample(planned["plan_id"])).makes()
@@ -336,7 +336,7 @@ def _data(**what) -> agent_run_settings.Dataset:
 
 
 def test_a_samples_settings_go_with_wells_and_with_nothing_else():
-    pytest.importorskip("analyze.tracking_section")
+    pytest.importorskip("analyze.tracking_section", reason="the Tracking feature is not in this build")
     data = _data(sample="cho", z_step_um=1.0)
     some = agent_run_settings.settle(P.RunSettings(sample_settings=True, wells=["A02"]), data, "/d")
     assert some.opts["only_wells"] == ["A02"] and some.origin["only_wells"] == "said" and some.opts["track"] == "greedy"
@@ -358,9 +358,34 @@ def test_a_setting_a_later_sample_has_and_the_run_would_drop_is_refused_by_name(
         agent_run_settings.settle(P.RunSettings(sample_settings=True), _data(sample="cho", z_step_um=1.0), "/d")
 
 
+def test_a_form_without_tracking_takes_a_sample_that_does_not_track_and_no_other(monkeypatch):
+    spelled = agent_run_settings._opts_as_pinfo_keys
+    monkeypatch.setattr(agent_run_settings, "_opts_as_pinfo_keys",
+                        lambda opts: {k: v for k, v in spelled(opts).items() if k != "track" and not k.startswith("track_")})
+
+    def settle_a_sample_with(track: str) -> agent_run_settings.Settled:
+        later = dataclasses.replace(catalogue.entry("cho"), preset=catalogue._preset(
+            nuclear_token="nuc", fluor_tokens=["nuc"], track=track))
+        monkeypatch.setattr(catalogue, "CATALOGUE", (later,))
+        return agent_run_settings.settle(P.RunSettings(sample_settings=True), _data(sample="cho", z_step_um=1.0), "/d")
+
+    assert not settle_a_sample_with("").opts.get("track")
+    with pytest.raises(P.Refused, match="track greedy, track_model general_2d.* would not be in force"):
+        settle_a_sample_with("greedy")
+
+
+def test_a_sample_that_does_not_track_is_still_held_to_a_tracking_setting_the_form_has(monkeypatch):
+    spelled = agent_run_settings._opts_as_pinfo_keys
+    monkeypatch.setattr(agent_run_settings, "_opts_as_pinfo_keys", lambda opts: {**spelled(opts), "track_model": "another"})
+    later = dataclasses.replace(catalogue.entry("cho"), preset=catalogue._preset(nuclear_token="nuc", fluor_tokens=["nuc"]))
+    monkeypatch.setattr(catalogue, "CATALOGUE", (later,))
+    with pytest.raises(P.Refused, match="track_model general_2d would not be in force"):
+        agent_run_settings.settle(P.RunSettings(sample_settings=True), _data(sample="cho", z_step_um=1.0), "/d")
+
+
 def test_a_later_samples_choices_reach_the_run(monkeypatch):
     """The four no sample of today makes, each the other way round from the form's default."""
-    pytest.importorskip("analyze.tracking_section")
+    pytest.importorskip("analyze.tracking_section", reason="the Tracking feature is not in this build")
     later = dataclasses.replace(catalogue.entry("cho"), preset=catalogue._preset(
         nuclear_token="nuc", fluor_tokens=["nuc"], no_auto_threshold=True, no_run_check=True, track="greedy", track_no_drift=True,
         track_no_division_filter=True))
@@ -525,7 +550,7 @@ def test_a_sample_that_is_not_made_leaves_nothing_and_says_why(app, host, tmp_pa
 
 def _tracked(tmp_path, monkeypatch, python="", run_on=agent_run.HERE):
     """The plan of a run on CHO with its own settings, on a computer whose tracking is *python*."""
-    pytest.importorskip("analyze.tracking_section")
+    pytest.importorskip("analyze.tracking_section", reason="the Tracking feature is not in this build")
     monkeypatch.setattr(tracking_hook, "tracking_python", lambda: python)
     monkeypatch.setattr(agent_run, "load_remotes", lambda: {"hpc": RemoteHost(name="hpc", ssh_alias="login")})
     return P.PlanRun(str(tmp_path / "data" / "cho"), settings=P.RunSettings(sample_settings=True), run_on=run_on)
@@ -563,7 +588,7 @@ def test_a_sample_that_tracks_is_not_run_here_without_tracking(app, host, tmp_pa
 
 def test_this_computers_tracking_python_is_the_persons_own(monkeypatch):
     """What the Analyze form reads, and nothing in a build without the feature, whether its profile or its files leave it out."""
-    local = pytest.importorskip("analyze.tracking_local")
+    local = pytest.importorskip("analyze.tracking_local", reason="the Tracking feature is not in this build")
     monkeypatch.setattr(local, "saved_python", lambda: "/opt/tracking/python")
     assert tracking_hook.tracking_python() == "/opt/tracking/python"
     with monkeypatch.context() as thin:

@@ -119,8 +119,12 @@ def test_a_stop_is_recognised_from_the_exception_and_never_from_its_words():
     assert not is_cancelled(str(STOP))
 
 
-#: The words that say a run ended early by someone's choice.
-_STOP_WORDS = re.compile(r"\b(cancelled|stopped|aborted)\b", re.IGNORECASE)
+#: The words that say a run ended early by someone's choice. "Interrupted" counts only where it opens the text: "an
+#: interrupted run" describes an earlier one.
+_STOP_WORDS = re.compile(r"\b(cancell?ed|stopped|aborted|stop requested)\b|^\W*interrupted\b", re.IGNORECASE)
+
+#: Texts that are also the key of a state (``outcome == "cancelled"``). One is a message where it is raised or emitted.
+_STATE_KEYS = ("cancelled", "canceled", "interrupted")
 
 #: Calls whose arguments carry a stop as a type: the message type itself, and the agent's ``Stopped`` exception.
 _TYPED_CALLS = ("CancelledText", "Stopped")
@@ -130,6 +134,9 @@ _NOT_A_STOP_MESSAGE = {
     ("datasets/concatenate/agent_in_place.py", "Every image dataset 1 holds now"): "a plan's description",
     ("datasets/concatenate/in_place.py", "it was cancelled"): "the undo failed, so the run is a failure",
     ("datasets/concatenate/in_place.py", "Adding in place stopped because"): "the undo failed, so the run is a failure",
+    ("datasets/import_loose/import_loose_compute.py", "Zip Loose Folder was stopped while"): "what a folder holds, read later",
+    ("datasets/import_loose/resume.py", "Zip Loose Folder was stopped while"): "a refusal about an earlier run",
+    ("datasets/import_loose/view.py", "This will finish the zipping that was stopped"): "a confirmation's wording",
     ("datasets/import_loose/zipper.py", "stopping the zipper after"): "a log label for a swallowed error",
     ("datasets/job_queue/controls.py", "Remove every finished job"): "a button's tooltip",
     ("datasets/job_queue/row.py", "Cancelled"): "the word a job row puts before a stored message",
@@ -139,15 +146,20 @@ _NOT_A_STOP_MESSAGE = {
 
 
 def _bare_stop_messages(tree: ast.Module) -> list[ast.Constant]:
-    """The string constants in *tree* that word a stop outside a typed call. Docstrings and the one-word state key
-    ``"cancelled"`` are not messages."""
+    """The string constants in *tree* that word a stop outside a typed call. Docstrings are not messages, and neither
+    is a state key (:data:`_STATE_KEYS`) that is neither raised, nor emitted, nor handed to an exception."""
     skipped = {id(n.value) for n in ast.walk(tree) if isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant)}
     skipped |= {id(n) for call in ast.walk(tree)
                 if isinstance(call, ast.Call) and getattr(call.func, "id", "") in _TYPED_CALLS
                 for n in ast.walk(call)}
+    said = {id(n) for statement in ast.walk(tree) if isinstance(statement, ast.Raise) for n in ast.walk(statement)}
+    for call in (n for n in ast.walk(tree) if isinstance(n, ast.Call)):
+        name = getattr(call.func, "attr", getattr(call.func, "id", ""))
+        if name == "emit" or name.endswith(("Error", "Exception")):
+            said |= {id(a) for a in call.args}
     return [n for n in ast.walk(tree)
             if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in skipped
-            and n.value != "cancelled" and _STOP_WORDS.search(n.value)]
+            and (n.value not in _STATE_KEYS or id(n) in said) and _STOP_WORDS.search(n.value)]
 
 
 def _datasets_stop_messages():
@@ -182,6 +194,15 @@ def test_every_listed_exception_still_names_a_message():
     ('raise E(CancelledText("Stopped."))', False),
     ('raise Stopped("It was stopped.")', False),
     ('state = "cancelled"', False),
+    ('done = outcome == "interrupted"', False),
+    ('raise E("Canceled by the user")', True),
+    ('say("Interrupted.")', True),
+    ('say(f"Stop requested after {n} wells")', True),
+    ('raise E("cancelled")', True),
+    ('self.failed.emit("cancelled")', True),
+    ('job.fail(ValueError("interrupted"))', True),
+    ('self.failed.emit("canceled")', True),
+    ('say("This folder holds an interrupted run")', False),
     ('def f():\n    """Stopped early."""', False),
 ])
 def test_the_stop_wording_check_bites(source, flagged):

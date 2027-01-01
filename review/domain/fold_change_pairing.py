@@ -279,6 +279,10 @@ class ControlDenominators:
             return frozenset()
         return frozenset(self._controls.hidden_members())
 
+    def controls_with_sem(self):
+        """The control series this pass reads, with the SEM as their spread (``domain/baseline_reliability``)."""
+        return self._cache.with_sem()
+
     def control_for(self, member_key: str):
         """``(control, outcome)`` for *member_key*, before any timepoint."""
         if not self._on:
@@ -401,7 +405,7 @@ def panel_nan_flags(axis_on, outcome, ctrl_mean, ctrl_frac, ctrl_n):
 
 def normalize_member_pts(pts, denoms: ControlDenominators, member_key: str, *,
                          fc, n_per_fov: bool, baseline_tp,
-                         op_ctrl: str, op_t0: str, order: str, miss_sink=None) -> list:
+                         op_ctrl: str, op_t0: str, order: str, miss_sink=None, baseline_sink=None) -> list:
     """Normalize one member's AggPoints against **its own** control.
 
     The Line tab and the batch line runner both do this, and both would
@@ -439,6 +443,7 @@ def normalize_member_pts(pts, denoms: ControlDenominators, member_key: str, *,
         op_t0=op_t0,
         order=order,
         miss_sink=miss_sink,
+        baseline_sink=baseline_sink,
     )
     if nan_mean or nan_frac or nan_n:
         out = [blank_point(pt, mean=nan_mean, frac=nan_frac, n=nan_n)

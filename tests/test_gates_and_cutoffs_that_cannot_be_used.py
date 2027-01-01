@@ -17,7 +17,8 @@ pytest.importorskip("PySide6")
 from review.core import load_controller  # noqa: E402
 from review.core.channel_state_controller import recalculate_threshold  # noqa: E402
 from review.features.home.cell_gating import controller  # noqa: E402
-from review.persistence import cell_gating  # noqa: E402
+from review.core import cell_gating_controller  # noqa: E402
+from review.persistence import cell_gating
 from tests.fixtures.mini_dataset import build_mini_dataset  # noqa: E402
 from tests.test_a_dataset_load_that_fails_part_way import build_shell  # noqa: E402
 
@@ -126,8 +127,8 @@ def test_a_saved_plot_does_not_bring_a_bad_gate_of_the_file_back(shell, tmp_path
     ctx, _window, _said = shell
     cg, _said, _root = _load(shell, tmp_path, {"scatter_gates": [GATE, {**GATE, "name": "bad", "x0": "1"}]})
 
-    cell_gating.restore_gating_block(ctx, {})
-    cell_gating.set_own_gates_aside(ctx)
+    cell_gating_controller.restore_gating_block(ctx, {})
+    cell_gating_controller.set_own_gates_aside(ctx)
 
     assert cg.own_gates_aside == [GATE]
 
@@ -162,17 +163,17 @@ def test_gates_stay_while_the_sidecar_cannot_be_read_and_are_saved_once_it_can(s
     good = _damage(root, how)
 
     cg.thresh_frac_on["gfp"] = 13.0
-    assert cell_gating.save_to_pipeline_info(ctx) is False
+    assert cell_gating_controller.save_to_pipeline_info(ctx) is False
 
     assert cg.fluor_gates == {"gfp": 500.0} and cg.thresh_frac_on["gfp"] == 13.0
     assert said[-1] == cell_gating.CANNOT_BE_READ and toasts[-1] == cell_gating.CANNOT_BE_READ
     assert cg.notice_after_pass == cell_gating.CANNOT_BE_READ
     # A channel switch reads the sidecar again; it takes nothing off the screen, and nothing is forgotten.
-    cell_gating.load_from_pipeline_info(ctx)
+    cell_gating_controller.load_from_pipeline_info(ctx)
     assert cg.fluor_gates == {"gfp": 500.0} and cg.thresh_frac_on["gfp"] == 13.0
 
     (root / "pipeline_info.json").write_text(good)
-    cell_gating.load_from_pipeline_info(ctx)
+    cell_gating_controller.load_from_pipeline_info(ctx)
     assert cg.thresh_frac_on["gfp"] == 13.0, "the file's value replaced the edit it does not hold"
 
     controller._cell_gating_on_finished(ctx)
@@ -183,7 +184,7 @@ def test_gates_stay_while_the_sidecar_cannot_be_read_and_are_saved_once_it_can(s
     (root / "pipeline_info.json").write_text(good)
 
     cg.fluor_gates["gfp"] = 501.0
-    assert cell_gating.save_to_pipeline_info(ctx) is False
+    assert cell_gating_controller.save_to_pipeline_info(ctx) is False
 
     assert _block(root) == {"fluor_gates": {"gfp": 501.0}, "thresh_frac_on": {"gfp": 13.0}}
     assert said[-1] == cell_gating.SAVED_AGAIN
@@ -194,7 +195,7 @@ def test_gates_stay_while_the_sidecar_cannot_be_read_and_are_saved_once_it_can(s
     assert cell_gating.SAVED_AGAIN not in said, "said at every pass"
     del said[:]
     cg.fluor_gates["gfp"] = 502.0
-    cell_gating.save_to_pipeline_info(ctx)
+    cell_gating_controller.save_to_pipeline_info(ctx)
     assert said == [] and cg.notice_after_pass is None, "said again with nothing left unsaved"
 
 
@@ -202,13 +203,13 @@ def test_a_channel_switch_takes_nothing_off_the_screen_with_no_edit_made(session
     ctx, cg, _said, root, _toasts = session
     good = _damage(root, "cut short")
 
-    cell_gating.load_from_pipeline_info(ctx)
+    cell_gating_controller.load_from_pipeline_info(ctx)
 
     assert cg.fluor_gates == {"gfp": 500.0} and cg.thresh_frac_on["gfp"] == 12.0
     # The file as it was before is not a file that changed, so the edit made after the repair is saved.
     (root / "pipeline_info.json").write_text(good)
     cg.fluor_gates["gfp"] = 501.0
-    assert cell_gating.save_to_pipeline_info(ctx) is False
+    assert cell_gating_controller.save_to_pipeline_info(ctx) is False
     assert _block(root)["fluor_gates"] == {"gfp": 501.0}
 
 
@@ -216,23 +217,23 @@ def test_a_repair_that_holds_other_values_says_which_changes_are_gone(session):
     ctx, cg, said, root, _toasts = session
     good = _damage(root, "cut short")
     cg.thresh_frac_on["gfp"] = 13.0
-    cell_gating.save_to_pipeline_info(ctx)
+    cell_gating_controller.save_to_pipeline_info(ctx)
     info = json.loads(good)
     info["cell_gating"] = {"fluor_gates": {"gfp": 7.0, "mcherry": "high"}}
     (root / "pipeline_info.json").write_text(json.dumps(info))
 
     cg.fluor_gates["gfp"] = 501.0
-    assert cell_gating.save_to_pipeline_info(ctx) is True
+    assert cell_gating_controller.save_to_pipeline_info(ctx) is True
 
     assert cg.fluor_gates == {"gfp": 7.0}
-    assert said[-1] == (cell_gating.MOVED_AFTER_UNSAVED
+    assert said[-1] == (cell_gating_controller.MOVED_AFTER_UNSAVED
                         + " Not read from the file: FluorGating floors: 1 of 2 values unreadable."), said[-3:]
     assert cg.notice_after_pass == said[-1]
     # Nothing is unsaved after that, so a later change of the file is told in the usual words.
     info["cell_gating"] = {"fluor_gates": {"gfp": 8.0}}
     (root / "pipeline_info.json").write_text(json.dumps(info))
-    cell_gating.save_to_pipeline_info(ctx)
-    assert said[-1] == cell_gating.SIDECAR_MOVED_NOTICE
+    cell_gating_controller.save_to_pipeline_info(ctx)
+    assert said[-1] == cell_gating_controller.SIDECAR_MOVED_NOTICE
 
 
 def test_a_file_unreadable_at_the_load_is_not_written_over_when_it_is_repaired(shell, tmp_path):
@@ -243,12 +244,12 @@ def test_a_file_unreadable_at_the_load_is_not_written_over_when_it_is_repaired(s
     load_controller.load_directory(ctx, root)
     cg = ctx.state.cell_gating
     cg.fluor_gates["gfp"] = 3.0
-    cell_gating.save_to_pipeline_info(ctx)
+    cell_gating_controller.save_to_pipeline_info(ctx)
     assert said[-1] == cell_gating.CANNOT_BE_READ
     (root / "pipeline_info.json").write_text(good)
 
-    assert cell_gating.save_to_pipeline_info(ctx) is True
-    assert cg.fluor_gates == {"gfp": 500.0} and said[-1] == cell_gating.MOVED_AFTER_UNSAVED
+    assert cell_gating_controller.save_to_pipeline_info(ctx) is True
+    assert cg.fluor_gates == {"gfp": 500.0} and said[-1] == cell_gating_controller.MOVED_AFTER_UNSAVED
 
     # The next dataset owes nothing for the one that was left.
     cg.unsaved = True
@@ -267,14 +268,14 @@ def test_an_edit_the_file_refuses_is_kept_through_a_channel_switch(session, monk
     with monkeypatch.context() as refused:
         _refuse_writes(refused)
         cg.fluor_gates["gfp"] = 9.0
-        assert cell_gating.save_to_pipeline_info(ctx) is False
+        assert cell_gating_controller.save_to_pipeline_info(ctx) is False
         assert "could not be saved to disk" in said[-1], said[-3:]
 
         recalculate_threshold(ctx)
         assert cg.fluor_gates == {"gfp": 9.0}, "the channel switch put the file's value back"
 
     cg.thresh_frac_on["gfp"] = 13.0
-    assert cell_gating.save_to_pipeline_info(ctx) is False
+    assert cell_gating_controller.save_to_pipeline_info(ctx) is False
     assert _block(root) == {"fluor_gates": {"gfp": 9.0}, "thresh_frac_on": {"gfp": 13.0}}
     assert said[-1] == cell_gating.SAVED_AGAIN
 
@@ -291,11 +292,11 @@ def test_an_edit_not_saved_because_the_file_is_gone_is_said(shell, tmp_path, seq
     cg = ctx.state.cell_gating
     if sequence.startswith("unreadable, "):
         _damage(root, "cut short")
-        cell_gating.load_from_pipeline_info(ctx)
+        cell_gating_controller.load_from_pipeline_info(ctx)
     (root / "pipeline_info.json").unlink()
 
     cg.fluor_gates["gfp"] = 9.0
-    assert cell_gating.save_to_pipeline_info(ctx) is False
+    assert cell_gating_controller.save_to_pipeline_info(ctx) is False
 
     assert said[-1] == cell_gating.CANNOT_BE_READ, said[-3:]
     assert cg.fluor_gates["gfp"] == 9.0 and cg.unsaved
@@ -311,26 +312,26 @@ def test_a_file_that_appeared_broken_and_went_away_is_not_called_saved(shell, tm
     cg = ctx.state.cell_gating
     sidecar.write_text("{")
     cg.fluor_gates["gfp"] = 9.0
-    cell_gating.save_to_pipeline_info(ctx)
+    cell_gating_controller.save_to_pipeline_info(ctx)
     assert said[-1] == cell_gating.CANNOT_BE_READ
     sidecar.unlink()
 
     cg.fluor_gates["gfp"] = 10.0
-    cell_gating.save_to_pipeline_info(ctx)
+    cell_gating_controller.save_to_pipeline_info(ctx)
 
     assert said[-1] == cell_gating.CANNOT_BE_READ and cg.unsaved
     assert not sidecar.exists()
 
 
 def test_an_edit_after_a_reset_with_the_file_gone_is_said(session):
-    from review.persistence import reset_scopes
+    from review.core import reset_scopes
 
     ctx, cg, said, root, _toasts = session
     (root / "pipeline_info.json").unlink()
     reset_scopes.clear_analysis(ctx, ["gating"])
 
     cg.fluor_gates["gfp"] = 9.0
-    cell_gating.save_to_pipeline_info(ctx)
+    cell_gating_controller.save_to_pipeline_info(ctx)
 
     assert said[-1] == cell_gating.CANNOT_BE_READ and cg.unsaved
 
@@ -345,19 +346,19 @@ def test_a_dataset_that_never_had_the_file_is_told_nothing_even_after_one_that_d
     before = list(said)
 
     ctx.state.cell_gating.fluor_gates["gfp"] = 9.0
-    assert cell_gating.save_to_pipeline_info(ctx) is False
+    assert cell_gating_controller.save_to_pipeline_info(ctx) is False
 
     assert said == before and ctx.state.cell_gating.unsaved is False
 
 
 def test_a_reset_that_lands_owes_nothing(session, monkeypatch):
-    from review.persistence import reset_scopes
+    from review.core import reset_scopes
 
     ctx, cg, _said, _root, _toasts = session
     with monkeypatch.context() as refused:
         _refuse_writes(refused)
         cg.fluor_gates["gfp"] = 9.0
-        cell_gating.save_to_pipeline_info(ctx)
+        cell_gating_controller.save_to_pipeline_info(ctx)
     assert cg.unsaved
 
     assert reset_scopes.clear_analysis(ctx, ["gating"]) == ["gating"]
@@ -366,7 +367,7 @@ def test_a_reset_that_lands_owes_nothing(session, monkeypatch):
 
 
 def test_the_gates_of_a_refused_reset_come_back_with_the_reload(session, monkeypatch):
-    from review.persistence import reset_scopes
+    from review.core import reset_scopes
 
     ctx, _cg, _said, root, _toasts = session
     _refuse_writes(monkeypatch)
@@ -395,11 +396,9 @@ def test_the_sidecar_is_read_no_more_often_than_one_action_needs(session, monkey
     monkeypatch.setattr(builtins, "open", counted)
     if action == "save":
         cg.fluor_gates["gfp"] = 9.0
-        cell_gating.save_to_pipeline_info(ctx)
+        cell_gating_controller.save_to_pipeline_info(ctx)
     else:
-        from review.persistence import cell_gating as module
-
-        module.load_from_pipeline_info(ctx)
+        cell_gating_controller.load_from_pipeline_info(ctx)
 
     assert len(reads) == READS[action], reads
 
@@ -407,7 +406,7 @@ def test_the_sidecar_is_read_no_more_often_than_one_action_needs(session, monkey
 @pytest.mark.parametrize("how", ["cut short", "write refused"])
 def test_a_refused_reset_is_reported_as_failed(session, monkeypatch, how):
     from review.domain import gating_state
-    from review.persistence import reset_scopes
+    from review.core import reset_scopes
 
     ctx, cg, _said, root, _toasts = session
     good = (root / "pipeline_info.json").read_text()
@@ -428,7 +427,7 @@ def test_a_refused_reset_is_reported_as_failed(session, monkeypatch, how):
 @pytest.mark.parametrize("how", ["gone", "nothing saved"])
 def test_a_reset_with_nothing_saved_to_remove_is_not_a_failure(session, monkeypatch, how):
     from review.domain import gating_state
-    from review.persistence import reset_scopes
+    from review.core import reset_scopes
 
     ctx, _cg, _said, root, _toasts = session
     if how == "gone":
@@ -448,6 +447,6 @@ def test_a_block_emptied_to_null_on_disk_is_a_change_not_an_unreadable_file(sess
     info["cell_gating"] = None
     (root / "pipeline_info.json").write_text(json.dumps(info))
 
-    assert cell_gating.save_to_pipeline_info(ctx) is True
+    assert cell_gating_controller.save_to_pipeline_info(ctx) is True
 
-    assert said[-1] == cell_gating.SIDECAR_MOVED_NOTICE and not cg.fluor_gates
+    assert said[-1] == cell_gating_controller.SIDECAR_MOVED_NOTICE and not cg.fluor_gates

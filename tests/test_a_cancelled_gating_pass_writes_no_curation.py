@@ -18,7 +18,7 @@ from domain.image_identity import cell_key_tuples_for_dataframe                 
 from review.core import load_controller                                              # noqa: E402
 from review.data import curation                                                     # noqa: E402
 from review.features.home.cell_gating import controller                              # noqa: E402
-from review.persistence import reset_scopes                                          # noqa: E402
+from review.core import reset_scopes                                          # noqa: E402
 from tests.test_a_dataset_load_that_fails_part_way import build_shell                # noqa: E402
 from tests.test_a_gating_pass_on_the_ui_thread_outranks_the_one_it_cancels import (   # noqa: E402
     ALL, _let_it_end, _start_held)

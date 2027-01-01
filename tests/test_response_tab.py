@@ -52,11 +52,11 @@ def tab(qtbot, monkeypatch):
     """A ctx with a real X combo and a real axes, and stubbed statistics."""
     from matplotlib.figure import Figure
 
-    import review.core.channel_state_controller as csc
+    from review.domain import cutoffs
     import review.core.plot_style as ps
     import review.domain.stats_compute as sc
 
-    monkeypatch.setattr(csc, "on_cutoff_for_column", lambda *a, **k: 0.0)
+    monkeypatch.setattr(cutoffs, "on_cutoff_for_column", lambda *a, **k: 0.0)
     monkeypatch.setattr(sc, "compute_rep_stats",
                         lambda ctx, rset, t, thr, sem, **kw: (10.0, 1.0, 0.5, 0.1))
     monkeypatch.setattr(ps, "apply_ax_style", lambda *a, **k: None)
@@ -100,7 +100,7 @@ def tab(qtbot, monkeypatch):
                           _response_series_btn=series_btn),
         notify=SimpleNamespace(set_status=statuses.append),
         state=app_state(
-            dataset=real(DatasetState, well_paths={}),
+            dataset=real(DatasetState, well_paths={}, measured_timepoints_cache=[6.0, 12.0, 24.0, 48.0]),
             selection=real(SelectionState, selections=[], selected_wells=set(),
                                       variables=sv.VariableSet()),
             # The fold-change fields are the real ``PlotState``'s, spelled out
@@ -468,7 +468,8 @@ def test_the_csv_carries_a_row_for_every_group_that_was_left_out(tab,
     rctl.refresh_x_combo(tab.ctx)          # as the redraw does, before exporting
     rctl.export_response_csv(tab.ctx)
 
-    members = {r[0]: r[-1] for r in written["rows"]}
+    reason = written["header"].index("reason")
+    members = {r[0]: r[reason] for r in written["rows"]}
     assert members["ok"] == ""
     assert members["short"] == "no value"
     assert members["veh"] == "value is not a number"
@@ -1066,7 +1067,7 @@ def test_the_csv_row_for_a_refused_fit_carries_the_reason_and_no_number(
         tab, fit_ui, monkeypatch):
     written = {}
     monkeypatch.setattr(rctl, "write_csv_rows",
-                        lambda ctx, name, header, rows: written.update(rows=rows))
+                        lambda ctx, name, header, rows: written.update(header=header, rows=rows))
     _dose_plate(tab, flat=True)
     fit_ui.combo.setCurrentIndex(fit_ui.combo.findData("4pl"))
 
@@ -1075,7 +1076,7 @@ def test_the_csv_row_for_a_refused_fit_carries_the_reason_and_no_number(
     row = next(r for r in written["rows"] if r[0].startswith("fit"))
     assert row[1] == "", f"a fit row carried a series with none chosen: {row}"
     assert row[3] == "", f"a refused fit wrote an EC50: {row}"
-    assert "flat" in row[-1], row
+    assert "flat" in row[written["header"].index("reason")], row
 
 
 def test_the_fit_settings_are_one_set_for_the_whole_figure(tab, fit_ui):
@@ -1544,7 +1545,7 @@ def test_a_restored_series_reaches_the_figure_without_touching_the_menu(tab):
     tab.ctx.runtime.view_state = SimpleNamespace(
         pending={"Response Curves": {"series_variable_ids": ["cl"]}})
     tab.ctx.features = build_feature_registry()
-    from review.persistence import view_state as _vs
+    from review.core import view_state_controller as _vs
     assert _vs.apply_pending_tab_state(tab.ctx, "Response Curves") is True
     assert len(tab.ax.containers) == 1, (
         "the restore repainted on its own — then this test is no longer "

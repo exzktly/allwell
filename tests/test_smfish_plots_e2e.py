@@ -39,13 +39,13 @@ from tests.fixtures.mini_dataset import SMFISH_CHANNEL
 # fails there with a plain assertion rather than an ImportError at import time —
 # which would look like a proof and measure nothing.
 from review.core.channel_state_controller import (
-    get_thresh_frac_on,
     set_active_channel,
     set_active_metric,
     set_thresh_frac_on,
     _set_count_cutoff,
-    COUNT_BANK,
 )
+from review.domain.cutoffs import get_thresh_frac_on
+from review.domain.gating_state import COUNT_BANK
 
 COUNT_COL = f"{SMFISH_CHANNEL}_smfish_count"
 COUNT_STAT = f"smFISH Count {SMFISH_CHANNEL.upper()}"
@@ -125,7 +125,7 @@ def test_the_count_cutoff_does_cut(loaded_app_smfish):
 
     Above 2 spots, A01 keeps cells carrying 3, 4 and 5 — mean 4.0.
     """
-    from review.core.channel_state_controller import get_thresh_count_on
+    from review.domain.cutoffs import get_thresh_count_on
     ctx = _select(loaded_app_smfish._ctx, "A01")
     set_thresh_count_on(ctx, 2.0, SMFISH_CHANNEL)
     assert get_thresh_count_on(ctx, SMFISH_CHANNEL) == 2.0
@@ -169,9 +169,7 @@ def test_bar_plot_collects_the_same_population(loaded_app_smfish):
 
 def test_the_resolver_picks_the_cutoff_from_the_column(loaded_app_smfish):
     """One channel, two metrics, two cutoffs — resolved by what is being measured."""
-    from review.core.channel_state_controller import (
-        on_cutoff_for_column,
-    )
+    from review.domain.cutoffs import on_cutoff_for_column
     ctx = _select(loaded_app_smfish._ctx, "A01")
     set_thresh_frac_on(ctx, 500.0, SMFISH_CHANNEL)
     set_thresh_count_on(ctx, 2.0, SMFISH_CHANNEL)
@@ -188,9 +186,8 @@ def test_the_quick_edit_writes_the_cutoff_it_is_showing(loaded_app_smfish):
     writing into ThreshFracOn — destroying the intensity cutoff and leaving the
     count one untouched.
     """
-    from review.core.channel_state_controller import (
-        get_thresh_count_on, quick_edit_cutoff_is_count, set_on_cutoff,
-    )
+    from review.core.channel_state_controller import quick_edit_cutoff_is_count, set_on_cutoff
+    from review.domain.cutoffs import get_thresh_count_on
     ctx = _select(loaded_app_smfish._ctx, "A01")
     set_thresh_frac_on(ctx, 500.0, SMFISH_CHANNEL)
     assert quick_edit_cutoff_is_count(ctx) is True
@@ -240,7 +237,7 @@ def test_only_smfish_channels_get_a_count_field(loaded_app_smfish):
 
 def test_the_count_cutoff_persists_and_reloads(loaded_app_smfish, mini_dataset_smfish):
     """Written into the sidecar beside ThreshFracOn, and read back on open."""
-    from review.core.channel_state_controller import get_thresh_count_on
+    from review.domain.cutoffs import get_thresh_count_on
     ctx = _select(loaded_app_smfish._ctx, "A01")
     set_thresh_count_on(ctx, 2.0, SMFISH_CHANNEL)
 
@@ -297,9 +294,7 @@ def test_heat_map_fraction_matches_the_bar_plot(loaded_app_smfish):
     )
 
     # ...and the number behind it is the one the other plots already report.
-    from review.core.channel_state_controller import (
-        get_all_fluor_gates, on_cutoff_for_column,
-    )
+    from review.domain.cutoffs import get_all_fluor_gates, on_cutoff_for_column
     cutoff = on_cutoff_for_column(ctx, COUNT_COL, channel=SMFISH_CHANNEL)
     assert cutoff == 2.0
     frac = HM._cell_value(ctx, ["A01"], TP, HM.METRIC_FRACTION, COUNT_COL,

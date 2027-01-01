@@ -22,6 +22,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from core.safe import swallow
+from review.domain.baseline_reliability import NOTE as WEAK_NOTE, BaselineCheck
 from review.domain.sample_variables import NAME_JOIN
 
 # Module scope, not function-local: ``response_compute`` imports nothing from
@@ -81,6 +82,8 @@ class ResponsePoint:
     #: The value's label as the user typed it (``"10"``, ``"vehicle"``), for a
     #: tick that says what they wrote rather than what it parsed to.
     label: str = ""
+    #: Its baseline is smaller than its own SEM: drawn, and marked (``domain/baseline_reliability``).
+    weak: bool = False
 
 
 @dataclass(frozen=True)
@@ -136,6 +139,10 @@ class ResponseData:
     #: while the Bar tab beside it is normalised would be the same number
     #: meaning two things on one screen.
     normalised: str = ""
+    #: The same words for the y axis, without the count of fallbacks; ``None`` means :attr:`normalised`.
+    normalised_label: str | None = None
+    #: Which drawn members were taken against another timepoint than the words name (``fold_change.BaselineFallbacks``).
+    baseline_fallback: tuple = ()
     #: ``(member, timepoint)`` for a point whose control resolved fine but
     #: whose value there is **zero**, so a ratio is undefined. Kept apart from
     #: ``control_gaps`` because the fixes are opposites: that one means "point
@@ -288,6 +295,8 @@ def omission_caption(data: ResponseData, *, rescale=None) -> str:
     if data.undefined_spread:
         parts.append(f"{data.undefined_spread} point(s) with no error bar: "
                      f"the control had no spread to propagate")
+    if any(p.weak for c in data.curves for p in c.points):
+        parts.append(WEAK_NOTE)
     if data.t0_declined:
         parts.append(data.t0_declined)
     if data.pooled_notice:
@@ -416,7 +425,7 @@ def collect_response(ctx, variable_id: str, timepoints,
     one this described, and a docstring is worth what the branch it describes is
     worth.
     """
-    from review.core.channel_state_controller import on_cutoff_for_column
+    from review.domain.cutoffs import on_cutoff_for_column
     from review.domain.plot_members import response_members
     from review.domain.stats_compute import (
         compute_rep_per_fov_stats, compute_rep_stats,
@@ -501,7 +510,9 @@ def collect_response(ctx, variable_id: str, timepoints,
     # baseline.
     # Keyed by (timepoint, series id) — the curve, not the timepoint.
     by_curve: dict[tuple[float, str], list] = {}
+    weak_at = getattr(normalise, "weak_at", None)
     series_labels: dict[str, str] = {}
+    drawn_names: list[str] = []
     for rset, x, label, series_key, series_label in placed:
         series_labels.setdefault(series_key, series_label)
         raw = []
@@ -571,12 +582,15 @@ def collect_response(ctx, variable_id: str, timepoints,
                     data.solo_spread += 1
                 else:
                     data.undefined_spread += 1
+            drawn_names.append(rset.name)
             by_curve.setdefault((float(target_t), series_key), []).append(
                 ResponsePoint(
                     member=rset.name, x=x, y=float(mean),
                     err=float(err) if _is_number(err) else float("nan"),
-                    n=n, label=label))
+                    n=n, label=label,
+                    weak=weak_at is not None and weak_at(rset, float(target_t))))
 
+    _count_baseline_fallbacks(ctx, data, getattr(normalise, "baselines", {}), drawn_names, targets)
     # Every (timepoint, series) the plate offers, in a stable order: timepoints
     # ascending, and within one timepoint the series in the variable's own
     # declared order. Not sorted alphabetically — the order a user put their
@@ -602,6 +616,26 @@ def collect_response(ctx, variable_id: str, timepoints,
                                      points=tuple(by_curve.get((t, ""), ())))
                        for t in targets]
     return data
+
+
+def _panel_of(y_metric: str) -> int:
+    """Which of the three fold-change panels (``fold_change.PANEL_*``) the y axis draws."""
+    from review.domain import fold_change as fc_module
+
+    return {Y_FRACTION: fc_module.PANEL_FRAC, Y_EVENTS: fc_module.PANEL_EVENTS}.get(y_metric, fc_module.PANEL_MEAN)
+
+
+def _count_baseline_fallbacks(ctx, data: ResponseData, baselines: dict, drawn: list, ticked: list) -> None:
+    """Put into the figure's words the timepoints the drawn members' baselines were taken at, where not the one named."""
+    from review.domain import fold_change as fc_module
+
+    panel = _panel_of(data.y_metric)
+    used = ((name, baselines.get(name, {}).get(panel)) for name in drawn)
+    data.baseline_fallback = fc_module.baseline_fallbacks(ctx, used, first=min(ticked, default=None))
+    if data.baseline_fallback[0]:
+        data.normalised, data.normalised_label = (
+            fc_module.fold_change_suffix_for(ctx, "response", fallback=data.baseline_fallback, count=count)
+            for count in (True, False))
 
 
 def _member_sample(ctx, stats_for, rset, target_t, threshold, use_sem, column,
@@ -785,7 +819,7 @@ def _member_normaliser(ctx, data: ResponseData, targets, threshold, use_sem,
     """
     from dataclasses import replace
 
-    from review.core.channel_state_controller import get_all_fluor_gates
+    from review.domain.cutoffs import get_all_fluor_gates
     from review.domain import fold_change as fc_module
     from review.domain.fold_change_pairing import (
         control_denominators, normalize_member_pts,
@@ -801,7 +835,7 @@ def _member_normaliser(ctx, data: ResponseData, targets, threshold, use_sem,
     if not fc.active:
         return lambda points, _name: points
 
-    data.normalised = fc_module.fold_change_suffix_for(ctx, "response")
+    data.normalised = data.normalised_label = fc_module.fold_change_suffix_for(ctx, "response")
     cache = ControlSeriesCache(
         ctx, threshold=threshold,
         val_col=val_col or ctx.state.channel.active_val_col,
@@ -823,7 +857,21 @@ def _member_normaliser(ctx, data: ResponseData, targets, threshold, use_sem,
         order=fc_module.parse_fc_order(ctx))
 
     def _normalise(points, name):
-        return normalize_member_pts(points, denominators, name, **keywords)
+        sink: dict[int, float] = {}
+        _normalise.baselines[name] = sink
+        return normalize_member_pts(points, denominators, name, baseline_sink=sink, **keywords)
+
+    _normalise.baselines = {}     # member -> {panel: the timepoint its baseline was taken at}
+
+    check = BaselineCheck(ctx, denominators, fc, threshold=threshold, val_col=val_col or ctx.state.channel.active_val_col,
+                          per_fov=per_fov_spread, fluor_gates=get_all_fluor_gates(ctx))
+    panel = _panel_of(data.y_metric)     # the one quantity the y axis draws; the other two are not looked up
+
+    def _weak_at(rset, t: float) -> bool:
+        used = _normalise.baselines.get(rset.name, {})
+        return check.at(rset.name, [used.get(p) if p == panel else None for p in range(3)], t, rset=rset)[panel]
+
+    _normalise.weak_at = _weak_at
 
     # Carried on the closure rather than returned alongside it: every caller
     # wants the function, and only the shortfall reporting wants the

@@ -1626,8 +1626,8 @@ class PipelineRunner:
         except Exception:  # best-effort teardown
             swallowed("remote run: scheduler job close failed")
         run = remote.run
-        if run is None or host is None or not (scheduler or stopping):
-            return
+        if run is None or host is None or not run.owns_remote_job or not (scheduler or stopping):
+            return                  # nothing was submitted, or there is no job to speak of
         found = probe(host, run.remote_pidfile, scheduler=scheduler,
                       job_hint=self._run.evidence.job_id)
         if stopping and found.state == ALIVE and found.job_state == "PENDING" and found.job_id:

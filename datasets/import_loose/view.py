@@ -45,6 +45,7 @@ from datasets.import_loose import resume
 from datasets.import_loose.controls import build_specs
 from datasets.import_loose.dashboard import ImportLooseDashboard
 from datasets.import_loose.state import ImportLooseState
+from domain.unfinished_dataset import stopped_in_place
 from ui.controls import spec as k
 from ui.controls.binding import Binder
 from ui.controls.build import build_control, render_actions
@@ -366,12 +367,13 @@ class ImportLoosePage(LogPanelMixin, QWidget):
             self._render_readout()
 
     def image_notes(self) -> list[str]:
-        """What would be packed and should perhaps not be: images there twice, and images that cannot be read."""
+        """What would not be packed and why, and what would be and should perhaps not: images there twice, or unreadable."""
         preview = self._preview
         if preview is None:
             return []
         # Two files for one plane are refused, in a sentence of its own.
-        return [note for note in ("" if preview.problem() else preview.twice_note(), self._image_note) if note]
+        return [note for note in (*preview.not_packed_notes(), "" if preview.problem() else preview.twice_note(),
+                                  self._image_note) if note]
 
     def _destination_problem(self, root: Path) -> str:
         """The destination's rule: this conversion's own interrupted run is one to finish, and any other a problem."""
@@ -395,19 +397,24 @@ class ImportLoosePage(LogPanelMixin, QWidget):
             self._refresh_run_enabled()
             return
         lines = [preview.summary()]
-        if preview.unparsed_files and preview.matched:
+        if preview.unparsed_files and (preview.matched or preview.stopped and preview.can_run()):
             # Only worth saying when some files *did* match — with nothing
             # matched the summary has already said so, and "would be left
             # alone" is reassuring phrasing for a total failure. Naming two of
             # them is the fastest way to spot a wrong separator.
             examples = ", ".join(Path(p).name for p in preview.unparsed_files[:2])
             more = "" if len(preview.unparsed_files) <= 2 else ", …"
+            elsewhere = ", or are in the folder of another well," if preview.misplaced else ""
             lines.append(
                 f"{len(preview.unparsed_files)} of {preview.examined} file(s) didn't match the "
-                f"schema and would be left alone (e.g. {examples}{more})."
+                f"schema{elsewhere} and would be left alone (e.g. {examples}{more})."
             )
         if preview.problem():
             lines.append(preview.problem())
+        if self._stopped_copy():
+            lines.append(resume.STOPPED_COPY)
+        if other := self._other_settings():
+            lines.append(other)
         lines += self.image_notes()
         if self.in_place():
             # Only in the mode that acts on them. The extra scope belongs to the
@@ -433,10 +440,12 @@ class ImportLoosePage(LogPanelMixin, QWidget):
         The cache is dropped (:meth:`_forget_scan`) wherever the disk can have
         moved under the page: a source pick, the Detect button, a run starting.
         """
-        key = (self.source_path(), self.filename_schema(), self.filename_sep())
+        source = self.source_path()
+        # The two modes read the same files, except in a folder an in-place run was stopped in.
+        key = (source, self.filename_schema(), self.filename_sep(), self.in_place() and stopped_in_place(source))
         if key != self._scan_key or self._scan_result is None:
             self._scan_result = scan_folder(
-                key[0], filename_schema=key[1], filename_sep=key[2], probe_pages=True)
+                key[0], filename_schema=key[1], filename_sep=key[2], probe_pages=True, in_place=key[3])
             self._scan_key = key
         return self._scan_result
 
@@ -549,6 +558,8 @@ class ImportLoosePage(LogPanelMixin, QWidget):
         rather than asserting a zero it has not measured.
         """
         preview = self._preview
+        if preview is not None and preview.stopped and not preview.wells:
+            return "This will finish the zipping that was stopped, of the archives "
         if preview is None or not preview.wells:
             return "This will group the loose TIFs "
         return (f"This will zip {preview.matched} file(s) into "
@@ -576,7 +587,8 @@ class ImportLoosePage(LogPanelMixin, QWidget):
         if preview is None or not preview.unparsed_files:
             return ""
         count = len(preview.unparsed_files)
-        return (f"{count} file(s) that don't match the schema are left "
+        elsewhere = ", or are in the folder of another well," if preview.misplaced else ""
+        return (f"{count} file(s) that don't match the schema{elsewhere} are left "
                 "where they are.")
 
     def mark_in_place_done(self) -> None:
@@ -612,6 +624,16 @@ class ImportLoosePage(LogPanelMixin, QWidget):
         self.refresh_readout()
         self._refresh_run_enabled()
 
+    def _stopped_copy(self) -> bool:
+        """Whether a copy is asked of a folder an in-place run was stopped in, which would leave out what it had moved."""
+        return not self.in_place() and stopped_in_place(self.source_path())
+
+    def _other_settings(self) -> str:
+        """Why this in-place run would not finish the one stopped in the folder: its schema or separator was another."""
+        if not self.in_place():
+            return ""
+        return resume.other_settings(self.source_path(), self.filename_schema(), self.filename_sep())
+
     def _can_run(self) -> bool:
         src = self.source_path()
         if not src or not Path(src).is_dir():
@@ -629,14 +651,16 @@ class ImportLoosePage(LogPanelMixin, QWidget):
         # run it can see will fail spends the user's click to tell them what the
         # readout above the button already says. Subset gates the same way on
         # its selected wells, Concatenate on its cross-field message.
-        if self._preview is not None and not self._preview.wells:
+        if self._preview is not None and not self._preview.can_run():
             return False
         # A multi-page file under a schema that names ``z`` is a stack of stacks: the readout says so, and the run
         # would refuse it.
         if self._preview is not None and self._preview.problem():
             return False
         if self.in_place():
-            return not self._done_in_place
+            return not self._done_in_place and not self._other_settings()
+        if self._stopped_copy():
+            return False
         if self._same_folder_message():
             return False
         return bool(self.destination_path()) and self._dest_field.is_valid()

@@ -58,11 +58,11 @@ only by in_place, for a person who asked for it.
 
 Call open_dataset first: other tools take only the well, channel, timepoint and group names it answers with.
 One dataset is open at a time. A full plate loads for many minutes: while an answer says so, call again at
-once, as often as it takes, and never end your turn or ask the person about it.
+once, and never end your turn or ask the person about it.
 
 Every answer states the wells, the replicate unit, n, the gates and cutoffs in force. Report those
 beside any value or p-value. Null is not measured or not computable, never zero. Read
-server_notices first.
+server_notices first. "kept_copies": tell the person.
 
 Before concluding from a plate, call plate_briefing: what failed, what looks odd, what to look at first. With a path it answers for
 a plate briefed earlier unopened. explain_value takes an odd value apart. Before planning, read lab_notes.

@@ -8,6 +8,8 @@ read the shared parse of ``tests/_repo_scan``.
 from __future__ import annotations
 
 import ast
+import re
+from difflib import get_close_matches
 
 from tests._repo_scan import REPO_ROOT, parse_source, python_sources
 
@@ -20,6 +22,27 @@ OWN_INPUTS = frozenset({"Stepper", "SegmentedControl", "ToggleSwitch", "MultiSel
                         "SearchableCombo", "ColorButton"})
 #: Kinds that hold no value.
 _NO_VALUE = ("ACTION", "PAGE_ROW")
+
+
+def _names(why: str, method: str) -> bool:
+    """Whether *why* writes *method* as a word of its own, in any case and with ``-`` or ``_`` between its parts."""
+    spelled = "[-_]".join(map(re.escape, method.split("_")))
+    return re.search(rf"(?<!\w){spelled}(?!\w)", why, re.IGNORECASE) is not None
+
+
+def misnamed_requests(entries: dict[str, tuple[tuple[str, ...], str]], methods) -> list[str]:
+    """What is wrong between the sentences of a roster and the requests it names beside them. *entries* is
+    ``{page or module: (requests, why)}`` and *methods* the names an agent can call."""
+    out = []
+    for name, (requests, why) in entries.items():
+        if not why.strip():
+            out.append(f"{name}: no sentence")
+        out += [f"{name}: {request!r} is no request" for request in requests if request not in methods]
+        out += [f"{name}: its requests hold {request}, which the sentence does not name"
+                for request in requests if request in methods and not _names(why, request)]
+        out += [f"{name}: the sentence names {method}, which its requests do not"
+                for method in sorted(set(methods) - set(requests)) if _names(why, method)]
+    return out
 
 
 def module_name(path) -> str:
@@ -86,13 +109,50 @@ def _valued(call: ast.Call) -> bool:
     return getattr(kind, "attr", getattr(kind, "id", "")) not in _NO_VALUE
 
 
-def every_valued_spec() -> dict[str, set[str]]:
-    """``{module: the id patterns of the controls it makes that hold a value}``, without the machinery of ``ui/controls``."""
+def _every_spec(valued: bool) -> dict[str, set[str]]:
+    """``{module: the id patterns of the controls it makes that hold a value, or of those that hold none}``, without the
+    machinery of ``ui/controls``."""
     out = {}
     modules = {module_name(path): parse_source(path) for path in python_sources()}
     for name, tree in modules.items():
-        if not name.startswith("ui.controls") and (ids := {i for i, valued in specs_made(tree, modules).items() if valued}):
+        if not name.startswith("ui.controls") and (ids := {i for i, v in specs_made(tree, modules).items() if v is valued}):
             out[name] = ids
+    return out
+
+
+def every_valued_spec() -> dict[str, set[str]]:
+    """``{module: the id patterns of the controls it makes that hold a value}``."""
+    return _every_spec(True)
+
+
+def every_command_spec() -> dict[str, set[str]]:
+    """``{module: the id patterns of the specs it makes that hold no value}``: the command buttons and the page rows."""
+    return _every_spec(False)
+
+
+def command_faults(found: dict[str, set[str]], listed: dict[str, dict]) -> tuple[list[str], list[str]]:
+    """``(found and not listed, listed and gone from the app)`` of the command specs *found*, against the roster *listed*
+    (``{module: {id: ...}}``). Every id is compared as it is: ``"*"`` is the id the scan reads where one is wholly
+    computed, and stands for no other."""
+    unlisted, gone = [], []
+    for module in sorted(found.keys() | listed.keys()):
+        ids, said = found.get(module, set()), set(listed.get(module, {}))
+        unlisted += [f"{module}: {i}" for i in sorted(ids - said)]
+        gone += [f"{module}: {i}" for i in sorted(said - ids)]
+    return unlisted, gone
+
+
+def unknown_requests(sentences: dict[str, str], methods) -> list[str]:
+    """What is named like a request in a sentence that has no tuple beside it, and is none. *sentences* is
+    ``{module or site: sentence}`` and *methods* the names an agent can call. A word is compared in any case and with ``-``
+    read as ``_``, as :func:`_names` matches. One joined by ``_`` is named like a request whatever it says; English joins
+    words with ``-`` too, so one joined by ``-`` alone is only named like a request where it is close to one."""
+    out = []
+    for name, why in sentences.items():
+        for word in re.findall(r"\b[A-Za-z0-9]+(?:[_-][A-Za-z0-9]+)+\b", why):
+            spelled = word.lower().replace("-", "_")
+            if spelled not in methods and ("_" in word or get_close_matches(spelled, methods, n=1, cutoff=0.85)):
+                out.append(f"{name}: {word!r} is no request")
     return out
 
 

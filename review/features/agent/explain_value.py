@@ -18,7 +18,7 @@ from agent.protocol import (
     CellAddress, CellChannel, CellImages, CompareGroups, ExplainValue, Group, NanowellAnchorView, NanowellProblems, QcTriage, Refused, jsonable, need)
 from domain.text_columns import fov_text
 from domain.tp_match import tp_close_mask
-from review.core.channel_state_controller import get_all_fluor_gates
+from review.domain.cutoffs import get_all_fluor_gates
 from review.data.data_loading import get_rows
 from review.domain.batch_models import BarGroup
 from review.domain.qc_params import is_nanowell_run

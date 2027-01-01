@@ -534,9 +534,7 @@ def build_cell_gating_subtab(ctx) -> None:
         build_cell_gating_tab(ctx, frame)
         if ctx.state.dataset.well_paths:
             try:
-                from review.persistence.cell_gating import (
-                    load_from_pipeline_info,
-                )
+                from review.core.cell_gating_controller import load_from_pipeline_info
                 cell_gating_load_cell_areas(ctx)
                 load_from_pipeline_info(ctx)
                 cell_gating_load_threshold_frac_on(ctx)

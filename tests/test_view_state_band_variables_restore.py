@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import pytest
 
-from review.persistence import view_state
+from review.core import view_state_controller as view_state
 
 pytestmark = pytest.mark.qt
 

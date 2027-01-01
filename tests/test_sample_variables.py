@@ -448,7 +448,7 @@ def test_the_domain_is_registered_so_a_load_actually_hydrates_it():
     import ast
 
     from tests._repo_scan import parse_source
-    from review.persistence.registry import build_persistence_registry
+    from review.core.persistence_domains import build_persistence_registry
 
     registry = build_persistence_registry(_ctx())
     assert "sample_variables" in registry._save

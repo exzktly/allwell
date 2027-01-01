@@ -22,7 +22,7 @@ from __future__ import annotations
 import pytest
 
 from review.domain.state_defaults import restore_defaults
-from review.persistence import reset_scopes
+from review.core import reset_scopes
 
 
 # ── the partition guard ───────────────────────────────────────────────────
@@ -44,13 +44,13 @@ def _registry_domain_names() -> set[str]:
             names.add(name)
             super().register(name, save=save, load=load)
 
-    import review.persistence.registry as registry_mod
-    real = registry_mod.PersistenceRegistry
-    registry_mod.PersistenceRegistry = _Recorder
+    import review.core.persistence_domains as domains_mod
+    real = domains_mod.PersistenceRegistry
+    domains_mod.PersistenceRegistry = _Recorder
     try:
-        registry_mod.build_persistence_registry(object())
+        domains_mod.build_persistence_registry(object())
     finally:
-        registry_mod.PersistenceRegistry = real
+        domains_mod.PersistenceRegistry = real
     return names
 
 
@@ -60,7 +60,7 @@ def _assert_partition(expected: set[str], claimed: frozenset[str]) -> None:
     unclaimed = expected - claimed
     assert not unclaimed, (
         f"persistence domain(s) {sorted(unclaimed)} belong to no reset scope. "
-        "Add them to a scope in persistence/reset_scopes.py (or to VIEW_DOMAINS) "
+        "Add them to a scope in core/reset_scopes.py (or to VIEW_DOMAINS) "
         "so a reset that claims to clear them actually does."
     )
     unknown = claimed - expected

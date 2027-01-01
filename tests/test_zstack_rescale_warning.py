@@ -255,8 +255,10 @@ def test_a_clause_that_does_not_apply_is_left_out():
 def _review_ctx(tmp_path, z, z_previous=None):
     from types import SimpleNamespace
 
-    dataset = SimpleNamespace(data_dir=str(tmp_path), pipeline_info={"z": z, "z_previous": z_previous},
-                              persistence_doc=None, persistence_doc_degraded=False, persistence_doc_foreign=False)
+    from review.core.dataset_state import DatasetState
+    from tests._real_state import real
+
+    dataset = real(DatasetState, data_dir=str(tmp_path), pipeline_info={"z": z, "z_previous": z_previous})
     state = SimpleNamespace(dataset=dataset, qc=SimpleNamespace(params=None, focus_cut_reset_from=None))
     return SimpleNamespace(state=state, window=SimpleNamespace(_app_state=state))
 

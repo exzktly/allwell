@@ -296,7 +296,17 @@ def film(tmp_path_factory):
     return build_tracked_dataset(root, wells=("A01", "B01"), copies={}, with_images=True, untracked=("B01",)), root
 
 
+def test_a_build_without_tracking_says_so_rather_than_that_the_cells_were_not_followed(qtbot, film, monkeypatch):
+    _made, root = film
+    ctx = opened(qtbot, root)
+    present = ctx.features.service
+    monkeypatch.setattr(ctx.features, "service", lambda key: None if key.startswith("tracking.") else present(key))
+    follow = {"well": "A01", "fov": "001", "timepoint_h": 0, "cell": 7}
+    assert refused(ctx, channels=GFP, follow=follow) == "This build of All-Well has no Tracking page, so a cell cannot be followed."
+
+
 def test_a_cell_is_followed_to_the_end_of_its_track(qtbot, film):
+    pytest.importorskip("review.features.tracking", reason="the Tracking feature is not in this build")
     _made, root = film
     ctx = opened(qtbot, root)
     _png, drawn = ask(ctx, channels=GFP, follow={"well": "A01", "fov": "001", "timepoint_h": 0, "cell": 7}, values=[MEAN])

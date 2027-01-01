@@ -235,7 +235,7 @@ def build_heatmap_tab(ctx, parent: QWidget) -> None:
 
     # Push any settings loaded from heatmap_layouts.json into the widgets.
     try:
-        from review.persistence.heatmap_layouts import apply_persisted_settings
+        from review.features.heatmap._saved_settings import apply_persisted_settings
         apply_persisted_settings(ctx)
     except Exception:
         swallowed()  # was: pass (silent except)

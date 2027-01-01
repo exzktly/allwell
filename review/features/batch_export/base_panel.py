@@ -50,7 +50,7 @@ from review.features.batch_export._common import (
 from review.features.batch_export.service import save_export_figure
 from review.features.batch_export._cell_rows import write_cell_rows
 from review.features.batch_export._destinations import DestinationSpool
-from review.core import thread_scoped
+from review.domain import thread_scoped
 from review.features.batch_export._run_mixin import BatchRunMixin, _scroll_into_view, _summarise_notes  # noqa: F401 — re-exported
 from review.features.batch_export.variable_select_panel import VariableSelectMixin
 from review.features.batch_export._panels import (
@@ -70,9 +70,10 @@ from review.features.batch_export.state import FORMAT_HINTS, FORMATS, AxesState,
 from review.features.batch_export._page import form_row, form_wide, hug
 from ui.controls.binding import Binder
 from ui.controls.build import build_control, render_actions, render_rows
-from review.core.channel_state_controller import (
+from review.core.channel_state_controller import on_cut_not_set
+from review.domain.cutoffs import (
     get_all_fluor_gates as _get_all_fluor_gates,
-    on_cut_not_set, on_cutoff_for_column as _on_cutoff_for_column,
+    on_cutoff_for_column as _on_cutoff_for_column,
 )
 from util.well_token import canonical_well_label
 from review.core.plot_style import plot_style_of
@@ -91,6 +92,7 @@ _PROG_BAR_W = 180
 _TP_LB_MIN_H = 120
 # Sibling-feature ctx forms reached through core.lazy proxies — a call, not an
 # import statement, so no module-load cycle and no deferred-import-budget hit.
+from review.domain.baseline_reliability import unreliable_cell, weak_at
 from review.domain.numeric import is_number
 from review.persistence.member_names import MARK
 from ui import buttons
@@ -180,7 +182,7 @@ def _norm_well_token(tok: str) -> str:
 
 def _attach_fc_row(row: dict, npt: tuple, band_lbl: str,
                    vs_control: bool, vs_t0: bool, control_label: str,
-                   outcome: str = "") -> None:
+                   outcome: str = "", weak: bool = False) -> None:
     """Add the fold-change columns to a per-timepoint CSV row.
 
     Used by both the line and bar batch exporters so the column shape stays
@@ -211,6 +213,7 @@ def _attach_fc_row(row: dict, npt: tuple, band_lbl: str,
     row["fold_change_mode"] = "+".join(parts) or "off"
     row["fold_change_control"] = control_label if vs_control else ""
     row["fold_change_outcome"] = str(outcome or "") if vs_control else ""
+    row["fold_change_unreliable"] = unreliable_cell(weak and has_mean)
 
 
 def _limit_edit_w() -> int:
@@ -867,7 +870,7 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
         keyed by ``_active_val_col`` (``_stats_cache``) include the
         column in their key, so this swap doesn't pollute the cache.
         """
-        # For the exporting thread only (``review.core.thread_scoped``): the export runs on a worker while the window
+        # For the exporting thread only (``review.domain.thread_scoped``): the export runs on a worker while the window
         # is live, so the window must keep seeing the column the user chose. Nothing is written to the shared state,
         # so there is nothing to put back — which is also what keeps the batch's own column from staying behind on it
         # after the export, as a guarded restore once let it.
@@ -920,7 +923,7 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
         resolves."""
         from domain.selections_format import make_selection
         sel = self._ctx.state.selection
-        # For the exporting thread only (``review.core.thread_scoped``): the window keeps seeing, and an autosave keeps
+        # For the exporting thread only (``review.domain.thread_scoped``): the window keeps seeing, and an autosave keeps
         # writing, the user's own selections while a worker draws this group.
         used_names: set = set()
         used_ids: set = set()
@@ -2929,7 +2932,7 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
                                     row, fc_pts[i].as_aggpoint(), band_lbl,
                                     fc_vs_ctrl, fc_vs_t0,
                                     _control_cell(getattr(fc_series, "fc_control", None)),
-                                    getattr(fc_series, "fc_outcome", ""),
+                                    getattr(fc_series, "fc_outcome", ""), weak_at(fc_series, pt.t),
                                 )
                             rows_out.append(row)
                     if rows_out:
@@ -2945,6 +2948,7 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
                                 "fold_change_mode",
                                 "fold_change_control",
                                 "fold_change_outcome",
+                                "fold_change_unreliable",
                             ]
                         if csv_path is not None:
                             with open(csv_path, "w", newline="") as fh:
@@ -3072,11 +3076,15 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
                     | {w: [w] for w in grp.solo_wells}),
                 render=_panel_fc.control_render,
             )
-        _fc_suffix = _fc.fold_change_suffix(
-            fc_vs_ctrl, fc_vs_t0,
-            self._fc_control.display_name if self._fc_control is not None else "",
-            controls=_fc_controls,
-        ) if fc_active else ""
+        def _fc_words(fallback=None, count=True) -> str:
+            return _fc.fold_change_suffix(
+                fc_vs_ctrl, fc_vs_t0,
+                self._fc_control.display_name if self._fc_control is not None else "",
+                op_ctrl=_fc.parse_fc_op_ctrl(self._ctx), op_t0=_fc.parse_fc_op_t0(self._ctx),
+                baseline_label=_fc.baseline_words(self._ctx, fallback, count=count), controls=_fc_controls,
+            ) if fc_active else ""
+
+        _fc_suffix = _fc_words()
         apply_ax_style(ax_mean, f"{_ch} {_metric_label}{_thr_q} \u00b1 {band_lbl}{_fc_suffix}", f"{_ch} {_metric_label}{_fc_suffix}")
         apply_ax_style(ax_frac, f"{fraction_title(_metric_key)}{_fc_suffix}", "Fraction" + _fc_suffix)
         if _fov_active:
@@ -3151,6 +3159,12 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
             # beside a screen figure in greys, drawn from one setting.
             color_mode=_line_color_mode(self._ctx.state.plot),
         )
+        # The baseline words count each panel's own curves, which only the collected series know.
+        for ax, panel in ((ax_mean, _fc.PANEL_MEAN), (ax_frac, _fc.PANEL_FRAC), (ax_n, _fc.PANEL_EVENTS)):
+            counted = _fc.baseline_fallbacks(self._ctx, _fc.line_baselines_used(series_list, panel, per_fov=_fov_active))
+            if counted[0]:
+                for text, count in ((ax.title, True), (ax.yaxis.label, False)):
+                    text.set_text(text.get_text().replace(_fc_suffix, _fc_words(counted, count)))
         # The unset-cutoff sentence and a nanowell plate's cells footer, as the Line Graphs tab draws them.
         from review.core.observation_band import finish_cell_figure
         finish_cell_figure(self._ctx, fig, ax_frac, ax_n, _val_col, grp.wells)

@@ -9,11 +9,10 @@ from pathlib import Path
 
 from PySide6.QtWidgets import QMessageBox
 from review.data.metric_labels import spread_label
+from review.domain.baseline_reliability import unreliable_cell, weak_at
 from review.domain.numeric import is_number
-from review.core.channel_state_controller import (
-    get_all_fluor_gates,
-    on_cut_not_set, on_cutoff_for_column,
-)
+from review.core.channel_state_controller import on_cut_not_set
+from review.domain.cutoffs import get_all_fluor_gates, on_cutoff_for_column
 from review.core.csv_export import ask_save_csv
 from core.safe import swallow, swallowed
 from review.core.lazy import lazy as _lazy
@@ -257,13 +256,11 @@ def _replicate_unit_for(item, *, per_fov: bool) -> str:
     whether the FOV toggle was on, which would leave the mean and its spread
     ambiguous.
     """
-    if not getattr(item, "has_mean", True):
-        # A member with no point at this timepoint still arrives as a
-        # ``BarItem``, carrying the collector's placeholder ``n_above=0.0``
-        # (``barplot/collect.py``'s no-data branch). ``is_number`` says yes to
-        # that zero, so keying on the value alone claimed a unit — and with it
-        # a ``0.000000`` replicate spread — on a row whose every other cell is
-        # blank. Nothing was measured, so nothing is named.
+    if not is_number(getattr(item, "n_above", None)):
+        # A member with no rows at this timepoint still arrives as a
+        # ``BarItem``, with no count. A unit beside blank cells would claim a
+        # measurement nobody made. A count of 0, a well imaged with no ON cell,
+        # is one and names its unit whether or not there is a mean.
         return ""
     if per_fov:
         return "fov" if is_number(item.n_above) else ""
@@ -385,6 +382,10 @@ def bar_metric_row(
     it also decides whether ``events_total`` prints as an integer count or as
     the per-FOV mean it becomes under the toggle.
 
+    *has* says whether there is a mean, and gates only the mean and its
+    spread: the fraction and the events are written wherever they are numbers,
+    so a well with no ON cell reads 0 and 0, and one with no rows reads blank.
+
     *cut_set* is ``False`` when nobody set the ON cutoff (``on_cut_not_set``): see :func:`_without_a_cutoff`.
     """
     # An undefined spread is written as an EMPTY cell, never as 0.000000 — the
@@ -400,11 +401,11 @@ def bar_metric_row(
         "timepoint_h": tp_str,
         f"mean_{ch}_{metric}": _num(mean) if has else "",
         f"{band}_{ch}_{metric}": _num(spread) if has else "",
-        "fraction_above_threshold": _num(frac) if has else "",
+        "fraction_above_threshold": _num(frac),
         f"fraction_{band}": (
-            _num(frac_spread) if has and not math.isnan(frac) else ""),
+            _num(frac_spread) if math.isfinite(float(frac)) else ""),
         "events_total": (
-            "" if not has or not math.isfinite(float(n_above))
+            "" if not math.isfinite(float(n_above))
             # A replicate set reports its cross-well total, which is what this
             # column has always meant. A single well has no total — the
             # collectors pass ``None`` — so it falls through to ``n_above``,
@@ -420,7 +421,7 @@ def bar_metric_row(
             else f"{n_above:.6f}" if replicate_unit == "fov"
             else f"{int(n_above)}"
         ),
-        "events_per_replicate_mean": _num(n_above) if has else "",
+        "events_per_replicate_mean": _num(n_above),
         # A two-well set holding 5 and 5 events has a spread of exactly 0.0,
         # which is a measurement. Blanking it here conflated "the replicates
         # agreed" with "there was one replicate and nothing could be computed"
@@ -429,7 +430,7 @@ def bar_metric_row(
         # there, and only there, means there was nothing to spread over.
         f"events_per_replicate_{band}": (
             _num(n_above_spread)
-            if has and replicate_unit and math.isfinite(float(n_above_spread))
+            if replicate_unit and math.isfinite(float(n_above_spread))
             else ""),
         "replicate_unit": replicate_unit,
         "threshold": f"{threshold:.4f}" if math.isfinite(threshold) else "",
@@ -466,6 +467,7 @@ def bar_fold_change_fieldnames(band_lbl: str) -> list:
         "fold_change_mode",
         "fold_change_control",
         "fold_change_outcome",
+        "fold_change_unreliable",
     ]
 
 
@@ -482,6 +484,7 @@ def bar_relative_fieldnames(band_lbl: str) -> list:
         f"relative_to_baseline_{band_lbl.lower()}",
         "relative_to_baseline_baseline",
         "relative_to_baseline_outcome",
+        "relative_to_baseline_unreliable",
         "interaction_test",
         "interaction_scale",
         "interaction_estimate",
@@ -513,6 +516,7 @@ def attach_bar_relative_columns(row: dict, item, band_lbl: str) -> None:
         spread_cell(item.spread) if applied and item.has_mean else "")
     row["relative_to_baseline_baseline"] = str(getattr(item, "rel_baseline", "") or "")
     row["relative_to_baseline_outcome"] = str(getattr(item, "rel_outcome", "") or "")
+    row["relative_to_baseline_unreliable"] = unreliable_cell(item.weak[0] and item.has_mean)
     test = getattr(item, "interaction", None)
     row["interaction_test"] = str(getattr(item, "interaction_label", "") or "")
     row["interaction_scale"] = str(getattr(test, "scale", "") or "") if test else ""
@@ -539,6 +543,7 @@ def attach_bar_fold_change_columns(
     vs_t0: bool,
     control_label: str,
     outcome: str = "",
+    weak: bool = False,
 ) -> None:
     """Append the fold-change columns to a bar-plot CSV row in place.
 
@@ -574,6 +579,7 @@ def attach_bar_fold_change_columns(
     row["fold_change_mode"] = _fc_mode_str(vs_control, vs_t0)
     row["fold_change_control"] = control_label if vs_control else ""
     row["fold_change_outcome"] = str(outcome or "") if vs_control else ""
+    row["fold_change_unreliable"] = unreliable_cell(weak and fc_has)
 
 
 def _warn(parent, title: str, msg: str) -> None:
@@ -695,6 +701,7 @@ def export_plot_data(ctx) -> None:
                 row["fold_change_outcome"] = (
                     str(getattr(fc_series, "fc_outcome", "") or "")
                     if fc_vs_ctrl else "")
+                row["fold_change_unreliable"] = unreliable_cell(fc_has and weak_at(fc_series, point.t))
             rows_out.append(row)
     if not rows_out:
         _warn(ctx.window, "Export", "No data to export for the current selection.")
@@ -710,6 +717,7 @@ def export_plot_data(ctx) -> None:
             "fold_change_mode",
             "fold_change_control",
             "fold_change_outcome",
+            "fold_change_unreliable",
         ]
     try:
         with open(out_path, "w", newline="") as fh:
@@ -809,6 +817,7 @@ def export_bar_plot_data(ctx) -> None:
                     vs_control=fc_vs_ctrl, vs_t0=fc_vs_t0,
                     control_label=_control_cell(fc_item.fc_control),
                     outcome=fc_item.fc_outcome,
+                    weak=fc_item.weak[0] and not fc_item.rel_outcome,   # with the second stage on, the mark is its own
                 )
                 if rel_active:
                     attach_bar_relative_columns(row, fc_item, band_lbl)
@@ -884,7 +893,7 @@ def _scatter_draws_nanowells(ctx) -> bool:
 
 def export_scatter_data(ctx) -> None:
     """Export scatter plot data to CSV."""
-    from review.core.channel_state_controller import get_fluor_gate
+    from review.domain.cutoffs import get_fluor_gate
     if ctx.widgets.get_or_none("_scatter_canvas") is None:      # the tab is not built
         _warn(ctx.window, "Export", "Select channels and timepoint first.")
         return

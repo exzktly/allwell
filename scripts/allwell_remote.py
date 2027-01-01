@@ -31,7 +31,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from pipeline.cli_args import build_parser
 from services.pipeline_service import find_pipeline_script
-from services.remote_config import get_remote, load_remotes
+from services.remote_config import get_remote, left_out_refusal, left_out_remotes, load_remotes
 from services.remote_runner import (
     OutputFilter,
     RemoteRunner,
@@ -100,13 +100,16 @@ def _build_argv_parser() -> argparse.ArgumentParser:
 
 
 def _list_remotes() -> int:
-    remotes = load_remotes()
+    remotes, left_out = load_remotes(), list(left_out_remotes())
+    for name in left_out:
+        print(left_out_refusal(name), file=sys.stderr)
     if not remotes:
-        print(
-            "No remote hosts configured. Run scripts/bootstrap_remote.sh "
-            "<ssh-alias> to set one up.",
-            file=sys.stderr,
-        )
+        if not left_out:
+            print(
+                "No remote hosts configured. Run scripts/bootstrap_remote.sh "
+                "<ssh-alias> to set one up.",
+                file=sys.stderr,
+            )
         return 2
     for name, host in remotes.items():
         bw = host.measured_bandwidth_mbps or 0

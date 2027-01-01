@@ -300,7 +300,7 @@ def test_home_subtab_behaviour_is_declared_not_listed():
             "plate came back to Home without the docstring above being revisited")
 
     # Nothing outside Home claims the inset flag: it is a sub-tab behaviour, and
-    # a top-level page's plate rule is `per_well_selection`, resolved per page.
+    # a top-level page's plate rule is `_WELL_EDITING_TAB_NAMES`, resolved per page.
     for d in build_feature_registry(FULL).all():
         if d.parent != "Home":
             assert not d.subtab_inset, d.name

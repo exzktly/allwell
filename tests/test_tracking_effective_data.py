@@ -94,7 +94,7 @@ def test_a_well_without_a_mask_file_has_an_empty_mask_report_and_the_same_links(
     report = tracks.mask_report
     assert tracks.mask_ops == () and report == track_store.MaskReport()
     assert _parent(tracks.links, "001", DIVIDES, 3) == (LAST, 2)
-    assert track_store.removal_notes(tracks) == ()
+    assert track_store.removal_notes(tracks, tracks) == ()
 
 
 def test_a_created_cell_is_unlinked_and_a_track_link_to_it_applies_in_the_order_the_app_runs(ds, memo):
@@ -151,11 +151,50 @@ def test_a_deleted_cell_leaves_the_tracks_and_its_daughters_become_roots(ds, mem
     assert len(after.links) == len(before.links) - 1
     kept = after.table.set_index("track_id").loc[parent_track]
     assert (kept["first_timepoint"], kept["last_timepoint"], kept["n_cells"]) == ("00h00m", "01h00m", 3)
-    assert track_store.removal_notes(after) == (
-        "1 cell(s) of A01 were removed by mask corrections and left the tracks.",
-        "2 cell(s) that followed them have no parent now and start a track of their own.",
-    )
+    assert track_store.removal_notes(after, before) == (
+        f"Cell 3 at {DIVIDES} and cell 4 at {DIVIDES} now have no parent and start tracks of their own.",)
     assert track_store.problems(after) == ()
+
+
+def _merge_op(ds, timepoint, labels, into):
+    return {"op": "merge", "fov": "001", "timepoint": timepoint, "labels": list(labels), "into": into,
+            "frames": _frames(ds, timepoint)}
+
+
+@pytest.mark.parametrize("link, named", [
+    (None, "Cell 3 at {d} and cell 4 at {d} now have no parent and start tracks of their own."),
+    ("cut", "Cell 4 at {d} now has no parent and starts a track of its own."),
+    ("relink", "Cell 4 at {d} now has no parent and starts a track of its own."),
+    ("adopt", "Cell 1 at {d} and cell 4 at {d} now have no parent and start tracks of their own."),
+], ids=["as-tracked", "a-daughter-cut", "a-daughter-linked-elsewhere", "a-cell-linked-to-it"])
+def test_the_cells_named_after_a_removal_are_the_ones_the_persons_links_left(ds, memo, link, named):
+    def track_op(kind, **cells):
+        append_track_ops(ds.out_dir, "A01", [{"op": kind, "frames": _frames(ds, LAST, DIVIDES), **cells}])
+
+    if link == "cut":
+        track_op("cut", cell=["001", DIVIDES, 3])
+    elif link == "relink":
+        track_op("link", parent=["001", LAST, 1], child=["001", DIVIDES, 3])
+    elif link == "adopt":
+        track_op("cut", cell=["001", DIVIDES, 3])
+        track_op("cut", cell=["001", DIVIDES, 1])
+        track_op("link", parent=["001", LAST, 2], child=["001", DIVIDES, 1])
+    before = _load(ds)
+    mask_file.append_ops(ds.out_dir, "A01", [_mask_op(ds, "delete", LAST, label=2)])
+
+    assert track_store.removal_notes(_load(ds), before) == (named.format(d=DIVIDES),)
+
+
+@pytest.mark.parametrize("cut_away", [False, True], ids=["both-tracked", "merged-away-cell-was-never-linked"])
+def test_a_merge_names_the_kept_cell_and_every_daughter_left_without_a_parent(ds, memo, cut_away):
+    if cut_away:                                        # cell 2 taken out of the tracks before the merge
+        append_track_ops(ds.out_dir, "A01", [{"op": "delete", "cell": ["001", LAST, 2], "frames": _frames(ds, LAST)}])
+    before = _load(ds)
+    mask_file.append_ops(ds.out_dir, "A01", [_merge_op(ds, LAST, [1, 2], 1)])
+
+    lost = f"cell 1 at {DIVIDES}" if cut_away else f"cell 1 at {DIVIDES}, cell 3 at {DIVIDES}"
+    lost = f"Cell 1 at {LAST} and {lost}" if cut_away else f"Cell 1 at {LAST}, {lost} and cell 4 at {DIVIDES}"
+    assert track_store.removal_notes(_load(ds), before) == (f"{lost} now have no parent and start tracks of their own.",)
 
 
 def test_reshaped_cells_keep_their_links_and_a_removed_cell_the_tracker_never_linked_is_only_reported(ds, memo):

@@ -564,7 +564,7 @@ def build_qc_gate_controls(ctx, parent: QWidget) -> QWidget:
 
     # Let a reset that clears the QC params re-fill this row without naming the
     # QC feature: the Gating reset scope fires whatever is stamped here and
-    # no-ops when the row was never built (persistence/reset_scopes.py).
+    # no-ops when the row was never built (core/reset_scopes.py).
     ctx.runtime.qc.refresh_widgets_cb = lambda: qc_gate_refresh_widgets(ctx.window)
 
     store.apply = _apply

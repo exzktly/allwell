@@ -51,7 +51,7 @@ from ui import theme as theme_v2
 from core.log_view import append_entry, entries_text, log_formatter
 from core.open_datasets import WindowRecord
 from core.panes import pane_index
-from core.worker_bridge import arm_exit_past_running_threads
+from core.worker_bridge import arm_exit_past_running_threads, end_past_running_jobs
 from core import gui_busy as _gui_busy
 from core import user_activity as _user_activity
 from version import __version__ as _APP_VERSION
@@ -389,17 +389,13 @@ class AllWellApp(QMainWindow):
         # window, and switching between them replaces the whole interface. Every
         # segment is a filled control at all times so the bar says that at rest,
         # rather than reading as a third strip of tabs (see widgets/mode_bar.py).
-        # It spans the rail's width exactly and fills the strip's height, so it
-        # is one solid band down the left edge rather than a floating chip row.
         from widgets.mode_bar import ModeBar as _ModeBar
         self._mode_seg = _ModeBar()
         self._mode_seg.addSegment("Review", icon="eye", data="review")
         self._mode_seg.addSegment("Analyze", icon="sliders-horizontal", data="analyze")
         self._mode_seg.addSegment("Datasets", icon="boxes", data="datasets")
-        # Width tracks the left panel of whichever mode is showing, so the bar
-        # and the panel under it are one column — see ``sync_mode_bar``.
-        # The rail's width is only the starting value, for the first paint
-        # before any panel has been laid out.
+        # The rail's width is only the starting value, for the first paint:
+        # ``sync_mode_bar`` then sizes the bar to what its segments need.
         self._mode_seg.setFixedWidth(theme_v2.Metrics.rail_w)
         hl.addWidget(self._mode_seg)
 
@@ -495,7 +491,7 @@ class AllWellApp(QMainWindow):
         self._nb = self._review._central_pane_stack
         self._nb.currentChanged.connect(self._on_tab_change)
         self._review.modeChanged.connect(self._on_review_mode_changed)
-        self._wrap_review_load_path()
+        self._follow_review_loads()
         self._adopt_title_bar_controls()
 
         # The directory-name label that used to live in ReviewApp's
@@ -1059,62 +1055,26 @@ class AllWellApp(QMainWindow):
         if app is not None:
             app.setWindowIcon(icon)
 
-    def _wrap_review_load_path(self) -> None:
-        """Hook the review tab's _load_path so the header chip updates whenever
-        a dataset is loaded (from either tab or CLI). We monkey-patch instead
-        of adding a Qt signal to avoid touching runtime_app's __init__."""
-        review = self._review
-        if review is None or not hasattr(review, "_load_path"):
-            return
-        original = review._load_path
+    def _follow_review_loads(self) -> None:
+        """Name the dataset on the window whenever a load of the Review pane ends, whoever asked for it (either tab,
+        the command line, Home's Reload)."""
+        if self._review is not None:
+            self._review._app_state.dataset.after_load = self._update_dataset_chip
 
-        def _patched(path, *a, **kw):
-            result = original(path, *a, **kw)
-            try:
-                self._update_dataset_chip(path)
-            except Exception:
-                swallowed()  # was: pass (silent except)
-            return result
-
-        review._load_path = _patched  # type: ignore[assignment]
-
-    def _update_dataset_chip(self, path) -> None:
-        """Name the loaded dataset and its well and timepoint counts in the window title (which the host OS renders
-        at the top of the window) and in the status bar. A status line holding what that dataset's load had to report
-        is left as it is."""
-        if path is None:
-            self.setWindowTitle("All-Well")
-            if hasattr(self, "_status_lbl_app"):
-                self._status_lbl_app.setText("Ready.")
-            return
-        try:
-            p = Path(path)
-            name = p.name or str(p)
-        except Exception:
-            name = str(path)
-            p = None
-        # Best-effort dataset stats from the Review widget's loaded state.
-        wells = 0
-        tps = 0
-        try:
-            wells = len(getattr(self._review, "_well_paths", {}) or {})
-            tps_attr = getattr(self._review, "_timepoints", None)
-            tps = len(tps_attr) if tps_attr is not None else 0
-        except Exception:
-            swallowed()  # was: pass (silent except)
-        tail_bits = []
-        if wells:
-            tail_bits.append(f"{wells} wells")
-        if tps:
-            tail_bits.append(f"{tps} timepoints")
-        tail = (" · " + " · ".join(tail_bits)) if tail_bits else ""
-        # OS window title — visible at the top of the window, which is
-        # exactly where the in-titlebar chip used to be redundant with.
-        self.setWindowTitle(f"All-Well — {name}{tail}")
-        state = getattr(self._review, "_app_state", None)
-        reported = state is not None and p is not None and state.dataset.reports_on(p)
-        if hasattr(self, "_status_lbl_app") and not reported:
-            self._status_lbl_app.setText(f"Loaded: {name}{tail}")
+    def _update_dataset_chip(self) -> None:
+        """Name the dataset Review holds, with its well and timepoint counts, in the window title (which the host OS
+        renders at the top of the window) and in the status bar; with no wells held, the title is the app's own name.
+        A status line holding what a load had to report is left as it is."""
+        dataset = self._review._app_state.dataset
+        name, tail = "", ""
+        if dataset.has_data:
+            name = dataset.display_name
+            for count, noun in ((len(dataset.well_paths), "well"), (len(dataset.all_timepoints_cache), "timepoint")):
+                if count:
+                    tail += f" · {count} {noun}{'' if count == 1 else 's'}"
+        self.setWindowTitle(f"All-Well — {name}{tail}" if name else "All-Well")
+        if hasattr(self, "_status_lbl_app") and dataset.reported_for is None:
+            self._status_lbl_app.setText(f"Loaded: {name}{tail}" if name else "Ready.")
 
     def _adopt_title_bar_controls(self) -> None:
         """Bind the title bar's controls to the shell's state and binder (``ui/shell_controls.py``).
@@ -1636,7 +1596,7 @@ class AllWellApp(QMainWindow):
         """Reset analysis decisions, chosen from a checklist, then reload.
 
         The scopes and what each one clears live in
-        ``review/persistence/reset_scopes.py``; this handler only supplies
+        ``review/core/reset_scopes.py``; this handler only supplies
         the reload. It used to delete ``persistence.json`` and name the cleared
         state in its own dialog text, which is how that text came to promise two
         things the action did not do — manual cell curation, which lives in
@@ -1967,7 +1927,6 @@ class AllWellApp(QMainWindow):
             dataset_path = output_dir.parent
         self._nb.setCurrentIndex(0)
         self._load_in_review_later(dataset_path)
-        self._update_dataset_chip(dataset_path)
 
     def _load_in_review_later(self, dataset_path: Path, *, delay_ms: int = 50) -> None:
         """Load *dataset_path* into Review on a later event-loop turn, safely.
@@ -2019,7 +1978,6 @@ class AllWellApp(QMainWindow):
         if outcome == "held":
             return outcome
         self._load_in_review_later(dataset_path)
-        self._update_dataset_chip(dataset_path)
         if outcome == "switched":
             self._nb.setCurrentIndex(0)
         return outcome
@@ -2030,7 +1988,6 @@ class AllWellApp(QMainWindow):
             return
         self._nb.setCurrentIndex(0)
         self._load_in_review_later(dataset_path)
-        self._update_dataset_chip(dataset_path)
 
     def _reveal_analyze_pane(self) -> bool:
         """Switch to the Analyze pane and change nothing on it.
@@ -2217,32 +2174,33 @@ class AllWellApp(QMainWindow):
         except Exception:
             swallowed()  # was: pass (silent except)
 
-    def _confirm_close_in_phone_layout(self) -> bool:
-        """Ask before a close in phone layout stops a run.
+    def _confirm_close(self) -> bool:
+        """Ask, once, before a close stops work that is running.
 
-        Closing stops an in-flight run (``_stop_analyze_runner``). At the desk
-        that is a deliberate act; on a phone the window's close button is a
-        corner of a maximized window under the thumb, and watching a run is
-        what the phone is there for. Desktop layout keeps its behaviour.
+        A Datasets job is asked about in either layout. An Analyze run is asked about in phone layout only: at the desk
+        closing is a deliberate act, while on a phone the window's close button is a corner of a maximized window under
+        the thumb, and watching a run is what the phone is there for. When both are running, one question names both.
 
         A question that could not be asked is not consent (ARCHITECTURE §15):
         if the dialog raises, the answer is "no" and the window stays open
-        with the run going. Letting the exception out would leave Qt's close
+        with the work going. Letting the exception out would leave Qt's close
         event accepted, closing the window having skipped every teardown step
         ``closeEvent`` runs after this question.
         """
         from core import phone_layout
-        if not phone_layout.is_on() or not _analyze_run_busy(self._analyze):
+        datasets = getattr(self, "_datasets", None)
+        jobs = datasets.running_jobs() if datasets is not None else []
+        analysis = _analyze_run_busy(self._analyze)
+        if not jobs and not (analysis and phone_layout.is_on()):
             return True
         from PySide6.QtWidgets import QMessageBox
+        title, text = _close_question(jobs, analysis)
         try:
             answer = QMessageBox.question(
-                self, "Stop the running analysis?",
-                "An analysis is running. Closing All-Well stops it.\n\n"
-                "Close anyway?",
+                self, title, text,
                 QMessageBox.Close | QMessageBox.Cancel, QMessageBox.Cancel)
         except Exception:
-            swallowed("phone layout: the close confirmation could not be "
+            swallowed("the close confirmation could not be "
                       "asked; keeping the window open",
                       level=logging.WARNING)
             return False
@@ -2307,6 +2265,8 @@ class AllWellApp(QMainWindow):
                 h_pane = getattr(self._review, "_h_pane", None)
                 if h_pane is not None:
                     s.setValue("review/h_pane_sizes", h_pane.sizes())
+            # Written now: a close over a job that does not stop ends the process without destroying this object.
+            s.sync()
         except Exception:
             swallowed()  # was: pass (silent except)
 
@@ -2333,7 +2293,7 @@ class AllWellApp(QMainWindow):
         return dismiss
 
     def closeEvent(self, event) -> None:
-        if not self._confirm_close_in_phone_layout():
+        if not self._confirm_close():
             event.ignore()
             return
         self._save_window_state()
@@ -2364,6 +2324,18 @@ class AllWellApp(QMainWindow):
             # Last: until all of the above has stopped, this window may still write in the dataset.
             self._review._app_state.dataset.window_record.close()
         super().closeEvent(event)
+
+def _close_question(jobs: list[str], analysis: bool) -> tuple[str, str]:
+    """The title and text that ask before closing over *jobs*, Datasets pages with a job running, and an Analyze run."""
+    if not jobs:
+        return ("Stop the running analysis?",
+                "An analysis is running. Closing All-Well stops it.\n\nClose anyway?")
+    names = [*jobs, "an analysis"] if analysis else list(jobs)
+    if len(names) == 1:
+        return ("Stop the running job?", f"{names[0]} is running. Closing All-Well stops it.\n\nClose anyway?")
+    return ("Stop the running jobs?",
+            f"{', '.join(names[:-1])} and {names[-1]} are running. Closing All-Well stops them.\n\nClose anyway?")
+
 
 def _analyze_run_busy(analyze) -> bool:
     """Is an Analyze run in flight that closing the window would stop?"""
@@ -2578,6 +2550,7 @@ def main() -> None:
     # its log because of that (startup.boot_diag._ended_uncleanly).
     _boot_diag.mark_clean_exit()
     exit_status[0] = exit_code
+    end_past_running_jobs(exit_status)
     sys.exit(exit_code)
 
 

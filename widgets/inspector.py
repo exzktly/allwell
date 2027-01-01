@@ -59,7 +59,7 @@ from dataclasses import dataclass, field
 import shiboken6
 from PySide6.QtCore import QEvent, QSize, Qt, Signal
 from PySide6.QtWidgets import (
-    QBoxLayout, QHBoxLayout, QLabel, QLayout, QScrollArea, QSizePolicy,
+    QApplication, QBoxLayout, QHBoxLayout, QLabel, QLayout, QScrollArea, QSizePolicy,
     QToolButton, QVBoxLayout, QWidget,
 )
 
@@ -155,6 +155,20 @@ class _Slot(QScrollArea):
         need = content.minimumSizeHint().height() + m.top() + m.bottom()
         return QSize(least.width(), min(least.height(), max(0, need)))
 
+    def focusNextPrevChild(self, forward: bool) -> bool:  # Qt naming
+        # A lent widget keeps its old place in the window's tab order, so Tab from the page itself (where
+        # ``Inspector._show_top`` leaves the focus) would go wherever follows the slot there, outside the page.
+        if forward and self.hasFocus():
+            w = self.nextInFocusChain()
+            while w is not self:
+                if (self.isAncestorOf(w) and w.focusPolicy() & Qt.TabFocus and w.focusProxy() is None
+                        and w.isVisible() and w.isEnabled()):
+                    w.setFocus(Qt.TabFocusReason)
+                    self.ensureWidgetVisible(w)
+                    return True
+                w = w.nextInFocusChain()
+        return super().focusNextPrevChild(forward)
+
 
 class _FillBox(QWidget):
     """Holds one lent widget at exactly the box's own size.
@@ -239,6 +253,8 @@ class Inspector(QWidget):
     #: What the page on show holds laid out again (a control in it grew, a row
     #: was shown): a host that sizes itself to its content measures again.
     contentResized = Signal()
+    #: A tab was given a first page, or had it taken away, by :meth:`setTabWidget`: the tab's key.
+    tabWidgetChanged = Signal(str)
     #: Pin was pressed: whether it is now pinned. The host docks or undocks the inspector (``setPinOffered``).
     pinToggled = Signal(bool)
 
@@ -251,6 +267,8 @@ class Inspector(QWidget):
         #: The tabs whose first page asked for the host's full height (``setTabWidget(..., large=True)``).
         self._tab_large: set[str] = set()
         self._tab_slots: dict[str, QWidget] = {}
+        #: The line above each tab's first page (:meth:`setTabNote`).
+        self._notes: dict[str, QLabel] = {}
         self._tab_enabled: dict[str, bool] = {}
         self._pages: dict[str, list[_Page]] = {}
         self._loans: list[_Loan] = []
@@ -352,6 +370,7 @@ class Inspector(QWidget):
         self._tab_widgets = {}
         self._tab_large = set()
         self._tab_slots = {}
+        self._notes = {}
         self._tab_enabled = {k: True for k, _t in self._tabs}
         self._pages = {k: [] for k, _t in self._tabs}
         if self._tab_bar is not None:
@@ -368,6 +387,7 @@ class Inspector(QWidget):
             slot = self._new_slot()
             self._tab_slots[key] = slot
             self._stack.addWidget(slot)
+            self._notes[key] = self._new_note(slot)
         self._current = self._tabs[0][0] if self._tabs else None
         self._sync_tab_bar()
         self._show_top()
@@ -408,6 +428,13 @@ class Inspector(QWidget):
         if key == self._current and not self._tab_usable(key) and not self._pages[key]:
             self._current = self._first_usable() or key
             self._show_top()
+        self.tabWidgetChanged.emit(key)
+
+    def setTabNote(self, key: str, text: str) -> None:
+        """A line of *text* above tab *key*'s first page, scrolling with it; ``""`` for none. It shows while the tab has a
+        widget, and on no page pushed over it."""
+        self._notes[key].setText(str(text or ""))
+        self._sync_notes()
 
     def tabWidget(self, key: str) -> QWidget | None:
         return self._tab_widgets.get(key)
@@ -652,6 +679,19 @@ class Inspector(QWidget):
         scroll.setWidget(holder)
         return scroll
 
+    def _new_note(self, slot: QScrollArea) -> QLabel:
+        """The label :meth:`setTabNote` writes in, at the top of a tab's *slot*."""
+        note = QLabel(slot.widget())
+        note.setWordWrap(True)
+        note.setTextFormat(Qt.PlainText)
+        note.setProperty("textRole", "help")
+        slot.widget().layout().insertWidget(0, note)
+        return note
+
+    def _sync_notes(self) -> None:
+        for key, note in self._notes.items():
+            note.setVisible(bool(note.text()) and key in self._tab_widgets)
+
     def tabSlot(self, key: str) -> QScrollArea | None:
         """The scroll area tab *key*'s own widget sits in."""
         return self._tab_slots.get(key)
@@ -705,12 +745,15 @@ class Inspector(QWidget):
                      if c.parentWidget() is widget] if free_children else [])
         loan = _Loan(widget, home, layout, index, _widths(widget), widget.isHidden(), children, owned=owned)
         self._loans.append(loan)
+        # Under the tab's note, on a slot that has one.
+        lay = slot.widget().layout()
+        at = sum(lay.indexOf(note) >= 0 for note in self._notes.values())
         if fill:
             loan.box = _FillBox(widget, slot.widget())
-            slot.widget().layout().insertWidget(0, loan.box, 100)
+            lay.insertWidget(at, loan.box, 100)
             loan.box.show()
         else:
-            slot.widget().layout().insertWidget(0, widget, 0)
+            lay.insertWidget(at, widget, 0)
         for w in (widget, *(c for c, _ in children)):
             w.setMinimumWidth(0)
             w.setMaximumWidth(_QWIDGETSIZE_MAX)
@@ -821,6 +864,7 @@ class Inspector(QWidget):
             self._sync_tab_bar()       # a disabled tab: put the highlight back
 
     def _sync_tab_bar(self) -> None:
+        self._sync_notes()                 # every change of what the tabs hold comes through here
         bar = self._tab_bar
         if bar is None or not _alive(bar):
             return
@@ -834,12 +878,18 @@ class Inspector(QWidget):
     def _show_top(self) -> None:
         tab = self._current
         stack = self._pages.get(tab or "", [])
+        left, focus = self._stack.currentWidget(), QApplication.focusWidget()
+        held = left is not None and focus is not None and left.isAncestorOf(focus)
         if stack:
             self._stack.setCurrentWidget(stack[-1].slot)
         elif tab in self._tab_slots:
             self._stack.setCurrentWidget(self._tab_slots[tab])
         else:
             self._stack.setCurrentWidget(self._empty)
+        # Hiding the page that holds the focus makes Qt hand it to the next control along, which then shows its ring
+        # after a mouse click. The page now on show takes it instead, and the next Tab goes to its first control.
+        if held and self._stack.currentWidget() is not left:
+            self._stack.currentWidget().setFocus(Qt.OtherFocusReason)
         self._sync_tab_bar()
         self._sync_header()
         self._size = self._wanted()

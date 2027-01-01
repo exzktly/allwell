@@ -27,7 +27,7 @@ def _build(qtbot, rt, path):
 
 def _bar_footer(app) -> list[str]:
     from review.core.selection_controller import set_selected_wells
-    from review.persistence import view_state
+    from review.core import view_state_controller as view_state
 
     ctx = app._ctx
     view_state._activate_tab(ctx, "Bar Plots")

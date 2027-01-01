@@ -9,7 +9,7 @@ tests.
 from __future__ import annotations
 
 from review.core.multi_pickers import refresh_face as _face
-from review.domain.fold_change_scopes import plots_held
+from review.core.fold_change_scopes import plots_held
 import logging
 
 import shiboken6
@@ -17,6 +17,7 @@ import shiboken6
 from review.core.channel_state_controller import col_for_scatter_axis
 from review.core.csv_export import write_csv_rows
 from review.core.threshold_note import cut_applies
+from review.domain.baseline_reliability import unreliable_cell
 from review.domain.numeric import is_number
 from core.safe import swallow
 from review.domain.sample_variables import NAME_JOIN, NUMBER
@@ -672,11 +673,12 @@ def export_response_csv(ctx) -> None:
     # SD as ``SEM x sqrt(n)`` gets a number from two columns that do not belong
     # to the same denominator — a wrong value produced from a correct file.
     header = ["member", "series", "timepoint", "x", "x_label", "y", "err", "n",
-              "spread_unit", "reason"]
+              "spread_unit", "reason", "unreliable"]
     unit = data.replicate_unit
     rows = [
         [p.member, c.series_label, f"{c.timepoint:g}", f"{p.x:g}", p.label,
-         f"{p.y:g}", blank_if_undefined(p.err), str(p.n), unit, ""]
+         f"{p.y:g}", blank_if_undefined(p.err), str(p.n), unit, "",
+         unreliable_cell(p.weak)]
         for c in data.curves for p in c.points
     ]
     rows += [[member, "", "", "", "", "", "", "", "", reason]
@@ -684,7 +686,7 @@ def export_response_csv(ctx) -> None:
     rows += [[member, "", "", "", "", "", "", "", "", "value is not a number"]
              for member in data.non_numeric]
     rows += _fit_rows(ctx, data)
-    write_csv_rows(ctx, "response_curve", header, rows)
+    write_csv_rows(ctx, "response_curve", header, [row + [""] * (len(header) - len(row)) for row in rows])
 
 
 def _fit_rows(ctx, data) -> list[list[str]]:
@@ -886,7 +888,9 @@ def response_y_label(data=None, *, channel: str, metric_label: str) -> str:
     else:
         label = " ".join(part for part in (channel, (metric_label or "").lower())
                          if part)
-    suffix = data.normalised if data is not None else ""
+    suffix = ""
+    if data is not None:
+        suffix = data.normalised if data.normalised_label is None else data.normalised_label
     return f"{label} {suffix}".strip() if suffix else label
 
 

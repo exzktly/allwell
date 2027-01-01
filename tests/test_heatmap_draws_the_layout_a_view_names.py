@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from review.features.heatmap.controller import active_layout
-from review.features.heatmap.models import PLATE_DEFAULT_NAME, HeatmapLayout
+from review.domain.heatmap_layout import PLATE_DEFAULT_NAME, HeatmapLayout
 
 
 def _ctx(name, layouts):

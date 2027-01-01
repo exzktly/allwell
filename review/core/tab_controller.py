@@ -262,9 +262,12 @@ def on_tab_change(ctx, _e=None) -> None:
     # nothing is pending; runs after the tab's own dispatch so its widgets
     # are populated and apply step can validate combo items.
     if ctx.runtime.view_state.pending:
-        from review.persistence import view_state as _vs
+        from review.core import view_state_controller as _vs
         if _vs.apply_pending_tab_state(ctx, tab):
             redraw_after_restore(ctx, tab)
+    if ctx.state.dataset.view_at_failed_load is not None:
+        from review.core import view_failed_load as failed_load
+        failed_load.note_page_opened(ctx, tab)
 
 
 #: Tabs that own a view-state block and are deliberately **not** repainted when
@@ -364,8 +367,8 @@ def on_notebook_current_changed(ctx, _idx) -> None:
     # fold-change state mutations (and active-channel changes) now mark
     # non-visible scopes dirty rather than eagerly redrawing both.
     try:
-        from review.domain.fold_change_scopes import flush_dirty_scopes
-        flush_dirty_scopes(app)
+        from review.core.fold_change_scopes import flush_dirty_scopes
+        flush_dirty_scopes(ctx)
     except Exception:
         _logger.exception("flush_dirty_scopes failed on tab change")
 
@@ -662,6 +665,8 @@ def on_central_pane_changed(ctx, idx: int) -> None:
     apply_sidebar_visibility(ctx)
     if mode == "review":
         _resync_record_on_return(ctx)
+        from review.core import inspector_service
+        inspector_service.sync(ctx)            # the page is back with no page change: its tab group is brought up to date
     app.modeChanged.emit(mode)
 
 

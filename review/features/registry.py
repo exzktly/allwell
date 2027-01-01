@@ -739,6 +739,13 @@ def _svc_cell_gating_refresh_included_count():
     return cell_gating_refresh_included_count
 
 
+def _svc_cell_gating_apply_persisted_state():
+    from review.features.home.cell_gating.controller import (
+        cell_gating_apply_persisted_state,
+    )
+    return cell_gating_apply_persisted_state
+
+
 def _svc_cell_gating_start_worker():
     from review.features.home.cell_gating.controller import (
         cell_gating_start_gating_worker,
@@ -1071,8 +1078,8 @@ def _channel_stats(ctx) -> None:
 
 def _channel_distribution(ctx) -> None:
     """Refresh the timepoint menu only while the tab is on screen; it is refreshed on show."""
-    from review.domain.fold_change_scopes import known_visible_scopes
-    visible = known_visible_scopes(ctx.window)
+    from review.core.fold_change_scopes import known_visible_scopes
+    visible = known_visible_scopes(ctx)
     if visible is not None and "distribution" not in visible:
         return
     _refresh_distribution_timepoints(ctx)
@@ -1091,8 +1098,8 @@ def _refresh_distribution_timepoints(ctx) -> None:
 
 def _channel_heatmap(ctx) -> None:
     """Refresh the timepoint menu only while the tab is on screen; it is refreshed on show."""
-    from review.domain.fold_change_scopes import known_visible_scopes
-    visible = known_visible_scopes(ctx.window)
+    from review.core.fold_change_scopes import known_visible_scopes
+    visible = known_visible_scopes(ctx)
     if visible is not None and "heatmap" not in visible:
         return
     _refresh_heatmap_timepoints(ctx)
@@ -1130,7 +1137,7 @@ def _channel_scatter(ctx) -> None:
                 update_scatter_menus,
             )
             update_scatter_menus(ctx)
-            from review.domain.fold_change_scopes import plots_held
+            from review.core.fold_change_scopes import plots_held
             if plots_held(ctx):
                 # A load holds every plot (``core/plot_hold.py``) and draws the
                 # visible tab once at its end; the menus above are still current.
@@ -1146,7 +1153,7 @@ def _channel_scatter(ctx) -> None:
 # ─────────────────────────────────────────────────────────────────────────────
 
 def _fold_change_scope_bar():
-    from review.domain.fold_change_scopes import FoldChangeScope
+    from review.core.fold_change_scopes import FoldChangeScope
     from review.features.barplot.controller import redraw_bars
     return FoldChangeScope(
         name="bar",
@@ -1195,7 +1202,7 @@ def _sel_response(ctx) -> None:
 
 
 def _fold_change_scope_response():
-    from review.domain.fold_change_scopes import FoldChangeScope
+    from review.core.fold_change_scopes import FoldChangeScope
     from review.features.response.controller import redraw_response
     return FoldChangeScope(
         name="response",
@@ -1292,10 +1299,6 @@ def _features() -> list[FeatureDescriptor]:
             on_activate=_activate_home,
             on_dataset_loaded=_loaded_home,
             on_selection_changed=_sel_home,
-            # The definition editors are tabs of this page, and they edit wells
-            # one at a time — so the rail plate stays an active per-well
-            # selector here even when groups exist.
-            per_well_selection=True,
         ),
         # its builder from its local fallback map. Its plot sub-tabs are the
         # sub-leaf descriptors below.
@@ -1318,7 +1321,6 @@ def _features() -> list[FeatureDescriptor]:
             on_selection_changed=_sel_multivariate,
             on_channel_changed=_channel_multivariate,
             redraw=_redraw_multivariate,
-            per_well_selection=True,
         ),
         FeatureDescriptor(
             name="Spatial", group="Analysis", on_phone=True, icon="waypoints",
@@ -1330,7 +1332,6 @@ def _features() -> list[FeatureDescriptor]:
             on_selection_changed=_sel_spatial,
             on_channel_changed=_channel_spatial,
             redraw=_redraw_spatial,
-            per_well_selection=True,
         ),
         # ── Assays: pages that mean something only on a dataset with that
         # kind of input (nanowell-array plates; smFISH channels) ───────────
@@ -1346,7 +1347,6 @@ def _features() -> list[FeatureDescriptor]:
             on_channel_changed=_channel_nanowell,
             redraw=_redraw_nanowell,
             view_state_io=_nanowell_view_state_io,
-            per_well_selection=True,
             # QC Triage's and Home's *Set anchor…* for a timepoint the run left unaddressed.
             # *nanowell.follow_qc_params*: the QC layer's after-apply step, so a Cell Gating change reaches the page
             # while it is on screen (Split View) rather than only when it is next shown.
@@ -1399,7 +1399,6 @@ def _features() -> list[FeatureDescriptor]:
             on_channel_changed=_channel_tracking,
             redraw=_redraw_tracking,
             view_state_io=_tracking_view_state_io,
-            per_well_selection=True,
             services={"tracking.show_track": _svc_tracking("show_track"),
                       "tracking.track_of": _svc_tracking("track_of"),
                       "tracking.track_frames": _svc_tracking("track_frames"),
@@ -1468,7 +1467,6 @@ def _features() -> list[FeatureDescriptor]:
             rail_sections=_MAIN, build=_build_review_csv,
             on_activate=_activate_review_csv,
             on_selection_changed=_sel_review_csv,
-            per_well_selection=True,
         ),
         # Every saved cell set and every gate in one list, each with the way to
         # look at its cells; the actions are the ones the stores already had.
@@ -1586,6 +1584,9 @@ def _features() -> list[FeatureDescriptor]:
                 "heatmap.refresh_layout_panel":
                     _svc_heatmap_refresh_layout_panel,
                 "heatmap.well_dropped": _svc_heatmap_well_dropped,
+                "heatmap.show_loaded": lambda: _import_attr("review.features.heatmap._saved_settings", "show_loaded"),
+                "heatmap.sync_widgets": lambda: _import_attr(
+                    "review.features.heatmap._saved_settings", "sync_widgets_to_slice"),
                 # The grid the page draws, which a saved plot of it carries (``saved_plots.collect``).
                 "heatmap.drawn_grid": lambda: _import_attr("review.features.heatmap.view_state_io", "drawn_grid"),
                 # The timepoint the page draws, for the export that writes it (``export.service``).
@@ -1699,7 +1700,6 @@ def _features() -> list[FeatureDescriptor]:
                           on_activate=_activate_cell_browser,
                           on_selection_changed=_sel_cell_browser,
                           on_dataset_loaded=_loaded_cell_browser,
-                          per_well_selection=True,
                           # Saved Cells' *View in Cell Browser*.
                           services={"cell_browser.browse": _svc_cell_browser_browse,
                                     "cell_browser.refresh_count": _svc_cell_browser_refresh_count,
@@ -1751,6 +1751,8 @@ def _features() -> list[FeatureDescriptor]:
                                   _svc_cell_gating_build_subtab,
                               "cell_gating.refresh_included_count":
                                   _svc_cell_gating_refresh_included_count,
+                              "cell_gating.apply_persisted_state":
+                                  _svc_cell_gating_apply_persisted_state,
                               "cell_gating.start_worker":
                                   _svc_cell_gating_start_worker,
                               # The QC layer's size classes are shaded on the cell-area curve; an edit of them

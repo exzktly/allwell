@@ -172,7 +172,7 @@ def test_the_file_on_disk_is_unchanged_by_a_restore(tmp_path):
     """Even if something did write the block, it must write back what is
     already there. Asserted on the bytes, because the session state agreeing
     with itself was never the thing that failed."""
-    from review.persistence.sample_definitions import (
+    from review.core.sample_definitions_controller import (
         autosave_to_pipeline_info,
     )
     from review.features.saved_plots.controller import _restore_solo_wells

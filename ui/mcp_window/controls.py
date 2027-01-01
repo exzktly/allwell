@@ -54,14 +54,19 @@ def _folder_reason(store) -> str | None:
 
 
 def _run_places(store) -> list[Option]:
-    names = store.read("mcp.connections")
-    first = f"The first saved connection ({names[0]})" if names else "This computer (no connection is saved)"
+    names, left_out = store.read("mcp.connections"), store.read("mcp.left_out")
+    if names:
+        first = f"The first saved connection ({names[0]})"
+    elif left_out:
+        first = f"The first saved connection ({next(iter(left_out))}, which cannot be used)"
+    else:
+        first = "This computer (no connection is saved)"
     chosen = store.read("mcp.run_on")
     out = [Option("", first), *(Option(name, name) for name in names)]
-    if names or chosen == preferences.HERE:
+    if names or left_out or chosen == preferences.HERE:
         out.append(Option(preferences.HERE, "This computer"))
     if chosen and chosen not in (preferences.HERE, *names):
-        out.append(Option(chosen, f"{chosen} (not saved any more)"))
+        out.append(Option(chosen, f"{chosen} ({'cannot be used' if chosen in left_out else 'not saved any more'})"))
     return out
 
 

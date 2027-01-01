@@ -42,13 +42,8 @@ from PySide6.QtCore import QThread, Signal
 from PySide6.QtWidgets import QLabel, QLineEdit
 
 from core import debug_flags as _debug_flags
-from review.core.channel_state_controller import (
-    count_cutoff_tip,
-    get_all_fluor_gates,
-    ratio_label_for,
-    refresh_thresh_frac_quick_edit,
-    seg_channel_token_of,
-)
+from review.core.channel_state_controller import count_cutoff_tip, ratio_label_for, refresh_thresh_frac_quick_edit
+from review.domain.cutoffs import get_all_fluor_gates, seg_channel_token_of
 from review.core.plot_orchestrator import redraw_app
 from ui.controls.spec import Option
 from core.safe import swallow, swallowed
@@ -1268,6 +1263,7 @@ def cell_gating_start_gating_worker(ctx, *, before_start=None) -> GatingWorker:
     if ctx.runtime.jobs is not None:
         _hold_jobs_for_outside_passes(ctx)
     keep_until_finished(worker)        # a later pass, or the window closing, may replace it while it runs
+    ctx.state.cell_gating.pass_pending = True
     worker.start()
     return worker
 
@@ -2214,9 +2210,11 @@ def _post_notice_owed_after_pass(ctx, failure: str = "") -> None:
     ``CellGatingState.notice_after_pass`` (a refused save) is kept, not consumed: every pass ends with its own status
     line, and a later pass (another control, a load) would otherwise wipe it. A save that lands, or a dataset reset,
     clears it (``persistence/cell_gating.owed_notice``). ``load_notice`` is said once, after the pass the load started,
-    and belongs to no tab; *failure* is that pass's own error, said before it so that neither replaces the other."""
+    as is ``restore_notice`` after it; neither belongs to a tab; *failure* is that pass's own error, said before it so that neither replaces the other."""
     cg = ctx.state.cell_gating
-    gap, cg.load_notice = cg.load_notice, None
+    gap = " — ".join(filter(None, (cg.load_notice, cg.restore_notice)))
+    cg.load_notice = cg.restore_notice = None
+    cg.pass_pending = False
     from review.persistence.cell_gating import owed_notice
     notices = [n for n in (failure if gap else "", gap, owed_notice(ctx)) if n]
     if notices:
@@ -2281,7 +2279,7 @@ def _cell_gating_persist_params(ctx) -> bool:
     Returns True when the save was **refused** because the sidecar's block changed under Review: the slice then holds
     the saved values again, and a caller must not go on to apply the edit it was saving (re-gating, redrawing).
     """
-    from review.persistence.cell_gating import save_to_pipeline_info
+    from review.core.cell_gating_controller import save_to_pipeline_info
     try:
         return bool(save_to_pipeline_info(ctx))
     except Exception:

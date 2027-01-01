@@ -460,6 +460,36 @@ def test_the_control_curve_is_dotted_on_the_page_as_its_title_says(page, qtbot):
     assert any("dotted: control" in t.get_text() for ax in fig.axes for t in ax.texts + [ax.title])
 
 
+def test_the_grey_control_band_spans_the_control_wells_shares_on_the_page(qtbot, tmp_path, monkeypatch):
+    """The control wells' share past the cutoff is drawn once, as dots on a grey band from the lowest control well to the
+    highest: what chance gives, to set each treated well against. Each control well here holds outliers of its own,
+    A01 the most, so the band has a height and its lower edge is not the axis floor. Read off the page's own figure."""
+    from review.domain import plot_members
+    from review.domain.batch_models import ReplicateSet
+
+    monkeypatch.setattr(plot_members, "plot_replicate_sets",
+                        lambda ctx: [ReplicateSet("ctrl", ["A01", "A02", "A03"]), ReplicateSet("drug", ["B01", "B02"])])
+    counts = _plate()
+    for well, outliers, growth in (("A01", 6, 80), ("A02", 2, 90), ("A03", 2, 100)):
+        for q in range(outliers):
+            counts[well]["t_a"][q] = counts[well]["t_c"][q] * growth
+    ctx = _page(qtbot, _write_nanowell_dataset(tmp_path, counts=counts))
+    ctx.state.selection.selected_wells = {"A01", "A02", "A03", "B01", "B02"}
+    st = _open(qtbot, ctx)
+    _choose(ctx, "_nw_stats_test_cb", "rare")
+    _choose(ctx, "_nw_control_cb", "ctrl")
+    qtbot.waitUntil(lambda: st.rare_footer is not None, timeout=30000)
+    fig = ctx.widgets.get("_nw_fig")
+    (ax,) = [a for a in fig.axes if any(c.get_gid() == "rare-exceed-control" for c in a.collections)]
+    (dots,) = [c for c in ax.collections if c.get_gid() == "rare-exceed-control"]
+    shares = [float(y) for _x, y in dots.get_offsets()]
+    assert len(shares) == 3 and max(shares) > min(shares) > 0
+    bands = [p for p in ax.patches if p.get_gid() == "rare-exceed-band"]
+    assert len(bands) == 1, "the control wells' grey band is not drawn on the page"
+    (band,) = bands
+    assert (band.get_y(), band.get_y() + band.get_height()) == pytest.approx((min(shares), max(shares)))
+
+
 def _flag(st, wells, flag, sites=None):
     """Set the run's *flag* on *wells*' nanowells (all, or the ``nw_q`` in *sites*) at the Timepoint t_a."""
     rows = st.metrics["well"].isin(wells) & (st.metrics["timepoint"] == "t_a")

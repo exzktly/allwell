@@ -19,7 +19,9 @@ from agent.protocol import Group, PlateMapProposal, ReadPlateMap, Refused, Saved
 from core.open_datasets import WindowRecord
 from review.core.app_state import AppState
 from review.features.agent.save_groups import save_groups
-from review.persistence import _io, line_order, sample_definitions, sample_variables, view_state
+from review.persistence import _io, line_order, sample_variables
+from review.core import sample_definitions_controller as sample_definitions
+from review.core import view_state_controller as view_state
 from review.persistence.registry import PersistenceRegistry
 
 WELLS = ("A01", "A02", "B01", "B02", "C01", "C02")

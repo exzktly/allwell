@@ -21,6 +21,7 @@ from types import SimpleNamespace
 
 from review.core.widget_registry import WidgetRegistry
 from review.features.heatmap.state import HeatmapState
+from review.features.heatmap import _saved_settings
 from review.persistence import heatmap_layouts
 
 
@@ -69,7 +70,7 @@ def test_adding_timepoints_still_restores_the_saved_timepoint():
     # The plate is re-run with two earlier timepoints and reopened.
     _app2, ctx2, hm2 = _plate([0.0, 6.0, 24.0, 48.0, 72.0], selected=0)
     hm2.persisted_settings = settings
-    heatmap_layouts.apply_persisted_settings(ctx2)
+    _saved_settings.apply_persisted_settings(ctx2)
 
     assert _shown(ctx2, hm2) == 72.0, (
         "the heat map came back on a different timepoint than the one saved "
@@ -86,7 +87,7 @@ def test_a_saved_timepoint_this_plate_lacks_restores_nothing_and_says_so(caplog)
     _app2, ctx2, hm2 = _plate([4.0, 8.0, 12.0], selected=0)
     hm2.persisted_settings = settings
     with caplog.at_level(logging.INFO, logger="review"):
-        heatmap_layouts.apply_persisted_settings(ctx2)
+        _saved_settings.apply_persisted_settings(ctx2)
 
     assert _shown(ctx2, hm2) == 4.0, (
         "a saved timepoint this plate does not have must leave the page on "
@@ -103,7 +104,7 @@ def test_a_file_written_without_a_value_still_restores_by_index():
     _app, ctx, hm = _plate([24.0, 48.0, 72.0], selected=0)
     hm.persisted_settings = {"tp_index": 2}
 
-    heatmap_layouts.apply_persisted_settings(ctx)
+    _saved_settings.apply_persisted_settings(ctx)
 
     assert _shown(ctx, hm) == 72.0
 
@@ -112,7 +113,7 @@ def test_a_legacy_index_past_the_end_is_clamped():
     _app, ctx, hm = _plate([24.0, 48.0], selected=0)
     hm.persisted_settings = {"tp_index": 9}
 
-    heatmap_layouts.apply_persisted_settings(ctx)
+    _saved_settings.apply_persisted_settings(ctx)
 
     assert _shown(ctx, hm) == 48.0
 
@@ -123,6 +124,6 @@ def test_the_restored_timepoint_is_the_one_distribution_shows_too():
     _app, ctx, hm = _plate([24.0, 48.0, 72.0], selected=0)
     hm.persisted_settings = {"tp_value": 48.0}
 
-    heatmap_layouts.apply_persisted_settings(ctx)
+    _saved_settings.apply_persisted_settings(ctx)
 
     assert ctx.state.plot.focus_timepoint == 48.0

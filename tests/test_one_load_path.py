@@ -7,7 +7,7 @@ things: the loader applied manual per-cell curation as well as QC and crop, but
 ``get_rows`` ran only the two registered projectors. Nothing noticed, because
 nothing compared them.
 
-It is reachable, not theoretical. ``persistence/reset_scopes.py`` drops the row
+It is reachable, not theoretical. ``core/reset_scopes.py`` drops the row
 cache when the user resets QC parameters, and ``channel_state_controller`` drops
 it to recover from a stale cache; neither clears
 ``runtime.review.included_overrides``. So the wells came back from disk with the

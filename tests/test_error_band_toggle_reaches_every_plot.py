@@ -25,7 +25,7 @@ from review.core import plot_toggles
 from review.core.plot_orchestrator import redraw_every_scope
 from review.core.app_state import AppState
 from review.core.scope_registry import redraw_app_scope
-from review.domain.fold_change_scopes import (
+from review.core.fold_change_scopes import (
     _REGISTERED_SCOPES, FoldChangeScope, register_fold_change_scope,
 )
 

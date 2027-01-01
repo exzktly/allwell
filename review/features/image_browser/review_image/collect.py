@@ -386,11 +386,13 @@ def flatfield_field_async(ctx, channel: str, fluor_arr, tp, well, on_ready, owne
         from core.worker_bridge import run_off_thread
 
         jobs = _flatfield_jobs(ctx, mode, blanks, channel, well, stack_ref, measured)
-        # The worker reads the dataset's z block and folder while it runs; it gets the ones of *this* moment, so a build that
-        # spans a dataset load decodes old refs against the old block, and then lands on nothing (below).
+        # The worker reads the dataset's z block, folder and acquisition record (which planes its files hold) while it runs; it
+        # gets the ones of *this* moment, so a build that spans a dataset load decodes old refs against the old block, and
+        # then lands on nothing (below).
         dataset = ctx.state.dataset
         snapshot = types.SimpleNamespace(state=types.SimpleNamespace(dataset=types.SimpleNamespace(
-            pipeline_info=dataset.pipeline_info, data_dir=dataset.data_dir)))
+            pipeline_info=dataset.pipeline_info, data_dir=dataset.data_dir,
+            acquisition_record=dataset.acquisition_record)))
         generation = ri.flatfield_generation
         ri.flatfield_building.add(key)
 
@@ -854,7 +856,7 @@ def _binary_gate_columns(ctx, channel=None):
     tab last displayed. Which cutoff applies follows the column: an
     ``smfish_count`` readout is cut against the spot tally, not a brightness.
     """
-    from review.core.channel_state_controller import on_cutoff_for_column
+    from review.domain.cutoffs import on_cutoff_for_column
     if channel is not None:
         img_chan = str(channel).strip().lower()
     else:
@@ -890,7 +892,7 @@ def review_build_threshold_map(
     dict now means only what it says, that the cells were measured and none
     passed.
     """
-    from review.core.channel_state_controller import get_all_fluor_gates
+    from review.domain.cutoffs import get_all_fluor_gates
     center = _np.asarray(mask_arr)
     fluor_gates = get_all_fluor_gates(ctx)
     # Gate against the channel being viewed on the Segmentation tab, not the

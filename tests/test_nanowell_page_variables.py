@@ -25,6 +25,7 @@ from review.domain import sample_variables as sv
 from review.domain import variable_series as vs
 from review.features.nanowell import distribution_compute as dc
 from review.features.nanowell import decorate_compute as dec
+from tests._summary_text import as_read
 from tests.test_nanowell_page_compute import _plate
 
 WELLS = ("A01", "A02", "B01", "B02", "C01")
@@ -230,7 +231,7 @@ def _choose(combo, data):
 def test_without_variables_group_by_is_hidden_and_colour_and_split_says_where_to_define_them(qtbot, tmp_path):
     """*Group by* with nothing to group by is a combo of one entry, and stays
     hidden. *Colour & split* used to hide with it — which is how it could not
-    be found: it is listed all the same, reads no value, and its page shows a
+    be found: it is listed all the same, reads *No variables*, and its page shows a
     note naming Home › Sample Map in place of combos that could only offer the
     status quo."""
     from PySide6.QtWidgets import QComboBox, QLabel
@@ -245,7 +246,7 @@ def test_without_variables_group_by_is_hidden_and_colour_and_split_says_where_to
     nwc.redraw(ctx)
     assert not is_offered(ctx, ctx.widgets.get("_nw_groupby_grp"))
     button = ctx.widgets.get("_nw_decorate_btn")
-    assert is_offered(ctx, button) and button.text() == "Color && split ›"
+    assert is_offered(ctx, button) and as_read(button) == "Color & split: No variables ›"
     from tests._fold_change_page import open_row
 
     content = open_row(ctx, "Color & split")          # built when its row opens

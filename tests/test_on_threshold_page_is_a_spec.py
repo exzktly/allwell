@@ -24,6 +24,7 @@ pytest.importorskip("pytestqt")
 
 from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
+from review.domain import cutoffs  # noqa: E402
 from review.core import channel_state_controller as csc  # noqa: E402
 from review.core import inspector_panels  # noqa: E402
 from review.core import inspector_service as svc  # noqa: E402
@@ -72,11 +73,11 @@ def test_the_on_threshold_page_is_owned_and_its_box_writes_the_cutoff(qtbot, min
     assert isinstance(box, Stepper), "the ON threshold box is the app's Stepper, as it has always been"
     assert page is panel.content and page.isAncestorOf(box)
     # Read from the state: the active channel's intensity cutoff, captioned and ranged for it.
-    assert box.value() == csc.get_thresh_frac_on(ctx)
+    assert box.value() == cutoffs.get_thresh_frac_on(ctx)
     assert (box.minimum(), box.maximum(), box.decimals()) == (0.0, 1e9, 1)
     assert bound_of(box).label.text() == "ON threshold"
     assert box.toolTip() == csc.ON_INTENSITY_TIP
-    assert as_read(row) == f"ON threshold: {csc.get_thresh_frac_on(ctx):g} {inspector_panels.CHEVRON}"
+    assert as_read(row) == f"ON threshold: {cutoffs.get_thresh_frac_on(ctx):g} {inspector_panels.CHEVRON}"
 
     # Editing the box writes the cutoff, through the one write path (which picks the cutoff by the Property). The
     # minimal shell has no Cell Gating tab for the real write to go through, so the write is recorded.
@@ -102,7 +103,7 @@ def test_a_count_property_recaptions_reranges_and_rounds_the_open_box(qtbot, min
     csc.refresh_thresh_frac_quick_edit(ctx)
     assert bound_of(box).label.text() == "ON spots"
     assert box.minimum() == -1.0 and box.decimals() == 0
-    assert box.value() == csc.get_thresh_count_on(ctx) == -1.0, "the count cutoff's -1 was clamped"
+    assert box.value() == cutoffs.get_thresh_count_on(ctx) == -1.0, "the count cutoff's -1 was clamped"
     assert box.toolTip() == csc.ON_COUNT_TIP
     assert panel.title == "ON spots" and as_read(row) == f"ON spots: -1 {inspector_panels.CHEVRON}"
 
@@ -111,5 +112,5 @@ def test_a_count_property_recaptions_reranges_and_rounds_the_open_box(qtbot, min
     csc.refresh_thresh_frac_quick_edit(ctx)
     assert bound_of(box).label.text() == "ON threshold"
     assert (box.minimum(), box.decimals()) == (0.0, 1)
-    assert box.value() == csc.get_thresh_frac_on(ctx)
+    assert box.value() == cutoffs.get_thresh_frac_on(ctx)
     assert panel.title == "ON threshold" and as_read(row).startswith("ON threshold: ")

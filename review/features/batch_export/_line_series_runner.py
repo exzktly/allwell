@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from review.domain.baseline_reliability import BaselineCheck
 from review.domain import fold_change as _fc
 from review.domain.size_classes import is_class_ratio_column
 from review.domain.batch_models import BarGroup
@@ -128,8 +129,11 @@ def collect_line_series_for_group(
     _norm_kw = dict(fc=fc, n_per_fov=fc_n_per_fov, baseline_tp=fc_baseline_tp,
                     op_ctrl=fc_op_ctrl, op_t0=fc_op_t0, order=_fc.parse_fc_order(ctx))
 
-    def _normalize(pts: list, member_key: str) -> list:
-        return normalize_member_pts(pts, denoms, member_key, **_norm_kw)
+    check = BaselineCheck(ctx, denoms, fc, threshold=threshold, val_col=val_col, per_fov=fc_n_per_fov,
+                          fluor_gates=fluor_gates)
+
+    def _normalize(pts: list, member_key: str, baselines: dict) -> list:
+        return normalize_member_pts(pts, denoms, member_key, baseline_sink=baselines, **_norm_kw)
 
     def _cdf_for(wells: list[str]) -> np.ndarray:
         """The CDF panel's raw values for *wells*, as one array.
@@ -199,13 +203,16 @@ def collect_line_series_for_group(
                     gfe, gnpf_m, gnpf_s,
                     n_above_spread, n_above_total,
                 ))
-        points = [_aggpoint_to_linepoint(pt) for pt in _normalize(raw_pts, rset.name)]
+        baselines: dict[int, float] = {}
+        points = [_aggpoint_to_linepoint(pt) for pt in _normalize(raw_pts, rset.name, baselines)]
         _ctrl_ref, _outcome = denoms.control_for(rset.name)
         series_out.append(LineSeries(
             key=rset.name, display=_replicate_display_label(ctx, rset),
             color=_rank_color_rset(ctx, rset), kind="repset",
             wells=valid_wells, points=points, cdf_vals=_cdf_for(valid_wells),
             fc_control=_ctrl_ref, fc_outcome=str(_outcome or ""),
+            baseline_ts=tuple(map(baselines.get, range(3))),
+            weak=check.panels(rset.name, map(baselines.get, range(3)), rset=rset),
         ))
 
     # ── Solo wells: the tab's per-well (within-well) statistic ───────────────
@@ -215,12 +222,15 @@ def collect_line_series_for_group(
         pts = aggregate_well(ctx, w, threshold=threshold, use_sem=use_sem,
                              val_col=val_col, fluor_gates=fluor_gates,
                              per_fov_spread=rep_per_fov)
-        points = [_aggpoint_to_linepoint(pt) for pt in _normalize(list(pts or []), w)]
+        baselines = {}
+        points = [_aggpoint_to_linepoint(pt) for pt in _normalize(list(pts or []), w, baselines)]
         _ctrl_ref, _outcome = denoms.control_for(w)
         series_out.append(LineSeries(
             key=w, display=_well_display_label(ctx, w), color=_color_for_well(w),
             kind="well", wells=[w], points=points, cdf_vals=_cdf_for([w]),
             fc_control=_ctrl_ref, fc_outcome=str(_outcome or ""),
+            baseline_ts=tuple(map(baselines.get, range(3))),
+            weak=check.panels(w, map(baselines.get, range(3))),
         ))
 
     return series_out

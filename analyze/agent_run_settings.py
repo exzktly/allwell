@@ -314,7 +314,10 @@ def _as_the_sample(said: RunSettings, data: Dataset, folder: str, remote: str | 
     form = WindowlessForm(state, waiting=data.waiting)
     opts = form._collect_run_options()
     spelled = _opts_as_pinfo_keys(opts)
-    lost = [f"{key} {value}" for key, value in wanted.items() if not same_setting(spelled.get(key), value)]
+    # A sample that does not track names the tracking settings all the same; where the form holds none of them (a build
+    # without the Tracking feature) nothing the sample asks for is missing.
+    lost = [f"{key} {value}" for key, value in wanted.items() if not same_setting(spelled.get(key), value)
+            and not (key.startswith("track_") and not wanted["track"] and key not in spelled)]
     if lost:
         raise Refused(f"The sample's own settings cannot be used on this dataset: {', '.join(lost)} would not be in force. The "
                       "dataset or this build of All-Well is not what they were made for.")

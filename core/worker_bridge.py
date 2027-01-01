@@ -209,7 +209,11 @@ class GuiLogRelay(QObject):
 _running_threads: dict[int, object] = {}
 
 
-def keep_until_finished(thread) -> None:
+#: Which of them run a job: it has pools of its own, which the end of the interpreter joins before any ``atexit`` handler.
+_job_threads: set[int] = set()
+
+
+def keep_until_finished(thread, *, job: bool = False) -> None:
     """Hold *thread*, a ``QThread`` about to be started, until it has finished, whoever else lets go of it.
 
     Qt aborts the process when a running ``QThread`` is destroyed, and Python destroys one with its last reference. An
@@ -218,10 +222,15 @@ def keep_until_finished(thread) -> None:
 
     Call it before ``start()``: a thread that ended before the connection was made would be held for ever. The slot names
     the thread by its ``id``, because Qt holds the slot for as long as the thread exists.
+
+    With *job* the thread is one :func:`end_past_running_jobs` answers for.
     """
     _running_threads[id(thread)] = thread
+    if job:
+        _job_threads.add(id(thread))
     # Queued, so the last reference is dropped on the GUI thread and never on the thread being destroyed.
     thread.finished.connect(partial(_running_threads.pop, id(thread), None), Qt.ConnectionType.QueuedConnection)
+    thread.finished.connect(partial(_job_threads.discard, id(thread)), Qt.ConnectionType.QueuedConnection)
 
 
 #: How long a closing process waits, for all of them together, for the held threads still running.
@@ -243,8 +252,9 @@ def exit_past_running_threads(status: list[int]) -> None:
     running thread. So each held thread still running is waited for, :data:`EXIT_WAIT_S` seconds for all of them; if
     one is still running then, the process ends here with ``status[0]``, destroying nothing.
 
-    It is cut off wherever it is, so only a thread that leaves nothing half written may be held this way: one that
-    writes no file, or writes through a staging file and ``os.replace``.
+    It is cut off wherever it is, so only a thread whose leftovers cannot pass for a whole result may be held this way:
+    one that writes no file, writes through a staging file and ``os.replace``, or writes into a folder that says it is
+    unfinished until the last file is there (:mod:`domain.unfinished_dataset`, ``util.zip_append``'s journals).
 
     Registered early, this runs after the handlers registered since (``atexit`` is last in, first out) and before Qt's
     own, which PySide6 registered when it was imported.
@@ -261,6 +271,16 @@ def exit_past_running_threads(status: list[int]) -> None:
         if stream is not None:
             stream.flush()
     os._exit(status[0])
+
+
+def end_past_running_jobs(status: list[int]) -> None:
+    """:func:`exit_past_running_threads`, called by ``main`` as soon as its event loop returns, when a job is still running.
+
+    Left to ``atexit``, the limit would not apply: the interpreter first joins the threads of the job's pool, however long
+    the wells in them take, and the window, which is destroyed as ``main`` returns, takes what the job reports to with it.
+    """
+    if _job_threads & _running_threads.keys():
+        exit_past_running_threads(status)
 
 
 def stop_runtime_workers(runtime, slice_name: str, attrs, *, wait_ms: int = 250) -> None:

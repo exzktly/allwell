@@ -229,7 +229,7 @@ DRY_RUN_UNUSED = "Turn on Auto-delete remote files when done to dry-run it"
 
 def dry_run_unused(store) -> str | None:
     """Greyed while no remote is chosen or auto-delete is off (the state's ``remote_name`` and ``cleanup_remote``)."""
-    if store.read("analyze.remote_name") is None:
+    if not store.read("analyze.remote_name"):
         return ""                           # Local: hidden with the Remote options section
     return None if store.read("analyze.cleanup_remote") else DRY_RUN_UNUSED
 

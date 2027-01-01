@@ -53,16 +53,9 @@ QT_FREE_ROOTS = {
     "review/data": "§5 — IO + decode",
 }
 
-#: The one file `review/data` is still allowed to build widgets in.
-#: `crop_tool.py` is a rubber-band drag interaction (`QRubberBand`, `QLabel`,
-#: `QPushButton`) that hid behind §5's old "Qt-free where practical" hedge —
-#: untestable phrasing, which is why the hedge is gone and this is a number
-#: instead. Whether it should move to `features/crop/` beside `region.py` and
-#: `controller.py` is a separate decision this list makes visible rather than
-#: silent. Shrink-only: never add an entry without writing down why.
-ALLOWLIST = {
-    "review/data/crop_tool.py",
-}
+#: Files under those packages that may still import Qt, each with its reason. Shrink-only, and empty: never add an
+#: entry without writing down why.
+ALLOWLIST: set[str] = set()
 
 
 def _imports(tree: ast.Module):

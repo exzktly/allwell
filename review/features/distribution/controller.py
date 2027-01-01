@@ -8,7 +8,7 @@ ratio-aware (handled transparently by ``data_loading.resolve_value_series``).
 from __future__ import annotations
 
 from review.domain.column_histogram import note_counts
-from review.domain.fold_change_scopes import plots_held
+from review.core.fold_change_scopes import plots_held
 
 import math
 from collections.abc import Iterable, Sequence
@@ -21,9 +21,8 @@ from core.safe import swallowed
 from review.core.plot_style import (
     apply_export_style_to_current, figure_prefs, relayout, style_legend,
 )
-from review.core.channel_state_controller import (
-    active_channel_label, get_all_fluor_gates, on_cutoff_for_column,
-)
+from review.core.channel_state_controller import active_channel_label
+from review.domain.cutoffs import get_all_fluor_gates, on_cutoff_for_column
 from review.core.observation_band import stamp_cells_footer
 from review.features.distribution import _observations as _nw_dist
 from review.features.distribution._key_room import keep_room_for_key
@@ -286,7 +285,7 @@ def _has_on_cutoff(ctx) -> bool:
       a dead left margin and an orange marker hanging in negative-spot space,
       which is exactly the artifact this test exists to prevent for shapes.
     """
-    from review.core.channel_state_controller import on_cutoff_for_column
+    from review.domain.cutoffs import on_cutoff_for_column
     from review.domain.metric_registry import (
         CUTOFF_COUNT, CUTOFF_NONE, cutoff_kind_for_column,
     )
@@ -343,7 +342,8 @@ def shown_timepoint(ctx) -> float | None:
     """The timepoint the page draws: the loaded timepoint nearest the shared focus timepoint (N5), or the first when
     none is set — what its Timepoint control shows (``controls.DistributionStore``), the export writes and the cell
     export scopes. ``None`` with no timepoint loaded. Offered from ``tp_options`` (``refresh_timepoints``)."""
-    from review.core.timepoint_sync import current_focus_tp, nearest_index
+    from review.core.timepoint_sync import current_focus_tp
+    from review.domain.numeric import nearest_index
 
     tps = list(ctx.state.distribution.tp_options or ())
     if not tps:

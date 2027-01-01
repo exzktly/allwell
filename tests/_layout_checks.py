@@ -133,7 +133,7 @@ def _elides_on_purpose(w: QWidget) -> bool:
     # (``widgets.elided_combo``) but has no ``text()``: :func:`clipped_fields` judges it.
     if isinstance(w, QComboBox) or not hasattr(w, "text"):
         return bool(w.property(ELIDES))
-    return bool(w.property(ELIDES)) and w.toolTip().split("\n\n", 1)[0] == w.text()
+    return bool(w.property(ELIDES)) and w.toolTip().split("\n\n", 1)[0] in (w.text(), _plain(w.text()))
 
 
 def clipped_text(window: QWidget) -> list[Finding]:

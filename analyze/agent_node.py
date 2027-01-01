@@ -22,8 +22,8 @@ import time
 
 from agent import jobs, plans
 from agent.job_process import Failed, Job, Stopped
-from agent.protocol import NodeStatus, Refused, RequestNode, need
-from analyze.agent_run import _check_sign_in, _saved, _target
+from agent.protocol import NodeStatus, Refused, RequestNode
+from analyze.agent_run import _check_sign_in, _saved, _target, need_connection
 from services.job_lanes import WATCH
 from services.remote_config import RemoteHost
 from services.remote_hold import (HOLD_POLL_S, GrantedNode, HoldError, HoldState, can_request, describe_state,
@@ -47,7 +47,7 @@ _IF_IT_STOPS = ("No node is kept by this job any more, and the next run on this 
 
 def _host(name: str) -> RemoteHost:
     saved = _saved()
-    need(name, list(saved), "saved connection")
+    need_connection(name, saved)
     host = saved[name]
     can, why_not = can_request(host)
     if not can:

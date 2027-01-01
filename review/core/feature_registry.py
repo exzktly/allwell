@@ -155,7 +155,7 @@ class FeatureDescriptor:
     # Plot tabs apply all registered decorators, so they never name the feature.
     plot_card_decorator: Callable | None = None
     # A feature that owns its own view-state (per-tab) serialization, so
-    # ``persistence/view_state.py`` never names it. Lazy factory returning a
+    # ``core/view_state_controller.py`` never names it. Lazy factory returning a
     # ``(snapshot, apply)`` pair: ``snapshot(ctx) -> dict`` (stored under the
     # descriptor name in the ``tabs`` block) and ``apply(ctx, state) -> None``.
     view_state_io: Callable | None = None
@@ -185,9 +185,8 @@ class FeatureDescriptor:
     # one descriptor (``tests/test_every_properties_figure_declares_its_facets.py``), so a build profile that drops
     # the feature drops its declaration with it.
     style_facets: Callable[[], Mapping] | None = field(default=None, compare=False)
-    # Selection-behaviour flags (replace the hard-coded tab-name string sets).
-    per_well_selection: bool = False     # was membership in _PER_WELL_TABS
-    single_well_selection: bool = False  # was the smFISH single-well check
+    # The tab works on one well at a time: a selection of several is cut down to one of them.
+    single_well_selection: bool = False
     # Whether this sub-tab's frame takes a gutter. The two editable grids want
     # one; the report and the read-only panes paint to their own edges. The
     # descriptor carries the *decision* and the container supplies the spacing

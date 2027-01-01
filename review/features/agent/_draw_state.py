@@ -19,7 +19,7 @@ from review.core.channel_state_controller import set_active_metric
 from review.domain.state_defaults import restore_defaults
 from review.domain.time_rescale import CORRECTION_FIELDS
 from review.domain.viewer_state import resolve_pipeline_info_path
-from review.persistence import view_state
+from review.core import view_state_controller as view_state
 
 #: The state slices a plot reads its settings from. ``dataset`` and ``qc`` are the data's own and stay as they are.
 _SLICES = ("plot", "export_prefs", "channel", "selection", "cell_gating", "cell_sets",

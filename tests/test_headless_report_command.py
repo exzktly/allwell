@@ -45,7 +45,7 @@ def test_the_command_draws_the_gallery_and_changes_nothing(loaded_app, mini_data
     app._notebook.setCurrentByName("Bar Plots")
     card = ctx.runtime.saved_plots.cards_by_tab["Bar Plots"]
     card.saveFigureToGallery()
-    from review.persistence.reset_scopes import clear_analysis
+    from review.core.reset_scopes import clear_analysis
     assert clear_analysis(ctx, ["sample_definitions"]) == ["sample_definitions"]
     ctx.persistence.flush_all()
     # A record the report cannot redraw: its tab draws no chart.

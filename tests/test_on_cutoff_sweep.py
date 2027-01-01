@@ -11,7 +11,7 @@ counts were sitting in the CSVs.
 
 So the classification lives in one predicate
 (``metric_registry.cutoff_kind_for_column``) and the lookup in one resolver
-(``channel_state_controller.on_cutoff_for_column``). This guard fails when a
+(``review.domain.cutoffs.on_cutoff_for_column``). This guard fails when a
 call site reaches past the resolver for a raw per-channel accessor, which is how
 the rule would rot: the accessors have to stay reachable for the resolver and
 the Cell Gating tab's own row plumbing, so this is an allowlist rather than a
@@ -53,14 +53,14 @@ GUARDED = (
 #: other closure of that name added anywhere in a 1,300-line module.
 ALLOWED: frozenset[tuple[str, str]] = frozenset({
     # The resolver itself.
-    ("review/core/channel_state_controller.py", "on_cutoff_for_column"),
+    ("review/domain/cutoffs.py", "on_cutoff_for_column"),
     # The resolver's count half: it picks between the two count cutoffs by the metric it was handed, so that a voxel count
     # and a spot count are never judged against each other's number. It is what ``on_cutoff_for_column`` and the
     # quick-edit read and write paths go through.
-    ("review/core/channel_state_controller.py", "count_cutoff_for_metric"),
+    ("review/domain/cutoffs.py", "count_cutoff_for_metric"),
     # The two count accessors are each a one-line call of the shared reader with their own bank.
-    ("review/core/channel_state_controller.py", "get_thresh_count_on"),
-    ("review/core/channel_state_controller.py", "get_thresh_spots3d_on"),
+    ("review/domain/cutoffs.py", "get_thresh_count_on"),
+    ("review/domain/cutoffs.py", "get_thresh_spots3d_on"),
     # The quick-edit display sync reads the value it is about to show. It picks
     # its accessor from ``quick_edit_cutoff_is_count`` — the same predicate the
     # resolver uses — so it cannot disagree with what the write path stores.

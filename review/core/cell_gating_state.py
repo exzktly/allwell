@@ -103,22 +103,28 @@ class CellGatingState:
     #: The dataset has had a ``pipeline_info.json`` since it was opened, so one that is not there now is missing.
     sidecar_present: bool = False
     #: A save did not land, so the slice holds changes the file does not
-    #: (``persistence/cell_gating.save_to_pipeline_info``); the next save that lands clears it.
+    #: (``core/cell_gating_controller.save_to_pipeline_info``); the next save that lands clears it.
     unsaved: bool = False
     #: The drawn gates of the dataset's file that a restored saved plot took out of the window. The next save keeps them
-    #: (``persistence/cell_gating.set_own_gates_aside``).
+    #: (``core/cell_gating_controller.set_own_gates_aside``).
     own_gates_aside: list[dict] = field(default_factory=list)
     #: A status message to show after every gating pass that ends, because the pass's own status lines
     #: ("Applying cell gating", "Cell gating applied.") would otherwise replace it within a second. Set when a save is
     #: refused because the sidecar changed under Review; re-posted by the pass's finish / failure handlers until the
     #: next save that lands, or a dataset reset, clears it.
     notice_after_pass: str | None = None
-    #: What the load that started the running pass could not restore, for the pass to say when it ends: its own status
-    #: lines replace the load's. Posted once, by that pass or by the one that cancelled it; cleared by a dataset reset.
+    #: What the load that started the running pass had to report (the line it left on the status bar), for the pass to
+    #: say when it ends: its own status lines replace the load's. Posted once, by that pass or by the one that cancelled
+    #: it; cleared by a dataset reset.
     load_notice: str | None = None
+    #: What a restored saved plot said of gates it left out, for the running pass to say after the load's line. A later
+    #: restore replaces it; posted once, and cleared by a dataset reset.
+    restore_notice: str | None = None
+    #: A pass has been started and has not ended, so a line on the status bar now is one it will replace.
+    pass_pending: bool = False
     #: Whether an intensity channel with no stored ON cutoff is cut at its starting value
     #: (``gating_state.default_thresh_frac_on``). ``False`` cuts it nowhere: every included cell counts toward its mean and
     #: its fraction and events are undefined. Never in the sidecar. Set for the replay of a
-    #: saved plot whose record says so (``persistence/cell_gating.restore_gating_block``), which is an agent's of the time
+    #: saved plot whose record says so (``core/cell_gating_controller.restore_gating_block``), which is an agent's of the time
     #: when it drew without the starting value.
     starting_cutoffs: bool = True

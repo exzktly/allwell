@@ -20,6 +20,8 @@ API
   it; the default, :data:`SECTION`, is a card's own title, at the section-heading size.
 * ``addHeaderWidget(w, stretch=0)`` — a widget in the header after the title (an info marker, the section's own
   switch, a line summarising what the fold hides); its clicks are its own and do not fold the section.
+* ``takeKeyboard()`` — put the header in the Tab order: Space and Return then press it, as a click does, a ring
+  shows where the focus is, and its title is its accessible name.
 * ``body()`` / ``chevron()`` — the content widget and the chevron label.
 * :func:`dock_grid` — the two-column label / field grid a right-dock inspector's section holds.
 
@@ -99,6 +101,15 @@ class _SectionHeader(QWidget):
             self.clicked.emit()
         super().mousePressEvent(event)
 
+    def keyPressEvent(self, event) -> None:  # noqa: N802 — Qt naming
+        # Only for a header that opted in (``takeKeyboard``) and itself has the focus: a key that a control in the header
+        # ignores travels up to here, and it is not the header's to fold on.
+        if self.property("keyboard") and self.hasFocus() and event.key() in (Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter):
+            if not event.isAutoRepeat():
+                self.clicked.emit()
+            return                          # accepted: a host's own Space or Return is not for the header
+        super().keyPressEvent(event)
+
 
 class CollapsibleSection(QWidget):
     """A titled, animated, collapsible container."""
@@ -165,6 +176,9 @@ class CollapsibleSection(QWidget):
         if self._expanded:
             self._body.setMaximumHeight(_QWIDGETSIZE_MAX)
 
+    def contentLayout(self) -> QVBoxLayout:
+        return self._body_layout
+
     def setValueWidget(self, widget: QWidget | None) -> None:
         self._header.set_value_widget(widget)
 
@@ -176,14 +190,17 @@ class CollapsibleSection(QWidget):
         lay.insertWidget(at, widget, stretch)
         self._header_extras += 1
 
-    def body(self) -> QWidget:
-        return self._body
-
     def chevron(self) -> QLabel:
         return self._header.chevron
 
     def header(self) -> QWidget:
         return self._header
+
+    def takeKeyboard(self) -> None:
+        """Put the header in the Tab order, pressed by Space and Return (a click takes no focus, as before)."""
+        self._header.setProperty("keyboard", True)
+        self._header.setFocusPolicy(Qt.TabFocus)
+        self._header.setAccessibleName(self.titleText())
 
     # ── expand/collapse API ──────────────────────────────────────────────
     def isExpanded(self) -> bool:
@@ -358,6 +375,13 @@ def qss() -> str:
     }}
     #CollapsibleSectionHeader:hover {{
         background-color: {c.hover};
+    }}
+    /* A header that takes the keyboard: its edge is always there, clear until it has the focus, so nothing moves. */
+    #CollapsibleSectionHeader[keyboard="true"] {{
+        border: 1px solid transparent;
+    }}
+    #CollapsibleSectionHeader[keyboard="true"]:focus {{
+        border-color: {c.accent};
     }}
     #CollapsibleSectionTitle {{
         color: {c.text_primary};

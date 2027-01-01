@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 
 from review.core.channel_state_controller import set_active_channel
-from review.persistence import view_state
+from review.core import view_state_controller as view_state
 from review.runtime_app import ReviewApp
 
 pytestmark = pytest.mark.qt

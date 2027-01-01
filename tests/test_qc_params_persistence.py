@@ -10,12 +10,13 @@ import pytest
 
 from review.persistence import qc_params
 from review.features.qc.params import QCParams
+from review.core.dataset_state import DatasetState
+from tests._real_state import real
 
 
 def _app(tmp_path, pipeline_info=None):
     from review.core.qc_state import QcState
-    ds = SimpleNamespace(data_dir=tmp_path, persistence_doc=None,
-                         pipeline_info=pipeline_info or {})
+    ds = real(DatasetState, data_dir=tmp_path, pipeline_info=pipeline_info or {})
     app = SimpleNamespace(_app_state=SimpleNamespace(dataset=ds, qc=QcState()))
     app.window = app; app.state = app._app_state  # mock is its own ctx (B4)
     # get_qc_params takes ``ctx`` (R1); a minimal ctx over the same state.

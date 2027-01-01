@@ -30,7 +30,7 @@ ended (:class:`_GuiCall`), so a cancel during ``begin`` leaves no staging folder
 ``ctx.runtime.batch_export.stop_run``): the worker has stopped, and the run has reported, before the load replaces a
 byte of state, so nothing is written for a dataset that is no longer open.
 
-The shared state a figure's draw swaps (``review.core.thread_scoped``) is visible to the worker alone, so the window
+The shared state a figure's draw swaps (``review.domain.thread_scoped``) is visible to the worker alone, so the window
 the user is still using never sees an export's group in place of their own selections; and the run's ``scope`` (the
 panel gives it the statistics stores of its own, ``review.core.stats_cache_state``) is entered on the worker around the
 whole run, so nothing the worker computes is stored where the window reads. A GUI call carries the worker's thread-scoped state with it unless
@@ -49,7 +49,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, Qt, Signal, Slot
 
-from review.core import thread_scoped
+from review.domain import thread_scoped
 
 _logger = logging.getLogger("review")
 

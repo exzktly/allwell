@@ -19,8 +19,8 @@ from collections.abc import Callable
 from core.open_datasets import WindowRecord
 from util.fov import sort_key as _fov_sort_key
 from review.domain.acquisition_time import read_acquisition_record
+from review.domain.dataset_name import dataset_display_name
 from review.data.data_loading import parse_timepoint_hours
-from review.data.dataset_layout import resolve as resolve_layout
 from review.data.row_cache import RowCache
 from review.data.well_summary import WellSummary, well_summaries
 from review.data.image_resolver import normalize_numeric_token
@@ -54,6 +54,9 @@ class DatasetState:
     summaries: dict[str, WellSummary] = field(default_factory=dict)
 
     all_timepoints_cache: list[float] = field(default_factory=list)
+    #: The timepoints some well has rows at: ``all_timepoints_cache`` without those only ``pipeline_info`` lists.
+    #: What the Fold change **Baseline** offers, since nothing can be taken against a timepoint with no rows.
+    measured_timepoints_cache: list[float] = field(default_factory=list)
     all_fovs_cache: list[str] = field(default_factory=list)
 
     pipeline_info: dict = field(default_factory=dict)
@@ -70,6 +73,10 @@ class DatasetState:
     # length so the status bar can say which well each phase is reading
     # (``review/core/load_progress.py``); ``None`` otherwise.
     read_listener: Callable[[str], None] | None = None
+
+    #: Called when a dataset load has ended, however it ended (``load_controller.load_directory``), by whoever shows
+    #: which dataset is held: the main window's title. Set by that window.
+    after_load: Callable[[], None] | None = None
     # The folder a load is reading, from the moment ``load_controller.load_path``
     # (or ``load_directory`` on its own) starts until it returns; ``None``
     # otherwise. While it is set every page's placeholder says the dataset is
@@ -113,24 +120,36 @@ class DatasetState:
     # The in-memory doc is then empty *by failure*, not because the dataset has
     # no saved state — and the two must not be confused on the next write, or
     # one unreadable byte silently erases every section the user ever saved.
+    # It stays so until the dataset is closed.
     persistence_doc_degraded: bool = False
     # True when ``persistence.json`` is legible but carries a schema version
     # this build does not know — written by a newer build the user also runs.
-    # Distinct from *degraded*: nothing is wrong with the file, so it is not
-    # renamed aside; this build simply refuses to write over state it cannot
+    # Distinct from *degraded*: nothing is wrong with the file, so no copy
+    # is made; this build simply refuses to write over state it cannot
     # read.
     persistence_doc_foreign: bool = False
-    # True once a save was refused because the *degraded* file can be read again (repaired, or a first read that failed
-    # for a moment). ``persistence/_doc.set_section`` says so on screen when it turns true, so once per dataset opened.
-    persistence_doc_reads_again: bool = False
-    # Whether one of those refused saves held an edit, and whether a load is saving the dataset it is about to leave.
-    persistence_doc_edit_lost: bool = False
     #: The data folder whose load left something to report on the status line — what did not come back, a refused save,
-    #: a load that could not finish — so the window keeps that line instead of naming the dataset over it
-    #: (:meth:`reports_on`). ``None`` for a load with nothing to report.
+    #: a load that could not finish — so the window keeps that line instead of naming the dataset over it.
+    #: ``None`` for a load with nothing to report.
     reported_for: Path | None = None
     #: The load has restored this dataset's saved view, so the view on screen is this dataset's.
     view_restored: bool = False
+    #: ``None`` unless this dataset's load failed. The view as the failure left it: a save of the view writes only what
+    #: differs from it (``core/view_failed_load.py``), and nothing while it is empty.
+    view_at_failed_load: dict | None = None
+    #: Saved work that was not all read when the dataset was opened, by file name and by section of ``persistence.json``:
+    #: a copy is kept before it is saved over (``persistence/keep_copy.py``). It stays here until the dataset is closed.
+    #: ``layers_read`` is what the load did read; ``wrote`` and ``kept`` are the marks of what this session has written
+    #: and of what its kept copies hold.
+    unread: dict = field(default_factory=dict)
+    layers_read: set = field(default_factory=set)
+    wrote: set = field(default_factory=set)
+    kept: dict = field(default_factory=dict)
+    #: What a load has still to say about those files, after its own lines.
+    kept_notices: list = field(default_factory=list)
+    #: Every "kept as" line said, until a caller with no status line takes them (``allwell_agent.answer``).
+    kept_said: list = field(default_factory=list)
+    #: A load is saving the dataset it is about to leave.
     persistence_doc_leaving: bool = False
     # Fields the user excluded by hand from QC triage, keyed ``(well, fov,
     # timepoint)`` -> ``{"reason", "at"}`` (``data/field_exclusions.py``,
@@ -188,6 +207,11 @@ class DatasetState:
     def has_data(self) -> bool:
         return bool(self.well_paths)
 
+    @property
+    def display_name(self) -> str:
+        """The name of the open dataset (``domain/dataset_name.py``); ``""`` with none."""
+        return dataset_display_name(self.data_dir)
+
     # ── load lifecycle ───────────────────────────────────────────────────────
 
     def begin_load(self, data_dir: Path) -> None:
@@ -201,17 +225,26 @@ class DatasetState:
         self.data_dir = data_dir
         self.reported_for = None
         self.view_restored = False
+        self.view_at_failed_load = None
+        self.unread.clear()
+        self.layers_read.clear()
+        self.wrote.clear()
+        self.kept.clear()
+        self.kept_notices.clear()
+        self.kept_said.clear()
         self.acquisition_record, self.acquisition_record_why = read_acquisition_record(data_dir)
         self.load_generation += 1
         self.persistence_doc = None
         self.well_paths.clear()
         self.summaries.clear()
         self.cache.clear()
+        # Rebuilt once the wells are open; until then there are none to name.
+        self.all_timepoints_cache = []
+        self.measured_timepoints_cache = []
+        self.all_fovs_cache = []
         self.fov_integrity.clear()
         self.persistence_doc_degraded = False
         self.persistence_doc_foreign = False
-        self.persistence_doc_reads_again = False
-        self.persistence_doc_edit_lost = False
         self.field_exclusions.clear()
         self.triage_decisions.clear()
         self.released_wells = []
@@ -232,11 +265,6 @@ class DatasetState:
         # there would hand the new plate the old plate's numbers under the new
         # plate's name. Ticking here makes the key itself carry the swap.
         self.note_rows_changed()
-
-    def reports_on(self, path: Path) -> bool:
-        """Whether the load of *path* (a dataset folder or its ``out/``) was the last and left a report on the status
-        line. A later message may have replaced it since."""
-        return self.reported_for is not None and resolve_layout(path).out_dir.resolve() == self.reported_for.resolve()
 
     def reset_crop_scope(self) -> None:
         """Widen the crop back to every frame in the dataset.
@@ -265,6 +293,9 @@ class DatasetState:
         all_tps: set[float] = set()
         for summary in self.well_summaries():
             all_tps.update(summary.timepoints)
+        # Labels with no number in them are drawn at their positions (``data_loading.resolved_timepoints``).
+        positions = max((len(summary.timepoint_tokens) for summary in self.well_summaries()), default=0)
+        self.measured_timepoints_cache = sorted(all_tps) or [float(i) for i in range(positions)]
         for tp in (self.pipeline_info or {}).get("available_timepoints", []) or []:
             parsed = parse_timepoint_hours(str(tp))
             if parsed is not None:

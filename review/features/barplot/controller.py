@@ -6,17 +6,18 @@ which hand the values to ``renderer`` to draw.
 
 from __future__ import annotations
 
-from review.core.channel_state_controller import on_cutoff_for_column
+from review.domain.cutoffs import on_cutoff_for_column
 from review.core.empty_state_copy import NO_DATASET_MESSAGE
 from review.core.multi_pickers import refresh_face, set_ticks
 from review.core.plot_orchestrator import refresh_order_lists
 from review.core.plot_style import apply_ax_style, forget_renderer_marks, mark_time_rescale
 from review.core.ui_helpers import multiselect_button_text, set_combo_values as _set_combo_values
+from review.core.weak_baseline_mark import note_weak_baselines
 from review.data.metric_labels import (
     spread_label, timepoint_title,
 )
 from review.domain.batch_models import ReplicateSet
-from review.domain.fold_change_scopes import plots_held
+from review.core.fold_change_scopes import plots_held
 from review.domain.plot_members import plot_replicate_sets
 from review.domain.time_rescale import format_scaled as _rescale_tp
 from review.domain.time_rescale import rescale_for as _time_rescale_for
@@ -170,7 +171,7 @@ def update_bar_tp_selection_display(ctx) -> None:
 def sync_hidden_bar_tp_combo(ctx) -> None:
     """Mirror the first checked tp into the hidden ``_bar_tp_cb`` combo.
 
-    Legacy callers (export/service.py, persistence/view_state.py,
+    Legacy callers (export/service.py, core/view_state_controller.py,
     batch_export/bar_panel.py, core/plot_orchestrator.py) still read
     ``_bar_tp_cb.currentText()``. Keep the combo's items as the full
     sorted tp list (set by ``update_bar_tp_menu``) and snap its current
@@ -362,7 +363,7 @@ def redraw_bars(ctx) -> None:
     ):
         # The seventh way the brackets go missing, and the only one
         # ``draw_significance_brackets`` cannot report on, because the per-cell
-        # path returns here without ever calling it. Violin, Beeswarm and
+        # path never calls it. Violin, Beeswarm and
         # Properties → Statistics → "Show: All points" all route through
         # ``draw_per_cell_bar_mode``, and none of them draws a bar: there is no
         # bar top for a bracket to sit on and no bar for a compared group to
@@ -378,26 +379,22 @@ def redraw_bars(ctx) -> None:
                 f"{per_cell_mode_name(ctx)} draws each column's cells rather "
                 f"than one bar, and the brackets need bars to sit on.")
         decline_relative_for_cells(ctx, ax_mean)
-        if cut_not_set:
-            blank_for_unset_cut(ax_frac, ax_n)
-        from review.core.observation_band import stamp_cells_footer
-        stamp_cells_footer(ctx, ctx.runtime.barplot.fig)
-        style_bar_figure(ctx)
-        return
-    draw_grouped_bar_mode(
-        ctx,
-        ax_mean=ax_mean,
-        ax_frac=ax_frac,
-        ax_n=ax_n,
-        active_rsets=active_rsets,
-        target_ts=target_ts,
-        tp_str=tp_str_combined,
-        threshold=threshold,
-        band_lbl=band_lbl,
-        use_sem=use_sem,
-    )
+    else:
+        draw_grouped_bar_mode(
+            ctx,
+            ax_mean=ax_mean,
+            ax_frac=ax_frac,
+            ax_n=ax_n,
+            active_rsets=active_rsets,
+            target_ts=target_ts,
+            tp_str=tp_str_combined,
+            threshold=threshold,
+            band_lbl=band_lbl,
+            use_sem=use_sem,
+        )
     if cut_not_set:
         blank_for_unset_cut(ax_frac, ax_n)
     from review.core.observation_band import stamp_cells_footer
     stamp_cells_footer(ctx, ctx.runtime.barplot.fig)
+    note_weak_baselines(ctx.runtime.barplot.fig)
     style_bar_figure(ctx)

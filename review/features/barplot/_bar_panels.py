@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 from review.core.plot_annotations import value_label_settings
+from review.core.weak_baseline_mark import marked_bar_names
 from review.data.metric_labels import threshold_qualifier
 from review.domain.fold_change_pairing import tick_labels as _tick_labels
 from review.features.barplot import renderer as _draw
@@ -139,8 +140,8 @@ def render_bar_items(
     if ax_n is not None:
         axes_to_label.append(ax_n)
     xlim_lo, xlim_hi = _draw.column_limits(xs)
-    for ax in axes_to_label:
-        _draw.set_column_ticks(ax, xs, xlabels, n)
+    for panel, ax in enumerate(axes_to_label):
+        _draw.set_column_ticks(ax, xs, marked_bar_names(ax, xlabels, items, panel), n)
         ax.set_xlim(xlim_lo, xlim_hi)
         # Mark categorical x-axis so downstream styling does not reset tick formatters.
         setattr(ax, "_categorical_xaxis", True)

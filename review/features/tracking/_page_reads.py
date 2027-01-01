@@ -15,7 +15,7 @@ from ui.controls.spec import Option
 
 from review.domain.track_time import Interval
 from review.features.tracking._editor_choice import editor_preference
-from review.features.tracking._lineage_reads import lineage_value
+from review.features.tracking._lineage_reads import field_value, lineage_value
 from review.features.tracking._units_page import hours_known
 from review.features.tracking.state import VIEWS
 from review.features.tracking.time_compute import resolve_steps
@@ -73,6 +73,10 @@ class TrackingReads:
         return view if view in VIEWS else VIEWS[0]
 
     @property
+    def lineage_show(self) -> str:
+        return self.st.lineage_show
+
+    @property
     def chosen(self) -> Chosen:
         return chosen(self.ctx)
 
@@ -120,6 +124,8 @@ class TrackingReads:
             return self.chosen.metric
         if path == "lineage":
             return lineage_value(self.ctx)
+        if path == "lineage_field":
+            return field_value(self.ctx)
         if path == "min_steps":
             hours = self.interval_hours
             return round(self.min_steps * hours, 1) if hours else self.min_steps

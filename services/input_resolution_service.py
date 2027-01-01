@@ -10,10 +10,10 @@ pipeline refuses on (``pipeline.input_layout.non_zip_input``).
 from __future__ import annotations
 
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import NamedTuple
-from domain.unfinished_dataset import unfinished_note
+from domain.unfinished_dataset import stopped_in_place, unfinished_note
 from util.dir_scan import files_in
 from util.image_exts import is_run_input_member
 from util.z_words import step_clause
@@ -389,11 +389,13 @@ def unfinished_dataset_note(input_dir: Path | None) -> str:
     """What to say of a dataset that a Datasets tool began to write and did not finish, or ``""``.
 
     Every tool that writes a dataset keeps a ``.aw_<tool>_in_progress`` file in its folder from before the first well to
-    after the last. The archives that are there are whole, so nothing else on disk says that wells are missing.
+    after the last. The archives that are there are whole, so nothing else on disk says that wells are missing. The folder
+    is the dataset's ``in``, or one Zip Loose Folder was zipping where it stands and had not moved into an ``in`` yet.
     """
-    if input_dir is None or Path(input_dir).name.lower() != "in":
+    if input_dir is None:
         return ""
-    return unfinished_note(Path(input_dir).parent)
+    folder = Path(input_dir)
+    return unfinished_note(folder.parent if folder.name.lower() == "in" else folder)
 
 
 def layout_readout(plan: InputPlan, probe: ZProbe | None) -> str:
@@ -507,6 +509,21 @@ def _plan_grouped_root(root: Path, output_dir: Path, *, named_in: bool,
 
 
 def plan_input_layout(raw: Path, *, schema: str | None = None, sep: str = DEFAULT_SEP) -> InputPlan:
+    """:func:`_plan_layout`, with the way on for a folder Zip Loose Folder was stopped in: it is finished in place, not
+    converted as loose images are."""
+    plan = _plan_layout(raw, schema=schema, sep=sep)
+    if plan.action != NEEDS_ZIPPING:
+        return plan
+    for folder in (raw, raw / "in"):
+        if stopped_in_place(folder):
+            shown = f"{folder.parent.name}/in/" if folder.name.lower() == "in" else f"{folder.name}/"
+            return replace(plan, message=(
+                f"{shown} was stopped part way through being zipped. Finish it in Datasets → Zip loose folder: choose "
+                f"{shown}, tick Group in place and run."))
+    return plan
+
+
+def _plan_layout(raw: Path, *, schema: str | None = None, sep: str = DEFAULT_SEP) -> InputPlan:
     """Decide whether *raw* — the folder the user selected — is runnable input.
 
     Pure: reads the filesystem, changes nothing. :func:`resolve_input_output`

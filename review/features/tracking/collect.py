@@ -106,10 +106,10 @@ def selection_groups(ctx) -> list[Group]:
     """The page's groups, from the wells ``plot_group_well_lists`` gives (never every well as a fallback).
 
     Built as the Nanowells page builds its own: a replicate set that has wells among the page's, in order, then each
-    well in no set on its own, named by ``review.core.group_names.named_groups`` and coloured as the other plots colour
+    well in no set on its own, named by ``review.domain.group_names.named_groups`` and coloured as the other plots colour
     them (``plot_group_color``).
     """
-    from review.core.group_names import named_groups
+    from review.domain.group_names import named_groups
     from review.data.data_loading import plot_group_color, plot_group_well_lists
     from review.domain.plot_members import plot_replicate_sets
 

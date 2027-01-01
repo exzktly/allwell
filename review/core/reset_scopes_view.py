@@ -1,7 +1,7 @@
 """The two reset commands and the scope-picker dialog behind one of them.
 
 Qt builders only: what each scope actually clears lives in
-``review/persistence/reset_scopes.py``, which is where a new scope should
+``review/core/reset_scopes.py``, which is where a new scope should
 be added. This module turns the scope table into a checklist and reports what
 ran, so the dialog can never list a scope the reset does not implement.
 
@@ -15,7 +15,7 @@ import logging
 
 from PySide6.QtWidgets import QDialog, QMessageBox
 
-from review.persistence.reset_scopes import ANALYSIS_SCOPES, clear_analysis, reset_view
+from review.core.reset_scopes import ANALYSIS_SCOPES, clear_analysis, reset_view
 from ui import dialog_chrome, text_roles
 from ui.controls import spec as k
 from ui.controls.binding import Binder

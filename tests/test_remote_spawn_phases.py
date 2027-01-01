@@ -19,6 +19,7 @@ Both are asserted on what a caller can see: ``can_request_suspend``, and the
 from __future__ import annotations
 
 import subprocess
+from dataclasses import replace
 from unittest.mock import MagicMock
 
 import pytest
@@ -37,7 +38,7 @@ def _host() -> RemoteHost:
         measured_bandwidth_mbps=100.0, compute_launcher="")
 
 
-def _spawn(monkeypatch, tmp_path, stop_fetchers, *, already_done: set[str]):
+def _spawn(monkeypatch, tmp_path, stop_fetchers, *, already_done: set[str], launcher: str = ""):
     key = "cachekey" + "0" * 24
     monkeypatch.setattr(DatasetCache, "_ssh_run",
                         lambda self, argv, *, check, **kw:
@@ -72,7 +73,7 @@ def _spawn(monkeypatch, tmp_path, stop_fetchers, *, already_done: set[str]):
     zip_path.write_bytes(b"PK\x05\x06" + b"\0" * 18)
     zipped = ZippedInput(zip_dir=tmp_path, mode=LocalInputMode.ZIP,
                          well_zips=(zip_path,))
-    runner = RemoteRunner(_host())
+    runner = RemoteRunner(replace(_host(), compute_launcher=launcher))
     stop_fetchers(runner)
     proc = runner.spawn(zipped, tmp_path / "out",
                         ["python", "process_microscopy.py"],
@@ -108,3 +109,11 @@ def test_stop_cancels_the_downloads_the_process_is_feeding(
     runner.cancel(proc)
     assert cancelled, "Stop never reached the per-well downloads"
     assert cancelled[0] is proc._fetcher
+
+
+@pytest.mark.parametrize("launcher", ["", "srun -p gpu"])
+@pytest.mark.parametrize(("already_done", "submits"), [(set(), True), ({"A01"}, False)])
+def test_a_full_cache_hit_submits_no_job_of_its_own(monkeypatch, tmp_path, stop_fetchers, launcher, already_done, submits):
+    """What the end of the run reads before it calls a job closed, and what a Stop reads before it cancels one."""
+    runner, _proc = _spawn(monkeypatch, tmp_path, stop_fetchers, already_done=already_done, launcher=launcher)
+    assert runner.run.owns_remote_job is submits

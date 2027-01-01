@@ -16,8 +16,8 @@ from __future__ import annotations
 from agent import open_windows
 from pipeline import completeness
 from pipeline.shape_features import BORDER_COLUMN
-from review.core.channel_state_controller import (
-    get_all_fluor_gates, metric_options, on_cutoff_for_column, ratio_label_for)
+from review.core.channel_state_controller import metric_options, ratio_label_for
+from review.domain.cutoffs import get_all_fluor_gates, on_cutoff_for_column
 from review.data.data_loading import get_timepoints_with_rows
 from review.data.metric_labels import METRIC_LABEL_TO_KEY, SMFISH_SPOTS3D_SUFFIX, SMFISH_SUFFIX
 from review.domain.channel_roles import phase_channel

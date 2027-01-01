@@ -171,7 +171,7 @@ def test_a_real_bar_figure_carries_the_notice(loaded_app):
     walkthrough names and the one whose title carried nothing before.
     """
     import review.domain.sample_variables as _sv
-    from review.persistence import view_state
+    from review.core import view_state_controller as view_state
 
     app = loaded_app
     ctx = app._ctx

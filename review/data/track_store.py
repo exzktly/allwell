@@ -298,22 +298,30 @@ def correction_notes(tracks: WellTracks) -> tuple[str, ...]:
     return tuple(notes)
 
 
-def removal_notes(tracks: WellTracks) -> tuple[str, ...]:
-    """What mask corrections took out of the tracks, in words: empty when they took nothing.
+def removal_notes(tracks: WellTracks, before: WellTracks) -> tuple[str, ...]:
+    """Which cells an edit left without their parent, in one sentence; empty when none.
 
-    Not a problem (the corrections were applied as written) and so not in :func:`correction_notes`; a page that
-    says what an edit did reads this one. A removed cell that was never in the tracks is not mentioned here, it is
-    in ``mask_report.removed``.
+    *before* is the well as it stood before the edit and *tracks* after it. The links compared are the ones with
+    every correction applied, so a link the person cut or made counts as they left it. A cell the edit took out of
+    the tracks is not named.
     """
-    mask = tracks.mask_report
-    if mask is None or not mask.unlinked:
+    was, now = _parents(before.links), _parents(tracks.links)
+    lost = sorted((cell for cell, parent in was.items() if parent is not None and cell in now and now[cell] is None),
+                  key=lambda cell: (cell[0], cell[1], cell[2]))
+    if not lost:
         return ()
-    notes = [f"{len(mask.unlinked)} cell(s) of {tracks.well} were removed by mask corrections and left the tracks."]
-    if mask.orphaned:
-        notes.append(
-            f"{len(mask.orphaned)} cell(s) that followed them have no parent now and start a track of their own."
-        )
-    return tuple(notes)
+    names = [f"cell {nucleus} at {timepoint}" for _fov, timepoint, nucleus in lost]
+    listed = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+    rest = "now has no parent and starts a track of its own" if len(names) == 1 else (
+        "now have no parent and start tracks of their own")
+    return (f"{listed[0].upper()}{listed[1:]} {rest}.",)
+
+
+def _parents(links: pd.DataFrame) -> dict[Cell, Cell | None]:
+    """Each cell of *links* and the cell it is linked from, ``None`` for a track's start."""
+    rows = links[["fov", "timepoint", "nucleus_id", "prev_timepoint", "prev_nucleus_id"]]
+    return {(str(f), str(t), int(n)): None if pd.isna(prev) else (str(f), str(when), int(prev))
+            for f, t, n, when, prev in rows.itertuples(index=False)}
 
 
 # --- Finding a well's files -----------------------------------------------------------------------------------

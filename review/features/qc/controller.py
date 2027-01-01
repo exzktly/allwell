@@ -16,23 +16,9 @@ import logging
 from .params import QCParams, compute_qc_pass
 from core.safe import swallow, swallowed
 from review.data.cache_projectors import project_verdict_column
+from review.domain.qc_params import get_qc_params
 
 _logger = logging.getLogger("review")
-
-
-def get_qc_params(ctx) -> QCParams:
-    """Current QC thresholds, lazily seeded from the dataset's ``pipeline_info``
-    on first access so the view opens with the run's settings.
-
-    A8 residuals-ledger R1/R4: pure typed state — reads/seeds ``ctx.state.qc``
-    (thresholds) from ``ctx.state.dataset.pipeline_info``, so it takes ``ctx``
-    and names no god-object. This is what lets the row-fetch data service
-    (``data_loading.get_rows``) project QC purely from ``ctx``."""
-    qc = ctx.state.qc
-    if qc.params is None:
-        info = ctx.state.dataset.pipeline_info
-        qc.params = QCParams.from_pipeline_info(info)
-    return qc.params
 
 
 def qc_input_columns(ctx, label: str | None = None) -> tuple[str, ...]:

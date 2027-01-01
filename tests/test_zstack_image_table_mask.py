@@ -316,7 +316,7 @@ def test_a_projection_is_cropped_with_its_label_image_and_outlined_by_footprint(
     """Through ``cell_display_rgb`` with the table's real crop tool: the footprint outline is cropped as the labels are, and what is
     drawn is that outline dashed. Cell 3 overlaps cell 1 on the last plane, so the maximum's own boundaries (where 3 replaces 1)
     are not the footprints' outlines: a fallback to them is told apart."""
-    from review.data.crop_tool import CropTool
+    from review.core.crop_view import CropTool
     from ui.dash_mask import look_only_dash_mask
 
     ctx, cache = _world(tmp_path, plane="max")

@@ -397,10 +397,23 @@ def test_the_tests_the_feature_takes_with_it_are_the_tracking_glob_and_these_sta
 #: feature is gone. Nothing else under ``tests/`` may name it: a new entry needs a reason a reviewer accepts, and the
 #: deleted-copy test below runs every file here (or, for a helper, the tests that import it) in a tree without the files.
 TESTS_THAT_NAME_THE_FEATURE = {
+    "tests/test_brightness_row.py": "the one test of the track viewer's brightness row ``pytest.importorskip``s "
+                                    "``review.features.tracking.controller``; the row's own tests need no Tracking",
     "tests/test_agent_field_image.py": "the two tests that save mask corrections skip themselves (``importorskip`` of "
                                        "``review.persistence.mask_edits``) when the feature is not in the build",
     "tests/test_agent_settings_cover_the_app.py": "takes the Tracking page's settings from its own module only when "
-                                                  "``find_spec`` finds that module, and skips the test of them otherwise",
+                                                  "``find_spec`` finds that module, and skips the test of them otherwise; "
+                                                  "``_track_build.keep`` drops the Tracking page from its ``PAGES``",
+    "tests/test_agent_cell_images.py": "the test that follows a cell along its track ``importorskip``s "
+                                       "``review.features.tracking``; the test of what a build without it says takes the "
+                                       "services away by name, which holds just the same when they are not there",
+    "tests/test_scatter_cell_popup.py": "the two tests of Show track's place ``importorskip`` ``review.features.tracking``; "
+                                        "the phone test offers the button only when ``_track_build.in_this_build()``",
+    "tests/test_inspector_tab_notes.py": "the one test of the track viewer's notes ``importorskip``s "
+                                         "``review.features.tracking``",
+    "tests/test_inspector_detail_hint.py": "drops the Tracking page from its parametrised pages when "
+                                           "``_track_build.in_this_build()`` is false, and its two tracked-page tests "
+                                           "``importorskip`` ``review.features.tracking`` first",
     "tests/test_agent_run_settings.py": "names the form's tracking controls only to take them out of ``sys.modules``, which "
                                         "holds just the same when they are not there",
     "tests/test_agent_run_every_setting.py": "``pytest.importorskip(\"analyze.tracking_controls\")`` at the top skips the whole "
@@ -450,6 +463,8 @@ TESTS_THAT_NAME_THE_FEATURE = {
                                "imports the Tracking controller runs only for a ``Tracking/`` page, which such a build has none of",
     "tests/_agent_settings_roster.py": "a table of modules, read as data; the Tracking entries are dropped when "
                                        "``review.features.tracking`` is absent",
+    "tests/_agent_inputs_roster.py": "a table of modules, read as data; the Tracking entries are dropped when the module "
+                                     "of each is absent",
     "tests/_spec_pages.py": "``_drop_the_entries_of_a_feature_that_is_not_in_the_build`` removes the Tracking entries "
                             "when ``review.features.tracking`` is absent",
     "tests/test_a_timepoint_is_written_one_way.py": "a table of ``file::function`` sites, read as data",
@@ -735,7 +750,8 @@ def test_the_present_build_joins_the_tracks_and_shows_the_track_of_a_cell(qtbot,
     monkeypatch.setattr(analyze.run_footer, "load_remotes", lambda: {})
     form = scenario.form_facts()
     assert form["form_has_the_stand_in"] is False
-    assert form["track_options"] == ["track", "track_interval_min", "track_model", "track_no_drift"]
+    assert form["track_options"] == ["track", "track_interval_min", "track_model", "track_no_division_filter",
+                                     "track_no_drift"]
     assert form["track_flags"] == ["--track", "--track_model"]
 
 
@@ -820,8 +836,9 @@ _NAMES_THE_FEATURE = re.compile(r"track_(?:store|join|edits|time)|tracking|track
 #: the build under test. ``tests/test_zstack_public_tracking.py`` skips with "no tracking interpreter" wherever no interpreter
 #: with Torch and Trackastra is found (``ALLWELL_TRACK_PYTHON``), which is the same missing package in another wording and
 #: holds in every build, and so does a test that reads a commit from git, which the copy (made without .git) cannot (tests/test_guards_bite.py's "is not in this clone's history"); the wordings of ``tests/_track_real.py`` (a package, the weights, the interpreter or the install not usable,
-#: for the tests marked ``real_linker``) are the same absence and are listed beside it. Any other skip, such as one that names a module of the feature, is a surviving test coping by skipping.
-_EXPECTED_SKIP = re.compile(r"the Tracking feature is not in this build|no Tracking section|no Tracking feature, so there is no module|could not import '(?:torch|geff|stardist)'|no band control of this page|Trackastra is not installed here|(?:torch|trackastra|motile) is not installed here; this test has not been run|the (?:general_2d|ctc) weights are not on this host|ALLWELL_TRACK_PYTHON=.* is not a file|this host's tracking install is not usable|no ruff binary \(CI runs it as its own job\)|no tracking interpreter|is not in this clone's history")
+#: for the tests marked ``real_linker``) are the same absence and are listed beside it. A test of the agent's own server skips wherever no Python made from ``requirements-agent.txt``
+#: is named (``ALLWELL_AGENT_PYTHON``), in every build. Any other skip, such as one that names a module of the feature, is a surviving test coping by skipping.
+_EXPECTED_SKIP = re.compile(r"the Tracking feature is not in this build|no Tracking section|no Tracking feature, so there is no module|could not import '(?:torch|geff|stardist)'|no band control of this page|Trackastra is not installed here|(?:torch|trackastra|motile) is not installed here; this test has not been run|the (?:general_2d|ctc) weights are not on this host|ALLWELL_TRACK_PYTHON=.* is not a file|this host's tracking install is not usable|no ruff binary \(CI runs it as its own job\)|no tracking interpreter|needs ALLWELL_AGENT_PYTHON|is not in this clone's history")
 
 
 def _surviving_tests_in(tree: Path, env: dict) -> dict:

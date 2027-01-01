@@ -87,8 +87,7 @@ def test_clear_focus_forgets_the_track_the_frame_and_the_drawing(qtbot, tmp_path
     assert "track:A01:6" in _gids(ctx)                # the track itself is still drawn, as every other
 
 
-def test_set_focus_shows_the_viewer_and_reveals_the_inspector_only_when_the_focused_track_changes(
-        qtbot, tmp_path, clean_memo):
+def test_picking_the_focused_track_again_opens_detail_and_a_redraw_never_does(qtbot, tmp_path, clean_memo):
     from review.core import inspector_service
     from review.features.tracking import controller
 
@@ -96,12 +95,341 @@ def test_set_focus_shows_the_viewer_and_reveals_the_inspector_only_when_the_focu
     controller.set_focus(ctx, "A01", 6, timepoint="02h30m")
     viewer = ctx.widgets.get("_tr_viewer")
     assert viewer.focused_track() == ("A01", 6) and viewer.current_timepoint() == "02h30m"
-    assert inspector_service.inspector(ctx).tabWidget("detail") is viewer and inspector_service.is_open(ctx)
+    insp = inspector_service.inspector(ctx)
+    assert insp.tabWidget("detail") is viewer and inspector_service.is_open(ctx)
     inspector_service.close(ctx)
-    controller.set_focus(ctx, "A01", 6, timepoint="03h00m")             # the same track again: a redraw, not a new focus
+    controller.show_viewer(ctx)                                         # a redraw, and a landed collection
+    controller.tr_redraw(ctx)
+    controller._landed(ctx)
     assert not inspector_service.is_open(ctx)
+    controller.set_focus(ctx, "A01", 6, timepoint="03h00m")             # the same track, picked
+    assert inspector_service.is_open(ctx) and insp.currentTab() == "detail"
+    inspector_service.close(ctx)
     controller.set_focus(ctx, "A01", 1)
     assert viewer.focused_track() == ("A01", 1) and inspector_service.is_open(ctx)
+
+
+def test_a_click_on_the_focused_track_with_data_on_show_opens_detail(qtbot, tmp_path, clean_memo):
+    from review.core import inspector_service
+
+    ctx, st, viewer = _k5_page(qtbot, tmp_path, clean_memo)
+    insp = inspector_service.inspector(ctx)
+    assert inspector_service.open_tab(ctx, "data") and insp.currentTab() == "data"
+    _press(ctx, *_vertex_pixels(ctx, st, ("A01", 6), (3.5, 173)))
+    assert insp.currentTab() == "detail" and insp.currentWidget() is viewer
+
+
+def test_picking_the_focused_track_again_on_cells_opens_nothing(qtbot, tmp_path, clean_memo):
+    from review.core import inspector_service
+    from review.features.tracking import controller
+
+    ctx, st = _show(qtbot, tmp_path, "A01")
+    controller.set_view(ctx, "cells")
+    controller.set_focus(ctx, "A01", 6)
+    inspector_service.close(ctx)
+    controller.set_focus(ctx, "A01", 6)
+    assert not inspector_service.is_open(ctx)
+
+
+def test_the_focused_track_is_on_detail_again_after_another_page_until_the_focus_is_cleared(
+        qtbot, tmp_path, clean_memo, monkeypatch):
+    from review.core import inspector_service as svc
+    from review.features.tracking import controller
+
+    ctx, st = _show(qtbot, tmp_path, "A01")
+    leaf = {"name": "Tracking"}
+    monkeypatch.setattr(svc, "current_leaf", lambda _ctx: leaf["name"])
+
+    def visit(name):
+        leaf["name"] = name
+        svc.sync(ctx)
+
+    controller.set_focus(ctx, "A01", 6)
+    viewer = ctx.widgets.get("_tr_viewer")
+    insp = svc.inspector(ctx)
+    visit("Bar Plots")
+    assert svc.picked_detail(ctx) is None
+    visit("Tracking")
+    assert insp.tabWidget("detail") is viewer and insp.isTabEnabled("detail")
+    visit("Bar Plots")
+    controller.clear_focus(ctx)                                 # from the other page
+    visit("Tracking")
+    assert svc.picked_detail(ctx) is None
+
+
+def _paged(qtbot, tmp_path, monkeypatch, *wells, **kwargs):
+    """A built page with a stand-in for the window's pages: ``visit(name)`` changes page as a tab change does (the
+    inspector's ``sync``, then Tracking's activation), and Tracking is on screen only while it is the page."""
+    from review.core import inspector_service as svc
+    from review.features.tracking import controller
+
+    ctx, st = _show(qtbot, tmp_path, *wells, **kwargs)
+    leaf = {"name": "Tracking"}
+    monkeypatch.setattr(svc, "current_leaf", lambda _ctx: leaf["name"])
+
+    def visit(name):
+        leaf["name"] = name
+        ctx.widgets.get("_tr_page").setVisible(name == "Tracking")
+        svc.sync(ctx)
+        if name == "Tracking":
+            controller.tr_on_activate(ctx)
+
+    return ctx, st, visit
+
+
+def _cell(st, well, track, position):
+    """The app's address of the cell of *track* at *position* in its frames."""
+    from review.core.focus_state import FocusedCell
+
+    cells = st.data[well].cells
+    row = cells[cells["track_id"] == track].sort_values("index").iloc[position]
+    return FocusedCell(well=well, fov=str(row["fov"]), tp=str(row["timepoint"]), nucleus_id=int(row["nucleus_id"]))
+
+
+def test_a_popped_out_viewer_closed_on_another_page_leaves_that_page_its_pick(qtbot, tmp_path, clean_memo, monkeypatch):
+    from PySide6.QtWidgets import QLabel
+
+    from review.core import inspector_service as svc
+    from review.features.tracking import controller
+
+    ctx, st, visit = _paged(qtbot, tmp_path, monkeypatch, "A01")
+    controller.set_focus(ctx, "A01", 6)
+    viewer = ctx.widgets.get("_tr_viewer")
+    qtbot.waitUntil(lambda: bool(viewer._frames), timeout=10000)
+    viewer.pop_out()
+    visit("Scatter Plot")
+    cell = QLabel("a scatter cell", ctx.window)
+    insp = svc.inspector(ctx)
+    svc.show_detail(ctx, cell, "Cell")
+    viewer._popout.close()
+    assert insp.tabWidget("detail") is cell and not viewer.popped_out()
+    assert svc.remembered_pick(ctx, "Tracking") is viewer               # filed, before the page is even shown
+    visit("Tracking")
+    assert insp.tabWidget("detail") is viewer
+    visit("Scatter Plot")
+    assert insp.tabWidget("detail") is cell
+
+
+@pytest.mark.parametrize("track, position", [(1, 0), (6, 2), (1, 4)],
+                         ids=["another track", "another frame", "another track, same frame"])
+def test_a_focus_moved_while_the_page_was_off_screen_is_what_detail_shows_on_return(
+        qtbot, tmp_path, clean_memo, monkeypatch, track, position):
+    from review.core import inspector_service as svc
+    from review.features.tracking import controller
+
+    ctx, st, visit = _paged(qtbot, tmp_path, monkeypatch, "A01")
+    controller.set_focus(ctx, "A01", 6)
+    viewer = ctx.widgets.get("_tr_viewer")
+    before = (viewer.focused_track(), viewer.current_timepoint())
+    visit("Segmentation")
+    controller.on_app_focus(ctx, _cell(st, "A01", track, position))
+    assert st.focus == ("A01", track) and (st.focus, st.frame) != before
+    visit("Tracking")
+    assert svc.inspector(ctx).tabWidget("detail") is viewer
+    assert (viewer.focused_track(), viewer.current_timepoint()) == (st.focus, st.frame)
+
+
+def test_a_focus_that_followed_the_app_s_is_not_a_pick(qtbot, tmp_path, clean_memo, monkeypatch):
+    from review.core import inspector_service as svc
+    from review.features.tracking import controller
+
+    ctx, st, _visit = _paged(qtbot, tmp_path, monkeypatch, "A01")
+    controller.set_focus(ctx, "A01", 6)
+    svc.close(ctx)
+    controller.on_app_focus(ctx, _cell(st, "A01", 6, 2))
+    assert st.frame == _cell(st, "A01", 6, 2).tp and not svc.is_open(ctx)
+    controller.on_app_focus(ctx, _cell(st, "A01", 1, 0))                # another track
+    assert st.focus == ("A01", 1) and not svc.is_open(ctx)
+    viewer = ctx.widgets.get("_tr_viewer")
+    assert viewer.focused_track() == ("A01", 1) and svc.remembered_pick(ctx, "Tracking") is viewer
+
+
+def test_a_well_deselected_while_the_page_was_off_screen_clears_its_focus(qtbot, tmp_path, clean_memo, monkeypatch):
+    from review.core import inspector_service as svc
+    from review.features.tracking import controller
+
+    ctx, st, visit = _paged(qtbot, tmp_path, monkeypatch, "A01", "B01", shown=("A01", "B01"))
+    controller.set_focus(ctx, "A01", 6)
+    visit("Bar Plots")
+    ctx.state.selection.selected_wells = {"B01"}                        # the page is off screen: nothing tells it
+    visit("Tracking")
+    assert st.focus is None and svc.picked_detail(ctx) is None
+
+
+def test_a_page_whose_pick_went_elsewhere_gets_its_viewer_back(qtbot, tmp_path, clean_memo, monkeypatch):
+    from PySide6.QtWidgets import QLabel
+
+    from review.core import inspector_service as svc
+    from review.features.tracking import controller
+
+    ctx, st, visit = _paged(qtbot, tmp_path, monkeypatch, "A01")
+    controller.set_focus(ctx, "A01", 6)
+    card = QLabel("the cell inspector", ctx.window)                     # it took Tracking's Detail, then moved away
+    svc.show_detail(ctx, card, "Cell")
+    visit("Segmentation")
+    svc.show_detail(ctx, card, "Cell")
+    visit("Tracking")
+    assert svc.inspector(ctx).tabWidget("detail") is ctx.widgets.get("_tr_viewer")
+
+
+def test_what_replaced_the_viewer_on_tracking_is_still_there_on_return(qtbot, tmp_path, clean_memo, monkeypatch):
+    from PySide6.QtWidgets import QLabel
+
+    from review.core import inspector_service as svc
+    from review.features.tracking import controller
+
+    ctx, st, visit = _paged(qtbot, tmp_path, monkeypatch, "A01")
+    controller.set_focus(ctx, "A01", 6)
+    card = QLabel("the cell inspector", ctx.window)                     # Inspect cell, from the viewer
+    svc.show_detail(ctx, card, "Cell")
+    visit("Bar Plots")
+    visit("Tracking")
+    assert svc.inspector(ctx).tabWidget("detail") is card
+
+
+@pytest.mark.parametrize("asked", [True, False], ids=["asked for (Show track)", "followed the app"])
+def test_only_a_track_asked_for_is_revealed_when_its_well_lands(qtbot, tmp_path, clean_memo, monkeypatch, asked):
+    from review.core import inspector_service as svc
+    from review.features.tracking import controller
+
+    ctx, st, _visit = _paged(qtbot, tmp_path, monkeypatch, "A01", "B01", shown=("A01",))
+    assert not svc.is_open(ctx)
+    ctx.state.selection.selected_wells = {"A01", "B01"}
+    controller.tr_on_selection_changed(ctx)
+    controller.set_focus(ctx, "B01", 6, picked=asked)
+    viewer = ctx.widgets.get("_tr_viewer")
+    assert viewer.focused_track() is None and not svc.is_open(ctx)      # its well is still being read
+    assert svc.remembered_pick(ctx, "Tracking") is None
+    qtbot.waitUntil(lambda: st.bridge is None and "B01" in st.data, timeout=10000)
+    assert viewer.focused_track() == ("B01", 6) and svc.remembered_pick(ctx, "Tracking") is viewer
+    assert svc.is_open(ctx) is asked and st.reveal_owed is False
+    svc.close(ctx)
+    controller._landed(ctx)                                             # the next landing owes nothing
+    assert not svc.is_open(ctx)
+
+
+def test_a_track_asked_for_and_left_before_it_lands_opens_nothing_on_the_other_page(
+        qtbot, tmp_path, clean_memo, monkeypatch):
+    from review.core import inspector_service as svc
+    from review.features.tracking import controller
+
+    ctx, st, visit = _paged(qtbot, tmp_path, monkeypatch, "A01", "B01", shown=("A01",))
+    svc.host(ctx)
+    svc.close(ctx)                                                      # the user closed the inspector
+    ctx.state.selection.selected_wells = {"A01", "B01"}
+    controller.tr_on_selection_changed(ctx)
+    controller.set_focus(ctx, "B01", 6)
+    visit("Bar Plots")
+    qtbot.waitUntil(lambda: st.bridge is None and "B01" in st.data, timeout=10000)
+    assert not svc.is_open(ctx) and svc.remembered_pick(ctx, "Bar Plots") is None
+    visit("Tracking")
+    assert not svc.is_open(ctx) and svc.remembered_pick(ctx, "Tracking") is ctx.widgets.get("_tr_viewer")
+
+
+@pytest.mark.parametrize("view", ["traces", "table"])
+def test_coming_back_to_a_moved_focus_opens_nothing_and_leaves_the_tab(qtbot, tmp_path, clean_memo, monkeypatch, view):
+    from review.core import inspector_service as svc
+    from review.features.tracking import controller
+
+    ctx, st, visit = _paged(qtbot, tmp_path, monkeypatch, "A01")
+    controller.set_view(ctx, view)
+    controller.set_focus(ctx, "A01", 6)
+    insp, viewer = svc.inspector(ctx), ctx.widgets.get("_tr_viewer")
+    assert svc.open_tab(ctx, "data")
+    visit("Segmentation")
+    controller.on_app_focus(ctx, _cell(st, "A01", 1, 0))
+    visit("Tracking")
+    assert insp.currentTab() == "data" and insp.tabWidget("detail") is viewer and viewer.focused_track() == ("A01", 1)
+    svc.close(ctx)
+    visit("Segmentation")
+    controller.on_app_focus(ctx, _cell(st, "A01", 6, 1))
+    visit("Tracking")
+    assert not svc.is_open(ctx) and viewer.focused_track() == ("A01", 6)
+    assert svc.open_tab(ctx, "detail") and insp.currentWidget() is viewer
+
+
+def test_a_first_focus_made_elsewhere_is_on_detail_on_the_table_view(qtbot, tmp_path, clean_memo, monkeypatch):
+    from review.core import inspector_service as svc
+    from review.features.tracking import controller
+
+    ctx, st, visit = _paged(qtbot, tmp_path, monkeypatch, "A01")
+    controller.set_view(ctx, "table")                                   # the figure's card is not on show here
+    visit("Segmentation")
+    controller.on_app_focus(ctx, _cell(st, "A01", 1, 0))
+    visit("Tracking")
+    assert svc.inspector(ctx).tabWidget("detail") is ctx.widgets.get("_tr_viewer")
+
+
+def test_a_focus_in_a_well_that_is_not_selected_leaves_detail_empty_until_the_well_is(
+        qtbot, tmp_path, clean_memo, monkeypatch):
+    from review.core import inspector_service as svc
+    from review.core.focus_state import FocusedCell
+    from review.features.tracking import controller
+
+    ctx, st, visit = _paged(qtbot, tmp_path, monkeypatch, "A01", "B01", shown=("A01",))
+    controller.set_focus(ctx, "A01", 6)
+    a = _cell(st, "A01", 1, 0)
+    visit("Segmentation")
+    controller.on_app_focus(ctx, FocusedCell(well="B01", fov=a.fov, tp=a.tp, nucleus_id=a.nucleus_id))
+    visit("Tracking")
+    insp, viewer = svc.inspector(ctx), ctx.widgets.get("_tr_viewer")
+    assert st.focus == ("B01", 1) and viewer.focused_track() is None
+    assert svc.picked_detail(ctx) is None and insp.currentTab() != "detail"
+    ctx.state.selection.selected_wells = {"A01", "B01"}
+    controller.tr_on_selection_changed(ctx)
+    qtbot.waitUntil(lambda: st.bridge is None and "B01" in st.data, timeout=10000)
+    assert viewer.focused_track() == ("B01", 1) and insp.tabWidget("detail") is viewer
+
+
+def test_detail_holds_no_other_track_while_the_well_of_a_moved_focus_is_read_nor_for_a_track_that_is_not_there(
+        qtbot, tmp_path, clean_memo, monkeypatch):
+    from review.core import inspector_service as svc
+    from review.features.tracking import controller
+
+    ctx, st, _visit = _paged(qtbot, tmp_path, monkeypatch, "A01", "B01", shown=("A01",))
+    controller.set_focus(ctx, "A01", 6)
+    insp, viewer = svc.inspector(ctx), ctx.widgets.get("_tr_viewer")
+    ctx.state.selection.selected_wells = {"A01", "B01"}
+    controller.tr_on_selection_changed(ctx)
+    controller.set_focus(ctx, "B01", 1)
+    assert st.bridge is not None and svc.picked_detail(ctx) is None          # not A01's track 6
+    qtbot.waitUntil(lambda: st.bridge is None and "B01" in st.data, timeout=10000)
+    assert insp.tabWidget("detail") is viewer and viewer.focused_track() == ("B01", 1)
+    controller.set_focus(ctx, "B01", 999)
+    assert svc.picked_detail(ctx) is None and svc.remembered_pick(ctx, "Tracking") is None
+
+
+def test_a_popped_out_viewer_waits_for_the_well_of_a_moved_focus(qtbot, tmp_path, clean_memo, monkeypatch):
+    from review.core.focus_state import FocusedCell
+    from review.features.tracking import controller
+
+    ctx, st, visit = _paged(qtbot, tmp_path, monkeypatch, "A01", "B01", shown=("A01",))
+    controller.set_focus(ctx, "A01", 6)
+    viewer = ctx.widgets.get("_tr_viewer")
+    viewer.pop_out()
+    a = _cell(st, "A01", 1, 0)
+    visit("Segmentation")
+    controller.on_app_focus(ctx, FocusedCell(well="B01", fov=a.fov, tp=a.tp, nucleus_id=a.nucleus_id))
+    ctx.state.selection.selected_wells = {"A01", "B01"}
+    visit("Tracking")
+    assert viewer.popped_out() and viewer.focused_track() == ("A01", 6)  # B01 is being read
+    qtbot.waitUntil(lambda: st.bridge is None and "B01" in st.data, timeout=10000)
+    assert viewer.popped_out() and viewer.focused_track() == ("B01", 1)
+    viewer._popout.close()
+
+
+def test_a_well_that_left_the_last_collection_takes_its_track_off_detail(qtbot, tmp_path, clean_memo, monkeypatch):
+    from review.core import inspector_service as svc
+    from review.features.tracking import controller
+
+    ctx, st, _visit = _paged(qtbot, tmp_path, monkeypatch, "A01", "B01", shown=("A01", "B01"))
+    ctx.state.selection.selected_wells = {"B01"}
+    controller.tr_on_selection_changed(ctx)
+    controller.on_app_focus(ctx, _cell(st, "A01", 1, 0))                # while the smaller selection is being read
+    viewer = ctx.widgets.get("_tr_viewer")
+    assert viewer.focused_track() == ("A01", 1)
+    qtbot.waitUntil(lambda: st.bridge is None and "A01" not in st.data, timeout=10000)
+    assert viewer.focused_track() is None and svc.picked_detail(ctx) is None
 
 
 def test_clear_focus_closes_the_viewer_and_empties_the_detail_tab_it_held(qtbot, tmp_path, clean_memo):
@@ -113,7 +441,7 @@ def test_clear_focus_closes_the_viewer_and_empties_the_detail_tab_it_held(qtbot,
     viewer = ctx.widgets.get("_tr_viewer")
     controller.clear_focus(ctx)
     assert viewer.focused_track() is None
-    assert inspector_service.inspector(ctx).tabWidget("detail") is None
+    assert inspector_service.picked_detail(ctx) is None
 
 
 def test_the_viewer_s_clear_focus_button_is_the_controllers_clear_focus(qtbot, tmp_path, clean_memo):
@@ -214,7 +542,7 @@ def test_loading_a_dataset_clears_the_focus_and_the_frame(qtbot, tmp_path, clean
     assert not viewer.popped_out() and not window.isVisible()
     from review.core import inspector_service
 
-    assert inspector_service.inspector(ctx).tabWidget("detail") is None
+    assert inspector_service.picked_detail(ctx) is None
 
 
 # ── picking: row J10's second part ────────────────────────────────────────────────────────────────────────
@@ -284,7 +612,7 @@ def test_a_press_on_a_drawn_track_focuses_it_at_the_vertex_it_hit_and_every_view
     assert ctx.widgets.get("_tr_viewer").focused_track() == ("A01", 6)   # the click opened the viewer on it
     assert "focus:A01:6" in _gids(ctx)
     controller.set_view(ctx, "lineage")                               # the focus follows the page into Lineage
-    assert len(_artists(ctx, "focus:A01:6")) == 1                     # the rails above and below the branch
+    assert len(_artists(ctx, "focus:A01:6")) == 1                     # the outline round the branch
     label = _artists(ctx, "id:A01:6")[0]
     assert label.get_text() == "A01 · #6" and label.get_fontweight() == "bold"
     assert to_hex(label.get_color()).lower() == Colors.focused_cell.lower()
@@ -368,7 +696,8 @@ def _non_default():
         view="motility", channel="GFP", metric="Mean intensity", x_mode="since_birth", tracks="born", min_steps=3,
         panels="together", max_lines=17, show_tracks=False, show_well_means=False, show_band=False,
         lineage=("A01", 2), colour_by="none", min_cycle_steps=4, msd_min_steps=5, max_lag_steps=6,
-        table_start="born", table_fate="divided", table_search="a01", focus=("A01", 6), frame="02h30m")
+        table_start="born", table_fate="divided", table_search="a01", focus=("A01", 6), frame="02h30m",
+        lineage_show="field", lineage_dividing=False, viewer_match_channel=True)
 
 
 def test_a_saved_plot_block_round_trips_every_stored_field_through_json(qtbot, tmp_path, clean_memo):
@@ -408,7 +737,7 @@ def test_a_saved_plot_restores_through_the_apps_own_save_and_restore(qtbot, tmp_
     import json
 
     from review.features.tracking import controller
-    from review.persistence import view_state
+    from review.core import view_state_controller as view_state
 
     ctx, st = _show(qtbot, tmp_path, "A01")
     controller.set_focus(ctx, "A01", 6, timepoint="02h30m")
@@ -530,7 +859,7 @@ def test_saving_again_before_the_tracking_page_is_visited_keeps_the_restored_blo
     import json
 
     from review.features.tracking import controller
-    from review.persistence import view_state
+    from review.core import view_state_controller as view_state
 
     ctx, st = _show(qtbot, tmp_path, "A01")
     controller.set_focus(ctx, "A01", 6, timepoint="02h30m")

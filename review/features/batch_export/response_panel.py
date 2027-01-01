@@ -43,6 +43,7 @@ from PySide6.QtWidgets import (
 
 from review.core.lazy import lazy as _lazy
 from review.core.threshold_note import cut_applies
+from review.domain.baseline_reliability import unreliable_cell
 from widgets.form_grid import FormGrid
 from review.features.batch_export import _modes
 from review.features.batch_export._page import form_row
@@ -602,11 +603,12 @@ class ResponseBatchExportPanel(BatchExportPanel):
         of batch CSVs concatenates and a tab export drops straight in.
         """
         header = ["group", "member", "series", "timepoint", "x", "x_label",
-                  "y", "err", "n", "spread_unit", "reason"]
+                  "y", "err", "n", "spread_unit", "reason", "unreliable"]
         unit = data.replicate_unit
         rows = [
             [grp.name, p.member, c.series_label, f"{c.timepoint:g}", f"{p.x:g}",
-             p.label, f"{p.y:g}", _blank_if_undefined(p.err), str(p.n), unit, ""]
+             p.label, f"{p.y:g}", _blank_if_undefined(p.err), str(p.n), unit, "",
+             unreliable_cell(p.weak)]
             for c in data.curves for p in c.points
         ]
         rows += [[grp.name, member, "", "", "", "", "", "", "", "", reason]
@@ -626,7 +628,7 @@ class ResponseBatchExportPanel(BatchExportPanel):
         with open(csv_path, "w", newline="") as fh:
             writer = csv.writer(fh)
             writer.writerow(header)
-            writer.writerows(rows)
+            writer.writerows(row + [""] * (len(header) - len(row)) for row in rows)
 
 
 def build_response_batch_panel(ctx, parent: QWidget | None = None):

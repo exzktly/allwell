@@ -940,9 +940,8 @@ def delete_notice(first: int, last: int) -> str:
 
 
 def reshaped_notice(cell: int, plane: int) -> str:
-    """What a pixel edit to a whole-volume dataset's cell says once it has landed: ``Cell 41 reshaped on plane 6. Volume and Z
-    extent re-measured.`` (*plane* is a number). The re-measure it promises is the Tracking editor's, once volume and tracking
-    can meet; until then nothing says this sentence."""
+    """What a drawn edit to a whole-volume dataset's cell says once the cell has been re-measured: ``Cell 41 reshaped on plane 6.
+    Volume and Z extent re-measured.`` (*plane* is a number)."""
     return f"Cell {int(cell)} reshaped on plane {int(plane)}. Volume and Z extent re-measured."
 
 

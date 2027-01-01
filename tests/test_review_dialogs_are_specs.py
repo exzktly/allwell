@@ -60,7 +60,7 @@ def test_copy_analysis_with_nothing_ticked_greys_copy_and_says_why(qtbot):
 
 def test_reset_analysis_reset_is_destructive_and_never_the_default(qtbot):
     from review.core.reset_scopes_view import ResetAnalysisDialog
-    from review.persistence.reset_scopes import ANALYSIS_SCOPES
+    from review.core.reset_scopes import ANALYSIS_SCOPES
 
     dialog = ResetAnalysisDialog()
     qtbot.addWidget(dialog)

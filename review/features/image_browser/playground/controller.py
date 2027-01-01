@@ -921,7 +921,7 @@ def _effective_threshold(ctx) -> float:
     if st.threshold is not None:
         return float(st.threshold)
     try:
-        from review.core.channel_state_controller import get_thresh_frac_on
+        from review.domain.cutoffs import get_thresh_frac_on
         return float(get_thresh_frac_on(ctx, (st.channel or "").lower()))
     except Exception:
         return 0.0

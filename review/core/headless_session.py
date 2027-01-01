@@ -52,7 +52,8 @@ def forget_view(ctx) -> None:
     data, the replicate unit and the metric among it, unless the new dataset saved its own. In a window that is a
     preference; here it would make an answer about one dataset depend on which was opened before it.
     """
-    from review.persistence.reset_scopes import reset_view, restore_slice_defaults
+    from review.core.reset_scopes import reset_view
+    from review.domain.state_defaults import restore_slice_defaults
 
     reset_view(ctx)
     # What the plots and the Statistics page are set to is theirs alone, and *Reset view* leaves some of it.

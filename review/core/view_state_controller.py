@@ -23,6 +23,7 @@ from review.domain.response_colors import RESPONSE_COLOR_MODES
 import logging
 
 from review.persistence import _doc, member_names
+from review.core import view_failed_load as failed_load
 from review.core.channel_state_controller import set_active_channel
 from review.domain.ratio_models import is_ratio_key
 from core.safe import swallow, swallowed
@@ -662,9 +663,13 @@ def restore(ctx, state: dict, *, prefer_home: bool = False) -> list[str]:
     # been built. Lazily-built tabs (Bar) pick the values up on first install
     # via _repopulate_*_combo, which read the state directly — so this only
     # matters for combos that exist at restore time (e.g. Line, built eagerly).
+    # *Color & split* re-reads the variables restored above for the same reason: a saved plot opened on the tab
+    # already on screen changes no tab, which is what re-reads its row otherwise.
     try:
         from review.core.fold_change_controls_view import _sync_widgets_to_state
+        from review.core import decoration_specs
         _sync_widgets_to_state(ctx)
+        decoration_specs.refresh_followed(ctx)
     except Exception:
         failed.append("fold-change controls")
         _logger.debug("view_state: fold-change combo sync failed", exc_info=True)
@@ -911,11 +916,15 @@ def save_to_data_dir(ctx) -> None:
     except Exception:
         _logger.exception("view_state: snapshot failed; not saving")
         return
+    if app._app_state.dataset.view_at_failed_load is not None:
+        state = failed_load.only_what_was_set(ctx, _doc.get_section(ctx, "view_state"), state)
+        if state is None:
+            return
     _doc.set_section(ctx, "view_state", state)
 
 
-def forget_absent_wells(ctx) -> None:
-    """Drop the cross-plate "absent" stashes (X14).
+def forget_the_last_view(ctx) -> None:
+    """Drop what the last dataset's saved view left waiting: first the cross-plate "absent" stashes (X14).
 
     ``restore`` remembers the wells a saved view named that the plate in front
     of it does not hold, so :func:`snapshot` can union them back and a subset
@@ -929,7 +938,11 @@ def forget_absent_wells(ctx) -> None:
     ``view_state`` section; when it has none the assignment never happens and
     the previous plate's wells survive. Hence a clear that runs before that
     decision rather than inside it.
+
+    The saved settings of pages not visited yet go the same way: applied to a page of the next dataset, they would be
+    saved as its own.
     """
+    ctx.runtime.view_state.pending = None
     ctx.runtime.view_state.absent_wells = set()
     ctx.runtime.view_state.absent_solo = set()
 
@@ -992,7 +1005,7 @@ def load_from_data_dir(ctx) -> list[str]:
     # return without reaching ``restore``: a plate with no saved view, a doc
     # that cannot be migrated, a section that is not a dict. Each of those
     # left the previous plate's absent wells in place to be re-saved here.
-    forget_absent_wells(ctx)
+    forget_the_last_view(ctx)
     default_replicate_unit(ctx)
     state = _doc.get_section(ctx, "view_state")
     if not isinstance(state, dict):
@@ -1075,7 +1088,9 @@ def reset(ctx) -> None:
 
     try:
         from review.core.fold_change_controls_view import _sync_widgets_to_state
+        from review.core import decoration_specs
         _sync_widgets_to_state(ctx)
+        decoration_specs.refresh_followed(ctx)      # as in :func:`restore`
     except Exception:
         _logger.debug("reset: fold-change sync failed", exc_info=True)
     # Per-tab combo defaults.
@@ -1084,6 +1099,8 @@ def reset(ctx) -> None:
     ctx.features.call("scatter.reset_view", ctx)
     # Drop any pending state stashed from a previous restore.
     ctx.runtime.view_state.pending = None
+    # A reset is a choice about every setting, so all of it is saved, a failed load or not.
+    app._app_state.dataset.view_at_failed_load = None
     # Persist the reset view rather than deleting the section, so the saved copy
     # and the screen cannot disagree about what was reset.
     if app._app_state.dataset.data_dir:
@@ -1094,9 +1111,9 @@ def reset(ctx) -> None:
     # Force a redraw on whatever tab is active. The scope coalescer redraws
     # the visible fold-change tab (bar / line) and marks the rest dirty; the
     # default-scope _redraw() handles line / distribution / heat map.
-    from review.domain.fold_change_scopes import redraw_scopes_or_defer
+    from review.core.fold_change_scopes import redraw_scopes_or_defer
     try:
-        redraw_scopes_or_defer(app)
+        redraw_scopes_or_defer(ctx)
     except Exception:
         _logger.debug("reset: scope redraw failed", exc_info=True)
     try:

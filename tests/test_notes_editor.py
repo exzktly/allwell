@@ -194,7 +194,7 @@ def test_an_editor_agreeing_with_the_slice_leaves_it_alone():
 def test_text_loaded_from_disk_reaches_the_box():
     """``source_key=""`` means the text came off disk rather than from a box, so
     every editor is a destination. This is the hydrator's path
-    (``persistence.sample_definitions._apply_unified_state``)."""
+    (``core.sample_definitions_controller._apply_unified_state``)."""
     home = _FakeEdit("previous dataset")
     ctx = _ctx(**{HOME: home})
     ctx.state.selection.notes_text = "loaded from the sidecar"

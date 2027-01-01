@@ -7,15 +7,9 @@ from PySide6.QtCore import QObject
 from core.safe import swallow, swallowed
 from review.persistence import group_rename
 
-# Selection-behaviour fallbacks for registry-less callers (e.g. lightweight test
-# mocks). The real app always resolves these from the feature registry's
-# ``per_well_selection`` / ``single_well_selection`` descriptor flags — see the
-# helpers below; these tuples only seed the fallback.
-#
-# Per-well tabs keep per-well plate selection even when replicate sets / stat
-# groups exist (rep-set mode otherwise makes the plate passive): Home /
-# Review CSV need user-chosen wells for Cell Gating / Add Prefix /
-# row-loading, and the Cell Browser draws its gallery from the active selection.
+# The fallback for registry-less callers (e.g. lightweight test mocks). The real
+# app resolves this from the feature registry's ``single_well_selection``
+# descriptor flag — see the helper below; the tuple only seeds the fallback.
 _SINGLE_WELL_TAB_NAMES = ("smFISH",)
 
 
@@ -1476,6 +1470,9 @@ def rebuild_all(ctx, *, invalidate: bool = True) -> None:
         note_group_visibility_changed(ctx)
     app._groups_centre_refresh()          # Home: GROUPS panel + map
     app._refresh_sidebar_map()            # line-graph picker: rep colours
+    # The band rows that name a group (*Fold change*'s control): a rename or a delete changes what they read.
+    from review.core import inspector_panels
+    inspector_panels.refresh_all(ctx)
     # Only redraw plots that are actually on screen. An off-screen plot is fully
     # re-rendered from current state by its on_activate hook the moment the user
     # switches to it, so redrawing it here — a synchronous matplotlib cla()+draw
@@ -1492,13 +1489,13 @@ def rebuild_all(ctx, *, invalidate: bool = True) -> None:
     # out: editing a replicate group while it was on screen left the curves
     # drawn from the previous groups, and nothing about the page said so.
     from review.core.scope_registry import redraw_app_scope
-    from review.domain.fold_change_scopes import redraw_scopes_or_defer
+    from review.core.fold_change_scopes import redraw_scopes_or_defer
 
     if any(app._is_tab_visible(_n) for _n in ("Line Graphs", "Distribution", "Heat Map")):
         app._redraw()
-        redraw_scopes_or_defer(app, skip=redraw_app_scope)
+        redraw_scopes_or_defer(ctx, skip=redraw_app_scope)
     else:
-        redraw_scopes_or_defer(app)
+        redraw_scopes_or_defer(ctx)
     # Scatter is still named, because it is the one Plotting leaf with no
     # registered fold-change scope — so no coalescer fan-out reaches it and
     # every caller that wants it repainted has to say so. That exemption is

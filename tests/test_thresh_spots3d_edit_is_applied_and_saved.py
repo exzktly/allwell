@@ -93,7 +93,7 @@ def _type(box, text: str) -> None:
 
 
 def test_typing_the_spot_cutoff_applies_it_and_saves_it_and_leaves_the_voxel_cutoff_alone(volume_gating):
-    from review.core.channel_state_controller import count_cutoff_for_metric, get_thresh_count_on, get_thresh_spots3d_on
+    from review.domain.cutoffs import count_cutoff_for_metric, get_thresh_count_on, get_thresh_spots3d_on
 
     ctx, data_dir = volume_gating
     spots_box = ctx.runtime.cell_gating.thresh_spots3d_edits[CHANNEL]
@@ -126,7 +126,7 @@ def _other(bank):
 
 @pytest.mark.parametrize("bank", BANKS)
 def test_a_restored_block_puts_its_cutoff_back_in_the_box_and_drops_one_it_does_not_carry(volume_gating, bank):
-    from review.persistence.cell_gating import restore_gating_block
+    from review.core.cell_gating_controller import restore_gating_block
 
     ctx, _data_dir = volume_gating
     cg = ctx.state.cell_gating

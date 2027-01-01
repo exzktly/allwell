@@ -337,7 +337,7 @@ def test_the_report_never_prints_p_equals_zero_either():
 def test_the_mode_round_trips_through_view_state(loaded_app):
     """Captured beside the toggle that draws the brackets: a saved plot whose
     brackets quoted their p-values must not come back showing bare asterisks."""
-    from review.persistence import view_state as vs
+    from review.core import view_state_controller as vs
 
     app = loaded_app
     app._app_state.plot.significance_label_mode = "both"
@@ -363,7 +363,7 @@ def test_a_restore_puts_the_toggle_and_the_picker_back_in_step(loaded_app, qtbot
     """
     from PySide6.QtWidgets import QWidget
     from review.features.barplot import tab_view as bar_tab_view
-    from review.persistence import view_state as vs
+    from review.core import view_state_controller as vs
 
     app = loaded_app
     parent = QWidget()
@@ -417,7 +417,7 @@ def test_an_unrecognised_saved_mode_restores_to_the_stars(loaded_app):
     this one cannot draw. Restoring it verbatim would leave every bracket
     blank — the silent-substitution shape CLAUDE.md §7 names — so the restore
     validates against the known set and falls back to what every build draws."""
-    from review.persistence import view_state as vs
+    from review.core import view_state_controller as vs
 
     app = loaded_app
     app._app_state.plot.significance_label_mode = "p"

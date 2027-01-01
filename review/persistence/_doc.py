@@ -3,13 +3,13 @@
 Holds one section per viewer-owned persistence domain so the data directory
 carries a single file instead of a pile of small sidecars. Houses ``ratios``,
 ``heatmap_layouts``, ``line_order``, ``plot_groups``, ``export_groups`` (the
-Batch Export tab's per-panel groups), ``view_state`` (added by ``view_state.py``
+Batch Export tab's per-panel groups), ``view_state`` (added by ``view_state_controller.py``
 for live UI selections), and ``qc_params``.
 ``cell_overrides`` stays in its own file (size + write-frequency);
 ``pipeline_info.json`` is owned by the batch pipeline and is left alone.
 
 There is deliberately no "delete the whole document" helper. Resets clear one
-domain at a time (``persistence/reset_scopes.py``), writing each domain's
+domain at a time (``core/reset_scopes.py``), writing each domain's
 cleared value through its own saver. Deleting the shared file instead was how a
 single wrong argument at one call site — ``delete(app)`` where the function
 wanted ``app._app_state`` — could silently spare *every* section at once, and a
@@ -25,14 +25,11 @@ from __future__ import annotations
 
 import json
 import logging
-import os
-import time
 from pathlib import Path
 from typing import Any, NamedTuple
 
 from util.json_write import JSON_READ_ERRORS
-from core.safe import swallow
-from review.domain.dataset_name import dataset_display_name
+from review.persistence import keep_copy
 from review.persistence._io import atomic_write_json, is_suspended
 
 _logger = logging.getLogger("review")
@@ -61,18 +58,6 @@ SECTION_TYPES: dict[str, tuple[type, str]] = {
     "multivariate": (dict, "Multivariate settings"),
     "view_state": (dict, "saved view"),
 }
-
-
-#: Said once per dataset opened, when a save is refused because the file that could not be read now can.
-READS_AGAIN_NOTICE = (
-    f"{PERSISTENCE_FILENAME} could not be read when this dataset was opened and now can, so changes made here are not being "
-    "saved and will be lost. Open the dataset again to use the file, then make them again.")
-
-#: The same, said by the load that leaves the dataset for another one, and by a reopening that comes after an edit.
-LEFT_NOTICE = (
-    "{name}: " + PERSISTENCE_FILENAME + " could not be read when it was opened and later could, so changes made there were "
-    "not saved. Open {name} again to use the file, then make them again.")
-REOPENED_NOTICE = "Changes to {name} made before it was reopened were not saved; make them again."
 
 
 class Dropped(NamedTuple):
@@ -110,6 +95,7 @@ def read(state) -> dict:
         if doc is None:
             doc = {}
             state.dataset.persistence_doc_degraded = True
+            keep_copy.note_document(state, keep_copy.UNREAD)
         sv = doc.get("schema_version")
         if sv is not None and sv != SCHEMA_VERSION:
             # "Applying defaults" is now what actually happens. It used to be
@@ -121,8 +107,8 @@ def read(state) -> dict:
                 "as empty and will not write over it.", p, sv, SCHEMA_VERSION,
             )
             doc = {}
-            # Not ``persistence_doc_degraded``: that flag renames the file
-            # aside, and this file is perfectly legible — it was written by a
+            # Not ``persistence_doc_degraded``: a save then keeps a copy and
+            # writes a new file, and this file is perfectly legible — it was written by a
             # different build of the app. A user who alternates builds would
             # lose the other one's state on every launch, under a filename
             # claiming it was unreadable. Refusing to *write* is enough to keep
@@ -133,11 +119,13 @@ def read(state) -> dict:
                 or getattr(state.dataset, "persistence_doc_foreign", False)):
             # One that could not be read when the document was made, and was repaired since. Never into a document this
             # build could not use: writing it would replace that file.
-            doc = _migrate_from_legacy(p, doc)
+            doc = _migrate_from_legacy(p, doc, state.dataset.wrote)
         # A section the document does have wins over its legacy sidecar.
         _warn_about_orphan_legacy(p.parent)
     else:
-        doc = _migrate_from_legacy(p, {})
+        # There is none, or the folder is out of reach for a moment: one that turns up was not read.
+        keep_copy.note_document(state, keep_copy.ABSENT)
+        doc = _migrate_from_legacy(p, {}, state.dataset.wrote)
     doc.setdefault("schema_version", SCHEMA_VERSION)
     state.dataset.persistence_doc = doc
     return doc
@@ -149,10 +137,10 @@ def _load_json(p: Path) -> Any:
         return json.load(fh)
 
 
-def _parsed(p: Path) -> dict | None:
-    """The document in *p*, or ``None``, logged, when it cannot be read."""
+def parsed(data: bytes, p: Path) -> dict | None:
+    """The document in *data*, the bytes of *p*, or ``None``, logged, when it cannot be read."""
     try:
-        doc = _load_json(p)
+        doc = json.loads(data.decode("utf-8-sig"))
     except JSON_READ_ERRORS as exc:
         _logger.warning("Failed to read %s: %s", p, exc)
         return None
@@ -160,6 +148,17 @@ def _parsed(p: Path) -> dict | None:
         _logger.warning("%s is not a JSON object; ignoring.", p)
         return None
     return doc
+
+
+def _parsed(p: Path) -> dict | None:
+    """:func:`parsed` of the file *p*."""
+    try:
+        with open(p, "rb") as fh:
+            data = fh.read()
+    except OSError as exc:
+        _logger.warning("Failed to read %s: %s", p, exc)
+        return None
+    return parsed(data, p)
 
 
 def unread_sections(state) -> list[str]:
@@ -176,38 +175,10 @@ def unread_sections(state) -> list[str]:
             _load_json(p.parent / filename)
         except JSON_READ_ERRORS:
             lost.add(key)
+    for key, (_kind, name) in SECTION_TYPES.items():
+        if key in lost:
+            keep_copy.note_section(state, key, name)
     return [name for key, (_kind, name) in SECTION_TYPES.items() if key in lost]
-
-
-def _set_aside_unreadable(p) -> bool:
-    """Move an unreadable ``persistence.json`` out of the way, keeping it.
-
-    Overwriting it would destroy the only copy of everything the user saved —
-    their ratios, layouts, curation, notes and sample definitions — because one
-    section failed to parse. Renaming keeps that file recoverable by hand while
-    letting the app start a clean one.
-    """
-    candidates = [p.with_name(f"{p.stem}.unreadable-{n}{p.suffix}")
-                  for n in range(1, 100)]
-    # A name that cannot already be taken, so running out of the tidy numbered
-    # ones never turns into "abandon every save from here on" — the only thing
-    # worse than an ugly filename is a session that silently stops persisting.
-    candidates.append(p.with_name(
-        f"{p.stem}.unreadable-{os.getpid()}-{time.time_ns()}{p.suffix}"))
-    for alt in candidates:
-        if alt.exists():
-            continue
-        try:
-            p.replace(alt)
-        except OSError as exc:
-            _logger.warning("Could not set aside %s: %s", p, exc)
-            return False
-        _logger.warning(
-            "Kept the unreadable %s as %s rather than overwriting it.",
-            p.name, alt.name,
-        )
-        return True
-    return False
 
 
 def write(state, doc: dict) -> bool:
@@ -228,30 +199,8 @@ def write(state, doc: dict) -> bool:
             "this build would overwrite state it cannot read.", p)
         return False
     if is_suspended(p):
-        # Before the degraded branch below renames the file aside: under a
-        # suspension that rename would be the one change that lands.
         _logger.info("Not writing %s: writes are suspended under it.", p)
         return False
-    if getattr(state.dataset, "persistence_doc_degraded", False):
-        # The doc in memory is empty because the read failed, not because the
-        # dataset has nothing saved. Writing it back would erase every section
-        # the file still holds.
-        if p.exists() and _parsed(p) is not None:
-            # Repaired on disk since it was read. What is in memory was never read from it, so it is left as it is,
-            # and is read when the dataset is next opened. ``set_section`` says so on screen.
-            state.dataset.persistence_doc_reads_again = True
-            _logger.warning("Not writing %s: it could not be read when this dataset was opened and now can. Open the "
-                            "dataset again to use it.", p)
-            return False
-        if p.exists() and not _set_aside_unreadable(p):
-            # The copy could not be made — a read-only directory, a permission
-            # problem. Writing anyway would destroy the very file the rename
-            # exists to preserve, which is the outcome this whole path is here
-            # to avoid, so the write is abandoned instead.
-            _logger.warning("Not writing %s: its unreadable predecessor could "
-                            "not be preserved.", p)
-            return False
-        state.dataset.persistence_doc_degraded = False
     doc.setdefault("schema_version", SCHEMA_VERSION)
     try:
         # ``deferrable``: inside a debounced autosave the file operations go to
@@ -261,12 +210,10 @@ def write(state, doc: dict) -> bool:
         # safe to hand over a dict that *is* the live cache assigned below.
         # Outside an autosave — an explicit save, a test — nothing is deferred
         # and this raises as it always did.
-        atomic_write_json(p, doc, deferrable=True)
+        atomic_write_json(p, doc, deferrable=True, record=state.dataset.wrote)
     except OSError as exc:
         _logger.warning("Failed to write %s: %s", p, exc)
         return False
-    # The document holds every edit of the session, the ones an earlier save was refused for included.
-    state.dataset.persistence_doc_reads_again = state.dataset.persistence_doc_edit_lost = False
     # A deferred write has not landed yet, so this is the optimistic half: the
     # cache takes the doc the user's edit produced, and a write that later
     # fails is reported by the writer rather than by rolling the cache back.
@@ -290,43 +237,13 @@ def set_section(ctx, key: str, value: Any) -> bool:
     else:
         doc[key] = value
     ds = ctx.state.dataset
-    said = getattr(ds, "persistence_doc_reads_again", False)
-    written = write(ctx.state, doc)
-    if getattr(ds, "persistence_doc_reads_again", False) and not written:
-        # The view is saved without being asked for; anything else is an edit of the user's.
-        if key != "view_state":
-            ds.persistence_doc_edit_lost = True
-        # A load saving what it is about to leave says it itself (:func:`notice_on_leaving`).
-        if not said and not getattr(ds, "persistence_doc_leaving", False):
-            _say_reads_again(ctx)
-    return written
+    path = path_for(ctx.state)
+    # What was not read when the dataset was opened is replaced only once it has been kept.
+    may = path is None or getattr(ds, "persistence_doc_foreign", False) or keep_copy.may_replace_document(ctx, path, doc, key)
+    return may and write(ctx.state, doc)
 
 
-def notice_on_leaving(state, incoming: Path) -> str:
-    """What the load of *incoming* has to say about saves refused to the dataset still open; ``""`` for nothing.
-
-    Nothing unless an edit was lost: a refused save of the view alone lost nothing the user asked to keep."""
-    ds = state.dataset
-    if not (ds.persistence_doc_reads_again and ds.persistence_doc_edit_lost):
-        return ""
-    name = dataset_display_name(ds.data_dir)
-    if Path(incoming).resolve() != Path(ds.data_dir).resolve():
-        return LEFT_NOTICE.format(name=name)
-    return REOPENED_NOTICE.format(name=name)
-
-
-def _say_reads_again(ctx) -> None:
-    notify = getattr(ctx, "notify", None)
-    if notify is None:
-        return
-    with swallow("reporting that persistence.json reads again", level=logging.WARNING):
-        notify.set_status(READS_AGAIN_NOTICE)
-        # About the dataset, not the tab on screen: a tab change must not clear it.
-        notify.status_owner = None
-        notify.toast(READS_AGAIN_NOTICE, kind="error", msec=12000)
-
-
-def _migrate_from_legacy(persistence_path: Path, doc: dict[str, Any]) -> dict:
+def _migrate_from_legacy(persistence_path: Path, doc: dict[str, Any], wrote: set[str]) -> dict:
     """Roll any legacy sidecars in *persistence_path.parent* into *doc*, for the sections it lacks.
 
     Successfully migrated legacy files are deleted only after the consolidated
@@ -349,13 +266,14 @@ def _migrate_from_legacy(persistence_path: Path, doc: dict[str, Any]) -> dict:
     if not migrated:
         return doc
     try:
-        atomic_write_json(persistence_path, doc)
+        atomic_write_json(persistence_path, doc, record=wrote)
     except OSError as exc:
         _logger.warning(
             "Failed to write %s during migration: %s (legacy files left in place)",
             persistence_path, exc,
         )
         return doc
+    wrote.update(keep_copy.section_mark(LEGACY_SIDECARS[old.name], doc[LEGACY_SIDECARS[old.name]]) for old in migrated)
     for legacy in migrated:
         try:
             legacy.unlink()

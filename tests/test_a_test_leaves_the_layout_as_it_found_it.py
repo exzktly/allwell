@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 CONFTEST = """
 from tests.conftest import _a_test_leaves_the_layout_as_it_found_it, _a_file_leaves_the_desk_layout  # noqa: F401
+from ui import theme  # noqa: F401 — imported before any test, so that there is a palette to compare with
 """
 
 
@@ -142,3 +143,24 @@ def test_a_module_fixture_holding_a_palette_is_not_reported_against_each_test_bu
             pass
     """)
     assert "test_case ended in phone layout" in out and "another palette (Colors.canvas '#0B0F17' -> '#141618'" in out, out
+
+
+def test_the_first_test_to_import_the_theme_has_changed_nothing(tmp_path):
+    """Before it there is no palette to compare with. The module is dropped at collection because ``tests/conftest.py``
+    may have imported it already."""
+    out = _run(tmp_path, """
+        import importlib
+        import sys
+
+        sys.modules.pop("ui.theme", None)
+
+        def test_imports_it():
+            importlib.import_module("ui.theme")
+
+        def test_leaves_the_touch_unit_on():
+            sys.modules.pop("ui.theme", None)
+            importlib.import_module("ui.theme").set_touch_unit(3.0)
+    """)
+    assert "PASSED test_case.py::test_imports_it" in out, out
+    assert "test_case.py::test_imports_it left the layout changed" not in out, out
+    assert "test_case.py::test_leaves_the_touch_unit_on left the layout changed" in out, out

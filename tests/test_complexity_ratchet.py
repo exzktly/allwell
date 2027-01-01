@@ -140,7 +140,7 @@ ALLOWLIST = {
     # C2 DONE: ExportStyleSidebar._build_ui (was CC 103) split into one builder
     # per Properties section over a module-level _SectionGrid; coordinator
     # CC 2, the largest builder (Statistics) 32. Removed from the allowlist.
-    "review/persistence/view_state.py::restore",
+    "review/core/view_state_controller.py::restore",
     # A5 DONE: redraw_line_plots (was CC 69) decomposed — the per-series painter
     # (_paint_series) and the legend/CDF finalizer (_finalize_line_axes) were
     # extracted; the function is now CC 28. Removed from the allowlist.

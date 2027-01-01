@@ -116,11 +116,13 @@ def _choose_z(page: ap.AskedPage, params: TrackImages) -> None:
 
 
 def _shown(ctx, page: ap.AskedPage, film: _Film, params: TrackImages) -> dict:
+    if params.channel:
+        page.st.viewer_match_channel = False            # a channel asked for is shown, whatever the page's switch says
     channel = params.channel or film._channel_name()
     names = {c.lower(): c for c in popup_channels(page)}
     channel = names[need(channel.lower(), list(names), "channel")]
-    for box, text in ((film._channel, channel), (film._source, params.stage.capitalize())):
-        box.setCurrentText(text)
+    film._channel.setCurrentIndex(film._channel.findData(channel))     # the list reads in capitals; its data is the name
+    film._source.setCurrentText(params.stage.capitalize())
     # The frames without their images first: which there are says which to read.
     film.wanted = set()
     film.set_track(params.track.well, params.track.track_id)
@@ -147,7 +149,7 @@ def _shown(ctx, page: ap.AskedPage, film: _Film, params: TrackImages) -> dict:
         "field": str(row["fov"]), "in_words": life(data, row, cells), "channel": channel, "stage": film._source_name().lower(),
         "frames": frames, "frames_in_the_track": len(film._frames),
         **({"frames_not_shown": len(film._frames) - len(at)} if len(at) < len(film._frames) else {}),
-        "brightness": {"low": av.number(window[0]), "high": av.number(window[1]), "in_words": film._brightness.text()},
+        "brightness": {"low": av.number(window[0]), "high": av.number(window[1]), "in_words": film._brightness.sentence()},
         "outlines": "The followed cell is outlined; the color says whether it is linked to the frame before and after, as each "
                     "frame's links does in words.",
         "image_of_the_stack": film._z_note() or None, "units": av.units_said({params.track.well: data}), **rules_in_force(ctx)}}

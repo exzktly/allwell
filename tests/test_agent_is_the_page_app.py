@@ -69,7 +69,7 @@ def _with_a_view(worker, folder: Path) -> Path:
     """*folder* with a view saved in it that has something other than the app's own in every page's settings."""
     from review.core import channel_state_controller as csc
     from review.features.stats.controller import TESTS
-    from review.persistence import view_state
+    from review.core import view_state_controller as view_state
 
     ctx = _open(worker, folder)
     for kind in (*ctx.features.sub_leaves("Plotting"), "Statistics"):

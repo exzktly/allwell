@@ -205,6 +205,37 @@ def test_a_cell_with_no_parent_has_no_parent_chip_and_a_cell_in_no_track_says_so
     assert lone.subtitle == "no track · t1 (frame 2 of 4)"
 
 
+@pytest.mark.parametrize("label, tp, before, after", [
+    (1, "t1", "Previous frame", "Next frame"),     # mid-track
+    (2, "t1", "Previous frame", "Daughters"),      # the frame before the division
+    (3, "t2", "Parent", "Next frame"),             # the first frame after it
+    (9, "t1", "Previous frame", "Next frame"),     # linked to nothing
+])
+def test_a_link_is_named_for_what_it_is_a_frame_of_the_same_track_or_a_division(label, tp, before, after):
+    cell = ic.build_cell(label, tp, TPS, FOV, _links(), states.BOTH, {}, None, ())
+    assert (cell.parent_name, cell.daughters_name) == (before, after)
+
+
+def test_a_link_across_a_gap_does_not_call_the_linked_frame_the_next_or_the_previous_one():
+    links = _links()
+    links = links[~((links["timepoint"] == "t2") & (links["nucleus_id"] == 1))].copy()      # track 1 skips t2
+    links.loc[(links["timepoint"] == "t3") & (links["nucleus_id"] == 1), "prev_timepoint"] = "t1"
+    before = ic.build_cell(1, "t1", TPS, FOV, links, states.BOTH, {}, None, ())
+    after = ic.build_cell(1, "t3", TPS, FOV, links, states.BOTH, {}, None, ())
+    assert (before.daughters_name, before.daughters) == ("Later frame", (ic.Chip("1 @ t3", "t3", 1),))
+    assert (after.parent_name, after.parent) == ("Earlier frame", ic.Chip("1 @ t1", "t1", 1))
+
+
+def test_one_frame_on_is_the_next_in_acquisition_order_whatever_the_times_are_apart_or_sort_like():
+    times = ["1h", "5h", "24h"]                                   # unevenly spaced, and as text "24h" sorts before "5h"
+    links = pd.DataFrame([(FOV, "1h", 1, None, None, 1), (FOV, "5h", 1, "1h", 1, 1), (FOV, "24h", 1, "5h", 1, 1)],
+                         columns=["fov", "timepoint", "nucleus_id", "prev_timepoint", "prev_nucleus_id", "track_id"])
+    links["track_edited"] = False
+    cell = ic.build_cell(1, "5h", times, FOV, links, states.NEITHER, {}, None, ())
+    assert (cell.parent_name, cell.daughters_name) == ("Previous frame", "Next frame")
+    assert ic.track_ends(links, FOV, 1, times) == (ic.Chip("Starts 1h", "1h", 1), ic.Chip("Ends 24h", "24h", 1))
+
+
 def test_a_cell_whose_rows_are_still_being_read_says_so_and_shows_what_it_already_knows():
     cell = _cell(3, "t2", rows=None)
     assert cell.reading and cell.measures == () and cell.notes == (ic.READING,) and cell.parent == ic.Chip("2 @ t1", "t1", 2)

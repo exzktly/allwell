@@ -8,10 +8,11 @@ tab switch.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 
 import pytest
 
-from review.domain.fold_change_scopes import (
+from review.core.fold_change_scopes import (
     FoldChangeScope,
     _REGISTERED_SCOPES,
     flush_dirty_scopes,
@@ -34,6 +35,10 @@ class _TabbedApp:
 
     def _current_centre_tab(self) -> str:
         return self.current_tab
+
+
+def _ctx(app) -> SimpleNamespace:
+    return SimpleNamespace(window=app)
 
 
 def _record_bar(app) -> None:
@@ -73,7 +78,7 @@ def _isolated_scope_registry():
 
 def test_redraw_scopes_or_defer_only_visible_runs():
     app = _TabbedApp(current_tab="Bar Plots")
-    redraw_scopes_or_defer(app)
+    redraw_scopes_or_defer(_ctx(app))
     assert app.redraws == ["bar"]
     # Line scope was marked dirty.
     assert app._app_state.plot.fc_dirty_scopes == {"line"}
@@ -83,7 +88,7 @@ def test_redraw_scopes_or_defer_no_visible_marks_all_dirty():
     """When the user is on an unrelated tab (e.g. Batch Export), every
     scope is marked dirty — none should redraw eagerly."""
     app = _TabbedApp(current_tab="Batch Export")
-    redraw_scopes_or_defer(app)
+    redraw_scopes_or_defer(_ctx(app))
     assert app.redraws == []
     assert app._app_state.plot.fc_dirty_scopes == {"bar", "line"}
 
@@ -91,11 +96,11 @@ def test_redraw_scopes_or_defer_no_visible_marks_all_dirty():
 def test_flush_dirty_scopes_redraws_on_tab_entry():
     """Switching to a dirty tab drains its deferred redraw."""
     app = _TabbedApp(current_tab="Bar Plots")
-    redraw_scopes_or_defer(app)   # Line is dirty, bar redrew
+    redraw_scopes_or_defer(_ctx(app))   # Line is dirty, bar redrew
     assert app.redraws == ["bar"]
     # User switches to the Line Graphs tab.
     app.current_tab = "Line Graphs"
-    flush_dirty_scopes(app)
+    flush_dirty_scopes(_ctx(app))
     assert app.redraws == ["bar", "line"]
     assert app._app_state.plot.fc_dirty_scopes == set()
 
@@ -103,19 +108,19 @@ def test_flush_dirty_scopes_redraws_on_tab_entry():
 def test_flush_dirty_scopes_idempotent_when_clean():
     """Switching to a tab that isn't dirty is a no-op."""
     app = _TabbedApp(current_tab="Bar Plots")
-    redraw_scopes_or_defer(app)
+    redraw_scopes_or_defer(_ctx(app))
     app.redraws.clear()
     # Switch to a tab that wasn't dirty (Bar was just rendered).
-    flush_dirty_scopes(app)
+    flush_dirty_scopes(_ctx(app))
     assert app.redraws == []
 
 
 def test_flush_dirty_scopes_on_unrelated_tab_is_noop():
     app = _TabbedApp(current_tab="Bar Plots")
-    redraw_scopes_or_defer(app)
+    redraw_scopes_or_defer(_ctx(app))
     app.current_tab = "Batch Export"
     app.redraws.clear()
-    flush_dirty_scopes(app)
+    flush_dirty_scopes(_ctx(app))
     assert app.redraws == []
 
 
@@ -124,7 +129,7 @@ def test_redraw_scopes_or_defer_split_redraws_both_visible():
     left dirty — even though only one is the 'focused' tab."""
     app = _TabbedApp(current_tab="Bar Plots")
     app._visible_centre_tabs = lambda: {"Bar Plots", "Line Graphs"}
-    redraw_scopes_or_defer(app)
+    redraw_scopes_or_defer(_ctx(app))
     assert sorted(app.redraws) == ["bar", "line"]
     assert app._app_state.plot.fc_dirty_scopes == set()
 
@@ -132,10 +137,10 @@ def test_redraw_scopes_or_defer_split_redraws_both_visible():
 def test_flush_dirty_scopes_split_drains_both_visible():
     """A deferred redraw for each pane flushes when both panes are visible."""
     app = _TabbedApp(current_tab="Batch Export")  # nothing visible yet
-    redraw_scopes_or_defer(app)
+    redraw_scopes_or_defer(_ctx(app))
     assert app._app_state.plot.fc_dirty_scopes == {"bar", "line"}
     app._visible_centre_tabs = lambda: {"Bar Plots", "Line Graphs"}
-    flush_dirty_scopes(app)
+    flush_dirty_scopes(_ctx(app))
     assert sorted(app.redraws) == ["bar", "line"]
     assert app._app_state.plot.fc_dirty_scopes == set()
 
@@ -143,9 +148,9 @@ def test_flush_dirty_scopes_split_drains_both_visible():
 def test_visible_centre_tabs_falls_back_to_single_tab():
     """Without ``_visible_centre_tabs`` the resolver uses the single active tab,
     so non-split fan-out is byte-identical."""
-    from review.domain.fold_change_scopes import visible_scope_names
+    from review.core.fold_change_scopes import visible_scope_names
     app = _TabbedApp(current_tab="Bar Plots")
-    assert visible_scope_names(app) == {"bar"}
+    assert visible_scope_names(_ctx(app)) == {"bar"}
 
 
 def test_register_fold_change_scope_replaces_existing():

@@ -119,14 +119,12 @@ def test_a_run_time_detection_tick_greys_the_schema_picker_through_the_state_the
     assert tab._schema_picker.isEnabled()
 
 
-def test_the_scratch_browse_is_a_spec_that_presses_the_pick_and_pins_the_value(tab, monkeypatch):
+def test_the_scratch_browse_is_a_spec_that_presses_the_pick_and_fills_the_value(tab, monkeypatch):
     from PySide6.QtWidgets import QFileDialog
 
     monkeypatch.setattr(QFileDialog, "getExistingDirectory", staticmethod(lambda *a, **k: "/picked/scratch"))
-    assert tab._form_shared.scratch_user_set is False
     tab._scratch_browse_btn.click()
     assert tab._scratch_edit.text() == "/picked/scratch" and tab._form_state.scratch_dir == "/picked/scratch"
-    assert tab._form_shared.scratch_user_set is True
     assert tab._collect_run_spec().opts["scratch_dir"] == "/picked/scratch"
 
 

@@ -43,7 +43,7 @@ def _ctx(tmp_path: Path, *, cell_gating=None):
 @pytest.fixture()
 def _no_widget_mirror(monkeypatch):
     """Stub the Cell-Gating widget mirror — it needs the built tab."""
-    from review.persistence import cell_gating as mod
+    from review.core import cell_gating_controller as mod
     monkeypatch.setattr(mod, "_mirror_gating_to_widgets",
                         lambda _ctx, **_kw: True)
     return mod

@@ -22,7 +22,7 @@ NOT_VOLUME = NOT_VOLUME_REASON[:1].upper() + NOT_VOLUME_REASON[1:] + "."
 
 def gone(cell) -> str:
     """The sentence for a cell the segmentation no longer holds (a re-run, a correction that deleted it)."""
-    return f"cell #{int(cell.nucleus_id):,} of {cell.well}, field {cell.fov}, t {cell.tp} is no longer in the segmentation"
+    return f"cell {int(cell.nucleus_id):,} of {cell.well}, field {cell.fov}, t {cell.tp} is no longer in the segmentation"
 
 
 def row_of(ctx, cell) -> dict:

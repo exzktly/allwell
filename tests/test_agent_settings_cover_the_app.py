@@ -2,8 +2,10 @@
 
 What ``draw_plot`` takes in its ``settings`` is read off the pages' own control specs, so a control added to one of the six
 plots needs nothing here. What this file holds is the rest: every spec of the app that holds a value is offered, exempt
-with its reason, or owed to a row of the tracker; every page of the feature registry has an answer; and an input widget
-built on a plot's page without a spec is known, with its reason. A new one of any of them fails until somebody decides.
+with its reason, or owed to the agent; every command button is done by a named request, says why none should,
+or is owed; every page of the feature registry has an answer; and every input widget
+built anywhere in the app without a spec says what an agent has of it. A new one of any of them fails until somebody
+decides.
 
 What it cannot see, because the source does not say it is a setting: a gesture on the figure (a right-click that hides a
 legend, a dragged bar), a value kept by a widget painted in this app that is no input class (the heat map's grid of wells),
@@ -19,74 +21,56 @@ from importlib.util import find_spec
 
 import pytest
 
+from agent.protocol import METHODS
 from tests import _agent_settings_scan as scan
-from tests._agent_settings_roster import NO_REQUEST, OWED
+from tests._agent_inputs_roster import WITHOUT_A_SPEC, stale_settings_rows, unbacked, unused_exceptions
+from tests._agent_settings_roster import COMMANDS, NO_REQUEST, OWED, OWED_COMMANDS
 from tests._repo_scan import parse_source, python_sources
+from tests._track_build import keep
 
 pytest.importorskip("PySide6")
 
-#: Every page of the feature registry: the row that gives an agent its settings, or why no row does.
-PAGES = {
-    **dict.fromkeys(("Bar Plots", "Line Graphs", "Distribution", "Scatter Plot", "Heat Map", "Response Curves"), "offered"),
-    "Nanowells": "offered by the nanowell requests",
-    "Statistics": "compare_groups takes its settings, and list_settings lists them",
-    "Cell Gating": "cells of a request, save_cell_rules for good, suggest_cutoff for its optimizer; list_settings lists its gates and cutoffs",
-    "Home": "its settings are its sub-pages'",
-    "Plotting": "its settings are the six plots'",
-    "Image Browser": "its settings are its sub-pages'",
-    "Segmentation": "field_image and image_grid take what it offers as arguments",
-    "Image Table": "offered by image_grid and image_movie",
-    "Cell Browser": "cell_images takes what it offers as arguments",
-    "Playground": "try_segmentation takes its settings, and list_settings lists them",
-    "Sample Map": "save_groups gives the groups and the sample variables",
-    "Ratios": "save_ratios makes, changes and removes them",
-    "Pipeline Info": "shows what a run was given and sets nothing; run_record reads it",
-    "QC Triage": "a person's judgement of images",
-    "Multivariate": "draw_multivariate draws it, with its settings",
-    "Spatial": "draw_spatial draws it, with its settings",
-    "Tracking": "offered by the tracking requests",
-    "smFISH": "smfish_image takes what it offers as arguments",
-    "Review CSV": "a table to read",
-    "Saved Cells": "cell_lists and save_cell_list work on it",
-    "Saved Plots": "save_plot and remove_saved_plot work on it",
-    "Batch Export": "offered by batch_export",
+#: Every page of the feature registry: ``(requests, why)``. ``requests`` are the methods of ``agent.protocol.METHODS``
+#: that give an agent its settings, or ``()`` where none does, and ``why`` says how, or why none is needed.
+PAGES: dict[str, tuple[tuple[str, ...], str]] = {
+    **dict.fromkeys(("Bar Plots", "Line Graphs", "Distribution", "Scatter Plot", "Heat Map", "Response Curves"),
+                    (("draw_plot",), "offered by draw_plot")),
+    "Nanowells": (("draw_nanowells", "test_nanowells", "nanowell_view", "nanowell_image", "save_nanowell_settings",
+                   "nanowell_problems", "nanowell_anchor_view", "set_nanowell_anchor", "nanowell_fiducials",
+                   "nanowell_test_design"),
+                  "draw_nanowells, test_nanowells and nanowell_view take its settings, save_nanowell_settings keeps them and "
+                  "nanowell_image takes its arguments; nanowell_problems, nanowell_anchor_view and set_nanowell_anchor work "
+                  "its QC view and anchors, nanowell_fiducials reports the central square at each timepoint, and nanowell_test_design "
+                  "what its Rare responders test could detect"),
+    "Statistics": (("compare_groups", "list_settings"), "compare_groups takes its settings, and list_settings lists them"),
+    "Cell Gating": (("save_cell_rules", "suggest_cutoff", "list_settings"),
+                    "cells of a request, save_cell_rules for good, suggest_cutoff for its optimizer; "
+                    "list_settings lists its gates and cutoffs"),
+    "Home": ((), "its settings are its sub-pages'"),
+    "Plotting": ((), "its settings are the six plots'"),
+    "Image Browser": ((), "its settings are its sub-pages'"),
+    "Segmentation": (("field_image", "image_grid"), "field_image and image_grid take what it offers as arguments"),
+    "Image Table": (("image_grid", "image_movie"), "offered by image_grid and image_movie"),
+    "Cell Browser": (("cell_images",), "cell_images takes what it offers as arguments"),
+    "Playground": (("try_segmentation", "list_settings"), "try_segmentation takes its settings, and list_settings lists them"),
+    "Sample Map": (("save_groups",), "save_groups gives the groups and the sample variables"),
+    "Ratios": (("save_ratios",), "save_ratios makes, changes and removes them"),
+    "Pipeline Info": (("run_record",), "shows what a run was given and sets nothing; run_record reads it"),
+    "QC Triage": (("qc_triage", "save_triage"), "qc_triage lists its findings and save_triage decides them"),
+    "Multivariate": (("draw_multivariate",), "draw_multivariate draws it, with its settings"),
+    "Spatial": (("draw_spatial",), "draw_spatial draws it, with its settings"),
+    "Tracking": (("draw_tracks", "list_tracks", "track_images"),
+                 "draw_tracks and list_tracks take its settings; track_images takes its viewer's as arguments"),
+    "smFISH": (("smfish_image", "save_spot_counts"),
+               "smfish_image takes what it offers as arguments, and save_spot_counts applies a global threshold"),
+    "Review CSV": (("read_cells",), "a table to read: read_cells gives its rows"),
+    "Saved Cells": (("cell_lists", "save_cell_list"), "cell_lists and save_cell_list work on it"),
+    "Saved Plots": (("save_plot", "remove_saved_plot"), "save_plot and remove_saved_plot work on it"),
+    "Batch Export": (("batch_export",), "offered by batch_export"),
 }
 
-#: An input a plot's page or the shell around it builds itself, and why it is no setting an agent lacks:
-#: ``{module: {(function, class): why}}``. "adopted" means that a spec holds it, "owed to" that a row has it to offer.
-WITHOUT_A_SPEC = {
-    "review.core.centre_view": {("_build_plotting", "unlabelled"): "Group by, offered as group_by"},
-    "review.core.fold_change_pairing_view": {("_fill_row", "QComboBox"): "a control for each sample, offered as fc_control_of"},
-    "review.core.fold_change_variable_pairing_view": {
-        ("build_variable_pairing_row", "QComboBox"): "fills in the controls of every sample at once; fc_control_of gives them",
-        ("_fill_within", "QCheckBox"): "the same"},
-    "review.core.inspector_pages": {("_picker_for", "MultiSelect"): "adopted: a page's timepoints"},
-    "review.core.observation_band": {("build_observation_controls", "unlabelled"): "a nanowell's Metric, for a plot that counts nanowells: draw_nanowells takes it"},
-    "review.core.population_band": {("build_population_controls", "unlabelled"):
-                                    "which size class counts, offered as population among the quality filters"},
-    "review.core.z_bar_view": {("add_phone_show", "unlabelled"): "which plane an image page shows"},
-    "review.core.plotting_band": {("build", "Stepper"): "adopted: plotting_on_cutoff"},
-    "review.core.saved_selections": {("build_plot_groups_drawer", "QLineEdit"): "a group's name, which save_groups gives"},
-    "review.core.split_view": {("install_split_view", "QComboBox"): "which page is shown beside another"},
-    "review.core.status_view": {("build_bottom", "QTextEdit"): "the log"},
-    "review.features.barplot.ratio_baseline_view": {("bindingSetOptions", "QCheckBox"): "adopted: bar_rel_within"},
-    "review.features.barplot.tab_view": {("build_bar_plots_tab", "QComboBox"): "never shown: kept for older readers",
-                                         ("build_bar_plots_tab", "StyledSlider"): "adopted: smooth"},
-    "review.features.distribution.tab_view": {("build_distribution_tab", "QComboBox"): "never shown: kept for older readers"},
-    "review.features.export._order_lists_view": {("setPairs", "QLineEdit"): "adopted: gate_names"},
-    "review.features.export.properties_view": {
-        ("_build_limits_section", "_LogBaseCombo"): "adopted: x_log_base and y_log_base",
-        ("_build_profile_section", "_ProfileCombo"): "a saved set of the settings above it, each of which is offered",
-        ("_stepper", "Stepper"): "adopted: a number of the Appearance panel"},
-    "review.features.heatmap.tab_view": {("build_heatmap_tab", "LutSelector"): "adopted: cmap",
-                                         ("build_heatmap_tab", "QComboBox"): "never shown: kept for older readers"},
-    "review.features.lineplot.tab_view": {("build_line_graphs_tab", "QComboBox"): "never shown: kept for older readers"},
-    "review.features.scatter.cell_viewer_view": {("_build_ui", name): "the window that shows one clicked cell"
-                                                 for name in ("QComboBox", "QLineEdit", "RangeSlider")},
-    "review.features.scatter.cells_tab_view": {("build_scatter_cells_tab", "QComboBox"): "never shown: kept for older readers"},
-}
-_PLOT_PAGES = ("review.core.", *(f"review.features.{name}." for name in
-                                 ("barplot", "lineplot", "distribution", "scatter", "heatmap", "response", "export")))
+#: The modules that build no part of the app's window, or are the input classes and the spec builder themselves.
+_NOT_THE_WINDOW = ("tests.", "scripts.", "widgets.", "ui.controls")
 
 
 _NANOWELLS, _BATCH, _TRACKING = "review.features.nanowell.", "review.features.batch_export.", "review.features.tracking."
@@ -180,7 +164,7 @@ def _covered(modules: dict[str, set[str]]) -> dict[str, set[str]]:
 
 def _undecided(modules: dict[str, set[str]]) -> list[str]:
     """Each control that is neither offered, nor exempt, nor owed."""
-    said: dict[str, set[str]] = {m: set(ids.split()) for m, (_why, ids) in NO_REQUEST.items()}
+    said: dict[str, set[str]] = {m: set(ids.split()) for m, (_why, ids, _requests) in NO_REQUEST.items()}
     for row in OWED.values():
         for module, ids in row.items():
             said.setdefault(module, set()).update(ids.split())
@@ -206,12 +190,44 @@ def test_every_control_that_holds_a_value_is_offered_exempt_or_owed():
     modules = scan.every_valued_spec()
     assert sum(map(len, modules.values())) > 400, "the scan is not reading what it should"
     assert _undecided(modules) == [], (
-        "new controls: add each to the page's SPECS, or to tests/_agent_settings_roster.py under the row that owes it or "
+        "new controls: add each to the page's SPECS, or to tests/_agent_settings_roster.py under OWED, or "
         "with the reason no request needs it")
-    listed = [(m, i) for row in (*OWED.values(), {m: ids for m, (_why, ids) in NO_REQUEST.items()})
+    listed = [(m, i) for row in (*OWED.values(), {m: ids for m, (_why, ids, _requests) in NO_REQUEST.items()})
               for m, ids in row.items() for i in ids.split()]
     assert [f"{m}: {i}" for m, i in listed if i not in modules.get(m, ())] == [], "listed and gone from the app"
-    assert all(why.strip() for why, _ids in NO_REQUEST.values())
+
+
+def test_the_requests_a_roster_names_are_requests_and_are_those_its_sentences_name():
+    no_request = {module: (requests, why) for module, (why, _ids, requests) in NO_REQUEST.items()}
+    assert scan.misnamed_requests(PAGES, METHODS) == []
+    assert scan.misnamed_requests(no_request, METHODS) == []
+
+
+def _listed_commands() -> dict[str, dict]:
+    """``COMMANDS`` and ``OWED_COMMANDS`` as one ``{module: {id: ...}}``."""
+    listed: dict[str, dict] = {}
+    for table in (COMMANDS, *OWED_COMMANDS.values()):
+        for module, entries in table.items():
+            listed.setdefault(module, {}).update(entries)
+    return listed
+
+
+def test_every_command_button_is_done_by_a_request_or_says_why_none_does():
+    found = scan.every_command_spec()
+    assert sum(map(len, found.values())) > 150, "the scan is not reading what it should"
+    unlisted, gone = scan.command_faults(found, _listed_commands())
+    assert unlisted == [], (
+        "new command buttons: list each in tests/_agent_settings_roster.py::COMMANDS with the requests that do what it "
+        "does or why none should, or under OWED_COMMANDS with what an agent lacks")
+    assert gone == [], "listed and gone from the app"
+
+
+def test_each_command_entry_says_why_in_words_its_requests_back():
+    said = {f"{module}: {i}": entry for module, entries in COMMANDS.items() for i, entry in entries.items()}
+    owed = {(module, i): entry for row in OWED_COMMANDS.values() for module, entries in row.items() for i, entry in entries.items()}
+    assert scan.misnamed_requests(said | {f"{m}: {i} (owed)": entry for (m, i), entry in owed.items()}, METHODS) == []
+    assert scan.unknown_requests({f"{m}: {i}": why for (m, i), (_requests, why) in owed.items()}, METHODS) == []
+    assert [f"{m}: {i}" for m, i in owed if i in COMMANDS.get(m, {})] == [], "both listed and owed"
 
 
 def test_a_new_control_is_noticed_on_a_covered_page_an_owed_one_and_a_page_nobody_listed():
@@ -247,7 +263,7 @@ def test_what_the_nanowell_requests_withhold_or_set_by_a_field_is_a_control_of_t
 
 def test_what_the_tracking_requests_withhold_or_set_by_a_field_is_a_control_of_the_page():
     if not find_spec("review.features.tracking"):
-        pytest.skip("the Tracking feature is not in this tree")
+        pytest.skip("the Tracking feature is not in this build")
     from review.features.tracking import _agent_page as asked
     from review.features.tracking import controls
 
@@ -260,8 +276,8 @@ def test_every_page_of_the_app_has_an_answer():
 
     registry = build_feature_registry()
     pages = {d.name for d in registry._ordered if d.group or d.parent}
-    assert pages == set(PAGES), "a page is new or gone: say in PAGES which row gives an agent its settings, or why none"
-    assert set(registry.sub_leaves("Plotting")) == {p for p, said in PAGES.items() if said == "offered"} == set(KINDS_WITH_SETTINGS)
+    assert pages == set(keep(PAGES, tracking=lambda page: page == "Tracking")), "a page is new or gone: say in PAGES which row gives an agent its settings, or why none"
+    assert set(registry.sub_leaves("Plotting")) == {p for p, said in PAGES.items() if "draw_plot" in said[0]} == set(KINDS_WITH_SETTINGS)
 
 
 def _inputs() -> dict[str, set[tuple[str, str]]]:
@@ -270,16 +286,28 @@ def _inputs() -> dict[str, set[tuple[str, str]]]:
     found = {}
     for path in python_sources():
         name = scan.module_name(path)
-        if name.startswith(_PLOT_PAGES) and (built := scan.inputs_built(parse_source(path), classes)):
+        if not name.startswith(_NOT_THE_WINDOW) and (built := scan.inputs_built(parse_source(path), classes)):
             found[name] = built
     return found
 
 
-def test_an_input_a_plot_page_builds_without_a_spec_is_known():
+def test_every_input_built_without_a_spec_says_what_an_agent_has_of_it():
     found = {(m, *site) for m, sites in _inputs().items() for site in sites}
+    assert len(found) > 120, "the scan is not reading what it should"
     listed = {(m, *site) for m, sites in WITHOUT_A_SPEC.items() for site in sites}
-    assert found - listed == set(), "an input without a spec: make it a ControlSpec, or say here what holds its value"
-    assert listed - found == set(), "listed and gone from the app"
+    assert sorted(found - listed) == [], (
+        "an input without a spec: make it a ControlSpec, or say in tests/_agent_inputs_roster.py what an agent has of it")
+    assert sorted(listed - found) == [], "listed and gone from the app"
+    said = {f"{module} {site}": entry for module, sites in WITHOUT_A_SPEC.items() for site, entry in sites.items()}
+    assert scan.misnamed_requests({name: (a.requests, a.why) for name, a in said.items()}, METHODS) == []
+    from review.features.agent._settings_extra import CONTROL_OF
+
+    # One setting a member of a plot, whose id the scan can only read as wholly computed.
+    specs = scan.every_valued_spec()
+    specs["review.features.agent._settings_extra"] |= {f"{CONTROL_OF}*"}
+    assert unbacked(said, METHODS, specs) == []
+    assert unused_exceptions(said, specs) == []
+    assert stale_settings_rows(METHODS, specs) == []
 
 
 @pytest.mark.parametrize("source", [
@@ -301,4 +329,4 @@ def test_every_plot_has_a_file_that_tries_each_of_its_settings():
 
     kinds = [node.value.value for path in Path(__file__).parent.glob("test_agent_settings_of_*_app.py")
              for node in parse_source(path).body if isinstance(node, ast.Assign) and node.targets[0].id == "KIND"]
-    assert sorted(kinds) == sorted(REQUESTS) == sorted(page for page, how in PAGES.items() if how == "offered")
+    assert sorted(kinds) == sorted(REQUESTS) == sorted(page for page, how in PAGES.items() if "draw_plot" in how[0])

@@ -148,7 +148,7 @@ def test_the_decorate_button_is_offered_only_where_it_does_something(viewer_app)
     by the per-leaf machinery — so it appeared on all six and did nothing on
     five, against the band's own stated rule."""
     from review.core.group_by_controller import DECORATED_TABS
-    from review.persistence import view_state
+    from review.core import view_state_controller as view_state
 
     ctx = _with_variables(viewer_app)
     button = ctx.widgets.get_or_none("_plotting_decorate_btn")

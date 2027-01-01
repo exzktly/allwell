@@ -41,7 +41,7 @@ ALLOWED = {
     # Writes them, one control each, and reads them back for the preview (the Properties panel's specs).
     "review/features/export/controls.py",
     # Saves and restores them, under one key each.
-    "review/persistence/view_state.py",
+    "review/core/view_state_controller.py",
 }
 
 

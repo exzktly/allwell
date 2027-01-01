@@ -97,3 +97,18 @@ def test_a_payload_that_cannot_hold_the_fields_is_refused():
     with pytest.raises(TypeError):
         pe.event_from("remote_xfer", "up")
     assert pe.event_from("remote_xfer", ["up", 0.5]) == pe.RemoteXfer("up", 0.5)
+
+
+@pytest.mark.parametrize("payload", [
+    5,                  # not a tuple of the fields: TypeError from the event
+    ("up",),            # one field short: TypeError
+    ("up", None),       # float(None): TypeError
+    ("up", "half"),     # float("half"): ValueError
+])
+def test_a_transfer_payload_that_cannot_be_read_moves_nothing(payload):
+    host = _Host()
+    host._dashboard = SimpleNamespace(set_transfer=lambda *a: host.said.append(("transfer", a)))
+    host._on_remote_xfer(payload)
+    assert host.said == []
+    host._on_remote_xfer(("down", 0.25))
+    assert host.said == [("transfer", (0.25, "down"))]

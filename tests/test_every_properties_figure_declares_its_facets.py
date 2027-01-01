@@ -28,6 +28,7 @@ import pytest
 
 from review.domain.style_facets import FACETS
 from tests._repo_scan import REPO_ROOT, parse_source
+from tests._track_build import in_this_build, keep
 
 _PANEL_MODULE = REPO_ROOT / "review/features/export/style.py"
 _SIDEBAR_MODULE = REPO_ROOT / "review/features/export/properties_view.py"
@@ -96,7 +97,8 @@ def _registry_declarations() -> dict:
 
 def test_every_figure_the_panel_opens_on_is_declared_once():
     declared = _registry_declarations()
-    panel = _panel_figures()
+    # The sidebar's roster names the Tracking figure in every build; without the feature no page opens on it.
+    panel = set(keep(_panel_figures(), tracking=lambda figure: figure == "_tr_fig"))
     assert len(panel) >= 10, panel
     assert set(declared) == panel, (
         f"undeclared: {sorted(panel - set(declared))}; declared but never opened: {sorted(set(declared) - panel)}")
@@ -110,6 +112,8 @@ def test_every_declaring_module_reaches_the_registry():
 
 @pytest.mark.parametrize("figure", sorted(_panel_figures()))
 def test_each_declaration_is_total_and_gives_its_reasons(figure):
+    if figure == "_tr_fig" and not in_this_build():
+        pytest.skip("the Tracking feature is not in this build")
     facets = _registry_declarations()[figure]
     assert facets.problems() == [], f"{figure}: {facets.problems()}"
 
@@ -195,7 +199,7 @@ def test_a_plotstate_facet_is_declared_exactly_where_its_field_is_read(facet):
 
 
 def test_a_file_exempted_for_its_words_still_reads_the_field():
-    for (facet, path), _why in _READ_FOR_WORDS.items():
+    for facet, path in keep(_READ_FOR_WORDS, tracking=lambda entry: entry[1].startswith("tracking/")):
         assert _names_in(_FEATURES / path) & _READ_BY[facet], f"{path} no longer reads {facet}: take it off the list"
 
 

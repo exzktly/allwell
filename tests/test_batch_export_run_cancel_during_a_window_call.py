@@ -130,7 +130,7 @@ def _nested_question(store):
 
 
 def _isolated(store):
-    from review.core import thread_scoped
+    from review.domain import thread_scoped
     from review.data.population_store import RunPopulationStore
 
     return lambda: thread_scoped.scoped(store, cache={}, populations=RunPopulationStore(store.populations))

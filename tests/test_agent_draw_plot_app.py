@@ -105,7 +105,7 @@ def _check_rows(drawn, tps, unit="well", **kw):
 def _live(ctx):
     """What a request must leave as it found it."""
     from review.features.saved_plots.state import get_store
-    from review.persistence import view_state
+    from review.core import view_state_controller as view_state
 
     snap = view_state.snapshot(ctx)
     cg = ctx.state.cell_gating

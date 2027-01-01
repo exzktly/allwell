@@ -30,6 +30,7 @@ from util.json_write import JSON_READ_ERRORS
 from util.well_token import canonical_well_label
 from core.safe import swallowed
 from domain.image_identity import CellKey
+from review.persistence import keep_copy
 from review.persistence._doc import Dropped
 from review.persistence._io import atomic_write_json
 
@@ -79,7 +80,7 @@ def well_zip_fingerprints(ctx) -> dict[str, str]:
 
 def save_to_data_dir(ctx) -> None:
     path = path_for(ctx)
-    if path is None:
+    if path is None or not keep_copy.may_replace(ctx, path):
         return
     fingerprints = well_zip_fingerprints(ctx)
     overrides = []
@@ -104,7 +105,7 @@ def save_to_data_dir(ctx) -> None:
         # ``deferrable``: this runs off the 500 ms autosave debounce on the GUI
         # thread, and the payload above is already fully built, so the file
         # operations go to the background writer when one is active.
-        atomic_write_json(path, payload, deferrable=True)
+        atomic_write_json(path, payload, deferrable=True, record=ctx.state.dataset.wrote)
     except OSError as exc:
         _logger.warning("Failed to save cell overrides to %s: %s", path, exc)
 

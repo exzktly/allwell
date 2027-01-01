@@ -112,6 +112,7 @@ BUDGET: dict[str, int] = {
     "datasets/job_queue/row.py": 3,
     "datasets/job_queue/runs_view.py": 1,
     "datasets/ome_import/view.py": 2,
+    "review/core/cell_viewer_view.py": 2,
     "review/core/fold_change_controls_view.py": 4,
     "review/core/fold_change_pairing_view.py": 2,
     "review/core/inspector_service.py": 2,
@@ -171,7 +172,6 @@ BUDGET: dict[str, int] = {
     "review/features/qc/tab_view.py": 2,
     "review/features/saved_plots/tab_view.py": 3,
     "review/features/scatter/_layout.py": 1,
-    "review/features/scatter/cell_viewer_view.py": 2,
     "review/features/smfish/controls.py": 1,
     # The track viewer's frame and thumbnail sides and its narrow breakpoint: image sizes with no text to measure,
     # the kind the docstring says can stay.

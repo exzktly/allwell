@@ -388,12 +388,10 @@ def test_the_scatter_aggregate_says_which_interval_and_over_what(tmp_path,
 def test_a_bar_that_measured_nothing_names_no_unit_and_no_spread():
     """A member with no point at this timepoint still reaches the writer.
 
-    ``collect_bar_items``'s no-data branch fills the item with placeholders —
-    ``n_above=0.0``, ``n_above_spread=0.0``, ``has_mean=False`` — so a unit
-    keyed on the *value* answered "fov" for a zero nobody measured, and the
-    spread cell, which keys on the unit, then printed ``0.000000`` on a row
-    whose every other cell is blank. That is the fabricated whisker this file
-    exists to prevent, and it arrived by way of its own fix.
+    ``collect_bar_items``'s no-data branch fills the item with NaN for the mean,
+    the fraction and ``n_above``, and ``n_above_spread=0.0``. A unit claimed for
+    it would make the spread cell, which keys on the unit, print ``0.000000`` on
+    a row whose every other cell is blank.
     """
     from review.features.barplot.collect import BarItem
     from review.features.export.service import (
@@ -404,7 +402,7 @@ def test_a_bar_that_measured_nothing_names_no_unit_and_no_spread():
         key="B01", display="B01", color="#000", tp="0",
         mean=float("nan"), spread=0.0, has_mean=False,
         frac=float("nan"), frac_spread=0.0, has_frac=False,
-        n_above=0.0, n_above_spread=0.0, n_above_total=None)
+        n_above=float("nan"), n_above_spread=0.0, n_above_total=None)
     assert _replicate_unit_for(absent, per_fov=True) == ""
     row = bar_metric_row(
         mean=absent.mean, spread=absent.spread, frac=absent.frac,

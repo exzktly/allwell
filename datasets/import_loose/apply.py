@@ -54,7 +54,7 @@ from pathlib import Path
 import numpy as np
 
 from datasets.core.cancellation import CancelledText
-from pipeline.zstack import page_count, read_stack, write_stack
+from pipeline.zstack import read_stack, write_stack
 from util.aw_safe import swallow
 from util.schema import parse_schema
 from util.well_token import canonical_well_label
@@ -64,15 +64,21 @@ from datasets.core.concurrency import pick_workers
 from datasets.core.containers import WellFraction
 from datasets.core.convert_marker import converted_wells
 from datasets.core.dataset_paths import DatasetPaths, destination_has_content
-from datasets.import_loose import resume
+from datasets.import_loose import leftovers, resume
+from datasets.import_loose.archived import well_archives
+from domain.unfinished_dataset import stopped_in_place
 from datasets.import_loose.import_loose_compute import (
     existing_well_folders,
+    scan_folder,
     group_files_by_well_counting,
+    images_of_folder,
     missing_planes,
     multipage_refusal,
+    pictures_in,
     plane_base,
     plane_groups,
     plane_indices,
+    some,
     stack_problem,
 )
 
@@ -165,11 +171,16 @@ def _read_planes(member: str, files) -> np.ndarray:
     return np.stack(planes)
 
 
+#: Why a folder whose archives hold stacks is not finished, or added to, with images taken one by one.
+_STACKS_THERE = ("The zips already in this folder hold Z stacks, and this schema has no z position, so the rest would be packed as "
+                 "single planes. Add z to the schema where the plane number stands in the names, and run again.")
+
+
 def _pages_of(path: Path) -> int:
-    """How many pages *path* holds, from its header; 1 for a file that does not open as a TIFF (it is copied as it
-    is, as it always was)."""
+    """How many pictures *path* holds (:func:`pictures_in`); 1 for a file that does not open as a TIFF, which is copied as
+    it is."""
     with swallow(f"read the page count of {path.name}"):
-        return page_count(path)
+        return pictures_in(path)
     return 1
 
 
@@ -262,6 +273,8 @@ def convert_to_new_destination(
     report = progress or _null_progress
     report_fraction = sub_progress or _null_sub_progress
 
+    if stopped_in_place(search_dir):
+        raise ValueError(resume.STOPPED_COPY)
     if not resume.interrupted(dest_root):
         _check_new_destination(dest_root)
 
@@ -382,7 +395,7 @@ def archive_falls_short(archive: Path, tifs, *, groups: dict[str, list[Path]] | 
             sizes = {i.filename: i.file_size for i in zf.infolist()}
             if bad is None and groups is not None:
                 return _stacks_fall_short(zf, sizes, groups)
-    except (OSError, zipfile.BadZipFile) as exc:
+    except leftovers.UNREADABLE as exc:
         return f"could not be read back ({exc})"
     if bad is not None:
         return f"its member {bad} does not read back intact"
@@ -412,7 +425,7 @@ def _stacks_fall_short(zf: zipfile.ZipFile, sizes: dict[str, int], groups: dict[
                 plane = read_stack(source)
                 if plane.ndim == 3:
                     plane = plane[0]
-                if not np.array_equal(written[k], plane):
+                if not leftovers.same_values(written[k], plane):
                     return f"page {k + 1} of its {member} does not match {source.name}"
         except (OSError, ValueError) as exc:
             return f"its {member} could not be checked against its planes ({exc})"
@@ -421,6 +434,7 @@ def _stacks_fall_short(zf: zipfile.ZipFile, sizes: dict[str, int], groups: dict[
 
 def _plan_well_folders(
     entries: list[Path], zipped_wells: set[str], schema: list[str], sep: str, recorded_base: int | None = None,
+    *, images_in: Callable[[Path], list[Path]] | None = None,
 ) -> tuple[dict[Path, tuple[dict[str, list[Path]], list[Path]]], dict[str, tuple[int, ...]], int]:
     """The stacking plan of every well folder still to be zipped: ``folder -> (groups, files left out)``, which stacks
     are short, and the number plane 0 carries (:func:`plane_base`).
@@ -428,7 +442,8 @@ def _plan_well_folders(
     Made over every folder before the first is written, so a plane numbered 0 anywhere means 0-based everywhere and a
     channel's depth is the whole plate's, not one well's. *recorded_base* is the numbering the wells an earlier
     attempt already zipped were written with: a resumed run keeps it, and refuses files that contradict it. It
-    raises, before anything is written, for what :func:`_refuse_unstackable` refuses.
+    raises, before anything is written, for what :func:`_refuse_unstackable` refuses. *images_in* gives the images of a
+    folder (default :func:`_tifs_in`).
     """
     plans: dict[Path, tuple[dict[str, list[Path]], list[Path]]] = {}
     merged: dict[str, list[Path]] = {}
@@ -437,7 +452,7 @@ def _plan_well_folders(
         well = canonical_well_label(p.name) if p.is_dir() else None
         if not well or well in zipped_wells:
             continue
-        found = sorted(f for f in p.iterdir() if f.is_file() and f.suffix.lower() in (".tif", ".tiff"))
+        found = (images_in or _tifs_in)(p)
         plans[p] = plane_groups(found, schema, sep)
         merged.update(plans[p][0])
         every += found
@@ -452,6 +467,18 @@ def _plan_well_folders(
     return plans, missing_planes(merged, schema, sep), base
 
 
+def _tifs_in(folder: Path) -> list[Path]:
+    """The TIFs directly in the well folder *folder*."""
+    return sorted(f for f in folder.iterdir() if f.is_file() and f.suffix.lower() in (".tif", ".tiff"))
+
+
+def _stop_if_asked(is_cancelled: Callable[[], bool] | None) -> None:
+    """Raise the cancellation of an in-place run, between two wells, when it has been asked to stop."""
+    if (is_cancelled or _null_cancelled)():
+        raise ValueError(CancelledText("Cancelled — the wells not yet zipped were left as they are; run Zip Loose "
+                                       "Folder on this folder again to finish."))
+
+
 def _zip_well_folders(
     folder: Path,
     *,
@@ -461,29 +488,33 @@ def _zip_well_folders(
     progress: Callable[[str, str], None] | None = None,
     sub_progress: Callable[[str, int, int], None] | None = None,
     stats: dict | None = None,
+    is_cancelled: Callable[[], bool] | None = None,
+    finishing: bool = False,
 ) -> int:
     """Convert every ``<well>/`` subfolder of *folder* into ``<well>.zip``,
     removing the folder once packed. Returns the count zipped.
 
-    It always converts every well folder it finds. A well that already has a matching zip is
-    left alone (idempotent re-run); a well folder with no TIFs in it is
+    It always converts every well folder it finds. A well that already has a zip is left alone, unless this run
+    wrote the zip from another folder of the well. *finishing* is for a folder that an earlier in-place run was stopped in:
+    only the images that run may have put into a well folder are taken (:func:`images_of_folder`), and
+    those beside a zip are brought into it (:func:`leftovers.settle`). A well folder with no TIFs in it is
     skipped rather than publishing a member-less archive. ``progress``, when
     given, fires ``(well, "done")`` once that well's zip lands on disk —
     the same "done" stage :func:`convert_to_new_destination` reports, so one
     dashboard callback works for both conversion modes. ``sub_progress``
     likewise fires ``(well, done, total)`` as that well's TIFs go into its
     archive, matching the other mode's per-well dial. A well that an earlier
-    attempt already zipped has no files to walk, so it reports a full dial in
-    one call rather than none at all — "already finished" must read as
-    finished, not as never started.
+    attempt already zipped reports a full dial in one call, unless an image
+    beside its archive is not in it.
 
     Given a *filename_schema* that names ``z``, the files of a well folder are grouped by
     :func:`~datasets.import_loose.import_loose_compute.plane_groups` and each group is written as one stored
     multi-page member, exactly as :func:`convert_to_new_destination` does; the archive is then checked plane by plane
     against the files it was made from before any of them is deleted. A file that is not a plane of any stack is not
     archived, so it is not deleted either, and the folder is kept holding it. *stats*, when given, is filled with
-    ``short`` (stacks written with fewer planes than the rest of their channel) and ``base`` (the number plane 0
-    carries), for the caller's closing summary.
+    ``short`` (stacks written with fewer planes than the rest of their channel), ``base`` (the number plane 0
+    carries), ``added`` (``well -> images`` put into an archive that was there) and ``problems`` (a sentence for each well of
+    which an image is in no archive), for the caller's closing summary.
     """
     emit = log_fn or _null_log
     report = progress or _null_progress
@@ -495,47 +526,48 @@ def _zip_well_folders(
     # Archives an earlier run already moved into ``in/`` count as zipped too
     # (see `_move_archives_into_in`), or a re-run would zip those wells again
     # and then refuse to overwrite them.
-    archived = list(entries)
-    if folder.name.lower() != "in" and (folder / "in").is_dir():
-        archived += list((folder / "in").iterdir())
-    zipped_wells = {
-        canonical_well_label(p.stem)
-        for p in archived
-        if p.is_file() and p.suffix.lower() == ".zip" and canonical_well_label(p.stem)
-    }
+    archives = well_archives(folder)
     schema = parse_schema(filename_schema) if filename_schema else []
     stacking = "z" in schema
+
+    def images_in(well_folder: Path) -> list[Path]:
+        return images_of_folder(well_folder, schema, filename_sep)[0] if finishing else _tifs_in(well_folder)
+
     plans: dict[Path, tuple[dict[str, list[Path]], list[Path]]] = {}
     lacking: dict[str, tuple[int, ...]] = {}
     base = 1
     if stacking:
-        earlier = [a for a in archived if a.is_file() and a.suffix.lower() == ".zip"
-                   and canonical_well_label(a.stem) in zipped_wells]
         plans, lacking, base = _plan_well_folders(
-            entries, zipped_wells, schema, filename_sep, _recorded_base(earlier))
+            entries, set(archives), schema, filename_sep, _recorded_base(archives.values()), images_in=images_in)
         if plans:
             emit(_NO_Z_STEP)
     zipped = 0
     short = 0
+    problems: list[str] = []
+    added: dict[str, int] = {}
+    made: set[str] = set()
+    alone = resume.packed_alone(folder)
     for p in sorted(entries):
         if not p.is_dir():
             continue
         well = canonical_well_label(p.name)
         if not well:
             continue
-        if well in zipped_wells:
-            # Already zipped by an earlier attempt this folder is resuming
-            # from -- still report "done" so a well the scan's wellsPlanned
-            # included (its loose TIFs hadn't all been moved/deleted yet
-            # when the previous attempt crashed) doesn't sit stuck at
-            # "writing" on the dashboard forever despite the run succeeding.
+        if well not in archives:
+            _stop_if_asked(is_cancelled)
+        tifs = images_in(p)
+        if well in archives:
+            # Zipped before. The well is "done", or the dashboard would leave one that the scan had planned at "writing". What
+            # is beside the archive is brought into it only when the run that this one finishes put it there, or this run wrote
+            # the archive, from another folder of the well; in any other folder it is the person's, and is left as it is.
+            if tifs and (finishing or well in made):
+                _stop_if_asked(is_cancelled)
+                if not _settle(well, archives[well], tifs, schema, filename_sep, base, loose=False, emit=emit,
+                               problems=problems, added=added, alone=alone):
+                    continue
             WellFraction(report_fraction, well, _SLICES_PER_WELL).finish()
             report(well, "done")
             continue
-        tifs = sorted(
-            f for f in p.iterdir()
-            if f.is_file() and f.suffix.lower() in (".tif", ".tiff")
-        )
         if not tifs:
             emit(f"  {well}: folder holds no TIFs — left as-is (no zip written)\n")
             continue
@@ -551,6 +583,7 @@ def _zip_well_folders(
             if not groups:
                 emit(f"  {well}: no file is a plane of a stack — left as-is (no zip written)\n")
                 continue
+            resume.pack_alone(folder, [files[0] for files in groups.values() if len(files) == 1], alone)
         target = folder / f"{well}.zip"
         fraction = WellFraction(report_fraction, well, _SLICES_PER_WELL)
         on_file = fraction.slice_progress()
@@ -584,6 +617,8 @@ def _zip_well_folders(
         # acquisition log and mask subdirectory with it.
         outcome = replace_folder_with_archive(p, archived)
         zipped += 1
+        archives[well] = target
+        made.add(well)                  # a second folder of this well (``a1`` beside ``A01``) is brought into it
         tail = (
             ""
             if outcome.folder_removed
@@ -595,8 +630,35 @@ def _zip_well_folders(
     if short:
         emit(f"  {short} stack(s) hold fewer Z-planes than the others of their channel; none was padded.\n")
     if stats is not None:
-        stats.update(short=short, base=base)
+        stats.update(short=short, base=base, problems=problems, added=added)
     return zipped
+
+
+def _settle(well, archive, files, schema, sep, base, *, loose, emit, problems, added, alone: set[str]) -> bool:
+    """:func:`leftovers.settle` for one well, noting what it did. Returns whether every image of *files* is in the archive."""
+    zipping = files[0].parent if loose else files[0].parent.parent
+    done = leftovers.settle(well, archive, files, loose=loose, schema=schema, sep=sep, base=base,
+                            write_member=_write_member, alone=alone,
+                            pack_alone=lambda planes: resume.pack_alone(zipping, planes, alone))
+    if done.added:
+        added[well] = added.get(well, 0) + done.added
+        emit(f"  {well}: {done.added} image(s) added to {archive.name}\n")
+    if done.problem:
+        problems.append(done.problem)
+        emit(f"  {done.problem}\n")
+    return not done.problem
+
+
+def _settle_loose(folder: Path, schema_text: str, sep: str, stats: dict, emit) -> None:
+    """Images the grouping left loose, because their well's folder held one of the same name, against the archives now there."""
+    still, _unreadable = group_files_by_well_counting(folder, filename_schema=schema_text, filename_sep=sep)
+    archives, schema = well_archives(folder), parse_schema(schema_text)
+    for well, files in still.items():
+        if well in archives:
+            _settle(well, archives[well], files, schema, sep, stats["base"], loose=True, emit=emit,
+                    problems=stats["problems"], added=stats["added"], alone=resume.packed_alone(folder))
+        else:
+            stats["problems"].append(f"{well}: {some([p.name for p in files])} could not be moved into {well}/. Run again.")
 
 
 def _move_archives_into_in(folder: Path, *, log_fn: Callable[[str], None]) -> Path:
@@ -642,6 +704,7 @@ def convert_in_place(
     progress: Callable[[str, str], None] | None = None,
     sub_progress: Callable[[str, int, int], None] | None = None,
     proc_hook=None,
+    is_cancelled: Callable[[], bool] | None = None,
 ) -> str:
     """Group loose TIFs directly under *search_dir* into ``<well>.zip``
     archives in ``<search_dir>/in/``, deleting (or moving) the sources.
@@ -689,14 +752,20 @@ def convert_in_place(
     # pointed at — the scope the preview's loose-TIF-only, non-recursive scan
     # cannot see, and which was previously acted on without ever being named.
     parsed_schema = parse_schema(filename_schema)
+    if other := resume.other_settings(search_dir, filename_schema, filename_sep):
+        raise ValueError(other)
+    searched = Path(search_dir)
+    resumed = stopped_in_place(searched)
+    if resumed and "z" not in parsed_schema and _recorded_base(well_archives(Path(search_dir)).values()) is not None:
+        raise ValueError(_STACKS_THERE)
     if "z" in parsed_schema:
         # Before the zipper moves or copies anything: what cannot be stacked is refused while every file is where the
         # user left it. (Files already in well folders are checked again, with the folders, before any archive is
         # written.)
-        loose, _unreadable = group_files_by_well_counting(
-            search_dir, filename_schema=filename_schema, filename_sep=filename_sep)
-        _refuse_unstackable([p for _w, files in sorted(loose.items()) for p in sorted(files)], parsed_schema, filename_sep)
-    pre_existing = existing_well_folders(Path(search_dir))
+        # A stopped run has moved some of each stack into its well folders already, so those are read with the rest.
+        found = scan_folder(search_dir, filename_schema=filename_schema, filename_sep=filename_sep, in_place=True)
+        _refuse_unstackable(sorted(found.files), parsed_schema, filename_sep)
+    pre_existing = () if resumed else existing_well_folders(Path(search_dir))
     if pre_existing:
         emit(
             f"  Note: {len(pre_existing)} well folder(s) were already here and "
@@ -706,30 +775,62 @@ def convert_in_place(
     def _on_grouped(well: str) -> None:
         report(well, "writing")
 
-    run_zipper(
-        Path(search_dir), Path(search_dir),
-        log_fn=emit, progress_fn=_on_grouped, filename_schema=filename_schema,
-        filename_sep=filename_sep, proc_hook=proc_hook,
-        move_source_tifs=move_source_tifs,
-    )
-    stats: dict = {}
-    zipped = _zip_well_folders(
-        Path(search_dir), filename_schema=filename_schema, filename_sep=filename_sep,
-        log_fn=emit, progress=report, sub_progress=sub_progress, stats=stats,
-    )
-    target = _move_archives_into_in(Path(search_dir), log_fn=emit)
-    summary = f"Grouped loose TIFs in {search_dir} into {zipped} per-well zip(s) in {target}."
-    parsed = parse_schema(filename_schema)
-    if "z" in parsed:
-        summary += _stacking_summary(parsed, stats.get("short", 0), stats.get("base", 1))
-    if pre_existing:
-        # Folded into the summary, not left as a log line: the raw log is hidden
-        # by default, so a run that also emptied folders the user never asked
-        # about would say so only where nobody looks. The summary is what the
-        # dashboard headline shows and what the Job Queue records for the run.
-        summary = (
-            f"{summary} {len(pre_existing)} of those well(s) came from folders "
-            f"already in the source ({', '.join(pre_existing)}), not from loose "
-            "TIFs."
+    # A run that stops part way leaves a folder of some archives and some files still loose, which the archives alone do
+    # not tell apart from a small plate.
+    resume.clear_staging(searched)
+
+    def held() -> list[str]:
+        return sorted(e.name for e in searched.iterdir() if e.name != resume.IN_PROGRESS_MARKER)
+
+    before = held()
+    put_mark_back = resume.begin_in_place(searched, filename_schema, filename_sep)
+    try:
+        run_zipper(
+            Path(search_dir), Path(search_dir),
+            log_fn=emit, progress_fn=_on_grouped, filename_schema=filename_schema,
+            filename_sep=filename_sep, proc_hook=proc_hook,
+            move_source_tifs=move_source_tifs,
         )
-    return summary
+        stats: dict = {}
+        zipped = _zip_well_folders(
+            Path(search_dir), filename_schema=filename_schema, filename_sep=filename_sep,
+            log_fn=emit, progress=report, sub_progress=sub_progress, stats=stats,
+            is_cancelled=is_cancelled, finishing=resumed,
+        )
+        if resumed and move_source_tifs:
+            _settle_loose(searched, filename_schema, filename_sep, stats, emit)
+        if stats["problems"]:       # before the archives move, so that what these sentences name is where they say
+            raise leftovers.NotFinished(f"{searched} is not finished. {' '.join(stats['problems'])}")
+        target = _move_archives_into_in(Path(search_dir), log_fn=emit)
+        summary = f"Grouped loose TIFs in {search_dir} into {zipped} per-well zip(s) in {target}."
+        if resumed:   # most of the wells may be the stopped run's, so what is there is counted, not what this one zipped
+            there = sum(1 for p in target.glob("*.zip") if canonical_well_label(p.stem))
+            summary = f"Finished zipping {search_dir}: {there} per-well zip(s) in {target}."
+            if left := scan_folder(search_dir, filename_schema=filename_schema, filename_sep=filename_sep,
+                                   in_place=True).unparsed_files:
+                summary += (f" {len(left)} image(s) were left where they are, because their names do "
+                            f"not fit the schema or the well folder they are in: {some([Path(p).name for p in left])}.")
+        if stats["added"]:
+            summary += (f" {sum(stats['added'].values())} image(s) were added to a zip that already held others of the well: "
+                        f"{', '.join(sorted(stats['added']))}.")
+        parsed = parse_schema(filename_schema)
+        if "z" in parsed:
+            summary += _stacking_summary(parsed, stats.get("short", 0), stats.get("base", 1))
+        if pre_existing:
+            # Folded into the summary, not left as a log line: the raw log is hidden
+            # by default, so a run that also emptied folders the user never asked
+            # about would say so only where nobody looks. The summary is what the
+            # dashboard headline shows and what the Job Queue records for the run.
+            summary = (
+                f"{summary} {len(pre_existing)} of those well(s) came from folders "
+                f"already in the source ({', '.join(pre_existing)}), not from loose "
+                "TIFs."
+            )
+        resume.finish_in_place(searched)
+        return summary
+    except leftovers.NotFinished:
+        raise
+    except BaseException:
+        if held() == before:      # stopped before it changed anything: the folder is as whole, or as unfinished, as it was
+            put_mark_back()
+        raise

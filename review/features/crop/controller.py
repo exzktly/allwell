@@ -22,6 +22,7 @@ from review.core.frame_scope import (
     ScopeSpec, describe_scope, refresh_scope_button,
 )
 from core.safe import swallowed
+from review.core import inspector_service
 from review.data.cache_projectors import project_verdict_column
 from review.data.data_loading import held_wells_note
 
@@ -377,6 +378,7 @@ def set_crop_edit_mode(ctx, enabled: bool) -> None:
     btn = ctx.runtime.review_image.crop_btn
     if btn is not None:
         btn.setChecked(enabled)
+    inspector_service.sync_hint(ctx)        # a click on the picture finds no cell while it draws a crop
     if enabled:
         # Name the armed scope rather than a fixed "all FOVs/wells": with the
         # Crop scope narrowed, that sentence would be describing a crop the user
@@ -421,7 +423,7 @@ def reset_crop_and_overrides_now(ctx) -> None:
     crop region, without asking. Dataset-wide.
 
     The state and disk half is the Curation reset scope
-    (``persistence/reset_scopes._clear_curation``) — the same function the title
+    (``core/reset_scopes._clear_curation``) — the same function the title
     bar's Reset analysis runs, so this menu action and that checkbox cannot come
     to mean different things. What is added here is what only this entry point
     needs: leaving crop-draw mode, the redraw, and the status line.
@@ -430,7 +432,7 @@ def reset_crop_and_overrides_now(ctx) -> None:
     its own single confirmation instead of stacking a second dialog on the first.
     """
     from review.core.selection_controller import invalidate_stats_cache
-    from review.persistence.reset_scopes import clear_curation
+    from review.core.reset_scopes import clear_curation
 
     clear_curation(ctx)
     # ``clear_curation`` widens the scope back to every frame; the button that

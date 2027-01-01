@@ -58,7 +58,7 @@ from PySide6.QtWidgets import (
 
 from review.features.heatmap._phone import layout_opens_with_page
 from review.domain.heatmap_metrics import SIDEBAR_LAYOUT_NAME
-from review.features.heatmap.models import HeatmapLayout
+from review.domain.heatmap_layout import HeatmapLayout
 from core.safe import swallowed
 
 

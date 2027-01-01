@@ -64,7 +64,7 @@ def no_button_box(dialog) -> bool:
 
 def test_reset_analysis_is_a_titled_card_of_options_with_reset_last(qtbot):
     from review.core.reset_scopes_view import ResetAnalysisDialog
-    from review.persistence.reset_scopes import ANALYSIS_SCOPES
+    from review.core.reset_scopes import ANALYSIS_SCOPES
 
     dialog = ResetAnalysisDialog()
     qtbot.addWidget(dialog)

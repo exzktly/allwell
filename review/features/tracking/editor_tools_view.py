@@ -30,7 +30,7 @@ wait the same way, for the same one *Confirm* button (Enter), and Esc cancels ea
 nothing; :meth:`EditorTools.key` takes it in every case, so it never reaches ``QDialog``'s own Esc, which would close. A Link that would give its parent a third daughter is refused, naming the
 two it has, and a second click does not confirm it. **Swap parents** (row U18) saves what four hand steps save (``cut a``,
 ``cut b``, ``link`` each to the other's parent), as one edit. **Auto-advance** (row U19) is the toggle :class:`.editor_nav_view.Navigator`
-holds; after a saved Link, :meth:`EditorTools._advance` steps on and picks the linked cell's daughter as the next child.
+holds; after a saved Link, :meth:`EditorTools._advance` steps on and picks the one cell linked to it there as the next child.
 
 **Undo and redo** (row U6) withdraw an edit's operations by id (``withdraw_mask_ops`` / ``withdraw_track_ops``) and write
 them again; the history is this window's, per field, and starts empty.
@@ -51,7 +51,7 @@ from PySide6.QtGui import QColor, QImage, QKeySequence, QPainterPath, QPen, QPix
 from PySide6.QtWidgets import (QGraphicsEllipseItem, QGraphicsItem, QGraphicsPathItem, QGraphicsPixmapItem, QHBoxLayout,
                                QWidget)
 
-from review.features.tracking import _frame_masks, _remeasure_reads, editor_compute, strip_compute
+from review.features.tracking import _edit_notes, _frame_masks, _remeasure_reads, editor_compute, strip_compute
 from review.features.tracking.z_note_compute import PROJECTION_EDIT
 from review.features.tracking import editor_items_view as items
 from review.features.tracking import controller as trc
@@ -94,6 +94,7 @@ class _Pending:
     target: tuple[str, str, int]
     frame: str | None
     former: tuple[str, str, int] | None = None
+    divides: bool = False                         # the parent would have divided once the link is made
 
 
 def _rgba(mask: np.ndarray, ink: str, alpha: int) -> np.ndarray:
@@ -120,6 +121,10 @@ class EditorTools:
         self.link_child: tuple[str, str, int] | None = None
         self._pending: _Pending | None = None
         self.history = tc.History()
+        #: Per well, the cells saved mask edits reshaped that wait to be re-measured, and the line that reported the last edit.
+        self._reshaped: dict[str, tuple[str, list]] = {}
+        #: The last sentence these tools reported (the redraw after an edit clears the editor's own record of it).
+        self._reported = ""
         self.mask_reason: str | None = None
         self._refused = False                                    # the last attempt to save was refused
         self._data_dir: Path | None = None
@@ -240,6 +245,8 @@ class EditorTools:
         self._refused = False
         self.cancel()
         self.nav.reset()
+        self._reshaped.clear()
+        self._reported = ""
         self._data_dir = None
         self._sync_buttons()
 
@@ -337,6 +344,7 @@ class EditorTools:
                 self._refused = True
                 self._sync_buttons()
             said = said.message
+        self._reported = said
         self._editor.report(said, kind)
 
     # ── the canvas's events ─────────────────────────────────────────────────────────────────────────────────
@@ -744,10 +752,10 @@ class EditorTools:
             self._report(Outcome(False, why), hc.REFUSED)
             return False
         if plan.cuts and not confirmed:
-            self._set_pending(_Pending(parent, child, clicked, self._editor.shown_timepoint(), plan.former))
+            self._set_pending(_Pending(parent, child, clicked, self._editor.shown_timepoint(), plan.former, plan.divides))
             self._say(tc.override_prompt(parent, child, plan.former))
             return False
-        if not self._commit(tc.TRACK, ops, tc.link_words(parent, child, plan.former)):
+        if not self._commit(tc.TRACK, ops, tc.link_words(parent, child, plan.former, plan.divides)):
             return False
         self.link_child = None
         self._show_picks()
@@ -778,7 +786,7 @@ class EditorTools:
     # ── auto-advance after a Link (row U19) ─────────────────────────────────────────────────────────────────
 
     def _advance(self, child: tuple[str, str, int]) -> None:
-        """Step to the frame after the linked *child* and pick the child's own daughter there as the next child, when it has
+        """Step to the frame after the linked *child* and pick the cell linked to it there as the next child, when it has
         exactly one. Otherwise stay and say why; the Link tool stays armed either way."""
         editor = self._editor
         timepoints = editor.timepoints()
@@ -789,13 +797,14 @@ class EditorTools:
         following = timepoints[timepoints.index(child[1]) + 1]
         daughters = [n for t, n in strip_compute.daughters_of(editor._links, child[0], child[1], child[2]) if t == following]
         if len(daughters) != 1:
-            why = (f"cell {child[2]} has no daughter at {following}" if not daughters else
+            why = (f"cell {child[2]} is linked to no cell at {following}" if not daughters else
                    f"cell {child[2]} divides at {following} into {' and '.join(str(n) for n in daughters)}, so there is no one next child")
             self._report(f"{saved} Auto-advance stopped: {why}.", hc.DONE)
             return
         self.link_child = self._cell(following, daughters[0])
         self._say(self._child_prompt(daughters[0], following))
-        self.nav.arrival = (following, None, f"{saved} Auto-advanced to {following}: cell {daughters[0]}, its daughter, is "
+        is_daughter = ", its daughter," if strip_compute.divides(editor._links, child[0], child[1], child[2]) else ""
+        self.nav.arrival = (following, None, f"{saved} Auto-advanced to {following}: cell {daughters[0]}{is_daughter} is "
                             "picked as the next child. Click its parent in the previous frame, or press Esc to stop.")
         editor.set_position(timepoints.index(following))
 
@@ -919,6 +928,7 @@ class EditorTools:
         if refused is not None:
             self._report(Outcome(False, refused), hc.REFUSED)
             return False
+        before = self._report_before(kind)
         try:
             self._write(kind, ops)
         except (EditsFormatTooNew, EditsUnreadable, OSError, ValueError) as err:
@@ -927,8 +937,34 @@ class EditorTools:
             return False
         self.history.saved(tc.Entry(kind, tuple(ops), words))
         self._refused = False
-        self._finished(words + said + (tc.removed_words(report) if kind == tc.MASK else ""))
+        line = words + said
+        if kind == tc.MASK:
+            erased = all(op["op"] == "delete" for op in ops)           # whose own words already name the cell removed
+            line += ("" if erased else tc.removed_words(report)) + _edit_notes.removed(self._editor.ctx, self._editor.well, before)
+            self._await_measure(line, ops, report)
+        self._finished(line)
         return True
+
+    def _report_before(self, kind: str):
+        """The well's tracks before a *kind* of edit is saved, ``None`` for an edit of the tracks."""
+        return _edit_notes.tracks(self._editor.ctx, self._editor.well) if kind == tc.MASK else None
+
+    def _await_measure(self, line: str, ops: list[dict], report) -> None:
+        """Keep what the edit reshaped until it has been re-measured (:meth:`landed`)."""
+        well = self._editor.well
+        cells = self._reshaped.get(well, ("", []))[1]
+        self._reshaped[well] = (line, cells + _edit_notes.reshaped(ops, report))
+
+    def landed(self, well: str) -> None:
+        """The saved mask edits of *well* have been re-measured: say which drawn cells of a volume now have new values."""
+        line, cells = self._reshaped.pop(well, ("", []))
+        editor = self._editor
+        if editor.well != well:
+            return
+        said = _edit_notes.measured(editor.ctx, well, cells)
+        if said:
+            kept = [line] if self._reported == line else []                 # the edit's own words stay beside it
+            self._report(" ".join([*kept, *said]), hc.DONE)
 
     def _finished(self, words: str) -> None:
         """An edit was saved: what was in progress is done, and the redraw the writer started will show it."""
@@ -965,6 +1001,9 @@ class EditorTools:
         except (EditsFormatTooNew, EditsUnreadable, OSError) as err:
             self._report(f"Not undone: {err}.", hc.FAILED)
             return False
+        if editor.well in self._reshaped:                          # a withdrawn edit is not one to announce
+            line, cells = self._reshaped[editor.well]
+            self._reshaped[editor.well] = (line, [c for c in cells if c[0] not in entry.ids])
         self.history.withdraw(entry)
         self._sync_buttons()
         self._report(f"Undone: {entry.words[:1].lower()}{entry.words[1:]}" if count else
@@ -980,10 +1019,12 @@ class EditorTools:
             return False
         entry = self.history.undone[-1]
         ops = list(entry.ops)
-        refused = tc.refusal_text(self._preview(entry.kind, ops), entry.ids)
+        report = self._preview(entry.kind, ops)
+        refused = tc.refusal_text(report, entry.ids)
         if refused is not None:
             self._report(refused.replace("Not saved", "Not redone", 1), hc.REFUSED)
             return False
+        before = self._report_before(entry.kind)
         try:
             self._write(entry.kind, ops)
         except (EditsFormatTooNew, EditsUnreadable, OSError, ValueError) as err:
@@ -992,5 +1033,9 @@ class EditorTools:
         self.history.redo()
         self._refused = False
         self._sync_buttons()
-        self._report(f"Redone: {entry.words[:1].lower()}{entry.words[1:]}", hc.DONE)
+        line = f"Redone: {entry.words[:1].lower()}{entry.words[1:]}"
+        if entry.kind == tc.MASK:
+            line += _edit_notes.removed(self._editor.ctx, self._editor.well, before)
+            self._await_measure(line, ops, report)
+        self._report(line, hc.DONE)
         return True

@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 from typing import NamedTuple
 
+from review.core.weak_baseline_mark import mark_point
 from review.domain.response_colors import (
     response_color_mode, series_styles,
 )
@@ -604,6 +605,9 @@ def _draw_one_curve(ax, data, curve, fits, marks: _CurveStyles, *,
                            capsize=3, label=label,
                            **marks.for_curve(curve))
         marks.tag(line)
+        for p in on_axis:
+            if p.weak:
+                mark_point(ax, p.x, p.y, _errorbar_colour(line))
         if fit is not None and fit.ok:
             _draw_fit_line(ax, fit, [p.x for p in on_axis], use_log,
                            _errorbar_colour(line))
@@ -626,5 +630,8 @@ def _draw_one_curve(ax, data, curve, fits, marks: _CurveStyles, *,
         # Hollow *is* the message — "not on the dose axis" — so the style pass
         # keeps off the face (it re-filled them on every redraw).
         off_marks[0]._aw_marker_face_is_data = True
+        for p in off:
+            if p.weak:
+                mark_point(ax, off_scale_x, p.y, _errorbar_colour(off_marks))
         return True
     return False

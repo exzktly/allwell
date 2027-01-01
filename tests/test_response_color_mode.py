@@ -262,7 +262,7 @@ def test_the_mode_survives_a_save_and_reload(loaded_app):
     faking the two halves would assert that a dict literal round-trips through
     itself, which passes against a key nothing writes.
     """
-    from review.persistence import view_state as vs
+    from review.core import view_state_controller as vs
 
     app = loaded_app
     app._app_state.plot.response_color_mode = "grey"
@@ -279,7 +279,7 @@ def test_a_junk_value_on_disk_does_not_reach_the_state(loaded_app):
     """An edited ``persistence.json`` is dropped rather than stored, so the
     resolver's degrade-to-default is not the only thing between a typo and a
     figure drawn in no mode at all."""
-    from review.persistence import view_state as vs
+    from review.core import view_state_controller as vs
 
     app = loaded_app
     app._app_state.plot.response_color_mode = "grey"

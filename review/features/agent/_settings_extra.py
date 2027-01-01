@@ -22,7 +22,7 @@ _set_fold_change, _control_entries = lazy_names(
 _set_group_by = lazy("review.core.group_by_controller", "set_group_by_variable")
 _active_layout, _redraw_heat = lazy_names("review.features.heatmap.controller", "active_layout", "redraw_heatmap")
 _set_panel_key, _key_panels = lazy_names("review.features.lineplot.controller", "set_panel_key", "panels_with_a_key")
-_plate_layout = lazy("review.features.heatmap.models", "make_plate_layout")
+_plate_layout = lazy("review.domain.heatmap_layout", "make_plate_layout")
 
 #: The fold-change scope of each plot that has one.
 SCOPES = {"Bar Plots": "bar", "Line Graphs": "line", "Response Curves": "response"}

@@ -4,8 +4,11 @@
 square window with the nucleus outlined, and a filmstrip of every frame of the track. It answers one question, *is this
 track really one cell?*, and it has no editing tools. It is built so that an editor can be added without changing it
 (tracker section 5.12 point 5): it knows the cell under the scrubber (:meth:`TrackViewer.current_cell`) and which track
-is on show (:meth:`TrackViewer.focused_track`), and it holds an empty, hidden row (``TrackViewerEditRow``) beneath the
-filmstrip for an editor's buttons.
+is on show (:meth:`TrackViewer.focused_track`), and it holds an empty, hidden row (``TrackViewerEditRow``) in its
+*Go to* section for an editor's buttons.
+
+The filmstrip, the relatives and the ways out to other places are three folding sections, *Frames*, *Relatives* and *Go
+to* (:mod:`_viewer_sections`).
 
 **One window, one range.** Every frame of a track is cut to the same square, centred on the cell's own centroid in
 image coordinates, so the cell stays still and its surroundings move; a window sized per frame would make the cell
@@ -23,7 +26,7 @@ load and an abandoned load never paints. Stepping is never blocked by loading.
 **What this module does not show.** A timepoint a track has no cell in (a gap) is drawn as a named placeholder and never
 as a black square or the previous frame, with a line under the filmstrip that names it.
 
-**Relatives.** A track that has a parent or daughters in the table shows one card for each under the filmstrip
+**Relatives.** A track that has a parent or daughters in the table shows one card for each in the *Relatives* section
 (``_relatives_box``): the parent's last frame and each daughter's first, with the text ``Parent #<id>`` and
 ``Daughter #<id>``. A card is lit (a 2 px accent border, the ``lit`` property) when it is the next thing to look at: the
 parent's at the track's first frame, the daughters' at its last. Pressing one emits :attr:`TrackViewer.relativeRequested`
@@ -51,22 +54,27 @@ from PySide6.QtWidgets import (
 )
 
 from core.worker_bridge import run_off_thread
+from review.core.brightness_row import BrightnessRow
+from review.core.brightness_row_phone import SidewaysPair
+from review.core.image_channel_combo import IMAGE_CHANNEL_TIP, fill_image_channels, image_channel
 from review.core.z_bar_view import ZBar, build_bar, sync_measured_entry, sync_phone_show
 from review.data.cell_crop import normalise, outline
 from review.data.volume_mask import is_volume
 from review.domain.z_view import NO_MEASURED_IMAGE, ZView
-from review.features.tracking import _film_load, _film_side_view, _viewer_phone, film_compute, link_state_compute
+from review.features.tracking import _film_load, _film_side_view, _viewer_phone, _viewer_sections, film_compute, link_state_compute
 from review.features.tracking._film_load import DASHED, FAINT, SOLID, Loaded
 from review.features.tracking._page_reads import chosen
 from review.features.tracking._frame_masks import popup_channels
 from review.features.tracking.z_note_compute import TRACKING_Z, TrackZ, follow_z_view, measured_z_note, track_z
 from ui import buttons, theme
+from ui.controls import reason_tap
+from ui.controls.binding import REASON_PROPERTY
 from ui.dash_mask import look_only_dash_mask
 from ui.controls import spec as control
 from ui.controls.build import build_control
 from widgets.flow_layout import FlowLayout
 from widgets.overflow_row import OverflowRow
-from widgets.range_slider import RangeSlider
+from widgets.control_band_form import HEADING_PROPERTY
 
 log = logging.getLogger(__name__)
 
@@ -104,11 +112,16 @@ OPEN_3D_TIP = "Switch Segmentation to this frame's field, then open it in a wind
 _PLACE = control.card("Track viewer")
 # The viewer's own inputs are built by the one control builder (``build_control``); it keeps no page state, so they
 # are never bound (``bind`` is only the spec's required name) and the viewer reads and writes them directly.
-_CHANNEL = control.ControlSpec(id="tracking.viewer.channel", bind="viewer.channel", kind=control.CHOICE, label="Channel", place=_PLACE, options=[])
-_SOURCE = control.ControlSpec(id="tracking.viewer.source", bind="viewer.source", kind=control.CHOICE, label="Source", place=_PLACE, options=[])
-_LOW = control.ControlSpec(id="tracking.viewer.low", bind="viewer.low", kind=control.TEXT, label="Display minimum", place=_PLACE)
-_HIGH = control.ControlSpec(id="tracking.viewer.high", bind="viewer.high", kind=control.TEXT, label="Display maximum", place=_PLACE)
+_CHANNEL = control.ControlSpec(id="tracking.viewer.channel", bind="viewer.channel", kind=control.CHOICE, label="Image channel", place=_PLACE, options=[])
+_SOURCE = control.ControlSpec(id="tracking.viewer.source", bind="viewer.source", kind=control.CHOICE, label="Image source", place=_PLACE, options=[])
+# A setting (``TrackingState.viewer_match_channel``), which the viewer reads and writes itself, as it does the two lists.
+# A CHECKBOX built as an inspector row is the sliding switch, caption on its left (a SWITCH spec must be placed in one).
+_MATCH = control.ControlSpec(id="tracking.viewer.match", bind="viewer.match", kind=control.CHECKBOX, label="Match figure", place=_PLACE)
 SOURCES = ("Raw", "Corrected")
+
+#: The *Image channel* list's tooltip while *Match figure* is on: the figure's channel has an image, or has none.
+MATCH_TIP = "Follows the Data tab's channel. Turn off Match figure to choose."
+NO_IMAGE_TIP = "The figure's channel has no image. Turn off Match figure to choose."
 
 _GAP_SENTENCE = "This field has no frame at this timepoint. The track continues after it."
 _TABLES_ONLY = "The figures still work; they need only the tables."
@@ -260,9 +273,11 @@ class _FrameLabel(QLabel):
         super().__init__(parent)
         self._image: QImage | None = None
         self._caption = ""
+        self._short = ""                        # the caption where the whole one does not fit
         self._bar: tuple[int, float, int] | None = None     # (micrometres, length in window pixels, window side)
         self._dashed = False
         self._message = ""
+        self._least = FRAME_MIN_PX               # less while it stands beside the brightness row (:meth:`hold`)
         self._figure = False                     # the image is the side-views figure, drawn over the whole label
         self._xy_box: QRectF | None = None       # where the frame lies in that figure (the caption and scale bar go over it)
         self.setAlignment(Qt.AlignCenter)
@@ -281,11 +296,29 @@ class _FrameLabel(QLabel):
     def heightForWidth(self, w: int) -> int:  # noqa: N802 — Qt naming
         if self._figure and self._image is not None:
             ratio = self._image.height() / max(1, self._image.width())
-            return max(FRAME_MIN_PX, int(round(w * ratio)))
-        return max(FRAME_MIN_PX, w)
+            return max(self._least, int(round(w * ratio)))
+        return max(self._least, w)
 
-    def set_image(self, image: QImage, caption: str, bar, tooltip: str = "") -> None:
+    def least(self) -> int:
+        """The least side the frame takes now."""
+        return self._least
+
+    def hold(self, side: int | None) -> int:
+        """Take *side* px of width (``None``: at least :data:`FRAME_MIN_PX`, as ever); the height it takes at it."""
+        least = FRAME_MIN_PX if side is None else side
+        if least != self._least:
+            self._least = least
+            self.setMinimumSize(least, least)
+        if side is None:
+            return 0
+        height = self.heightForWidth(side)
+        if self._image is None:                  # a sentence in the picture's place takes the lines it needs
+            height = max(height, QLabel.heightForWidth(self, side))
+        return height
+
+    def set_image(self, image: QImage, caption: str, bar, tooltip: str = "", *, short: str = "") -> None:
         self._image, self._caption, self._bar, self._dashed = image, caption, bar, False
+        self._short = short
         self._message = ""
         self._set_figure(False)
         self.setText("")
@@ -297,13 +330,15 @@ class _FrameLabel(QLabel):
             self._figure = on
             self.updateGeometry()
 
-    def set_figure(self, image: QImage, caption: str, tooltip: str = "", *, bar=None, xy_box: QRectF | None = None) -> None:
+    def set_figure(self, image: QImage, caption: str, tooltip: str = "", *, bar=None, xy_box: QRectF | None = None,
+                   short: str = "") -> None:
         """Show the side-views figure (the frame, its XZ strip under it and its YZ strip beside it) over the whole label. *image*
         carries the pixel ratio it was drawn at, so it is shown one device pixel to one. *xy_box* is where the frame lies in the
         figure, in label pixels: the caption and the scale bar (*bar*, as :meth:`set_image` takes it) are drawn over it, as they
         are over the frame alone."""
         self._image, self._caption, self._bar, self._dashed = image, caption, bar, False
         self._xy_box = xy_box
+        self._short = short
         self._message = ""
         self.setText("")
         self.setToolTip(tooltip)
@@ -338,13 +373,20 @@ class _FrameLabel(QLabel):
     def display_px(self) -> float:
         """How many device pixels across the picture is shown: the label's shorter side (at least its minimum) times
         the screen's pixel ratio. The picture is drawn at about this size (:func:`film_compute.draw_scale`)."""
-        return max(FRAME_MIN_PX, min(self.width(), self.height())) * self.devicePixelRatioF()
+        return max(self._least, min(self.width(), self.height())) * self.devicePixelRatioF()
 
     def picture_box(self) -> QRectF:
         """The square the picture is drawn into, centred on whole pixels so a picture drawn at :meth:`display_px` lands
         one pixel to one pixel and the smoothing leaves it as drawn."""
         side = min(self.width(), self.height())
         return QRectF((self.width() - side) // 2, (self.height() - side) // 2, side, side)
+
+    def shown_caption(self, metrics, side: float) -> str:
+        """The caption as a picture *side* px wide holds it: the whole, else its short form, elided if still too long."""
+        room = int(side) - 22                    # 6 px from the picture's edge and 5 px inside the shade, on both sides
+        if metrics.horizontalAdvance(self._caption) <= room:
+            return self._caption
+        return metrics.elidedText(self._short or self._caption, Qt.ElideRight, room)
 
     def paintEvent(self, event) -> None:  # noqa: N802 — Qt naming
         if self._image is None:
@@ -370,11 +412,12 @@ class _FrameLabel(QLabel):
         shade.setAlpha(170)
         if self._caption:
             metrics = p.fontMetrics()
-            rect = QRectF(box.left() + 6, box.top() + 6, metrics.horizontalAdvance(self._caption) + 10,
+            caption = self.shown_caption(metrics, side)
+            rect = QRectF(box.left() + 6, box.top() + 6, metrics.horizontalAdvance(caption) + 10,
                           metrics.height() + 4)
             p.fillRect(rect, shade)
             p.setPen(ink)
-            p.drawText(rect, Qt.AlignCenter, self._caption)
+            p.drawText(rect, Qt.AlignCenter, caption)
         if self._bar is not None:
             um, length, window_side = self._bar
             scaled = length * side / max(window_side, 1)
@@ -389,6 +432,17 @@ class _FrameLabel(QLabel):
             p.setPen(ink)
             p.drawText(QRectF(rect.left(), rect.top(), rect.width(), metrics.height() + 2), Qt.AlignCenter, label)
         p.end()
+
+
+def _stops_in(part: QWidget):
+    """The controls of *part* that Tab reaches, in the order they were built. A control's own children (a combo's popup,
+    a button's menu) are not looked into."""
+    if part.focusPolicy() & Qt.TabFocus:
+        yield part
+        return
+    for child in part.children():
+        if isinstance(child, QWidget):
+            yield from _stops_in(child)
 
 
 class _Thumb(QToolButton):
@@ -466,7 +520,10 @@ class TrackViewer(QWidget):
         self._timer.setInterval(PLAY_MS)
         self._timer.timeout.connect(self._tick)
         self._build()
+        self._pair_up: SidewaysPair | None = None
         self._arrange(self._phone)
+        self._pair_up = SidewaysPair(self, self._frame, self._brightness, least=FRAME_MIN_PX // 2,
+                                     changed=self._on_paired)
         _viewer_phone.follow(self, self._on_phone)
         self._refresh_channels()
         self._show_empty()
@@ -506,16 +563,20 @@ class TrackViewer(QWidget):
         self._facts.setProperty("textRole", "help")
         self._sections["facts"] = self._facts
 
-        # Channel and Source are two pairs in a flow, so that a sheet narrower than both (the unfolded Duo's, 374 px)
+        # Image channel and Image source are two pairs in a flow, so that a sheet narrower than both (the unfolded Duo's, 374 px)
         # puts the second pair on a second line instead of scrolling the whole sheet sideways.
         combos = QWidget(self)
         crow = FlowLayout(combos, 0, theme.Spacing.sm, theme.Spacing.xs)
-        channel_pair, channel_row = self._pair("Channel", combos)
+        channel_pair, channel_row = self._pair("Image channel", combos)
         self._channel, _ = build_control(_CHANNEL, channel_pair)
+        self._channel.setToolTip(IMAGE_CHANNEL_TIP)
         self._channel.currentIndexChanged.connect(self._on_choice)
         channel_row.addWidget(self._channel)
         crow.addWidget(channel_pair)
-        source_pair, source_row = self._pair("Source", combos)
+        self._match, _ = build_control(_MATCH, combos, inspector_row=True)
+        self._match.clicked.connect(self._on_match)      # a press, never the viewer setting what the state says
+        crow.addWidget(self._match)
+        source_pair, source_row = self._pair("Image source", combos)
         self._source, _ = build_control(_SOURCE, source_pair)
         for name in SOURCES:
             self._source.addItem(name, name)
@@ -563,16 +624,16 @@ class TrackViewer(QWidget):
         self._z_bar: ZBar = build_bar(self.ctx, Z_BAR_KEY, scrub, page=self, layout=self._scrub_lay,
                                       band=self.ctx.widgets.get_or_none(BAND_KEY), phone_key=PHONE_SHOW_KEY,
                                       stack_when_narrow=True)     # the inspector's 350 px column holds Show and a one-row slider 337 px wide
+        if (show := self.ctx.widgets.get_or_none(PHONE_SHOW_KEY)) is not None:       # its heading in the band's form
+            show.setProperty(HEADING_PROPERTY, "Track film")
         self._syncing_z = False
         follow_z_view(self.ctx, self, TrackViewer._on_z_view)
 
-        strip = QWidget(self)
-        svert = QVBoxLayout(strip)
-        svert.setContentsMargins(0, 0, 0, 0)
-        svert.setSpacing(theme.Spacing.xs)
-        self._scroll = QScrollArea(strip)
+        frames = _viewer_sections.build(self, _viewer_sections.FRAMES)
+        self._scroll = QScrollArea(frames.body())
         self._scroll.setWidgetResizable(True)
         self._scroll.setFrameShape(QScrollArea.NoFrame)
+        self._scroll.setFocusPolicy(Qt.NoFocus)              # not a Tab stop of its own: its thumbnails are
         body = QWidget()
         bvert = QVBoxLayout(body)
         bvert.setContentsMargins(0, 0, 0, 0)
@@ -584,40 +645,41 @@ class TrackViewer(QWidget):
         bvert.addWidget(self._flow_host)
         bvert.addWidget(self._row_host)
         self._scroll.setWidget(body)
+        # A strip whose scrollable range changes (it narrowed, or was laid out on opening) keeps the frame on show in it.
+        for bar in (self._scroll.horizontalScrollBar(), self._scroll.verticalScrollBar()):
+            bar.rangeChanged.connect(lambda *_: QTimer.singleShot(0, self, self._show_current_thumb))
         self._frame.installEventFilter(self)                 # the picture is drawn at the size it is shown
         self._scroll.viewport().installEventFilter(self)     # the strip is as tall as its rows need once it has a width
-        svert.addWidget(self._scroll)
-        self._note = QLabel("", strip)
+        frames.addWidget(self._scroll)
+        self._note = QLabel("", frames.body())
         self._note.setWordWrap(True)
         self._note.setProperty("textRole", "help")
-        svert.addWidget(self._note)
-        self._sections["strip"] = strip
+        frames.addWidget(self._note)
+        self._sections["frames"] = frames
 
+        goto = _viewer_sections.build(self, _viewer_sections.GO_TO)
         # The place an editor's buttons will go: empty, hidden, and a flow so they wrap (tracker section 5.12 point 5).
-        self._edit_row = QWidget(self)
+        self._edit_row = QWidget(goto.body())
         self._edit_row.setObjectName(EDIT_ROW_NAME)
         FlowLayout(self._edit_row)
         self._edit_row.hide()
-        self._sections["edit"] = self._edit_row
+        goto.addWidget(self._edit_row)
 
-        # The relatives row: one card for each relative, then the sentence about the track's ends. Absent without relatives.
-        self._relatives_box = QWidget(self)
-        rvert = QVBoxLayout(self._relatives_box)
-        rvert.setContentsMargins(0, 0, 0, 0)
-        rvert.setSpacing(theme.Spacing.xs)
-        self._cards_host = QWidget(self._relatives_box)
+        # The relatives: one card for each, then the sentence about the track's ends. No section without relatives.
+        self._relatives_box = _viewer_sections.build(self, _viewer_sections.RELATIVES)
+        self._cards_host = QWidget(self._relatives_box.body())
         self._cards_flow = FlowLayout(self._cards_host, 0, _STRIP_GAP, _STRIP_GAP)
-        rvert.addWidget(self._cards_host)
-        self._relatives_note = QLabel("", self._relatives_box)
+        self._relatives_box.addWidget(self._cards_host)
+        self._relatives_note = QLabel("", self._relatives_box.body())
         self._relatives_note.setWordWrap(True)
         self._relatives_note.setProperty("textRole", "help")
-        rvert.addWidget(self._relatives_note)
+        self._relatives_box.addWidget(self._relatives_note)
         self._relatives_box.hide()
         self._sections["relatives"] = self._relatives_box
 
         # One line at any width, what does not fit in a ⋯ menu (``widgets.overflow_row``): a row of actions that wraps no
         # longer reads as one row of choices, and the unfolded Duo's sheet is narrower than the two together.
-        actions = OverflowRow(self, theme.Spacing.xs)
+        actions = OverflowRow(goto.body(), theme.Spacing.xs)
         # Out to the field (row K3): built only in a build that has the Segmentation page's service.
         self._open_btn = None
         if self.ctx.features.service("image_browser.show_cell") is not None:
@@ -637,49 +699,26 @@ class TrackViewer(QWidget):
         self._pop_btn.setToolTip("Show this viewer in a window of its own")
         self._pop_btn.clicked.connect(self.pop_out)
         actions.add(self._pop_btn)
-        self._sections["actions"] = actions
+        goto.addWidget(actions)
+        self._sections["goto"] = goto
 
-        bright = QWidget(self)
-        bvl = QVBoxLayout(bright)
-        bvl.setContentsMargins(0, 0, 0, 0)
-        self._brightness = QLabel("", bright)
-        self._brightness.setWordWrap(True)
-        self._brightness.setProperty("textRole", "help")
-        bvl.addWidget(self._brightness)
-        # The range as two handles along the track's own pixels: a drag redraws the thumbnails as it goes; the fields
-        # below take an exact number (design tracker P3).
-        self._range = RangeSlider(bright)
-        self._range.setToolTip("Drag either end to set the brightness range for the whole track")
-        self._range.rangeChanged.connect(self._on_dragged)
-        bvl.addWidget(self._range)
-        # The two limits and Auto are a flow, as Channel and Source are: the row that did not fit the unfolded Duo's
-        # 374 px sheet moves Auto to a second line instead of scrolling the whole sheet sideways.
-        brow_host = QWidget(bright)
-        brow = FlowLayout(brow_host, 0, theme.Spacing.sm, theme.Spacing.xs)
-        lo_pair, lo_row = self._pair("min", brow_host)
-        self._lo_edit, _ = build_control(_LOW, lo_pair)
-        self._lo_edit.setMaximumWidth(theme.Metrics.num_field_w)
-        self._lo_edit.editingFinished.connect(self._on_typed)
-        lo_row.addWidget(self._lo_edit)
-        brow.addWidget(lo_pair)
-        hi_pair, hi_row = self._pair("max", brow_host)
-        self._hi_edit, _ = build_control(_HIGH, hi_pair)
-        self._hi_edit.setMaximumWidth(theme.Metrics.num_field_w)
-        self._hi_edit.editingFinished.connect(self._on_typed)
-        hi_row.addWidget(self._hi_edit)
-        brow.addWidget(hi_pair)
-        self._auto_btn = buttons.default("Auto", brow_host)
-        self._auto_btn.setToolTip("Go back to one range for the whole track")
-        self._auto_btn.clicked.connect(self._auto_range)
-        brow.addWidget(self._auto_btn)
-        bvl.addWidget(brow_host)
-        self._sections["brightness"] = bright
+        # A sentence, the range as two handles along the track's own pixels and two boxes: a drag redraws the thumbnails as
+        # it goes; the boxes take an exact number (design tracker P3).
+        self._brightness = BrightnessRow(self, decimals=0, now=self._window_when_read,
+                                         slider_tip="Drag either end to set the brightness range for the whole track",
+                                         auto_tip="Go back to one range for the whole track")
+        self._brightness.dragged.connect(self._on_dragged)
+        self._brightness.committed.connect(self._on_committed)
+        self._brightness.auto.connect(self._auto_range)
+        self._sections["brightness"] = self._brightness
 
         self._pad = QWidget(self)
         self._pad.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding)
 
     def _arrange(self, phone: bool) -> None:
         """Lay the parts out in the order a desk or a phone reads them, and the filmstrip as a wrapping sheet or one row."""
+        if self._pair_up is not None:
+            self._pair_up.release()
         for w in (*self._sections.values(), self._pad):
             self._lay.removeWidget(w)
         for name in _viewer_phone.order(phone):
@@ -714,6 +753,11 @@ class TrackViewer(QWidget):
         else:
             self._fit_strip()
 
+    def _on_paired(self) -> None:
+        """The frame and the brightness joined or parted: Tab follows what is seen."""
+        if self._frames:
+            self._chain_tab_order()
+
     def _on_phone(self, on: bool) -> None:
         if on != self._phone:
             self._arrange(on)
@@ -746,9 +790,20 @@ class TrackViewer(QWidget):
         if self._scroll.height() != height:
             self._scroll.setFixedHeight(height)
 
+    def _show_current_thumb(self) -> None:
+        if 0 <= self._pos < len(self._thumbs):
+            self._scroll.ensureWidgetVisible(self._thumbs[self._pos])
+
     def _per_row(self) -> int:
-        px = _viewer_phone.thumb_px(self._phone)
-        return max(1, self._scroll.viewport().width() // (px + _STRIP_GAP))
+        """How many thumbnails a row of the strip holds (on a phone, how many its one row shows), from the width of the
+        *Frames* section: the strip itself keeps the width it last had open while the section is folded."""
+        step = _viewer_phone.thumb_px(self._phone) + _STRIP_GAP
+        frames = self._sections["frames"]
+        margins = frames.contentLayout().contentsMargins()
+        width = frames.width() - margins.left() - margins.right()
+        if not self._phone and len(self._thumbs) > STRIP_ROWS * (width // step):     # the sheet scrolls: its bar takes room
+            width -= self._scroll.verticalScrollBar().sizeHint().width()
+        return max(1, width // step)
 
     # ── the interface other rows rely on ────────────────────────────────────────────────────────────────────
 
@@ -842,6 +897,7 @@ class TrackViewer(QWidget):
         well, track_id = str(well), int(track_id)
         if self.focused_track() != (well, track_id):
             self._override = None                    # a typed range was for the track it was typed on
+            self._brightness.forget()
         if self.focused_track() == (well, track_id) and not reload:
             if timepoint is not None:
                 self._move_to_timepoint(timepoint)
@@ -959,7 +1015,7 @@ class TrackViewer(QWidget):
     def _header(self, data, cells, track_id: int, first: int) -> None:
         row = data.table[data.table["track_id"] == track_id]
         shown = next(f for f in self._frames if f is not None)
-        self._title.setText(f"Track · {self._well} · field {shown.fov} · #{track_id}")
+        self._title.setText(f"Track #{track_id} · {self._well} · field {shown.fov}")
         if not len(row):
             self._facts.setText("")
             return
@@ -1030,9 +1086,21 @@ class TrackViewer(QWidget):
         self._light_relatives()
 
     def _chain_tab_order(self) -> None:
-        """Tab order: the scrubber, the filmstrip, the relatives' cards, then Pop out (and the brightness fields after it).
-        Made again whenever the thumbnails are made again."""
-        chain = [self._slider, *self._thumbs, *(c.button for c in self._cards), self._pop_btn]
+        """Tab order is the order the parts are seen in, which a desk and a phone each have their own of
+        (:func:`_viewer_phone.order`); inside a part it is the order its controls were built in (:func:`_stops_in`). Two
+        parts name their controls, after their section's header: *Frames* is its thumbnails, which are made again per form,
+        and *Go to* is the editor's row and then the actions, which end with their ⋯, built first. Made again whenever the
+        thumbnails are made again."""
+        frames, goto = self._sections["frames"], self._sections["goto"]
+        named = {"frames": [frames.header(), *self._thumbs],
+                 "goto": [goto.header(), *_stops_in(self._edit_row),
+                          *(b for b in (self._open_btn, self._open_3d_btn, self._pop_btn, self._actions.more) if b)]}
+        chain = []
+        order = _viewer_phone.order(self._phone)
+        if self._pair_up is not None and self._pair_up.paired():       # the brightness stands beside the frame
+            order = sorted(order, key=lambda n: order.index("frame") + 0.5 if n == "brightness" else order.index(n))
+        for name in order:
+            chain += named[name] if name in named else _stops_in(self._sections[name])
         for a, b in zip(chain, chain[1:]):
             QWidget.setTabOrder(a, b)
 
@@ -1198,8 +1266,7 @@ class TrackViewer(QWidget):
         self._slider_sync()
         for t in self._thumbs:
             t.set_current(t.index == index)
-        if 0 <= index < len(self._thumbs):
-            self._scroll.ensureWidgetVisible(self._thumbs[index])
+        self._show_current_thumb()
         if index in self._remaining:                     # a frame stepped to that is not loaded yet goes first
             self._remaining.remove(index)
             self._remaining.insert(0, index)
@@ -1279,29 +1346,53 @@ class TrackViewer(QWidget):
     # ── channel, source and brightness ──────────────────────────────────────────────────────────────────────
 
     def _refresh_channels(self) -> None:
-        """The Channel list, keeping the choice made here when it is still offered and else the page's own."""
+        """The *Image channel* list. With *Match figure* on it is on the page's Channel where that has an image. Otherwise
+        it keeps the choice made here when it is still offered, and else takes the page's own."""
         offered = popup_channels(self.ctx)
-        keep = self._channel.currentText()
-        if [self._channel.itemText(i) for i in range(self._channel.count())] == offered and keep:
+        keep = image_channel(self._channel)
+        figure = chosen(self.ctx).channel.lower()
+        figure = next((c for c in offered if c.lower() == figure), "")
+        match = self._matching()
+        self._show_match(match, figure)
+        listed = [self._channel.itemData(i) for i in range(self._channel.count())] == offered
+        if listed and keep and not (match and figure):
             return
+        want = figure if (match and figure) or keep not in offered else keep
+        fill_image_channels(self._channel, offered, want)
 
-        want = keep if keep in offered else next(
-            (c for c in offered if c.lower() == chosen(self.ctx).channel.lower()), offered[0] if offered else "")
-        blocked = self._channel.blockSignals(True)
-        try:
-            self._channel.clear()
-            self._channel.addItems(offered)
-            if want:
-                self._channel.setCurrentText(want)
-        finally:
-            self._channel.blockSignals(blocked)
+    def _matching(self) -> bool:
+        return self.ctx.state.feature_slice("tracking").viewer_match_channel
+
+    def _show_match(self, match: bool, figure: str) -> None:
+        """The switch as the state has it, and the list disabled while it is on, saying why on hover and, on a phone, on
+        a tap (``ui/controls/reason_tap``)."""
+        self._match.setChecked(match)
+        self._channel.setEnabled(not match)
+        reason = "" if not match else MATCH_TIP if figure else NO_IMAGE_TIP
+        self._channel.setProperty(REASON_PROPERTY, reason)
+        self._channel.setToolTip(reason or IMAGE_CHANNEL_TIP)
+        if match:
+            reason_tap.watch(self._channel)
+
+    def follow_figure(self) -> None:
+        """The page's Channel, the dataset's channels or the switch may have changed. A picture that moves to another
+        channel is read again, once; one that stays is left alone."""
+        before = self._channel_name()
+        self._refresh_channels()
+        if self._channel_name() != before:
+            self._on_choice()
+
+    def _on_match(self, on: bool) -> None:
+        self.ctx.state.feature_slice("tracking").viewer_match_channel = on
+        self.follow_figure()
 
     def _on_choice(self, *_args) -> None:
-        """Channel or Source changed: what was loading is abandoned and the track's frames are read again."""
+        """Image channel or Image source changed: what was loading is abandoned and the track's frames are read again."""
         if not self._frames:
             return
         self._bump()
         self._override = None                        # a typed range was for the pixels it was typed against
+        self._brightness.forget()
         self._loaded = {}
         self._rebuild_thumb_icons_plain()
         self._start_load()
@@ -1318,21 +1409,21 @@ class TrackViewer(QWidget):
         loaded = [v for v in self._loaded.values() if v.crop is not None]
         return film_compute.track_window([v.crop for v in loaded], [v.valid for v in loaded])
 
-    def _on_typed(self) -> None:
-        try:
-            lo, hi = float(self._lo_edit.text()), float(self._hi_edit.text())
-        except ValueError:
-            lo = hi = 0.0
-        if hi > lo:
-            self._override = (lo, hi)
-        else:
-            self._fill_edits(self._window())          # what was typed is no range: the fields show the one in force
+    def _on_dragged(self, lo: float, hi: float) -> None:
+        self._override = (lo, hi)
         self._paint_loaded(everything=True)
 
-    def _on_dragged(self, lo: float, hi: float) -> None:
-        if hi > lo:
-            self._override = (lo, hi)
-            self._paint_loaded(everything=True)
+    def _on_committed(self, lo: float, hi: float) -> None:
+        """A range typed, or a handle let go: a drag has drawn that one already."""
+        if self._override != (lo, hi):
+            self._on_dragged(lo, hi)
+        else:
+            self._brightness.show_range(self._override)      # a box may spell it another way
+
+    def _window_when_read(self) -> tuple[float, float] | None:
+        """The range in force: the one set, else the track's once every frame is read. Until then there is none to give
+        a box nobody typed in (the frames read so far, or another source's, would pin its end)."""
+        return self._window() if self._override is not None or self._complete() else None
 
     def _auto_range(self) -> None:
         self._override = None
@@ -1341,38 +1432,27 @@ class TrackViewer(QWidget):
     def _brightness_text(self) -> None:
         window = self._window()
         loaded = [v for v in self._loaded.values() if v.crop is not None]
-        self._range.setExtent(*(film_compute.track_extent([v.crop for v in loaded], [v.valid for v in loaded])
-                                or (None, None)))
-        if window is not None:
-            self._range.setValues(*window)
+        self._brightness.set_extent(film_compute.track_extent([v.crop for v in loaded], [v.valid for v in loaded]))
+        self._brightness.show_range(window, keep_typing=True)
         if window is None:
             if self._missing or self._complete():
-                self._brightness.setText("Brightness: no frames to read.")
+                self._brightness.say("Brightness: no frames to read.")
             else:
-                self._brightness.setText("Brightness: reading the track…")
+                self._brightness.say("Brightness: reading the track…")
             return
         lo, hi = f"{round(window[0]):,}", f"{round(window[1]):,}"
         if self._override is not None:
-            self._brightness.setText(f"Brightness: the range you typed ({lo} to {hi}) for the whole track.")
+            self._brightness.say(f"Brightness: the range you set ({lo} to {hi}) for the whole track.")
         elif self._complete():
-            self._brightness.setText(f"Brightness: one range for the whole track ({lo} to {hi}), "
+            self._brightness.say(f"Brightness: one range for the whole track ({lo} to {hi}), "
                                      f"so a brighter frame is a brighter cell.")
         else:
-            self._brightness.setText("Brightness: reading the track…")
-        self._fill_edits(window, keep_typing=True)
-
-    def _fill_edits(self, window, *, keep_typing: bool = False) -> None:
-        """Show *window* in the two fields; a field being typed in is left alone when *keep_typing*."""
-        if window is None:
-            return
-        for edit, value in ((self._lo_edit, window[0]), (self._hi_edit, window[1])):
-            if not (keep_typing and edit.hasFocus()):
-                edit.setText(f"{value:.0f}")
+            self._brightness.say("Brightness: reading the track…")
 
     # ── loading ─────────────────────────────────────────────────────────────────────────────────────────────
 
     def _channel_name(self) -> str:
-        return self._channel.currentText()
+        return image_channel(self._channel)
 
     def _source_name(self) -> str:
         return str(self._source.currentData() or "Raw")
@@ -1555,7 +1635,7 @@ class TrackViewer(QWidget):
         self._facts.setText("")
         self._note.setText("")
         self._position.setText("")
-        self._brightness.setText("")
+        self._brightness.say("")
         self._frame.set_message("")
 
     def _show_frame(self) -> None:
@@ -1579,19 +1659,20 @@ class TrackViewer(QWidget):
             self._frame.set_message(loaded.problem)
             return
         state = self.state_of(loaded.frame)
-        caption = f"{tp} · {self._time_text(self._pos)}"
+        caption, short = f"{tp} · {self._time_text(self._pos)}", str(tp)
         if state is not None and state != link_state_compute.NEITHER:
-            caption += f" · {link_state_compute.WORDS[state]}"      # the colour is never the only signal
+            word = f" · {link_state_compute.WORDS[state]}"          # the colour is never the only signal
+            caption, short = caption + word, short + word
         if self._sv.active():
             native = _compose(loaded.frame, loaded.crop, loaded.mask_crop, window, state or link_state_compute.NEITHER,
                               self._side, loaded.style)
-            self._sv.show(native, loaded, caption, self.state_text(loaded.frame))
+            self._sv.show(native, loaded, caption, self.state_text(loaded.frame), short)
             return
         image = _compose(loaded.frame, loaded.crop, loaded.mask_crop, window, state or link_state_compute.NEITHER,
                          self._frame_size(), loaded.style)
         bar = film_compute.scale_bar(self._um_per_px, self._side)
         self._frame.set_image(image, caption, None if bar is None else (bar[0], bar[1], self._side),
-                              self.state_text(loaded.frame))
+                              self.state_text(loaded.frame), short=short)
 
     # ── actions ─────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -1647,22 +1728,26 @@ class TrackViewer(QWidget):
             return
         from review.core import inspector_service
 
-        insp = inspector_service.inspector(self.ctx) if self.ctx.widgets.has(inspector_service.KEY) else None
-        if insp is not None and insp.tabWidget("detail") is self:
-            inspector_service.clear_detail(self.ctx)
+        inspector_service.forget_detail(self.ctx, self)      # no page takes it out of its window
         self._popout = TrackViewerWindow(self.ctx.window, self)
         self._popout.show()
+        inspector_service.sync_hint(self.ctx)                # "No track selected" would be untrue of the tab now
 
     def _popped_back(self) -> None:
         """The pop-out window closed: the viewer goes back to the Detail tab, if a track is still on show."""
         self._popout = None
         self.setParent(self.ctx.window)
         self.hide()
-        if self.focused_track() is None:
-            return
         from review.core import inspector_service
 
-        inspector_service.show_detail(self.ctx, self, "Track", anchor=self.ctx.widgets.get_or_none("_tr_card"))
+        if self.focused_track() is None:
+            inspector_service.sync_hint(self.ctx)             # nothing to put back: the Detail tab says how to pick
+            return
+        page = self.ctx.widgets.get_or_none("_tr_page")
+        if inspector_service.serves(self.ctx, page):
+            inspector_service.show_detail(self.ctx, self, "Track", anchor=page)
+        else:                                             # the Detail tab on screen is another page's
+            inspector_service.file_detail(self.ctx, "Tracking", self)
 
 
 class TrackViewerWindow(QDialog):

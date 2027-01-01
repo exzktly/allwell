@@ -1,10 +1,8 @@
-"""ColorSwatchRow: pressing a swatch picks that colour, and the Custom tile opens.
+"""ColorSwatchRow: pressing a swatch picks that colour.
 
-One of the five modules the combined-lane zero-coverage inventory named. It has
-three live call sites — the Cell Browser's per-channel tint, the Review Image
-colour, and the saved-selection recolour — and every one of them opens it from a
-button press, so it is exactly the shape CLAUDE.md §7.6 describes: a control
-offered in three places and driven in none.
+The row sits on the colour page, which the Cell Browser's per-channel tint, the
+Review Image colours and the saved-selection recolour all open from a button
+press: exactly the shape CLAUDE.md §7.6 describes.
 
 The presses here are real ``QMouseEvent``s put through ``QApplication.sendEvent``
 at coordinates computed from the widget's own geometry, because the geometry
@@ -12,8 +10,8 @@ at coordinates computed from the widget's own geometry, because the geometry
 ``_tile_rects``, and a test that called ``setCurrentIndex`` instead would pass
 with the hit-testing broken.
 
-The palette is chosen so a wrong answer differs from the right one. The curated
-colours, the recents and the current selection are all distinct, so
+The palette is chosen so a wrong answer differs from the right one. The colours
+and the current selection are all distinct, so
 "returns the first colour", "returns the current one" and "returns the tile that
 was clicked" cannot be confused with each other.
 """
@@ -32,11 +30,10 @@ from ui import theme  # noqa: E402
 from widgets.color_swatch_row import ColorSwatchRow  # noqa: E402
 
 CURATED = ["#101010", "#202020", "#303030"]
-RECENTS = ["#AA0000", "#00BB00"]
 
 
-def _row(**kw) -> ColorSwatchRow:
-    w = ColorSwatchRow(CURATED, **kw)
+def _row() -> ColorSwatchRow:
+    w = ColorSwatchRow(CURATED)
     # Polish before measuring, and it is not a formality. Qt applies the
     # application stylesheet on first polish, which changes the widget's font
     # and therefore ``_swatch()`` — 18 px bare, 19 px once a stylesheet is
@@ -62,21 +59,7 @@ def _hexes(colors) -> list[str]:
     return [c.name().upper() for c in colors]
 
 
-# ── the tile model ───────────────────────────────────────────────────────────
-
-def test_without_custom_the_row_is_only_the_curated_colours(qapp):
-    w = _row()
-    assert [kind for kind, _ in w._tiles()] == ["curated"] * 3
-
-
-def test_with_custom_the_row_is_curated_then_recents_then_the_custom_tile(qapp):
-    """Order matters: the Custom tile is the escape hatch and lives at the end,
-    so a press near the right edge is the picker rather than a colour."""
-    w = _row(allow_custom=True, recents=RECENTS)
-    assert [kind for kind, _ in w._tiles()] == [
-        "curated", "curated", "curated", "recent", "recent", "custom",
-    ]
-
+# ── the colours ──────────────────────────────────────────────────────────────
 
 def test_an_invalid_colour_is_dropped_rather_than_drawn_as_black(qapp):
     """``QColor("nonsense")`` is invalid and paints black — a swatch the user
@@ -96,18 +79,6 @@ def test_set_colors_drops_an_invalid_colour_too(qapp):
     assert _hexes(w.colors()) == ["#404040", "#505050"]
 
 
-def test_the_groups_are_separated_by_a_wider_gap_than_their_members(qapp):
-    """The visual grammar that says "these two recents are not two more curated
-    colours". A uniform-gap layout passes any assertion weaker than this one."""
-    w = _row(allow_custom=True, recents=RECENTS)
-    rects = w._tile_rects()
-    within_curated = rects[1].left() - rects[0].right()
-    across_to_recents = rects[3].left() - rects[2].right()
-
-    assert within_curated == pytest.approx(theme.Spacing.sm)
-    assert across_to_recents == pytest.approx(2 * theme.Spacing.sm)
-
-
 # ── pressing a swatch ────────────────────────────────────────────────────────
 
 def test_pressing_a_curated_swatch_picks_that_colour_and_says_which(qapp):
@@ -122,17 +93,6 @@ def test_pressing_a_curated_swatch_picks_that_colour_and_says_which(qapp):
     assert w.currentColor().name().upper() == "#303030"
     assert _hexes(seen) == ["#303030"]
     assert w.currentIndex() == 2
-
-
-def test_pressing_a_recent_picks_it_just_like_a_curated_one(qapp):
-    w = _row(allow_custom=True, recents=RECENTS)
-    seen: list[QColor] = []
-    w.colorPicked.connect(seen.append)
-
-    _press(w, 4)                     # the second recent
-
-    assert _hexes(seen) == ["#00BB00"]
-    assert w.currentColor().name().upper() == "#00BB00"
 
 
 def test_pressing_the_same_swatch_twice_still_reports_the_pick(qapp):
@@ -150,21 +110,20 @@ def test_pressing_the_same_swatch_twice_still_reports_the_pick(qapp):
     assert _hexes(seen) == ["#202020", "#202020"]
 
 
-def test_pressing_between_the_groups_hits_nothing(qapp):
-    """The extra inter-group gap is wider than the hit slop, so the dead strip
-    between the last curated colour and the first recent belongs to neither."""
-    w = _row(allow_custom=True, recents=RECENTS)
-    rects = w._tile_rects()
-    x = (rects[2].right() + rects[3].left()) / 2.0
-    seen: list[QColor] = []
-    w.colorPicked.connect(seen.append)
+def test_the_swatches_stand_one_small_space_apart(qapp):
+    rects = _row()._tile_rects()
+    assert [round(b.left() - a.right(), 6) for a, b in zip(rects, rects[1:])] == [theme.Spacing.sm] * 2
 
-    ev = QMouseEvent(QEvent.MouseButtonPress, QPointF(x, w.height() / 2),
-                     QPointF(x, w.height() / 2), Qt.LeftButton, Qt.LeftButton,
-                     Qt.NoModifier)
-    QApplication.sendEvent(w, ev)
 
-    assert seen == []
+def test_a_press_past_the_last_swatch_picks_nothing(qapp):
+    w = _row()
+    w.resize(w.width() + 60, w.height())
+    picked = []
+    w.colorPicked.connect(picked.append)
+    last = w._tile_rects()[-1]
+    at = QPointF(last.right() + 30, last.center().y())
+    QApplication.sendEvent(w, QMouseEvent(QEvent.MouseButtonPress, at, at, Qt.LeftButton, Qt.LeftButton, Qt.NoModifier))
+    assert picked == []
 
 
 def test_a_right_press_picks_nothing(qapp):
@@ -178,80 +137,6 @@ def test_a_right_press_picks_nothing(qapp):
     QApplication.sendEvent(w, ev)
 
     assert seen == []
-
-
-# ── the Custom tile ──────────────────────────────────────────────────────────
-
-def test_pressing_the_custom_tile_asks_for_a_picker_and_opens_nothing_itself(qapp):
-    """The outbound call, per §7.4 #1: one ``customRequested`` per press, and
-    no popover built over the page — the caller shows the picker as a page."""
-    from PySide6.QtWidgets import QWidget
-
-    w = _row(allow_custom=True, recents=RECENTS)
-    asked: list[int] = []
-    w.customRequested.connect(lambda: asked.append(1))
-    picked: list = []
-    w.colorPicked.connect(picked.append)
-    before = {id(c) for c in w.findChildren(QWidget)}
-
-    _press(w, 5)                      # the Custom tile
-
-    assert asked == [1], "the Custom tile must ask for the picker"
-    assert picked == [], "asking for a picker is not picking a colour"
-    assert {id(c) for c in w.findChildren(QWidget)} == before, "the row built something of its own"
-    assert not hasattr(w, "_picker")
-
-
-# ── what the picker sends back ───────────────────────────────────────────────
-
-def test_a_live_pick_moves_the_selection_without_touching_recents(qapp):
-    """Live drags must not fill the recents row with every colour the cursor
-    passed over on the way to the one that was chosen."""
-    w = _row(allow_custom=True, recents=RECENTS)
-
-    w._on_picker_live(QColor("#123456"))
-
-    assert w.currentColor().name().upper() == "#123456"
-    assert _hexes(w.recents()) == ["#AA0000", "#00BB00"]
-
-
-def test_a_committed_pick_becomes_the_newest_recent(qapp):
-    w = _row(allow_custom=True, recents=RECENTS)
-    seen: list[QColor] = []
-    w.colorPicked.connect(seen.append)
-
-    w._on_picker_committed(QColor("#123456"))
-
-    assert _hexes(w.recents()) == ["#123456", "#AA0000", "#00BB00"]
-    assert w.currentColor().name().upper() == "#123456"
-    assert _hexes(seen) == ["#123456"]
-
-
-def test_re_committing_an_existing_recent_moves_it_to_the_front(qapp):
-    """Not "appends a duplicate", and not "leaves it where it was" — the recents
-    row is most-recent-first, so a colour picked again is now the most recent."""
-    w = _row(allow_custom=True, recents=RECENTS)
-
-    w._on_picker_committed(QColor("#00BB00"))
-
-    assert _hexes(w.recents()) == ["#00BB00", "#AA0000"]
-
-
-def test_recents_are_capped_and_the_oldest_falls_off(qapp):
-    w = ColorSwatchRow(CURATED, allow_custom=True, recents=["#010101", "#020202"],
-                       max_recents=2)
-
-    w.addRecent("#030303")
-
-    assert _hexes(w.recents()) == ["#030303", "#010101"]
-
-
-def test_an_invalid_recent_is_ignored_rather_than_stored_as_black(qapp):
-    w = _row(allow_custom=True, recents=RECENTS)
-
-    w.addRecent("not-a-colour")
-
-    assert _hexes(w.recents()) == ["#AA0000", "#00BB00"]
 
 
 # ── setColors / current ──────────────────────────────────────────────────────
@@ -412,18 +297,3 @@ def test_the_ring_follows_the_selection(qapp):
 
     assert accent in _margin_above(img, w, 2)
     assert accent not in _margin_above(img, w, 0)
-
-
-def test_the_custom_tile_is_painted_as_a_gradient_not_a_flat_swatch(qapp):
-    """It is the one tile that is not a colour, and it has to read that way —
-    a flat tile among flat tiles is a colour the user will try to pick."""
-    w = _row(allow_custom=True)
-    img = _grab(w)
-
-    rect = w._tile_rects()[-1]
-    y = rect.center().y()
-    left = _at(img, rect.left() + rect.width() * 0.15, y)
-    right = _at(img, rect.right() - rect.width() * 0.15, y)
-
-    assert left != right, "the conic gradient must vary across the tile"
-    assert left not in {c.upper() for c in CURATED}

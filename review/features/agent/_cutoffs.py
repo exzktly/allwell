@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import math
 
-from review.core.channel_state_controller import on_cutoff_for_column, seg_channel_token_of
+from review.domain.cutoffs import on_cutoff_for_column, seg_channel_token_of
 from review.domain.gating_state import CUT_SYMBOL, count_bank_for_metric, default_thresh_frac_on, resolve_gate_key
 from review.domain.metric_registry import CUTOFF_COUNT, cutoff_kind_for_column
 

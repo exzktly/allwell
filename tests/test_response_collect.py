@@ -88,9 +88,9 @@ def stub_stats(monkeypatch):
         return (None, None, None, None) if value is None else (value, 1.0, 0.5, 0.1)
 
     import review.domain.stats_compute as sc
-    import review.core.channel_state_controller as csc
+    from review.domain import cutoffs
     monkeypatch.setattr(sc, "compute_rep_stats", _stats)
-    monkeypatch.setattr(csc, "on_cutoff_for_column", lambda *a, **k: 0.0)
+    monkeypatch.setattr(cutoffs, "on_cutoff_for_column", lambda *a, **k: 0.0)
     return means
 
 
@@ -1022,8 +1022,8 @@ def _fov_ctx(monkeypatch, *, well_stats, fov_stats):
                         lambda *a, **k: well_stats)
     monkeypatch.setattr(sc, "compute_rep_per_fov_stats",
                         lambda *a, **k: fov_stats)
-    import review.core.channel_state_controller as csc
-    monkeypatch.setattr(csc, "on_cutoff_for_column", lambda *a, **k: 0.0)
+    from review.domain import cutoffs
+    monkeypatch.setattr(cutoffs, "on_cutoff_for_column", lambda *a, **k: 0.0)
     return _ctx(wells=["A01"], variable=_dose(("1", 1.0)),
                 assignments={"dose": {"A01": "d0"}},
                 selections=_groups(("solo", ["A01"])))
@@ -1145,8 +1145,8 @@ def test_a_per_fov_spread_that_is_undefined_blames_the_fov_not_a_control(
     no control at all. The raw spread answers it directly in either mode.
     """
     import review.domain.stats_compute as sc
-    import review.core.channel_state_controller as csc
-    monkeypatch.setattr(csc, "on_cutoff_for_column", lambda *a, **k: 0.0)
+    from review.domain import cutoffs
+    monkeypatch.setattr(cutoffs, "on_cutoff_for_column", lambda *a, **k: 0.0)
     monkeypatch.setattr(sc, "compute_rep_stats",
                         lambda *a, **k: (10.0, 1.0, 0.5, 0.02))
     monkeypatch.setattr(sc, "compute_rep_per_fov_stats",
@@ -1261,7 +1261,7 @@ def test_subtracting_a_zero_control_is_not_reported_as_a_problem(
 def test_the_tab_local_column_is_what_the_stats_producer_reads(monkeypatch):
     """Captured from the call, not inferred from the state it was built from."""
     import review.domain.stats_compute as sc
-    import review.core.channel_state_controller as csc
+    from review.domain import cutoffs
 
     seen = {}
 
@@ -1270,7 +1270,7 @@ def test_the_tab_local_column_is_what_the_stats_producer_reads(monkeypatch):
         return (10.0, 1.0, 0.5, 0.05)
 
     monkeypatch.setattr(sc, "compute_rep_stats", _stats)
-    monkeypatch.setattr(csc, "on_cutoff_for_column", lambda *a, **k: 0.0)
+    monkeypatch.setattr(cutoffs, "on_cutoff_for_column", lambda *a, **k: 0.0)
     ctx = _ctx(wells=["A01"], variable=_dose(("1", 1.0)),
                assignments={"dose": {"A01": "d0"}},
                selections=_groups(("solo", ["A01"])))
@@ -1283,7 +1283,7 @@ def test_the_tab_local_column_is_what_the_stats_producer_reads(monkeypatch):
 def test_the_per_fov_producer_gets_the_same_column(monkeypatch):
     """A seam on one producer and not the other reverts on the FOV toggle."""
     import review.domain.stats_compute as sc
-    import review.core.channel_state_controller as csc
+    from review.domain import cutoffs
 
     seen = {}
     monkeypatch.setattr(sc, "compute_rep_stats",
@@ -1294,7 +1294,7 @@ def test_the_per_fov_producer_gets_the_same_column(monkeypatch):
         return (10.0, 2.0, 0.5, 0.05)
 
     monkeypatch.setattr(sc, "compute_rep_per_fov_stats", _fov)
-    monkeypatch.setattr(csc, "on_cutoff_for_column", lambda *a, **k: 0.0)
+    monkeypatch.setattr(cutoffs, "on_cutoff_for_column", lambda *a, **k: 0.0)
     ctx = _ctx(wells=["A01"], variable=_dose(("1", 1.0)),
                assignments={"dose": {"A01": "d0"}},
                selections=_groups(("solo", ["A01"])))
@@ -1314,7 +1314,7 @@ def test_the_on_cutoff_is_resolved_for_the_tab_s_own_column(monkeypatch):
     GFP's cutoff". A plausible curve and a wrong number.
     """
     import review.domain.stats_compute as sc
-    import review.core.channel_state_controller as csc
+    from review.domain import cutoffs
 
     seen = {}
 
@@ -1322,7 +1322,7 @@ def test_the_on_cutoff_is_resolved_for_the_tab_s_own_column(monkeypatch):
         seen["col"], seen["channel"] = col, channel
         return 0.0
 
-    monkeypatch.setattr(csc, "on_cutoff_for_column", _cutoff)
+    monkeypatch.setattr(cutoffs, "on_cutoff_for_column", _cutoff)
     monkeypatch.setattr(sc, "compute_rep_stats",
                         lambda *a, **k: (10.0, 1.0, 0.5, 0.05))
     ctx = _ctx(wells=["A01"], variable=_dose(("1", 1.0)),

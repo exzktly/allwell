@@ -27,10 +27,12 @@ _TYPED_STOP = {"CancelledText", "CANCELLED_MESSAGE", "failure_message"}
 
 
 def _signal_types(node: ast.stmt, name: str) -> list[str] | None:
-    """The type names of ``name = Signal(...)``, or ``None`` when *node* is not that."""
-    if not (isinstance(node, ast.Assign) and isinstance(node.value, ast.Call)
+    """The type names of ``name = Signal(...)``, annotated or not, or ``None`` when *node* is not that."""
+    targets = (node.targets if isinstance(node, ast.Assign)
+               else [node.target] if isinstance(node, ast.AnnAssign) else [])
+    if not (isinstance(getattr(node, "value", None), ast.Call)
             and getattr(node.value.func, "id", getattr(node.value.func, "attr", "")) == "Signal"
-            and any(getattr(t, "id", "") == name for t in node.targets)):
+            and any(getattr(t, "id", "") == name for t in targets)):
         return None
     return [getattr(a, "id", "?") for a in node.value.args]
 
@@ -71,6 +73,10 @@ def test_every_listed_worker_still_declares_a_failed_signal_that_is_not_object()
     ("datasets/x.py", "class W:\n    failed = Signal(str)", True),
     ("datasets/x.py", "class W:\n    failed = QtCore.Signal(str)", True),
     ("datasets/x.py", "class W:\n    failed = Signal(object)", False),
+    ("datasets/x.py", "class W:\n    failed: Signal = Signal(str)", True),
+    ("datasets/x.py", "class C:\n    jobFinished: Signal = Signal(bool, str, str)", True),
+    ("datasets/x.py", "class W:\n    failed: Signal = Signal(object)", False),
+    ("datasets/x.py", "class W:\n    failed: Signal", False),
     ("datasets/x.py", "class C:\n    jobFinished = Signal(bool, str, str)", True),
     ("datasets/x.py", "class C:\n    jobFinished = Signal(bool, object, str)", False),
     ("datasets/validate/worker.py", "class ValidateWorker:\n    failed = Signal(str)", False),

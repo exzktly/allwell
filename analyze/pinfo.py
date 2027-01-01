@@ -430,14 +430,13 @@ class AnalyzePipelineInfoMixin:
         # to wells nobody chose. Each is a per-run decision
         # (analyze/well_scope.py), like ``allow_low_disk``.
 
-        # Scratch disk — a recorded value pins the field; absent, it stays blank
+        # Scratch disk — a recorded value fills the field; absent, it stays blank
         # so the pipeline default (the app folder's scratch/) applies.
         # Not from another machine's sidecar: a remote run pins scratch to the
         # host's output directory, a path that means nothing here.
         scratch = None if foreign else d.get("scratch_dir")
         if scratch and hasattr(self, "_scratch_edit"):
             self._scratch_edit.setText(str(scratch))
-            self._form_shared.scratch_user_set = True
 
         # Paths last, and only when the caller wants them — see the docstring.
         if set_input_path:

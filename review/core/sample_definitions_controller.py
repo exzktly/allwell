@@ -2,7 +2,7 @@
 
 Reads and writes the ``sample_definitions`` block — well labels, the unified
 selections model, notes, and a copy of the plot groups. Clearing them is a reset
-scope rather than a function here; see ``persistence/reset_scopes.py``.
+scope rather than a function here; see ``core/reset_scopes.py``.
 """
 
 from __future__ import annotations
@@ -25,9 +25,8 @@ def save_notes(ctx) -> None:
     ``pipeline_info.json`` — the Notes text stays in memory
     (``app._app_state.selection.notes_text``) until a dataset that has one is loaded.
     """
-    app = ctx.window  # transitional bridge (B4)
     try:
-        save_to_pipeline_info(app)
+        save_to_pipeline_info(ctx)
     except FileNotFoundError:
         pass
     except Exception:
@@ -147,8 +146,9 @@ def autosave_forgetting_absent_labels(ctx) -> None:
     autosave_to_pipeline_info(ctx, keep_absent_labels=False)
 
 
-def save_to_pipeline_info(app) -> None:
+def save_to_pipeline_info(ctx) -> None:
     """Merge well labels + the unified ``selections`` model into pipeline_info.json."""
+    app = ctx.window
     from review.domain.sample_definitions import (
         build_sample_definitions_v2,
         save_to_pipeline_info as _write_block,
@@ -166,7 +166,7 @@ def save_to_pipeline_info(app) -> None:
             "so writing them is disabled to avoid corrupting the file. See the log.",
         )
         return
-    _commit_focused_notes(app._ctx)
+    _commit_focused_notes(ctx)
     notes_text = app._app_state.selection.notes_text or ""
     selections = list(app._app_state.selection.selections or [])
     current_id = app._app_state.selection.current_selection_id

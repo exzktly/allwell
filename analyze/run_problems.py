@@ -10,11 +10,14 @@ error colour once Run (or + Queue) has been pressed with them outstanding —
 and pressing Run with a problem open unfolds that problem's section and
 scrolls to it rather than opening a dialog.
 
+A *Run on* server that cannot be used is one of them, asked by the continuous
+check too: ``why_unusable`` reads remotes.toml again only when it has changed.
+
 The checks themselves are the ones the dialogs reported, in the same order and
 with the same words, so the order of the list is the order a user fixes them
 in. *for_queue* defers what a queued job cannot know yet (its input may not
 exist, or be blank until a chained job fills it); *live* is the continuous
-check, which reads nothing from disk — no packed-file scan, no look inside the
+check, which reads nothing of the input from disk — no packed-file scan, no look inside the
 input for a blank or control well — so it can run on a timer. Those disk checks
 are asked when Run is pressed.
 
@@ -36,6 +39,7 @@ from pathlib import Path
 from PySide6.QtCore import QTimer
 
 from analyze.domain.fields import _nanowell_option_errors, _numeric_option_errors
+from services.remote_config import UNCHOSEN, why_unusable
 
 #: How often the continuous check runs while the pane is on screen. Fast enough
 #: to follow typing, slow enough to cost nothing measurable.
@@ -79,6 +83,11 @@ class AnalyzeRunProblemsMixin:
                       live: bool = False) -> list[RunProblem]:
         """Every reason the form cannot run now, in the order to fix them."""
         problems: list[RunProblem] = []
+        # First, so that it is the one written out under Run. Its control is in the footer, hence no section.
+        if self._form_state.remote_name == UNCHOSEN and not why_unusable(UNCHOSEN):
+            self._reload_remotes_combo()            # repaired, with a server to open on
+        if unusable := why_unusable(self._form_state.remote_name):
+            problems.append(RunProblem("", "Run on Error", unusable))
         raw = self._form_state.input_dir.strip()
         detect = self._auto_detect_on()
         if not raw and not for_queue:

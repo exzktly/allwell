@@ -408,11 +408,27 @@ class EditorBody(QWidget):
 
     def is_side_by_side(self) -> bool:
         """Whether the bare form puts the frame at the left at the body's full height, with the header and the frame bar in
-        a column at its right (a phone held sideways), rather than header, frame and bar one under another."""
+        a column at its right (a phone held sideways), rather than header, frame and bar one under another.
+
+        It does where the frame's full height leaves the column its width, and also where the body is too low to stack the
+        three: the frame then gives up the width the column needs, and stays larger than the stack would leave it."""
         if not (self._middle_only and self._header is not None):
             return False
-        side = max(self._header.minimumSizeHint().width(), self._bar.minimumSizeHint().width())
-        return self.width() - self.height() * self._strip.aspect() - theme.Spacing.sm >= side
+        if self.width() - self.height() * self._strip.aspect() - theme.Spacing.sm >= self._bare_side_w():
+            return True
+        return self._side_by_side_fits() and self.height() < self._stacked_h(self._strip.minimumSizeHint().height())
+
+    def _bare_side_w(self) -> int:
+        """The least width of the bare form's column of the header and the frame bar."""
+        return max(self._header.minimumSizeHint().width(), self._bar.minimumSizeHint().width())
+
+    def _side_by_side_fits(self) -> bool:
+        """Whether the body is wide enough for the least frame beside that column."""
+        return self.width() >= self._strip.minimumSizeHint().width() + theme.Spacing.sm + self._bare_side_w()
+
+    def _stacked_h(self, strip_h: int) -> int:
+        """The bare form's height with the header, a frame *strip_h* tall and the bar one under another."""
+        return self._header.sizeHint().height() + strip_h + self._bar.sizeHint().height() + 2 * theme.Spacing.sm
 
     def _place_bare(self) -> None:
         """The middle frame alone with the header and the frame bar (a phone). Sideways the frame is height-bound, so it
@@ -421,7 +437,7 @@ class EditorBody(QWidget):
         w, h, gap = self.width(), self.height(), theme.Spacing.sm
         header_h, bar_h = self._header.sizeHint().height(), self._bar.sizeHint().height()
         if self.is_side_by_side():
-            side = max(self._header.minimumSizeHint().width(), self._bar.minimumSizeHint().width())
+            side = self._bare_side_w()
             picture_w = min(round(h * self._strip.aspect()), w - side - gap)
             x = picture_w + gap
             self._strip.setGeometry(0, 0, picture_w, h)
@@ -448,13 +464,16 @@ class EditorBody(QWidget):
         return self._hint(self._strip.sizeHint())
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802 — Qt naming
-        return self._hint(self._strip.minimumSizeHint())
+        least = self._hint(self._strip.minimumSizeHint())
+        if self._middle_only and self._header is not None and self._side_by_side_fits():
+            # Beside each other the three need only the taller of the frame and the column.
+            column = self._stacked_h(0) - theme.Spacing.sm
+            return QSize(least.width(), min(least.height(), max(self._strip.minimumSizeHint().height(), column)))
+        return least
 
     def _hint(self, strip: QSize) -> QSize:
         if self._middle_only and self._header is not None:      # the bare form's least: header, frame and bar stacked
-            gap = theme.Spacing.sm
-            return QSize(max(strip.width(), self._header.minimumSizeHint().width()),
-                         self._header.sizeHint().height() + gap + strip.height() + gap + self._bar.sizeHint().height())
+            return QSize(max(strip.width(), self._header.minimumSizeHint().width()), self._stacked_h(strip.height()))
         gap_y = theme.Spacing.xs
         width = strip.width() + self._side_w()           # the column's fold handle is the gap beside the strip
         handle = 0 if self.band_handle.isHidden() else self.band_handle.height()
@@ -473,6 +492,8 @@ class EditorBody(QWidget):
 
     def resizeEvent(self, event) -> None:  # noqa: N802 — Qt naming
         super().resizeEvent(event)
+        if self._middle_only and event.oldSize().width() != event.size().width():
+            self.updateGeometry()                        # the bare form's least height depends on its width
         self._place()
 
     def _place(self) -> None:

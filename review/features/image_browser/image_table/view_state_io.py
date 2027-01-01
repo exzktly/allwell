@@ -1,10 +1,10 @@
 """Image Table view-state serialization — the feature owns its own snapshot /
-restore so ``persistence/view_state.py`` never names (or imports) Image Table.
+restore so ``core/view_state_controller.py`` never names (or imports) Image Table.
 
 The registry exposes this pair via the Image Table ``FeatureDescriptor``'s
 ``view_state_io`` hook; ``view_state`` fans that out. A profiled-out Image Table
 isn't in the registry, so this module is never imported — which is what lets a
-subset binary omit it. Moved verbatim from ``view_state.py`` (T-decouple).
+subset binary omit it. Moved verbatim from ``view_state_controller.py`` (T-decouple).
 """
 from __future__ import annotations
 

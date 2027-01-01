@@ -48,7 +48,8 @@ def plate(tmp_path):
 def opened(qtbot):
     """``opened(folder)``: the app with *folder* loaded and its ratios, gates and filters read as a load reads them."""
     from review.core.channel_state_controller import set_ratio_metrics
-    from review.persistence import cell_gating, ratios
+    from review.core import cell_gating_controller
+    from review.persistence import ratios
     from review.persistence.registry import PersistenceRegistry
 
     def _open(folder):
@@ -59,7 +60,7 @@ def opened(qtbot):
         ctx.persistence.register("ratios", save=ratios.save_to_data_dir)
         window._persistence = ctx.persistence
         open_rules_dataset(ctx, folder)
-        cell_gating.reread(ctx)
+        cell_gating_controller.reread(ctx)
         ratios.load_from_data_dir(ctx)
         return ctx
     return _open

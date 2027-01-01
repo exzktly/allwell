@@ -109,7 +109,7 @@ MODE_READ_ROSTER: dict[tuple[str, str], str] = {
     ("allwell.py", "AllWellApp.sync_mode_bar"):
         "the mode bar is the window's own widget and is laid out differently in phone "
         "layout (always shown, at its own width).",
-    ("allwell.py", "AllWellApp._confirm_close_in_phone_layout"):
+    ("allwell.py", "AllWellApp._confirm_close"):
         "closing the window mid-run stops a local run in phone layout, so the window asks "
         "first; the window owns its close.",
     ("allwell.py", "AllWellApp._save_window_state"):

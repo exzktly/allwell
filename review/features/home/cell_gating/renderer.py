@@ -9,7 +9,7 @@ separate window and lives in :mod:`opt_curve_view`.
 from __future__ import annotations
 
 import numpy as np
-from review.domain.qc_params import dataset_size_unit
+from review.domain.qc_params import dataset_size_unit, get_qc_params
 
 from ui import theme
 from core.safe import swallowed
@@ -79,7 +79,7 @@ def _effective_thresh_frac_on(ctx, channel: str) -> float | None:
     channel's default, among others — and a line on the axis edge claiming to
     be a threshold is worse than no line.
     """
-    from review.core.channel_state_controller import on_cutoff_for_column
+    from review.domain.cutoffs import on_cutoff_for_column
 
     token = str(channel or "").strip().lower()
     try:
@@ -152,7 +152,6 @@ def _cell_gating_plot_cdf(ctx) -> None:
 
         # Mark the QC layer's min-area gate (cell-area gating is QC-owned now).
         try:
-            from review.features.qc.controller import get_qc_params
             _qc_min = get_qc_params(ctx).min_area
             # The curve is of footprint pixels: a bound in volume units (or one set for another unit) is not on its axis.
             if _qc_min is not None and dataset_size_unit(ctx) == "px" and get_qc_params(ctx).size_bounds_apply_in("px"):

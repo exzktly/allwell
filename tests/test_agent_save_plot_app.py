@@ -295,7 +295,7 @@ def _saved_uncut(ctx, plot_id: str) -> None:
 def test_a_restored_figure_leaves_the_window_its_starting_cutoffs_afterwards(viewer_app, tmp_path):
     """Restore on a plot saved without starting cutoffs shows it as it was drawn, uncut; the next dataset, and the person's own
     plots, are cut as the app cuts them."""
-    from review.core.channel_state_controller import get_thresh_frac_on
+    from review.domain.cutoffs import get_thresh_frac_on
     from review.features.saved_plots.controller import regenerate_missing_vectors, restore_saved_plot
     from review.features.saved_plots.state import get_store
 
@@ -333,12 +333,12 @@ def test_a_restored_figure_leaves_the_window_its_starting_cutoffs_afterwards(vie
 def test_an_uncut_figure_is_redrawn_uncut_where_the_cell_gating_page_was_never_built(viewer_app, tmp_path, monkeypatch):
     """Building the page writes the starting cutoff for every channel, and restoring a figure's cutoffs builds it. Built
     after they are in place, it would cut a figure that was drawn uncut."""
-    from review.core import channel_state_controller as channels
-    from review.persistence.cell_gating import restore_gating_block
+    from review.domain import cutoffs
+    from review.core import cell_gating_controller
 
     ctx = viewer_app._ctx
     viewer_app._load_path(_dataset(tmp_path / "plate", gated=False))
-    build, built = channels.ensure_cell_gating_tab_built, []
+    build, built = cell_gating_controller.ensure_cell_gating_tab_built, []
 
     def first_time(ctx):
         # The page this app has is built already, so what building it writes is written here.
@@ -347,6 +347,6 @@ def test_an_uncut_figure_is_redrawn_uncut_where_the_cell_gating_page_was_never_b
             ctx.state.cell_gating.thresh_frac_on["mcherry"] = 50.0
         return build(ctx)
 
-    monkeypatch.setattr(channels, "ensure_cell_gating_tab_built", first_time)
-    restore_gating_block(ctx, {"starting_cutoffs": False})
-    assert built and channels.get_thresh_frac_on(ctx, "mcherry") == float("-inf")
+    monkeypatch.setattr(cell_gating_controller, "ensure_cell_gating_tab_built", first_time)
+    cell_gating_controller.restore_gating_block(ctx, {"starting_cutoffs": False})
+    assert built and cutoffs.get_thresh_frac_on(ctx, "mcherry") == float("-inf")

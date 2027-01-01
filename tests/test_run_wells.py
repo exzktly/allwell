@@ -81,6 +81,17 @@ def test_a_fetch_after_the_rerun_ended_brings_the_reanchored_output():
     assert (run.well("A01").refetch, run.count("download"), run.tone("A01")) == (False, 1, Tone.DONE)
 
 
+def test_a_download_during_a_second_rerun_leaves_the_first_ones_output_owed():
+    run = RunWells(remote=True)
+    for stage in ("process", "download"):
+        run.set_stage("A01", stage)
+    run.set_reanchor("A01", Reanchor.START, "T05")
+    run.set_reanchor("A01", Reanchor.DONE)
+    run.set_reanchor("A01", Reanchor.START, "T07")
+    run.set_stage("A01", "download")
+    assert (run.well("A01").reanchoring, run.well("A01").refetch, run.count("download")) == ("T07", True, 0)
+
+
 def test_a_well_the_run_takes_up_again_is_no_longer_unfinished():
     run = RunWells()
     run.set_stage("A01", "active")

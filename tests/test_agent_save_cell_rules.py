@@ -25,14 +25,15 @@ INSIDE = {"Bright": lambda c: 40 <= c[GFP] <= 80 and 30 <= c[RED] <= 70}
 @pytest.fixture
 def opened(qtbot, tmp_path):
     """``opened(folder)``: the app with *folder* loaded, its gates, cutoffs and quality filters read as a load reads them."""
-    from review.persistence import cell_gating, qc_params
+    from review.core import cell_gating_controller
+    from review.persistence import qc_params
     from review.persistence.registry import PersistenceRegistry
 
     def _open(folder):
         ctx, _window = minimal_shell(qtbot)
         open_rules_dataset(ctx, folder)
         object.__setattr__(ctx, "persistence", PersistenceRegistry(ctx))
-        cell_gating.reread(ctx)
+        cell_gating_controller.reread(ctx)
         qc_params.load_from_data_dir(ctx)
         from review.features.home.cell_gating.controller import cell_gating_recompute_now
         from review.features.qc.controller import finish_qc_recompute, reproject_verdicts
@@ -348,7 +349,7 @@ def test_gates_as_another_version_wrote_them_are_left_alone(opened, plate):
 def test_nothing_a_request_has_in_force_for_itself_can_be_saved(opened, plate):
     """Whatever the app would write while one request's rules are on its state, it does not."""
     from review.features.agent._cell_rules import for_this_request
-    from review.persistence.registry import build_persistence_registry
+    from review.core.persistence_domains import build_persistence_registry
 
     ctx = opened(plate)
     object.__setattr__(ctx, "persistence", build_persistence_registry(ctx))

@@ -174,7 +174,7 @@ def test_the_key_names_each_metric_in_full_with_the_window_its_cells_are_drawn_i
 
 
 def test_a_key_says_when_its_window_was_fitted_to_a_crop(qtbot, tmp_path):
-    from review.data.crop_tool import CropTool
+    from review.core.crop_view import CropTool
     from review.features.image_browser.image_table.image_compose import colour_keys
 
     ctx = _loaded(qtbot, tmp_path)
@@ -252,7 +252,7 @@ def test_the_scale_bar_carries_its_length_and_can_be_told_not_to(qtbot, tmp_path
 
 # ── L1: a cropped metric map is re-painted, and its bar measured on what was painted ──
 def test_a_cropped_metric_map_is_redrawn_finer_and_its_scale_bar_follows(qtbot, tmp_path):
-    from review.data.crop_tool import CropTool
+    from review.core.crop_view import CropTool
     from review.features.image_browser.image_table.image_compose import (
         _MAX_OVERSAMPLE, _finer_metric_map, cell_chrome_kwargs, cell_display_rgb,
     )

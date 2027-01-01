@@ -34,7 +34,8 @@ from review.features.batch_export._common import (
     _CLR_ERR_BAR,
 )
 from review.features.batch_export._panels import Panel
-from review.features.batch_export.base_panel import BatchExportPanel, SkippedJob
+from review.features.batch_export._run import SkippedJob
+from review.features.batch_export.base_panel import BatchExportPanel
 from core.safe import swallow
 # ── ctx-native god-method forms (A8 / Epic-A14 panel conversion) ─────────────
 from review.core.lazy import lazy as _lazy

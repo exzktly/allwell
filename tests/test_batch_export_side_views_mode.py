@@ -319,7 +319,7 @@ def test_a_field_of_one_plane_gets_a_row_saying_so_and_no_figure(qtbot, tmp_path
 
 def test_a_group_whose_fields_all_hold_one_plane_is_skipped_by_name_and_still_listed(qtbot, tmp_path, drawn, monkeypatch):
     from review.features.batch_export import side_views_panel
-    from review.features.batch_export.base_panel import SkippedJob
+    from review.features.batch_export._run import SkippedJob
 
     panel, _ctx, out = _open(qtbot, tmp_path)
     _one_plane_in(monkeypatch, ("A01", "A02"))

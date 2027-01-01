@@ -58,8 +58,9 @@ from review.features.batch_export import controls
 from review.features.batch_export._panels import Panel
 from review.features.batch_export.state import ResponseOptions
 from ui.controls.build import render_rows
+from review.features.batch_export._run import SkippedJob
 from review.features.batch_export.base_panel import (
-    BatchExportPanel, SkippedJob, _AttrRegistry, _FormRows,
+    BatchExportPanel, _AttrRegistry, _FormRows,
 )
 from review.core.timepoint_sync import plottable_timepoints
 from review.domain.sample_variables import NUMBER

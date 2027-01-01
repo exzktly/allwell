@@ -5,12 +5,10 @@ from __future__ import annotations
 from review.data.metric_labels import (
     CALCULATED_VAL_LABEL, events_per_fov_title, events_total_title, fraction_title,
     listable_metric_labels, METRIC_KEY_TO_LABEL, METRIC_LABEL_TO_KEY,
-    spread_label, SYNTHETIC_METRIC_LABEL_TO_KEY, threshold_qualifier,
+    SYNTHETIC_METRIC_LABEL_TO_KEY, threshold_qualifier,
 )
 
 import copy
-import csv
-import re
 
 from widgets.color_mark import ColorMark
 from review.features.batch_export import _modes
@@ -52,12 +50,11 @@ from review.features.batch_export._common import (
     ask_name_dialog,
     _clear_layout_helper,
     _logger,
-    unique_export_stem,
 )
 # Qt-free export-execution service (A14 / X3) — safe to import at module level.
 from review.features.batch_export.service import save_export_figure
 from review.features.batch_export._cell_rows import write_cell_rows
-from review.features.batch_export._rows_compute import line_csv_fieldnames, line_csv_rows
+from review.features.batch_export._run import export_line_group, read_line_request
 from review.features.batch_export._saved_groups import SHARED_PERSIST_KEY, groups_from_doc, save_groups, store_groups
 from review.features.batch_export._destinations import DestinationSpool
 from review.domain import fold_change as _fc, thread_scoped
@@ -80,10 +77,8 @@ from review.features.batch_export.state import FORMAT_HINTS, FORMATS, AxesState,
 from review.features.batch_export._page import form_row, form_wide, hug
 from ui.controls.binding import Binder
 from ui.controls.build import build_control, render_actions, render_rows
-from review.core.channel_state_controller import on_cut_not_set
 from review.domain.cutoffs import (
     get_all_fluor_gates as _get_all_fluor_gates,
-    on_cutoff_for_column as _on_cutoff_for_column,
 )
 from review.core.plot_style import apply_time_rescale, plot_style_of
 
@@ -230,24 +225,6 @@ class _Destination(NamedTuple):
 
     short: str
     long: str
-
-
-class SkippedJob(str):
-    """A job that produced nothing — a *notice*, not an error.
-
-    ``_run_batch_jobs`` is all-or-nothing on purpose: any job returning a
-    message discards the whole staging directory, so a failed re-run cannot
-    leave a half-written export beside the previous complete one. That makes
-    the return channel load-bearing, and it is why "this group had no rows at
-    the selected timepoint" must not travel down it — reporting an empty group
-    that way would throw away every *good* group's CSVs and figures in the same
-    run and tell the user only "Done with 1 error(s)".
-
-    Subclasses ``str`` so it is truthy and logs like the messages beside it,
-    while the runner can tell the two apart (``is_skip``).
-    """
-
-    is_skip = True
 
 
 class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
@@ -2629,135 +2606,14 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
         if out_dir is None:
             return
 
-        # The (Channel, Property) selection is read ONCE, here, and every job in
-        # the run uses this one answer. The export runs on a worker thread
-        # while the window stays live (``_run_batch_jobs``), so a combo the user touches while
-        # the export is running changes under it — and re-reading only *part* of
-        # the pair per job produced the worst possible version of that: the
-        # channel stayed on its snapshot while the column and the metric moved,
-        # so a group was exported as "gfp" from ``mcherry_total_intensity``, in a
-        # file named and titled for the wrong one of the two. A run now exports
-        # one configuration or, if the user changes the controls, still one — the
-        # one that was on screen when they pressed the button.
-        _ch_selected = self._selected_export_channel() or self._ctx.state.channel.active_channel
-        _val_col_selected = self._export_val_col_for("_line_channel_cb")
-        _metric_selected = self._selected_export_metric_key("_line_channel_cb")
-        # The cutoff lookup keys by the canonical key (bare channel token or
-        # ``ratio:<name>``), not by the dropdown's display label -- translate
-        # ratio labels first so the user's configured cutoff is honoured
-        # instead of the default that empties out the plot. Which cutoff
-        # (intensity or spot count) follows the selected column.
-        threshold = _on_cutoff_for_column(
-            self._ctx,
-            _val_col_selected,
-            channel=self._resolved_channel_key(_ch_selected),
-        )
-        cut_set = not on_cut_not_set(self._ctx, _val_col_selected, channel=self._resolved_channel_key(_ch_selected))
-        use_sem = self._ctx.state.plot.use_sem
-        band_lbl = spread_label(use_sem)
-        fmt = self._out.fmt
+        request = read_line_request(self)
+        used_stems: set = set()
 
         def _progress(grp: BarGroup, step: int, total: int) -> str:
             return f"Exporting '{grp.name}' ({step}/{total})\u2026"
 
-        _panel_fc = self._fc_state()
-        fc_vs_ctrl = _panel_fc.vs_control_on
-        fc_vs_t0 = _panel_fc.vs_t0_on
-        fc_active = fc_vs_ctrl or fc_vs_t0
-        used_stems: set = set()
-
         def _run_group(grp: BarGroup, write_dir: Path) -> str | None:
-            safe = re.sub(r"[^A-Za-z0-9_\-]", "_", grp.name)
-            # Uniquify so two groups whose names sanitise to the same stem don't
-            # silently overwrite each other's CSV + figure.
-            safe = unique_export_stem(f"batch_{safe}", used_stems)
-            # Write into the staging dir (audit X3) — committed to out_dir only on
-            # a fully-successful run.
-            csv_path = self._out_path(write_dir, f"{safe}.csv")
-            fig_path = self._out_path(write_dir, f"{safe}.{fmt}")
-
-            # Resolve the panel's (Channel, Property) selection into a
-            # column / ratio key — independent of whatever the plot-tab
-            # Plotting's band has picked.
-            _val_col = _val_col_selected
-            _ch = _ch_selected
-            _metric = _metric_selected
-            _fluor_gates = _get_all_fluor_gates(self._ctx)
-            # The panel's own request object, passed through rather than
-            # rebuilt as a tuple — rebuilding it drops any field the
-            # three legacy names do not cover.
-            panel_fc_state = _panel_fc
-
-            # ``collect_line_series_for_group`` is the thin batch orchestrator
-            # that reuses the tab's rep-set statistic (``compute_rep_stats``) for
-            # members and ``aggregate_well`` for solos — so batch curves match
-            # the tab while a solo well stays byte-for-byte identical to its
-            # on-tab per-well export. The scope makes a replicate-set fold-change
-            # control resolvable; ``_app_val_col_scope`` because the rep-set stat
-            # reads ``active_val_col``.
-            with self._app_group_scope(grp), self._app_val_col_scope(_val_col):
-                try:
-                    # the feature can be removed: a build profile may leave it out
-                    from review.features.export import service as export_service
-                    _well_labels = export_service.figure_names_map(self._ctx)
-                    # Two passes through the same shared collector: raw values
-                    # for the standard mean / spread columns, fold-change
-                    # values for the additive ``fold_change_*`` columns when
-                    # active. Mirrors the bar batch CSV's additive schema.
-                    series_raw = collect_line_series_for_group(
-                        self._ctx, grp,
-                        threshold=threshold, use_sem=use_sem,
-                        val_col=_val_col, fluor_gates=_fluor_gates,
-                        fc_state=(False, "", False),
-                    )
-                    series_fc = None
-                    if fc_active:
-                        series_fc = collect_line_series_for_group(
-                            self._ctx, grp,
-                            threshold=threshold, use_sem=use_sem,
-                            val_col=_val_col, fluor_gates=_fluor_gates,
-                            fc_state=panel_fc_state,
-                        )
-                    rows_out = line_csv_rows(
-                        grp.name, series_raw, series_fc, well_labels=_well_labels, columns=export_service,
-                        ch=_ch, metric=_metric, threshold=threshold, band_lbl=band_lbl,
-                        per_fov=bool(self._ctx.state.plot.use_fov_replicates), cut_set=cut_set,
-                        fc_vs_ctrl=fc_vs_ctrl, fc_vs_t0=fc_vs_t0,
-                    )
-                    if rows_out:
-                        if csv_path is not None:
-                            with open(csv_path, "w", newline="") as fh:
-                                writer = csv.DictWriter(fh, fieldnames=line_csv_fieldnames(
-                                    _ch, _metric, band_lbl, fc_active, columns=export_service))
-                                writer.writeheader()
-                                writer.writerows(rows_out)
-                except OSError as exc:
-                    return f"{grp.name} CSV: {exc}"
-
-                if not rows_out:
-                    # See the note in ``bar_panel``: a blank figure saved
-                    # beside a missing CSV, reported as success, is the same
-                    # silent shortfall. ``SkippedJob``, not a plain string —
-                    # the runner discards the whole staging directory for any
-                    # error, so reporting this as one would delete every other
-                    # group's output too.
-                    return SkippedJob(
-                        f"{grp.name}: no data for this group — nothing exported")
-
-                try:
-                    fig = self._render_group_figure(
-                        grp, threshold, use_sem, band_lbl,
-                        fc_state=panel_fc_state, val_col=_val_col,
-                    )
-                    self._save_figure(fig, fig_path, fmt,
-                                      group=grp, title=grp.name,
-                                      val_col=_val_col)
-                except Exception as exc:
-                    return f"{grp.name} figure: {exc}"
-
-            self._write_cell_rows_for(grp, write_dir, safe, val_col=_val_col)
-            _logger.info("Batch: finished %s", safe)
-            return None
+            return export_line_group(self, request, grp, write_dir, used_stems)
 
         self._run_batch_jobs(
             jobs=groups_with_data,

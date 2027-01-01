@@ -64,7 +64,8 @@ from review.features.batch_export._page import form_wide
 from review.features.batch_export._panels import Panel
 from review.features.batch_export._run import ABORT
 from review.features.batch_export.tab_view import has_stacks
-from review.features.batch_export.base_panel import BatchExportPanel, SkippedJob
+from review.features.batch_export._run import SkippedJob
+from review.features.batch_export.base_panel import BatchExportPanel
 from ui import theme
 from widgets.form_grid import FormGrid
 from review.data import dataset_dims, frame_load

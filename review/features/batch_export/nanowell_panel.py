@@ -48,7 +48,8 @@ from review.features.batch_export._common import (
 from review.features.batch_export._panels import Panel
 from review.features.batch_export._run import Refusal
 from review.features.batch_export import controls
-from review.features.batch_export.base_panel import BatchExportPanel, SkippedJob, _AttrRegistry
+from review.features.batch_export._run import SkippedJob
+from review.features.batch_export.base_panel import BatchExportPanel, _AttrRegistry
 from review.features.batch_export.state import (
     BASELINES, EARLIEST, LATEST, NanowellOptions,
 )

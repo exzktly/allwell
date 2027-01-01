@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from review.core.cell_sets_state import CellSet
+from review.domain.cell_set import CellSet
 
 
 def _state(ctx):

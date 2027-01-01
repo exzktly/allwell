@@ -30,9 +30,11 @@ from review.domain.viewer_state import read_pipeline_info  # noqa: E402
 from review.features.crop.region import CENTROID_COL_COL, CENTROID_ROW_COL  # noqa: E402
 from review.features.home.cell_gating import controller  # noqa: E402
 from review.features.home.pipeline_info.pipeline_info_compute import raw_pipeline_info  # noqa: E402
-from review.persistence import _doc, cell_overrides, qc_params, view_state  # noqa: E402
-from review.persistence.cell_gating import CANNOT_BE_READ, save_to_pipeline_info as save_cell_gating  # noqa: E402
-from review.persistence.registry import build_persistence_registry  # noqa: E402
+from review.persistence import _doc, cell_overrides, qc_params
+from review.core import view_state_controller as view_state  # noqa: E402
+from review.persistence.cell_gating import CANNOT_BE_READ
+from review.core.cell_gating_controller import save_to_pipeline_info as save_cell_gating  # noqa: E402
+from review.core.persistence_domains import build_persistence_registry  # noqa: E402
 from tests._minimal_shell import minimal_shell  # noqa: E402
 from tests.fixtures.mini_dataset import CELLS_PER_TP, build_mini_dataset  # noqa: E402
 
@@ -699,7 +701,8 @@ def test_an_unread_document_is_reported_though_absorbing_an_old_file_replaces_it
 
     load_controller.load_directory(ctx, root)
 
-    assert said[-1] == f"Loaded with 1 item(s) missing: {_BRIEF_DOC}", said[-1]
+    assert said[-1] == (f"Loaded with 1 item(s) missing: {_BRIEF_DOC} — persistence.json could not be read in full when "
+                        "this dataset was opened. It was kept as persistence.unreadable-1.json before saving over it."), said[-1]
 
 
 def test_a_legacy_sidecar_that_is_not_utf8_is_named_and_the_wells_open(shell, tmp_path):

@@ -30,7 +30,7 @@ from review.features.batch_export import controls
 from review.features.batch_export.base_panel import BatchExportPanel, SkippedJob, _AttrRegistry
 from review.features.batch_export.state import ChannelPick, ScatterOptions
 from ui.controls.build import render_rows
-from review.core import thread_scoped
+from review.domain import thread_scoped
 from review.core.plot_annotations import (
     value_label_settings as _value_label_settings,
 )
@@ -38,10 +38,8 @@ from review.core.plot_annotations import (
 from review.core.lazy import lazy as _lazy
 from widgets.form_grid import FormGrid
 from review.features.batch_export._page import form_row, form_wide
-from review.core.channel_state_controller import (
-    get_fluor_gate as _get_fluor_gate,
-    ratio_label_for as _ratio_label_for,
-)
+from review.core.channel_state_controller import ratio_label_for as _ratio_label_for
+from review.domain.cutoffs import get_fluor_gate as _get_fluor_gate
 from review.data.data_loading import get_rows as _get_rows
 from review.domain.time_rescale import rescale_for as _rescale_for
 from util.timepoint import hours_label
@@ -628,7 +626,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
 
         # render_scatter_points reads color_by_tp via the param; draw_gates reads
         # gates_hidden + axes_cols off ctx. Shown to this thread alone for the render
-        # (``review.core.thread_scoped``), so a batch export never disturbs the live
+        # (``review.domain.thread_scoped``), so a batch export never disturbs the live
         # Scatter tab's state — which the window, still running beside the export, is
         # free to redraw. ``gate_render`` and ``metadata`` are written by the drawers, and
         # ``metadata`` is added to in place (``md[label] = …``): each starts empty in the

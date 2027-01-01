@@ -25,6 +25,7 @@ from core.safe import swallowed
 from review.core.cell_gating_state import CellGatingState
 from review.domain.gating_state import CELL_GATING_KEY, _with_z_provenance
 from review.domain.viewer_state import resolve_pipeline_info_path
+from review.core import cell_gating_controller
 from review.persistence import _doc, cell_gating, qc_params
 from review.persistence.checked_update import ABSENT, ChangedUnderneath, replace_blocks
 
@@ -111,7 +112,7 @@ def _as_the_files_say(ctx) -> Iterator[None]:
             for name in kept:
                 if name != "applied_gating":
                     setattr(gating, name, getattr(fresh, name))
-            cell_gating.reread(ctx)
+            cell_gating_controller.reread(ctx)
             qc_params.load_from_data_dir(ctx)
             _cell_rules.reapply(ctx, kept, quality)
 

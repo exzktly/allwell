@@ -8,7 +8,7 @@ import json
 import pytest
 
 from review.domain.ratio_models import RatioMetric
-from review.persistence import view_state
+from review.core import view_state_controller as view_state
 from tests._minimal_shell import load_dataset, minimal_shell
 from tests.fixtures.compare_dataset import build_compare_dataset
 

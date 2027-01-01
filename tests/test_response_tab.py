@@ -52,11 +52,11 @@ def tab(qtbot, monkeypatch):
     """A ctx with a real X combo and a real axes, and stubbed statistics."""
     from matplotlib.figure import Figure
 
-    import review.core.channel_state_controller as csc
+    from review.domain import cutoffs
     import review.core.plot_style as ps
     import review.domain.stats_compute as sc
 
-    monkeypatch.setattr(csc, "on_cutoff_for_column", lambda *a, **k: 0.0)
+    monkeypatch.setattr(cutoffs, "on_cutoff_for_column", lambda *a, **k: 0.0)
     monkeypatch.setattr(sc, "compute_rep_stats",
                         lambda ctx, rset, t, thr, sem, **kw: (10.0, 1.0, 0.5, 0.1))
     monkeypatch.setattr(ps, "apply_ax_style", lambda *a, **k: None)
@@ -1544,7 +1544,7 @@ def test_a_restored_series_reaches_the_figure_without_touching_the_menu(tab):
     tab.ctx.runtime.view_state = SimpleNamespace(
         pending={"Response Curves": {"series_variable_ids": ["cl"]}})
     tab.ctx.features = build_feature_registry()
-    from review.persistence import view_state as _vs
+    from review.core import view_state_controller as _vs
     assert _vs.apply_pending_tab_state(tab.ctx, "Response Curves") is True
     assert len(tab.ax.containers) == 1, (
         "the restore repainted on its own — then this test is no longer "

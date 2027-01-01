@@ -59,8 +59,8 @@ def spied(monkeypatch):
     monkeypatch.setattr(EX, "_scatter_col_for_axis", lambda _c, ch, metric: f"{ch}_{metric}")
     monkeypatch.setattr(EX, "_scatter_points_gated", lambda _c: False)
     monkeypatch.setattr(EX, "figure_names_map", lambda _c: {})
-    import review.core.channel_state_controller as CSC
-    monkeypatch.setattr(CSC, "get_fluor_gate", lambda _c, _ch: None)
+    from review.domain import cutoffs
+    monkeypatch.setattr(cutoffs, "get_fluor_gate", lambda _c, _ch: None)
     return EX, calls, warned
 
 

@@ -4,11 +4,8 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from review.core.timepoint_sync import (
-    current_focus_tp,
-    nearest_index,
-    set_focus_tp,
-)
+from review.core.timepoint_sync import current_focus_tp, set_focus_tp
+from review.domain.numeric import nearest_index
 
 
 def _ctx():

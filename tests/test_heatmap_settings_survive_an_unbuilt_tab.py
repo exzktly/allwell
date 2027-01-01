@@ -119,7 +119,7 @@ def test_a_reset_still_empties_the_section():
     must not turn that into a save of the old settings.
     """
     app, hm = _session(tab_built=False, saved=ON_DISK)
-    from review.persistence.reset_scopes import restore_slice_defaults
+    from review.domain.state_defaults import restore_slice_defaults
 
     restore_slice_defaults(hm, "heatmap")
     assert hl._collect_settings(app) == {}

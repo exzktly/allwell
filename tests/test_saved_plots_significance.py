@@ -100,7 +100,7 @@ def test_save_then_restore_repopulates_pairwise_and_flag(loaded_app):
     assert [g.name for g in app._app_state.stats.groups] == ["G1", "G2"]
 
     # ``show_significance`` rides back via the view_state snapshot/restore path.
-    from review.persistence import view_state
+    from review.core import view_state_controller as view_state
     view_state.restore(app._ctx, dict(params))
     assert app._app_state.plot.show_significance is True
 

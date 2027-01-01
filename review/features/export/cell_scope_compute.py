@@ -173,9 +173,7 @@ def scope_from_ctx(ctx, *, plot: str, val_col: str | None = None,
     how an export stops describing the plot beside it. A tab overrides only what
     it genuinely does differently.
     """
-    from review.core.channel_state_controller import (
-        get_all_fluor_gates, on_cutoff_for_column,
-    )
+    from review.domain.cutoffs import get_all_fluor_gates, on_cutoff_for_column
     col = val_col or ctx.state.channel.active_val_col
     if threshold is None:
         try:

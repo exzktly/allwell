@@ -1,4 +1,4 @@
-"""``review.core.thread_scoped``: an override one thread sees and every other thread does not.
+"""``review.domain.thread_scoped``: an override one thread sees and every other thread does not.
 
 Qt-free and fast, so CI runs it on every change that reaches the module (the threaded Batch Export tests that use it
 are the slow real-app file and the minimal-shell file beside this one). Every test here runs two threads against one
@@ -12,8 +12,8 @@ from dataclasses import dataclass, field
 
 import pytest
 
-from review.core import thread_scoped
-from review.core.thread_scoped import ThreadScoped, adopted, scoped, snapshot
+from review.domain import thread_scoped
+from review.domain.thread_scoped import ThreadScoped, adopted, scoped, snapshot
 
 
 @dataclass

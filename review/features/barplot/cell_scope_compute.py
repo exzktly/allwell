@@ -22,7 +22,7 @@ same name is used in every feature package that contributes a scope.
 
 from __future__ import annotations
 
-from review.core.channel_state_controller import on_cutoff_for_column
+from review.domain.cutoffs import on_cutoff_for_column
 from review.features.barplot._per_cell_mode import per_cell_mode
 from review.features.barplot.collect import resolve_bar_timepoints
 from review.domain.stats_compute import _thresh_on_col

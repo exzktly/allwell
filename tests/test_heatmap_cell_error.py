@@ -33,7 +33,7 @@ import pytest
 
 from review.domain.stats_compute import replicate_mean_and_spread
 from review.features.heatmap import controller as HM
-from review.features.heatmap.models import HeatmapLayout
+from review.domain.heatmap_layout import HeatmapLayout
 from review.core.cell_gating_state import CellGatingState  # noqa: E402
 from review.core.channel_state import ChannelState  # noqa: E402
 from review.core.dataset_state import DatasetState  # noqa: E402

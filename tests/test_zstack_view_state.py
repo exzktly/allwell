@@ -77,12 +77,13 @@ def test_a_step_dirties_no_plot(monkeypatch):
 
     from review.core import redraw_coordinator
     from review.core.event_bus import EventBus
-    from review.domain import fold_change_scopes
+    from review.core import fold_change_scopes
 
     redraws: list[object] = []
     monkeypatch.setattr(fold_change_scopes, "redraw_scopes_or_defer", lambda app, **kw: redraws.append(app))
 
     owner = QObject()
+    owner._ctx = object()
     bus = EventBus()
     redraw_coordinator.RedrawCoordinator(owner, bus)
     emitted: list[str] = []
@@ -116,7 +117,7 @@ def _walk(obj):
 
 def test_the_view_is_never_saved():
     from review.core.app_state import AppState
-    from review.persistence import view_state
+    from review.core import view_state_controller as view_state
 
     state = AppState()
     state.image_view.set_z_view(ZView("plane", 3))

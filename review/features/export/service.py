@@ -10,10 +10,8 @@ from pathlib import Path
 from PySide6.QtWidgets import QMessageBox
 from review.data.metric_labels import spread_label
 from review.domain.numeric import is_number
-from review.core.channel_state_controller import (
-    get_all_fluor_gates,
-    on_cut_not_set, on_cutoff_for_column,
-)
+from review.core.channel_state_controller import on_cut_not_set
+from review.domain.cutoffs import get_all_fluor_gates, on_cutoff_for_column
 from review.core.csv_export import ask_save_csv
 from core.safe import swallow, swallowed
 from review.core.lazy import lazy as _lazy
@@ -886,7 +884,7 @@ def _scatter_draws_nanowells(ctx) -> bool:
 
 def export_scatter_data(ctx) -> None:
     """Export scatter plot data to CSV."""
-    from review.core.channel_state_controller import get_fluor_gate
+    from review.domain.cutoffs import get_fluor_gate
     if ctx.widgets.get_or_none("_scatter_canvas") is None:      # the tab is not built
         _warn(ctx.window, "Export", "Select channels and timepoint first.")
         return

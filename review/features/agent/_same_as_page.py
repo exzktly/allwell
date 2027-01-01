@@ -21,7 +21,7 @@ import numpy as np
 from agent.protocol import CompareGroups, DrawPlot, Group, Refused, jsonable
 from review.core.headless_session import settle
 from review.domain.batch_models import BarGroup
-from review.persistence import view_state
+from review.core import view_state_controller as view_state
 from widgets.rc_lock import rc_overrides
 
 from . import _other_tests, draw

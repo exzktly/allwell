@@ -62,18 +62,19 @@ def test_the_sentence_names_the_failure():
 
 
 def test_a_failed_scope_redraw_replaces_its_tab_s_drawing_and_no_other(qtbot):
-    from review.domain.fold_change_scopes import FoldChangeScope, _call_redraw
+    from review.core.fold_change_scopes import FoldChangeScope, _call_redraw
 
     bar_page, bar = _page(qtbot)
     line_page, line = _page(qtbot)
     statuses: list[str] = []
-    app = SimpleNamespace(_ctx=_ctx({"Bar Plots": bar_page, "Line Graphs": line_page}),
-                          _set_status=statuses.append)
+    app = SimpleNamespace(_set_status=statuses.append)
+    ctx = _ctx({"Bar Plots": bar_page, "Line Graphs": line_page})
+    ctx.window = app
 
     def boom(_app):
         raise MemoryError()
 
-    _call_redraw(app, FoldChangeScope(name="bar", ctrl_combo_attr="", baseline_combo_attr="",
+    _call_redraw(ctx, FoldChangeScope(name="bar", ctrl_combo_attr="", baseline_combo_attr="",
                                       redraw=boom, tab_names=("Bar Plots",)))
     assert _drawn(bar) == {"covered": True, "sentence": [MEMORY]}
     assert _drawn(line) == {"covered": False, "sentence": []}
@@ -83,7 +84,7 @@ def test_a_failed_scope_redraw_replaces_its_tab_s_drawing_and_no_other(qtbot):
 def test_a_failed_shared_fan_out_redraw_marks_that_tab(qtbot, monkeypatch):
     """Distribution and Heat Map in ``plot_orchestrator.redraw``'s own loop, with Distribution on screen."""
     from review.core import plot_orchestrator as po
-    from review.domain import fold_change_scopes as fcs
+    from review.core import fold_change_scopes as fcs
 
     dist_page, dist = _page(qtbot)
     heat_page, heat = _page(qtbot)
@@ -162,7 +163,7 @@ def test_a_page_with_no_known_title_is_left_alone(qtbot):
 def test_a_failed_scatter_redraw_after_a_group_edit_marks_the_scatter_tab(qtbot, monkeypatch):
     """Scatter is the one Plotting leaf with no redraw scope, so a group edit redraws it by name."""
     from review.core import selection_controller as sc
-    from review.domain import fold_change_scopes as fcs
+    from review.core import fold_change_scopes as fcs
 
     page, canvas = _page(qtbot)
     ctx = _ctx({"Scatter Plot": page})
@@ -218,7 +219,7 @@ def test_a_failed_line_graph_is_marked_and_the_figures_after_it_are_still_drawn(
     """The line figure is drawn first in the shared fan-out; raised from there, it skipped Distribution and the Heat
     Map, and reached a caller that on a QC edit only logs it."""
     from review.core import plot_orchestrator as po
-    from review.domain import fold_change_scopes as fcs
+    from review.core import fold_change_scopes as fcs
 
     line_page, line = _page(qtbot)
     dist_page, dist = _page(qtbot)

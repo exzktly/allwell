@@ -91,7 +91,7 @@ FEATURE_PREFIX = "review.features"
 # (grid_ops imports controller at module scope, so controller must defer).
 #
 # −8 (126 → 118): the Image Table view-state serialization moved out of
-# ``persistence/view_state.py`` into the feature's own ``view_state_io.py`` (the
+# ``core/view_state_controller.py`` into the feature's own ``view_state_io.py`` (the
 # ``view_state_io`` registry hook). ``view_state`` now fans out over the registry
 # instead of deferring feature imports, netting fewer deferred feature imports
 # across the persistence layer.
@@ -108,7 +108,7 @@ FEATURE_PREFIX = "review.features"
 # its function-local imports of grouping/tab_view and stats/controller.
 # 110 -> 108: the reset scopes replaced `sample_definitions.clear_all`, whose
 # body reached into grouping/label_grid_view and cell_gating/controller. The
-# replacement (`persistence/reset_scopes.py`) reaches every feature through a
+# replacement (`core/reset_scopes.py`) reaches every feature through a
 # stamped `ctx.runtime.<feature>` callback instead, so a module that clears
 # state across the whole app imports no feature at all.
 # 108 -> 104: the sample definitions became tabs of Home, and the page builder

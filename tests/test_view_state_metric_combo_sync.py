@@ -4,7 +4,7 @@ User report: when smFISH count was the last-selected metric in the line
 graphs tab, reopening the app to that tab required wiggling the Property
 dropdown before anything would replot.
 
-Root cause: ``persistence.view_state.apply_state`` assigned
+Root cause: ``core.view_state_controller.apply_state`` assigned
 ``active_metric`` directly to the channel-state field, then called
 ``set_active_metric(...)`` — which early-returns when the field already
 matches the target value, skipping the combo-sync loop. The

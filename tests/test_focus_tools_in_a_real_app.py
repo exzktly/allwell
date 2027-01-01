@@ -68,7 +68,7 @@ def test_a_gating_reset_does_not_claim_the_dataset_was_never_measured(loaded_app
     reset scope, which needs a real app.
     """
     from review.data.focus_gate import focus_status
-    from review.persistence.reset_scopes import clear_analysis
+    from review.core.reset_scopes import clear_analysis
 
     app = loaded_app
     _give_the_plate_focus(app)
@@ -92,7 +92,7 @@ def test_a_gating_reset_does_not_claim_the_dataset_was_never_measured(loaded_app
 def test_clearing_curation_does_not_deny_the_measurement_either(loaded_app):
     """The same state by a second route, which notifies nothing at all."""
     from review.data.focus_gate import focus_status
-    from review.persistence.reset_scopes import clear_curation
+    from review.core.reset_scopes import clear_curation
 
     app = loaded_app
     _give_the_plate_focus(app)

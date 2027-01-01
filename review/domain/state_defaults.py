@@ -1,6 +1,6 @@
 """Restore a typed state dataclass to its declared defaults, in place.
 
-The reset commands (``persistence/reset_scopes.py``) need to return a state
+The reset commands (``core/reset_scopes.py``) need to return a state
 slice to the value a freshly-opened dataset would have. Assigning a brand-new
 instance over ``ctx.state.<slice>`` is not an option: widgets, controllers and
 the redraw coordinator all hold references to the existing object, so a
@@ -18,7 +18,10 @@ Qt-free: stdlib only.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import fields, is_dataclass
+
+_logger = logging.getLogger("review")
 
 
 def restore_defaults(obj, *, keep: frozenset[str] = frozenset()) -> list[str]:
@@ -49,3 +52,21 @@ def restore_defaults(obj, *, keep: frozenset[str] = frozenset()) -> list[str]:
             changed.append(f.name)
         setattr(obj, f.name, default)
     return changed
+
+
+def restore_slice_defaults(slice_obj, name: str) -> None:
+    """Best-effort ``restore_defaults`` for a feature slice.
+
+    A slice that cannot be default-constructed is logged and left alone rather
+    than half-reset — a partially-reset slice is the silent-degradation failure
+    this whole module exists to remove.
+
+    Public because the same question — "put this slice back the way a fresh
+    dataset finds it" — is asked by the hydrators as well as by a reset: a
+    plate with no saved section for a feature must land on that feature's
+    defaults, not on the previous plate's configuration.
+    """
+    try:
+        restore_defaults(slice_obj)
+    except Exception:
+        _logger.exception("reset: could not restore %s defaults", name)

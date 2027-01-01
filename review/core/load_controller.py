@@ -37,9 +37,10 @@ from review.data.field_exclusions import apply_field_exclusions_to_cache
 from review.domain.dataset_name import dataset_display_name
 from review.domain.gating_state import CUTOFF_BANKS
 from review.domain.viewer_state import mistyped_blocks, pipeline_info_is_unreadable
-from review.persistence import _doc
+from review.persistence import _doc, keep_copy
+from review.core import view_failed_load as failed_load
 from review.persistence.cell_gating import unusable_entries
-from review.persistence.view_state import default_replicate_unit, say_gaps
+from review.core.view_state_controller import default_replicate_unit, say_gaps
 
 
 # ── "Opening dataset…" responsiveness guard ─────────────────────────────────
@@ -701,6 +702,61 @@ def _load_directory_held(ctx, d: Path, label=None) -> None:
     # DatasetState resets the per-dataset caches (data dir, well paths, row
     # cache, persistence doc) for the switch to the new data directory.
     app._app_state.dataset.begin_load(d)
+    n = len(csvs)
+    # ``allow_user_input=False`` on both pumps below: this loop empties the
+    # caches first and refills them one CSV at a time, so a click dispatched
+    # between two files reaches the sidebar, commit and tab handlers while the
+    # dataset is half-built. The repaint is still wanted — a plate of CSVs on a
+    # network share takes long enough that a frozen window reads as a hang.
+    try:
+        _clear_the_last_dataset(ctx, app)
+        _show_progress(ctx, n, f"Loading {n} CSV file(s)…", allow_user_input=False)
+        _opening_set_phase(ctx, f"Loading {n} well CSV(s)…", value=0, maximum=n)
+        _open_wells(ctx, app, csvs)
+        app._hide_progress()
+        # From here the load reads wells for its own purposes, not one per CSV, so
+        # the CSV count is finished while much of the work is still ahead. Each
+        # phase names itself, and counts the wells it reads from disk.
+        from review.core.load_progress import LoadProgress
+        # Everything the load has to say in a toast goes in one: two would cover each other.
+        with ctx.notify.one_toast():
+            with LoadProgress(ctx, n) as progress:
+                display, gating_started, gaps = _restore_loaded_dataset(ctx, app, d, label, progress, left)
+            loaded = _say_loaded(ctx, app, n, display, gating_started)
+            if gaps:
+                # After the load's last status line, which would otherwise replace it.
+                say_gaps(ctx, _status_gap_text(gaps), logged=_load_gap_text(gaps, shown=None),
+                         toast=_brief_gap_text(gaps))
+            left = _with_kept(app._app_state.dataset, left)
+            _say_left(ctx, left, _after(_status_gap_text(gaps), left))
+        label = getattr(app, "_status_lbl", None)
+        if label is not None and label.text() != loaded:
+            app._app_state.dataset.reported_for = d
+    except Exception:
+        # The status line must not go on naming a phase that will never end.
+        logging.getLogger("review").exception("Loading %s failed", d)
+        app._hide_progress()
+        failed = f"Could not finish loading {label or d} — see the log."
+        app._set_status(failed)
+        app._app_state.dataset.reported_for = d
+        _say_left(ctx, left, _after(failed, left))
+        # The load may have reset the plot state before it failed; the controls have to show what it holds now.
+        # Until this dataset's saved view is in, the replicate unit is still the closed dataset's, which is no
+        # preference to carry to another; after that it is this dataset's own. Either way the saved view is kept: a
+        # later save writes only what is set from here (``core/view_failed_load.py``).
+        with swallow("refresh the controls after a load that failed"):
+            if not app._app_state.dataset.view_restored:
+                default_replicate_unit(ctx)
+            refresh_inclusion_controls(ctx)
+        with swallow("keep the saved view of the dataset that did not finish loading"):
+            failed_load.hold(ctx)
+        with swallow("note what the load had not read"):
+            keep_copy.note_unread_by_a_failed_load(ctx.state)
+        raise
+
+
+def _clear_the_last_dataset(ctx, app) -> None:
+    """Drop what the screen and the state hold of the dataset being left, before the new one's is read."""
     # Let this dataset speak for itself about a missing ``area_px``. The
     # warning is deduplicated per entry point so it is one line rather than one
     # per redraw, and a set never cleared makes the *second* dataset a session
@@ -772,50 +828,6 @@ def _load_directory_held(ctx, d: Path, label=None) -> None:
             smfish_cancel.set()
         except Exception:
             swallowed()  # was: pass (silent except)
-    n = len(csvs)
-    # ``allow_user_input=False`` on both pumps below: this loop empties the
-    # caches first and refills them one CSV at a time, so a click dispatched
-    # between two files reaches the sidebar, commit and tab handlers while the
-    # dataset is half-built. The repaint is still wanted — a plate of CSVs on a
-    # network share takes long enough that a frozen window reads as a hang.
-    try:
-        _show_progress(ctx, n, f"Loading {n} CSV file(s)…", allow_user_input=False)
-        _opening_set_phase(ctx, f"Loading {n} well CSV(s)…", value=0, maximum=n)
-        _open_wells(ctx, app, csvs)
-        app._hide_progress()
-        # From here the load reads wells for its own purposes, not one per CSV, so
-        # the CSV count is finished while much of the work is still ahead. Each
-        # phase names itself, and counts the wells it reads from disk.
-        from review.core.load_progress import LoadProgress
-        # Everything the load has to say in a toast goes in one: two would cover each other.
-        with ctx.notify.one_toast():
-            with LoadProgress(ctx, n) as progress:
-                display, gating_started, gaps = _restore_loaded_dataset(ctx, app, d, label, progress, left)
-            loaded = _say_loaded(ctx, app, n, display, gating_started)
-            if gaps:
-                # After the load's last status line, which would otherwise replace it.
-                say_gaps(ctx, _status_gap_text(gaps), logged=_load_gap_text(gaps, shown=None),
-                         toast=_brief_gap_text(gaps))
-            _say_left(ctx, left, _after(_status_gap_text(gaps), left))
-        label = getattr(app, "_status_lbl", None)
-        if label is not None and label.text() != loaded:
-            app._app_state.dataset.reported_for = d
-    except Exception:
-        # The status line must not go on naming a phase that will never end.
-        logging.getLogger("review").exception("Loading %s failed", d)
-        app._hide_progress()
-        failed = f"Could not finish loading {label or d} — see the log."
-        app._set_status(failed)
-        app._app_state.dataset.reported_for = d
-        _say_left(ctx, left, _after(failed, left))
-        # The load may have reset the plot state before it failed; the controls have to show what it holds now.
-        # Until this dataset's saved view is in, the replicate unit is still the closed dataset's, which is no
-        # preference to carry to another; after that it is this dataset's own, and the next save writes it.
-        with swallow("refresh the controls after a load that failed"):
-            if not app._app_state.dataset.view_restored:
-                default_replicate_unit(ctx)
-            refresh_inclusion_controls(ctx)
-        raise
 
 
 def _save_the_outgoing_dataset(ctx, app, incoming: Path) -> str:
@@ -836,12 +848,19 @@ def _save_the_outgoing_dataset(ctx, app, incoming: Path) -> str:
                 "pending autosave flush on dataset switch failed")
     finally:
         dataset.persistence_doc_leaving = False
-    return _doc.notice_on_leaving(ctx.state, incoming)
+    said = " — ".join(dataset.kept_notices)
+    dataset.kept_notices.clear()
+    return _after(_doc.notice_on_leaving(ctx.state, incoming), said)
 
 
 def _after(first: str, notice: str) -> str:
     """One status line holding *first*, then *notice*; either may be empty."""
     return " — ".join(part for part in (first, notice) if part)
+
+
+def _with_kept(dataset, notice: str) -> str:
+    """*notice*, then what this load has to say about the curation files it kept (``persistence/keep_copy.py``)."""
+    return _after(notice, " — ".join(dataset.kept_notices))
 
 
 def _say_left(ctx, notice: str, line: str) -> None:
@@ -877,10 +896,18 @@ def _saved_layer(name: str, unread: list[_Gap]):
         logging.getLogger("review").warning("loading %s failed", name, exc_info=True)
 
 
-def _read_layer(persistence, domain: str, name: str, unread: list[_Gap]) -> None:
+def _read_layer(ctx, persistence, domain: str, name: str, unread: list[_Gap]) -> None:
     """Load *domain*; record *name* when what is saved for it is there and cannot be read (its loader says ``False``), or
     what of it cannot: a part its loader names, or how many of its records (``_doc.Dropped``), or a list of both."""
-    said = persistence.load(domain)
+    try:
+        said = persistence.load(domain)
+    except Exception:
+        keep_copy.note_layer(ctx.state, domain)
+        raise
+    ctx.state.dataset.layers_read.add(domain)
+    if said is not None and said is not True:
+        # Before anything can save over it: what was not read is kept beside the new file then.
+        keep_copy.note_layer(ctx.state, domain)
     if said is False:
         unread.append(_Gap(name))
         return
@@ -907,24 +934,24 @@ def _load_curation_layers(ctx, app) -> list[_Gap]:
     # Per-cell Segmentation-tab overrides (cell_overrides.json), projected onto row['Included'] before any controller
     # queries cached rows, so all downstream stats honour user curation. Safe no-op when no patch file exists.
     with _saved_layer("cell overrides", unread):
-        _read_layer(app._persistence, "cell_overrides", "cell overrides", unread)
+        _read_layer(ctx, app._persistence, "cell_overrides", "cell overrides", unread)
         apply_curation_to_cache(ctx)
     # Saved cells, and the set excluded from analysis, before any row is read.
     with _saved_layer("saved cells", unread):
-        _read_layer(app._persistence, "cell_sets", "saved cells", unread)
+        _read_layer(ctx, app._persistence, "cell_sets", "saved cells", unread)
         from review.data.saved_cells_gate import apply_saved_cells_gate_to_cache
         apply_saved_cells_gate_to_cache(ctx)
     # Fields excluded by hand from QC triage are curation too, and are hydrated with it for the same reason: before any
     # controller reads a row. The projector re-runs on every frame ``get_rows`` loads later.
     with _saved_layer("field exclusions", unread):
-        _read_layer(app._persistence, "field_exclusions", "field exclusions", unread)
+        _read_layer(ctx, app._persistence, "field_exclusions", "field exclusions", unread)
         _note_wells("field exclusions", apply_field_exclusions_to_cache(ctx), unread)
     with _saved_layer("triage decisions", unread):
-        _read_layer(app._persistence, "triage_decisions", "triage decisions", unread)
+        _read_layer(ctx, app._persistence, "triage_decisions", "triage decisions", unread)
     # QC-layer thresholds (qc_params.json, else seeded from pipeline_info), with the QC_Pass verdict projected onto any
     # already-cached rows. Safe no-op when neither file exists.
     with _saved_layer("QC thresholds", unread):
-        _read_layer(app._persistence, "qc_params", "QC thresholds", unread)
+        _read_layer(ctx, app._persistence, "qc_params", "QC thresholds", unread)
         # Both halves of recompute_qc_all (not bare apply_qc_to_cache): project QC_Pass AND invalidate the
         # stats/aggregation cache + bump override_version, so the post-load redraw reflects the just-hydrated thresholds.
         # Bare apply only writes the column, leaving any cache built earlier in the load sequence stale. The second half
@@ -938,7 +965,7 @@ def _load_curation_layers(ctx, app) -> list[_Gap]:
     # The crop region and the frames it is scoped to (persistence.json::crop_region), with Crop_Pass projected onto
     # any already-cached rows. Safe no-op when unset.
     with _saved_layer("crop region", unread):
-        _read_layer(app._persistence, "crop_region", "crop region", unread)
+        _read_layer(ctx, app._persistence, "crop_region", "crop region", unread)
         _note_wells("crop region", ctx.features.query("crop.project_cache", ctx, default=[]), unread)
     return unread
 
@@ -1060,6 +1087,8 @@ def _restore_loaded_dataset(ctx, app, d: Path, label, progress, left: str) -> tu
     try:
         view_gaps = list(app._persistence.load("view_state") or ())
         app._app_state.dataset.view_restored = True
+        if view_gaps:
+            keep_copy.note_section(ctx.state, "view_state", "saved view")
     except Exception:
         logging.getLogger("review").exception("view_state load failed")
     if hasattr(app, "_heatmap_layout_table"):
@@ -1218,7 +1247,7 @@ def _kick_off_gating_owing(ctx, gaps: list[_Gap], left: str) -> bool:
     one can end while the load is still going, and is taken back when no pass was started.
     """
     cg = ctx.state.cell_gating
-    cg.load_notice = _after(_status_gap_text(gaps), left) or None
+    cg.load_notice = _after(_status_gap_text(gaps), _with_kept(ctx.state.dataset, left)) or None
     before = getattr(getattr(getattr(ctx, "runtime", None), "cell_gating", None), "worker", None)
     started = _kick_off_gating_after_load(ctx)
     if getattr(getattr(getattr(ctx, "runtime", None), "cell_gating", None), "worker", None) is before:

@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtCore import Qt, QTimer
 
-from review.data.crop_tool import CropTool
+from review.core.crop_view import CropTool
 from review.core.ui_helpers import btn_primary
 from widgets import form_registry
 from widgets.separator import build_hline_separator
@@ -238,7 +238,7 @@ def build_image_table_tab(ctx, parent: QWidget) -> None:
     if _it.cells is None:
         _it.cells = []
     # The view reset returns the grid to fresh-tab state through this stamp, so
-    # persistence/reset_scopes.py never names the Image Table (and no-ops when
+    # core/reset_scopes.py never names the Image Table (and no-ops when
     # this lazy tab was never built).
     _it.reset_cb = lambda: image_table_reset_on_dataset_load(ctx)
     # The grid draws only the cells the analysis counts, and it draws them once.

@@ -253,7 +253,7 @@ def test_local_threshold_binary_does_not_touch_app_wide(playground_app, monkeypa
     app = playground_app
     st = app._app_state.playground
     from review.features.image_browser.playground import controller as C
-    from review.core.channel_state_controller import get_thresh_frac_on
+    from review.domain.cutoffs import get_thresh_frac_on
     frame = np.zeros((20, 20), dtype=np.float32)
     frame[2:6, 2:6] = 1000.0     # bright cell
     frame[12:16, 12:16] = 10.0   # dim cell
@@ -555,7 +555,7 @@ def test_threshold_change_redraws_scope_plots(loaded_app, monkeypatch):
     (now default) Bar Plots tab goes stale. The handler emits
     ``plot_options_changed``, which the RedrawCoordinator routes to
     ``redraw_scopes_or_defer``."""
-    import review.domain.fold_change_scopes as fcs
+    import review.core.fold_change_scopes as fcs
     from review.core.channel_state_controller import set_thresh_frac_on
     calls = {"n": 0}
     orig = fcs.redraw_scopes_or_defer

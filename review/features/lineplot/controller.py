@@ -41,9 +41,7 @@ from review.domain.fold_change_pairing import (
     shortfall_from_items,
 )
 from review.domain import plot_members as _members
-from review.core.channel_state_controller import (
-    get_all_fluor_gates, on_cutoff_for_column,
-)
+from review.domain.cutoffs import get_all_fluor_gates, on_cutoff_for_column
 from review.data.data_loading import get_rows
 from review.core.empty_state_copy import NO_DATASET_MESSAGE
 from core.safe import swallowed

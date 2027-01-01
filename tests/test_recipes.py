@@ -21,7 +21,7 @@ import pytest
 from review.core.dataset_state import DatasetState
 from review.domain import recipe_compute as rc
 from review.persistence import recipe as rp
-from review.persistence import reset_scopes
+from review.core import reset_scopes
 from util import provenance_log as P
 
 SRC_GATING = {"fluor_gates": {"gfp": 120.0, "cy5": 40.0},

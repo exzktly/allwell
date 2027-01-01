@@ -739,6 +739,13 @@ def _svc_cell_gating_refresh_included_count():
     return cell_gating_refresh_included_count
 
 
+def _svc_cell_gating_apply_persisted_state():
+    from review.features.home.cell_gating.controller import (
+        cell_gating_apply_persisted_state,
+    )
+    return cell_gating_apply_persisted_state
+
+
 def _svc_cell_gating_start_worker():
     from review.features.home.cell_gating.controller import (
         cell_gating_start_gating_worker,
@@ -1071,8 +1078,8 @@ def _channel_stats(ctx) -> None:
 
 def _channel_distribution(ctx) -> None:
     """Refresh the timepoint menu only while the tab is on screen; it is refreshed on show."""
-    from review.domain.fold_change_scopes import known_visible_scopes
-    visible = known_visible_scopes(ctx.window)
+    from review.core.fold_change_scopes import known_visible_scopes
+    visible = known_visible_scopes(ctx)
     if visible is not None and "distribution" not in visible:
         return
     _refresh_distribution_timepoints(ctx)
@@ -1091,8 +1098,8 @@ def _refresh_distribution_timepoints(ctx) -> None:
 
 def _channel_heatmap(ctx) -> None:
     """Refresh the timepoint menu only while the tab is on screen; it is refreshed on show."""
-    from review.domain.fold_change_scopes import known_visible_scopes
-    visible = known_visible_scopes(ctx.window)
+    from review.core.fold_change_scopes import known_visible_scopes
+    visible = known_visible_scopes(ctx)
     if visible is not None and "heatmap" not in visible:
         return
     _refresh_heatmap_timepoints(ctx)
@@ -1130,7 +1137,7 @@ def _channel_scatter(ctx) -> None:
                 update_scatter_menus,
             )
             update_scatter_menus(ctx)
-            from review.domain.fold_change_scopes import plots_held
+            from review.core.fold_change_scopes import plots_held
             if plots_held(ctx):
                 # A load holds every plot (``core/plot_hold.py``) and draws the
                 # visible tab once at its end; the menus above are still current.
@@ -1146,7 +1153,7 @@ def _channel_scatter(ctx) -> None:
 # ─────────────────────────────────────────────────────────────────────────────
 
 def _fold_change_scope_bar():
-    from review.domain.fold_change_scopes import FoldChangeScope
+    from review.core.fold_change_scopes import FoldChangeScope
     from review.features.barplot.controller import redraw_bars
     return FoldChangeScope(
         name="bar",
@@ -1195,7 +1202,7 @@ def _sel_response(ctx) -> None:
 
 
 def _fold_change_scope_response():
-    from review.domain.fold_change_scopes import FoldChangeScope
+    from review.core.fold_change_scopes import FoldChangeScope
     from review.features.response.controller import redraw_response
     return FoldChangeScope(
         name="response",
@@ -1586,6 +1593,9 @@ def _features() -> list[FeatureDescriptor]:
                 "heatmap.refresh_layout_panel":
                     _svc_heatmap_refresh_layout_panel,
                 "heatmap.well_dropped": _svc_heatmap_well_dropped,
+                "heatmap.show_loaded": lambda: _import_attr("review.features.heatmap._saved_settings", "show_loaded"),
+                "heatmap.sync_widgets": lambda: _import_attr(
+                    "review.features.heatmap._saved_settings", "sync_widgets_to_slice"),
                 # The grid the page draws, which a saved plot of it carries (``saved_plots.collect``).
                 "heatmap.drawn_grid": lambda: _import_attr("review.features.heatmap.view_state_io", "drawn_grid"),
                 # The timepoint the page draws, for the export that writes it (``export.service``).
@@ -1751,6 +1761,8 @@ def _features() -> list[FeatureDescriptor]:
                                   _svc_cell_gating_build_subtab,
                               "cell_gating.refresh_included_count":
                                   _svc_cell_gating_refresh_included_count,
+                              "cell_gating.apply_persisted_state":
+                                  _svc_cell_gating_apply_persisted_state,
                               "cell_gating.start_worker":
                                   _svc_cell_gating_start_worker,
                               # The QC layer's size classes are shaded on the cell-area curve; an edit of them

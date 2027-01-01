@@ -50,7 +50,7 @@ from review.features.batch_export._common import (
 from review.features.batch_export.service import save_export_figure
 from review.features.batch_export._cell_rows import write_cell_rows
 from review.features.batch_export._destinations import DestinationSpool
-from review.core import thread_scoped
+from review.domain import thread_scoped
 from review.features.batch_export._run_mixin import BatchRunMixin, _scroll_into_view, _summarise_notes  # noqa: F401 — re-exported
 from review.features.batch_export.variable_select_panel import VariableSelectMixin
 from review.features.batch_export._panels import (
@@ -70,9 +70,10 @@ from review.features.batch_export.state import FORMAT_HINTS, FORMATS, AxesState,
 from review.features.batch_export._page import form_row, form_wide, hug
 from ui.controls.binding import Binder
 from ui.controls.build import build_control, render_actions, render_rows
-from review.core.channel_state_controller import (
+from review.core.channel_state_controller import on_cut_not_set
+from review.domain.cutoffs import (
     get_all_fluor_gates as _get_all_fluor_gates,
-    on_cut_not_set, on_cutoff_for_column as _on_cutoff_for_column,
+    on_cutoff_for_column as _on_cutoff_for_column,
 )
 from util.well_token import canonical_well_label
 from review.core.plot_style import plot_style_of
@@ -867,7 +868,7 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
         keyed by ``_active_val_col`` (``_stats_cache``) include the
         column in their key, so this swap doesn't pollute the cache.
         """
-        # For the exporting thread only (``review.core.thread_scoped``): the export runs on a worker while the window
+        # For the exporting thread only (``review.domain.thread_scoped``): the export runs on a worker while the window
         # is live, so the window must keep seeing the column the user chose. Nothing is written to the shared state,
         # so there is nothing to put back — which is also what keeps the batch's own column from staying behind on it
         # after the export, as a guarded restore once let it.
@@ -920,7 +921,7 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
         resolves."""
         from domain.selections_format import make_selection
         sel = self._ctx.state.selection
-        # For the exporting thread only (``review.core.thread_scoped``): the window keeps seeing, and an autosave keeps
+        # For the exporting thread only (``review.domain.thread_scoped``): the window keeps seeing, and an autosave keeps
         # writing, the user's own selections while a worker draws this group.
         used_names: set = set()
         used_ids: set = set()

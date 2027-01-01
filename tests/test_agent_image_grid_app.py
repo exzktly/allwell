@@ -105,7 +105,7 @@ image_grid._build_figure = kept
 def looked_at(worker, params):
     from review.features.image_browser.controller import build_image_browser_subtab
     from review.features.image_browser.image_table import _movie, build_layout, builder_view, controller, export
-    from review.persistence.view_state import apply_pending_tab_state
+    from review.core.view_state_controller import apply_pending_tab_state
     ctx = worker.app._ctx
     waiting = "Image Table" in ctx.runtime.view_state.pending
     ctx.runtime.centre.build_pending("Image Browser")

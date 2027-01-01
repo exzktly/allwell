@@ -3,13 +3,13 @@
 Holds one section per viewer-owned persistence domain so the data directory
 carries a single file instead of a pile of small sidecars. Houses ``ratios``,
 ``heatmap_layouts``, ``line_order``, ``plot_groups``, ``export_groups`` (the
-Batch Export tab's per-panel groups), ``view_state`` (added by ``view_state.py``
+Batch Export tab's per-panel groups), ``view_state`` (added by ``view_state_controller.py``
 for live UI selections), and ``qc_params``.
 ``cell_overrides`` stays in its own file (size + write-frequency);
 ``pipeline_info.json`` is owned by the batch pipeline and is left alone.
 
 There is deliberately no "delete the whole document" helper. Resets clear one
-domain at a time (``persistence/reset_scopes.py``), writing each domain's
+domain at a time (``core/reset_scopes.py``), writing each domain's
 cleared value through its own saver. Deleting the shared file instead was how a
 single wrong argument at one call site — ``delete(app)`` where the function
 wanted ``app._app_state`` — could silently spare *every* section at once, and a
@@ -25,14 +25,13 @@ from __future__ import annotations
 
 import json
 import logging
-import os
-import time
 from pathlib import Path
 from typing import Any, NamedTuple
 
 from util.json_write import JSON_READ_ERRORS
 from core.safe import swallow
 from review.domain.dataset_name import dataset_display_name
+from review.persistence import keep_copy
 from review.persistence._io import atomic_write_json, is_suspended
 
 _logger = logging.getLogger("review")
@@ -176,10 +175,13 @@ def unread_sections(state) -> list[str]:
             _load_json(p.parent / filename)
         except JSON_READ_ERRORS:
             lost.add(key)
+    for key, (_kind, name) in SECTION_TYPES.items():
+        if key in lost:
+            keep_copy.note_section(state, key, name)      # a section that is only in a legacy file holds nothing here
     return [name for key, (_kind, name) in SECTION_TYPES.items() if key in lost]
 
 
-def _set_aside_unreadable(p) -> bool:
+def _set_aside_unreadable(p) -> str:
     """Move an unreadable ``persistence.json`` out of the way, keeping it.
 
     Overwriting it would destroy the only copy of everything the user saved —
@@ -187,27 +189,20 @@ def _set_aside_unreadable(p) -> bool:
     section failed to parse. Renaming keeps that file recoverable by hand while
     letting the app start a clean one.
     """
-    candidates = [p.with_name(f"{p.stem}.unreadable-{n}{p.suffix}")
-                  for n in range(1, 100)]
-    # A name that cannot already be taken, so running out of the tidy numbered
-    # ones never turns into "abandon every save from here on" — the only thing
-    # worse than an ugly filename is a session that silently stops persisting.
-    candidates.append(p.with_name(
-        f"{p.stem}.unreadable-{os.getpid()}-{time.time_ns()}{p.suffix}"))
-    for alt in candidates:
+    for alt in keep_copy.kept_names(p):
         if alt.exists():
             continue
         try:
             p.replace(alt)
         except OSError as exc:
             _logger.warning("Could not set aside %s: %s", p, exc)
-            return False
+            return ""
         _logger.warning(
             "Kept the unreadable %s as %s rather than overwriting it.",
             p.name, alt.name,
         )
-        return True
-    return False
+        return alt.name
+    return ""
 
 
 def write(state, doc: dict) -> bool:
@@ -243,14 +238,18 @@ def write(state, doc: dict) -> bool:
             _logger.warning("Not writing %s: it could not be read when this dataset was opened and now can. Open the "
                             "dataset again to use it.", p)
             return False
-        if p.exists() and not _set_aside_unreadable(p):
-            # The copy could not be made — a read-only directory, a permission
-            # problem. Writing anyway would destroy the very file the rename
-            # exists to preserve, which is the outcome this whole path is here
-            # to avoid, so the write is abandoned instead.
-            _logger.warning("Not writing %s: its unreadable predecessor could "
-                            "not be preserved.", p)
-            return False
+        if p.exists():
+            kept_as = _set_aside_unreadable(p)
+            if not kept_as:
+                # The copy could not be made — a read-only directory, a permission
+                # problem. Writing anyway would destroy the very file the rename
+                # exists to preserve, which is the outcome this whole path is here
+                # to avoid, so the write is abandoned instead.
+                _logger.warning("Not writing %s: its unreadable predecessor could "
+                                "not be preserved.", p)
+                state.dataset.persistence_doc_not_kept = True
+                return False
+            state.dataset.persistence_doc_kept_as = kept_as
         state.dataset.persistence_doc_degraded = False
     doc.setdefault("schema_version", SCHEMA_VERSION)
     try:
@@ -291,7 +290,13 @@ def set_section(ctx, key: str, value: Any) -> bool:
         doc[key] = value
     ds = ctx.state.dataset
     said = getattr(ds, "persistence_doc_reads_again", False)
+    path = path_for(ctx.state)
+    # A section that was not all read is replaced only once the file holding it has been kept.
+    if (path is not None and not getattr(ds, "persistence_doc_foreign", False)
+            and not keep_copy.may_replace_sections(ctx, path, doc)):
+        return False
     written = write(ctx.state, doc)
+    _say_what_became_of_the_unreadable_file(ctx)
     if getattr(ds, "persistence_doc_reads_again", False) and not written:
         # The view is saved without being asked for; anything else is an edit of the user's.
         if key != "view_state":
@@ -300,6 +305,17 @@ def set_section(ctx, key: str, value: Any) -> bool:
         if not said and not getattr(ds, "persistence_doc_leaving", False):
             _say_reads_again(ctx)
     return written
+
+
+def _say_what_became_of_the_unreadable_file(ctx) -> None:
+    """After a write of a document that could not be read when it was opened: where the file went, or why it stayed."""
+    ds = ctx.state.dataset
+    kept_as, not_kept = getattr(ds, "persistence_doc_kept_as", ""), getattr(ds, "persistence_doc_not_kept", False)
+    ds.persistence_doc_kept_as, ds.persistence_doc_not_kept = "", False
+    if kept_as:
+        keep_copy.say_kept(ctx, PERSISTENCE_FILENAME, keep_copy.UNREAD, kept_as)
+    elif not_kept:
+        keep_copy.say_refused(ctx, PERSISTENCE_FILENAME, keep_copy.UNREAD, "it could not be renamed")
 
 
 def notice_on_leaving(state, incoming: Path) -> str:

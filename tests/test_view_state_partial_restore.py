@@ -22,7 +22,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from review.persistence import view_state
+from review.core import view_state_controller as view_state
 from review.core.channel_state import ChannelState
 from review.core.dataset_state import DatasetState
 from review.core.export_prefs_state import ExportPrefsState

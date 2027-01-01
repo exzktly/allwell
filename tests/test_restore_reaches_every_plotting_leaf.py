@@ -18,7 +18,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from review.features.registry import build_feature_registry
-from review.persistence import view_state
+from review.core import view_state_controller as view_state
 
 
 class _Notebook:

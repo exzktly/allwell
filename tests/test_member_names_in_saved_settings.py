@@ -19,8 +19,9 @@ from review.domain import sample_variables as sv
 from review.domain.fold_change_pairing import build_per_member_controls
 from review.domain.member_names import renamed
 from review.domain.plot_members import bar_member_keys, crossed_replicate_sets, line_member_keys, member_wells
-from review.persistence import _doc, export_groups, line_order, nanowell, view_state
-from review.persistence.registry import build_persistence_registry
+from review.persistence import _doc, export_groups, line_order, nanowell
+from review.core import view_state_controller as view_state
+from review.core.persistence_domains import build_persistence_registry
 
 WELL_A = {"kind": "well", "name": "A01"}
 

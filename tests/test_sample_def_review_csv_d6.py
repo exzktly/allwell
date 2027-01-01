@@ -9,7 +9,7 @@ Guards that:
     god-object seam;
   * Home's Notes editor is registered on ``ctx.widgets`` so the ctx-native
     loader can write migrated notes back through it; and
-  * ``persistence.sample_definitions._apply_unified_state`` — ctx-native —
+  * ``core.sample_definitions_controller._apply_unified_state`` — ctx-native —
     applies a saved block onto the typed ``ctx.state.selection`` slice, lands the
     notes text in ``SelectionState.notes_text``, and mirrors it into the widget.
 """
@@ -44,7 +44,7 @@ def test_load_applies_block_ctx_native(loaded_app, mini_dataset):
         build_sample_definitions_v2,
         save_to_pipeline_info as _write_block,
     )
-    from review.persistence.sample_definitions import load_from_pipeline_info
+    from review.core.sample_definitions_controller import load_from_pipeline_info
 
     app = loaded_app
     ctx = app._ctx

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pytest
 
-from review.persistence import view_state as vs
+from review.core import view_state_controller as vs
 from tests._scatter_axes import open_axes
 
 pytestmark = pytest.mark.qt

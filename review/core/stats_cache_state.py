@@ -34,7 +34,7 @@ Two stores, invalidated differently:
 **A Batch Export run has stores of its own.** The run draws on a worker thread while the window goes on editing, and
 an edit that clears ``cache`` without moving ``rows_version`` (QC, crop, the other verdict layers) would otherwise be
 followed by the worker storing an answer it computed from the rows as they were before it — which every later redraw
-would then read. So both names are thread-scoped (``review.core.thread_scoped``): the run's worker sees an empty
+would then read. So both names are thread-scoped (``review.domain.thread_scoped``): the run's worker sees an empty
 ``cache`` and a ``populations`` that reads what the window has built and keeps what the run builds to itself
 (``population_store.RunPopulationStore``), and the window's stores never receive a value from the run.
 """
@@ -43,7 +43,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from review.core.thread_scoped import ThreadScoped
+from review.domain.thread_scoped import ThreadScoped
 from review.data.population_store import PopulationStore
 
 

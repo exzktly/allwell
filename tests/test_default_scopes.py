@@ -16,7 +16,7 @@ from types import SimpleNamespace
 
 def test_distribution_and_heatmap_are_registered_scopes():
     from review.core.scope_registry import register_default_scopes
-    from review.domain.fold_change_scopes import get_scope
+    from review.core.fold_change_scopes import get_scope
 
     register_default_scopes()
 
@@ -39,7 +39,7 @@ def test_default_scope_redraw_threads_app_to_ctx(monkeypatch):
     monkeypatch.setattr(po, "redraw_app", lambda ctx: seen.append(ctx))
 
     from review.core.scope_registry import register_default_scopes
-    from review.domain.fold_change_scopes import get_scope
+    from review.core.fold_change_scopes import get_scope
 
     register_default_scopes()
 
@@ -67,7 +67,7 @@ def test_a_feature_scope_registers_only_when_a_registry_is_offered():
 
     pytest.importorskip("PySide6")
     from review.core.scope_registry import register_default_scopes
-    from review.domain import fold_change_scopes
+    from review.core import fold_change_scopes
     from review.features.registry import build_feature_registry
 
     fold_change_scopes._REGISTERED_SCOPES.clear()

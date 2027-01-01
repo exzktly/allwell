@@ -348,7 +348,7 @@ def on_home_dataset_loaded(ctx) -> None:
     # quality markers twice per open, and with a gating pass started in between,
     # the first scan was thrown away. Outside a load (a hook fired on its own),
     # it is painted here as before.
-    from review.domain.fold_change_scopes import plots_held
+    from review.core.fold_change_scopes import plots_held
     if not plots_held(ctx):
         refresh_home(ctx)
 

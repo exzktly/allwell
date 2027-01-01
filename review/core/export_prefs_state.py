@@ -4,7 +4,7 @@ The publication-style prefs (fonts, line/marker, grid, legend, …) and the
 per-figure *view* prefs (axis limits, log scaling, per-axis bookkeeping) used to
 sit on the god-object as the loose ``ReviewApp._export_style_prefs`` and
 ``_export_axis_prefs`` dicts, lazily created on first access and persisted by
-``persistence/view_state.py``.
+``core/view_state_controller.py``.
 
 Moving them into a typed slice (A8 teardown) removes two loose god-object
 attributes and lets the export-style application path read prefs from

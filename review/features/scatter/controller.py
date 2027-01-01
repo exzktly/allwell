@@ -15,16 +15,15 @@ _logger = logging.getLogger(__name__)
 
 from review.core.ui_helpers import multiselect_button_text, set_combo_values as _set_combo_values
 from review.core.selection_controller import has_plottable_selection
-from review.core.channel_state_controller import (
-    col_for_scatter_axis, get_fluor_gate,
-)
+from review.core.channel_state_controller import col_for_scatter_axis
+from review.domain.cutoffs import get_fluor_gate
 from review.domain.ratio_models import is_ratio_key
 from pipeline.shape_features import is_shape_column
 from core.safe import swallowed
 from review.core.plot_style import apply_export_style_to_current, figure_prefs, style_legend
 from review.core import inspector_service
 from review.core.cell_focus import focus_cell
-from review.domain.fold_change_scopes import plots_held
+from review.core.fold_change_scopes import plots_held
 from review.features.scatter._cell_rings import paint_focus_ring, store_interaction_points
 from review.features.scatter.collect import (  # re-export
     collect_scatter_agg_data,

@@ -420,7 +420,7 @@ def collect_response(ctx, variable_id: str, timepoints,
     one this described, and a docstring is worth what the branch it describes is
     worth.
     """
-    from review.core.channel_state_controller import on_cutoff_for_column
+    from review.domain.cutoffs import on_cutoff_for_column
     from review.domain.plot_members import response_members
     from review.domain.stats_compute import (
         compute_rep_per_fov_stats, compute_rep_stats,
@@ -806,7 +806,7 @@ def _member_normaliser(ctx, data: ResponseData, targets, threshold, use_sem,
     """
     from dataclasses import replace
 
-    from review.core.channel_state_controller import get_all_fluor_gates
+    from review.domain.cutoffs import get_all_fluor_gates
     from review.domain import fold_change as fc_module
     from review.domain.fold_change_pairing import (
         control_denominators, normalize_member_pts,

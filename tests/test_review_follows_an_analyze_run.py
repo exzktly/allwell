@@ -110,7 +110,7 @@ def test_the_refusal_notice_is_what_remains_after_the_gating_pass_it_kicks(viewe
     """The restore starts a gating pass whose own status lines ("Applying cell gating", "Cell gating applied.")
     replaced the notice within a second. Driven through the handler a typed threshold reaches."""
     from review.features.home.cell_gating.controller import cell_gating_on_threshold_frac_on_change
-    from review.persistence.cell_gating import SIDECAR_MOVED_NOTICE
+    from review.core.cell_gating_controller import SIDECAR_MOVED_NOTICE
 
     _open_on_a_first_run(viewer_app, mini_dataset)
     ctx = viewer_app._ctx
@@ -144,7 +144,7 @@ def _edit_through_the_handler(ctx, value):
 def test_ordinary_edits_are_never_refused(viewer_app, mini_dataset, qtbot):
     """Three edits in a row, an edit after Reset analysis, and an edit after an unrelated key of pipeline_info.json
     was rewritten all land, with no refusal. Each save must record the block it wrote."""
-    from review.persistence.cell_gating import SIDECAR_MOVED_NOTICE, clear_from_pipeline_info
+    from review.core.cell_gating_controller import SIDECAR_MOVED_NOTICE, clear_from_pipeline_info
 
     _open_on_a_first_run(viewer_app, mini_dataset)
     ctx = viewer_app._ctx
@@ -182,7 +182,7 @@ def test_the_refusal_notice_is_the_last_status_whichever_control_made_the_edit(v
     """Each handler used to start a pass of its own after the refused save, whose "Cell gating applied." replaced the
     notice. The handlers now stop at a refusal, and the notice is re-posted at the end of any pass that does run."""
     from review.features.home.cell_gating import controller as c
-    from review.persistence.cell_gating import SIDECAR_MOVED_NOTICE
+    from review.core.cell_gating_controller import SIDECAR_MOVED_NOTICE
 
     _open_on_a_first_run(viewer_app, mini_dataset)
     ctx = viewer_app._ctx

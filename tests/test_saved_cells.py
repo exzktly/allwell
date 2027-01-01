@@ -95,7 +95,7 @@ def test_saving_changes_nothing_and_excluding_leaves_the_cells_out(ctx):
 def test_a_well_segmented_again_makes_its_cells_stale_not_gone():
     from review.core.cell_sets_state import CellSetsState
     from review.persistence.cell_sets import from_payload, to_payload
-    from review.core.cell_sets_state import CellSet
+    from review.domain.cell_set import CellSet
 
     state = CellSetsState(sets=[CellSet(name="S", cells=frozenset({("A01", "1", "0", "3"), ("B02", "1", "0", "4")}),
                                          fingerprints={"A01": "111", "B02": "222"})], exclude="S")
@@ -134,7 +134,7 @@ def test_the_cell_gating_panel_lists_renames_and_excludes(ctx):
 
 def test_the_reset_clears_the_sets_and_the_exclusion(ctx):
     from review.core.cell_sets import add_set
-    from review.persistence import reset_scopes
+    from review.core import reset_scopes
 
     add_set(ctx, _cells(ctx, [3]), source="t")
     ctx.state.cell_sets.exclude = "Cells 1"

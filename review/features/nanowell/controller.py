@@ -23,7 +23,7 @@ from domain.nanowell_roster import mixed_rules_note
 from review.features.nanowell import cell_gate_compute as cg
 from review.features.nanowell import size_class_compute as scc
 from review.features.nanowell.summary_compute import timepoint_phrase, timepoint_short, well_statistic
-from review.core.group_names import _untaken, _with_well, named_groups, well_names  # noqa: F401 — moved to review/core; callers import them from here
+from review.domain.group_names import _untaken, _with_well, named_groups, well_names  # noqa: F401 — moved to review/core; callers import them from here
 from review.core.figure_toolbar import toolbar_owns
 from review.domain import nanowell_rim_focus as rfc
 from review.domain.size_classes import SizeClassRule, classify_rows

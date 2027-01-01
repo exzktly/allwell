@@ -5,7 +5,7 @@ cells are counted (scatter-gate inclusion / fraction-on) and the per-channel
 FluorGating / ThreshFracOn cutoffs. A silent divergence between what is saved and
 what is re-loaded would change gated cell counts without any visible error.
 
-This pins that ``persistence.cell_gating.save_to_pipeline_info`` →
+This pins that ``core.cell_gating_controller.save_to_pipeline_info`` →
 ``load_from_pipeline_info`` round-trips the FULL config **byte-identically**:
 scatter gates + the two use-flags + the per-layer gate selections + the fluor /
 thresh cutoffs. The config now lives on the typed ``ctx.state.cell_gating``
@@ -27,10 +27,7 @@ pytest.importorskip("PySide6")
 from review.core.app_runtime import AppRuntime
 from review.core.cell_gating_state import CellGatingState
 from review.domain.gating_state import read_gating_params
-from review.persistence.cell_gating import (
-    load_from_pipeline_info,
-    save_to_pipeline_info,
-)
+from review.core.cell_gating_controller import load_from_pipeline_info, save_to_pipeline_info
 from review.core.channel_state import ChannelState
 from review.core.dataset_state import DatasetState
 from review.core.plot_state import PlotState
@@ -62,6 +59,7 @@ def _ctx(tmp_path, cg):
         widgets=SimpleNamespace(get_or_none=lambda _n: None,
                                 register=lambda n, w: w),
         bus=SimpleNamespace(),
+        features=SimpleNamespace(call=lambda *_a, **_k: False),
         notify=SimpleNamespace(set_status=lambda _m: None),
     )
     return ctx
@@ -90,8 +88,8 @@ def _full_config():
 
 def test_scatter_gate_config_round_trips_byte_identical(tmp_path, monkeypatch):
     # Patch only the pure-UI status/quick-edit refresh at the tail of load.
-    import review.core.channel_state_controller as csc
-    monkeypatch.setattr(csc, "refresh_thresh_frac_quick_edit", lambda _ctx: None)
+    from review.core import cell_gating_controller
+    monkeypatch.setattr(cell_gating_controller, "refresh_thresh_frac_quick_edit", lambda _ctx: None)
 
     (tmp_path / "pipeline_info.json").write_text(json.dumps({"channels": ["gfp"]}))
 
@@ -129,8 +127,8 @@ def test_scatter_gate_config_round_trips_byte_identical(tmp_path, monkeypatch):
 
 
 def test_default_config_removes_block(tmp_path, monkeypatch):
-    import review.core.channel_state_controller as csc
-    monkeypatch.setattr(csc, "refresh_thresh_frac_quick_edit", lambda _ctx: None)
+    from review.core import cell_gating_controller
+    monkeypatch.setattr(cell_gating_controller, "refresh_thresh_frac_quick_edit", lambda _ctx: None)
 
     # A sidecar carrying a stale block …
     (tmp_path / "pipeline_info.json").write_text(

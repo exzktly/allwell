@@ -97,7 +97,8 @@ def test_decisions_keep_only_known_states(caplog):
 
 @pytest.mark.parametrize("domain", ["field_exclusions", "triage_decisions"])
 def test_both_new_domains_are_curation_and_reach_the_provenance_log(domain):
-    from review.persistence import provenance, reset_scopes
+    from review.persistence import provenance
+    from review.core import reset_scopes
     curation = reset_scopes.scope_by_key("curation")
     assert domain in curation.domains
     assert domain in provenance.STORED_AT.values()

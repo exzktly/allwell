@@ -106,7 +106,7 @@ def apply_curation_to_cache(ctx, label: str | None = None, *, note_change: bool 
     place, which is what keeps those labels naming the same cells.
 
     A no-op when the map is empty, which is also why it never *un-writes* a 0:
-    clearing curation goes through ``persistence.reset_scopes.clear_curation``,
+    clearing curation goes through ``core.reset_scopes.clear_curation``,
     which drops the row cache so the frames reload their original ``Included``.
     """
     overrides = ctx.runtime.review.included_overrides

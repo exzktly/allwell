@@ -22,7 +22,7 @@ import pytest
 
 from review.core.widget_registry import WidgetRegistry
 from review.domain.sample_definitions import build_sample_definitions_v2
-from review.persistence import sample_definitions
+from review.core import sample_definitions_controller as sample_definitions
 
 
 FULL_PLATE_LABELS = {

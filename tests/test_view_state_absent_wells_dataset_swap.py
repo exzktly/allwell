@@ -25,7 +25,8 @@ import pytest
 
 from review.core.plot_state import PlotState
 from review.core.widget_registry import WidgetRegistry
-from review.persistence import _doc, view_state
+from review.persistence import _doc
+from review.core import view_state_controller as view_state
 from review.core.channel_state import ChannelState
 from review.core.dataset_state import DatasetState
 from review.core.export_prefs_state import ExportPrefsState

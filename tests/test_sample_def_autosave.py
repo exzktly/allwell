@@ -10,8 +10,8 @@ import pytest
 
 pytest.importorskip("PySide6")
 
-from review.persistence import sample_definitions as sd
-from review.persistence.registry import build_persistence_registry
+from review.core import sample_definitions_controller as sd
+from review.core.persistence_domains import build_persistence_registry
 from review.core.selection_controller import sel_add
 
 

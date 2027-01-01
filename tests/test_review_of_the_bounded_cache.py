@@ -96,11 +96,11 @@ def test_the_recorded_gates_do_not_move_with_a_drag(monkeypatch):
 
 
 def test_a_gating_reset_forgets_the_applied_configuration(monkeypatch):
-    from review.persistence import cell_gating as pcg
+    from review.core import cell_gating_controller
 
-    monkeypatch.setattr(pcg, "_mirror_gating_to_widgets", lambda ctx, **kw: True)
+    monkeypatch.setattr(cell_gating_controller, "_mirror_gating_to_widgets", lambda ctx, **kw: True)
     state = CellGatingState(applied_gating=dict(_GATE_AT_60))
-    pcg.restore_gating_block(SimpleNamespace(state=SimpleNamespace(cell_gating=state)), {})
+    cell_gating_controller.restore_gating_block(SimpleNamespace(state=SimpleNamespace(cell_gating=state)), {})
     assert state.applied_gating is None
 
 

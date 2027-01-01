@@ -37,7 +37,7 @@ _app = QApplication.instance() or QApplication([])
 
 
 def test_label_source_shape_prefers_the_shape_and_falls_back_to_an_array():
-    from review.data.crop_tool import label_source_shape
+    from review.core.crop_view import label_source_shape
 
     lbl = QLabel()
     assert label_source_shape(lbl) is None

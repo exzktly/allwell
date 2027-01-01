@@ -13,7 +13,7 @@ import pytest
 
 pytest.importorskip("PySide6")
 
-from review.persistence import view_state as vs
+from review.core import view_state_controller as vs
 
 
 def test_slice_defaults(viewer_app):

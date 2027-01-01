@@ -21,7 +21,7 @@ from review.features.saved_plots.controller import (
     restore_saved_plot,
 )
 from review.features.saved_plots.state import SavedPlot, get_store
-from review.persistence import view_state
+from review.core import view_state_controller as view_state
 
 pytestmark = pytest.mark.qt
 

@@ -669,7 +669,7 @@ FEATURE_NAME_EXCEPTIONS = {
     # seam) — not a per-feature module, so it sits outside the naming scheme.
     "registry.py",
     # image_table's feature-owned view-state (de)serialization — the snapshot /
-    # apply pair persistence/view_state.py fans out via the ``view_state_io``
+    # apply pair core/view_state_controller.py fans out via the ``view_state_io``
     # FeatureDescriptor hook, so a profiled-out Image Table takes its own
     # persistence with it. A persistence-IO module, not a view/compute one.
     "view_state_io.py",
@@ -736,12 +736,7 @@ def test_feature_module_naming():
 # ── a renderer.py draws: no Qt, no controller ───────────────────────────────
 
 #: The imports of a controller a feature's ``renderer.py`` still makes, each with why it is there.
-RENDERER_IMPORT_EXCEPTIONS = {
-    ("home/cell_gating/renderer.py", "review.core.channel_state_controller"):
-        "the CDF cards draw the cutoff in force, which that controller resolves for a well and column",
-    ("home/cell_gating/renderer.py", "review.features.qc.controller"):
-        "the cell-area card draws the QC rule's smallest area as a line, which that controller holds",
-}
+RENDERER_IMPORT_EXCEPTIONS: dict[tuple[str, str], str] = {}
 
 
 def _every_import(path):

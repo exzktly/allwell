@@ -539,7 +539,7 @@ def test_the_mode_survives_a_save_and_reload(loaded_app):
     dict literal round-trips through itself, which is the shape of test this
     repository has been burned by: it passes against a key nothing writes.
     """
-    from review.persistence import view_state as vs
+    from review.core import view_state_controller as vs
 
     app = loaded_app
     app._app_state.plot.line_color_mode = "grey"
@@ -556,7 +556,7 @@ def test_a_junk_value_on_disk_does_not_reach_the_state(loaded_app):
     """An edited ``persistence.json`` is dropped, not stored — otherwise the
     resolver's degrade-to-plate becomes the only thing standing between a typo
     and a figure drawn in no mode at all."""
-    from review.persistence import view_state as vs
+    from review.core import view_state_controller as vs
 
     app = loaded_app
     app._app_state.plot.line_color_mode = "grey"

@@ -9,7 +9,7 @@ tests.
 from __future__ import annotations
 
 from review.core.multi_pickers import refresh_face as _face
-from review.domain.fold_change_scopes import plots_held
+from review.core.fold_change_scopes import plots_held
 import logging
 
 import shiboken6

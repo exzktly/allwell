@@ -17,7 +17,7 @@ import numpy as np
 from PySide6.QtWidgets import QToolButton
 
 from review.core.cell_picking import cells_of
-from review.core.cell_sets_state import CellSet
+from review.domain.cell_set import CellSet
 from ui import buttons
 
 

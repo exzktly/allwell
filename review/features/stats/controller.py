@@ -1022,7 +1022,8 @@ from review.features.stats.group_card_view import ElidingLabel
 from review.domain.plate_layout import WELL_COLORS
 from review.domain.batch_models import BarGroup
 from review.core.ui_helpers import ask_name_dialog as _ask_name_dialog, clear_layout as _clear_layout
-from review.core.channel_state_controller import on_cutoff_for_column, refresh_stats_property_combo, set_active_metric
+from review.core.channel_state_controller import refresh_stats_property_combo, set_active_metric
+from review.domain.cutoffs import on_cutoff_for_column
 from review.core.threshold_note import cut_applies
 from core.safe import swallowed
 # A8 teardown: the stats group-editor controllers now take ``ctx`` and derive

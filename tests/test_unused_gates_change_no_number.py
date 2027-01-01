@@ -10,7 +10,7 @@ import pytest
 
 from review.data.data_loading import df_included_mask
 from review.features.agent._cutoffs import own_cutoff
-from review.persistence.cell_gating import load_from_pipeline_info, restore_gating_block
+from review.core.cell_gating_controller import load_from_pipeline_info, restore_gating_block
 from tests._minimal_shell import load_dataset, minimal_shell
 from tests.fixtures.compare_dataset import build_compare_dataset
 

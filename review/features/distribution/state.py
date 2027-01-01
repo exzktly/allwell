@@ -4,7 +4,7 @@ Per-feature state for the Distribution tab — the histogram bin count and the
 two log-axis toggles that used to live on the god-object as
 ``app._distribution_bins`` / ``_distribution_log_x`` / ``_distribution_log_y``
 (A8 state migration). These are persisted per view by
-``persistence/view_state.py``.
+``core/view_state_controller.py``.
 
 Qt-free: imports only stdlib.
 """

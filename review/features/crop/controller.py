@@ -423,7 +423,7 @@ def reset_crop_and_overrides_now(ctx) -> None:
     crop region, without asking. Dataset-wide.
 
     The state and disk half is the Curation reset scope
-    (``persistence/reset_scopes._clear_curation``) — the same function the title
+    (``core/reset_scopes._clear_curation``) — the same function the title
     bar's Reset analysis runs, so this menu action and that checkbox cannot come
     to mean different things. What is added here is what only this entry point
     needs: leaving crop-draw mode, the redraw, and the status line.
@@ -432,7 +432,7 @@ def reset_crop_and_overrides_now(ctx) -> None:
     its own single confirmation instead of stacking a second dialog on the first.
     """
     from review.core.selection_controller import invalidate_stats_cache
-    from review.persistence.reset_scopes import clear_curation
+    from review.core.reset_scopes import clear_curation
 
     clear_curation(ctx)
     # ``clear_curation`` widens the scope back to every frame; the button that

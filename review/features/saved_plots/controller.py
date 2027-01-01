@@ -15,7 +15,7 @@ from review.core.lazy import lazy, lazy_names
 from review.core.observation_band import band_mode, effective_observations
 from core.safe import swallow, swallowed
 from review.domain.dataset_name import dataset_display_name
-from review.persistence import view_state
+from review.core import view_state_controller as view_state
 from review.features.saved_plots._deck import build_saved_plots_deck
 from review.features.saved_plots._report import BuiltReport, build_saved_plots_report
 from review.features.saved_plots._describe import derived_title
@@ -394,12 +394,12 @@ def _restore_thresholds(ctx, block) -> None:
     ``build_gating_block``): fluor gates, ON cutoffs, and the scatter-gate
     inclusion/thresholding config.
 
-    Delegates to ``persistence.cell_gating.restore_gating_block``, which resets
+    Delegates to ``core.cell_gating_controller.restore_gating_block``, which resets
     the live gating slice to defaults FIRST (so a gate the user added after saving
     is cleared), applies the saved block, and kicks the gating worker so the
     Included population is recomputed → plots update. No-op-safe on any error / an
     empty block (older records saved with all-default gating)."""
-    from review.persistence.cell_gating import restore_gating_block, set_own_gates_aside
+    from review.core.cell_gating_controller import restore_gating_block, set_own_gates_aside
     try:
         restore_gating_block(ctx, block)
         set_own_gates_aside(ctx)

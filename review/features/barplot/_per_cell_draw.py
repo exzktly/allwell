@@ -13,7 +13,7 @@ import numpy as np
 
 from core.safe import swallowed
 from domain.tp_match import tp_close
-from review.core.channel_state_controller import get_all_fluor_gates
+from review.domain.cutoffs import get_all_fluor_gates
 from review.core.plot_annotations import (
     LABEL_SPAN_HEADROOM as _LABEL_HEADROOM,
     value_label_settings,

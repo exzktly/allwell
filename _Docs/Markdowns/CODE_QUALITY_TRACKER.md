@@ -112,6 +112,10 @@ deleted, or was merged as one squashed commit, look for its pull request as merg
 `review/features/tracking/_viewer_sections.py` on `origin/main`. The coordinator checks this at every hourly check-in and
 before it starts a batch. Merging that pull request is the user's decision; no session of this work merges it.
 
+**It has merged**, as pull request 1455 (`ef6aa7acd`, 2026-12-31 23:43 UTC). Steps 2 and 3 are done on
+`claude/quality-merge-main` (`a4446964e`), built beside the batches in flight and not after them; the full lanes of step 4
+wait until those batches have joined it, so that they run once.
+
 **What to do then, in this order.**
 
 1. Let the batches in flight finish and merge into the integration branch; start none of the waiting rows yet.
@@ -321,7 +325,7 @@ merged: it is absent from the integration branch.
 | C14 | `app = ctx.window  # transitional bridge` lines | A10 | open |  |
 | C15 | `util/aw_safe.py` and `core/safe.py` are two copies; `util` imports `pipeline` |  | open |  |
 | C16 | Function-local imports that avoid no cycle | C4, C9, C17 | open |  |
-| C17 | `review/persistence` and `review/domain` import upward; a widget in `review/data` |  | open |  |
+| C17 | `review/persistence` and `review/domain` import upward; a widget in `review/data` |  | review | Imports upward, counted by script at any nesting with late-import strings: 35 from `review/persistence` and 4 from `review/domain` before, 0 and 0 after, with no exception. Saving and loading that shows something is in `review/core`; `crop_tool.py` is `review/core/crop_view.py`; `RENDERER_IMPORT_EXCEPTIONS` is empty. `tests/test_layering.py` holds the three rules, with samples in `tests/test_guards_bite.py`. The `ctx`-taking functions of `review/domain` stay. A driver that saves and loads every persisted block on a dataset folder gave the same files, state, messages and gating figures on the base and on the head. |
 | C18 | Widgets and callbacks are looked up by string | B1c | open |  |
 | C19 | Agent tool parameters are declared three times |  | in progress | Partly done. Every tool default whose name is a field of the request the tool sends is read from that request's dataclass, except None and the empty list of a default_factory field, which has no class attribute to read (tests/test_agent_tool_defaults.py, which finds every wrapper that sends a request and rejects any other literal, equal or drifted); the MCP surface dump is byte-identical to the one of the tracker's base commit; the detach keywords of the processes left to run are in agent/mcp_server/detach.py, and hand mutations of the helper, of all five call sites and of defaults each fail a test. Not done: the forwarding functions of allwell_agent.py stay, because METHODS_HERE string targets name feature-registry services only, and module-path strings would hide imports from PyInstaller. |
 | C20 | Guards for an optional matplotlib; demo blocks in `widgets/` |  | done | claude/quality-c-shell: both `_HAVE_MPL` guards removed (definitions identical to before apart from indentation, checked by AST). Demo blocks declined: ARCHITECTURE.md §7 documents running a widget standalone with `python widgets/foo.py`. |
@@ -487,6 +491,7 @@ failure, a test that parsed a source file for itself, was corrected and passes.
 |---|---|---|---|---|
 | `a18` | `claude/quality-a18` `51bf9d372`, with `c4` merged in | none yet | A18 and A36, rejected once: after a failed load, edits of sections other than curation still replace the saved ones; in the fix round | none |
 | `c17` | `claude/quality-c17`, on top of `a18` | none yet | C17, being built | none |
+| `merge-main` | `claude/quality-merge-main` `a4446964e` | `main` with pull request 1455: accepted (Opus; 695 figures equal byte for byte, no clash found) | full-app files running; then `a18`, `a22` and `c17` join it and every lane runs whole, once | 69 guard tests and `main`'s 93 changed test files (3,509) passed |
 | `a22` | `claude/quality-a22` `68077e027`, on top of `ec81de571` | none yet | A22 and A28 built and in their first review | none |
 
 ## Extra sessions
@@ -1997,6 +2002,11 @@ hold `picture_files`, whose names differ at each call; compare them without that
 `tests/test_lazy_targets_resolve.py` does not see a module name built with an f-string, which is how a renamed module
 broke the agent's `field_image`: make it evaluate those too, or refuse them.
 
+Also found in the review of the merge of `main` (`a4446964e`): `tests/test_guards_bite.py` defines
+`test_feature_slice_guard_catches` and `test_feature_slice_guard_clears` twice (lines 1825 and 1834, and again 2662 and
+2669), so the first pair never runs. Give the first pair names of their own, see both pairs run, and add a guard that fails
+on a test name defined twice in one file.
+
 ### C25 — widgets that keep themselves alive
 
 Row A14 fixed one reference cycle: a run dashboard stored its own bound method on its child plate, so a dropped
@@ -2118,6 +2128,9 @@ no test asserts it; add the assertion.
 
 **Done when** `git grep` finds none of these names, and the scorecard's two counts of unused definitions have not risen.
 
+Also: `CollapsibleSection.body` is defined twice in `widgets/collapsible_section.py` (lines 193 and 239 at
+`a4446964e`); the second hides the first.
+
 ### H1 — history narration in comments and docstrings
 
 **Where.** About 1,170 lines in application code match the scorecard's history pattern (`previously`, `used to`, `no
@@ -2163,6 +2176,10 @@ add or remove a section, and do not change a version reference (`tests/test_doc_
 
 **Done when** fewer than twenty such lines remain and each describes present behaviour (for example "the pipeline no
 longer running" as a state, not as history).
+
+Also: ARCHITECTURE.md line 4292 (at `a4446964e`) says that `barplot/renderer.py` draws the text shown with no dataset; it
+is `barplot/controller.py`. Six more references were stale before the merge of `main`, `scatter/controller.on_scatter_click`
+among them: resolve every `module.name` reference by script and correct those that resolve to nothing.
 
 ### H4 — figures in `CLAUDE.md` the repository no longer has
 

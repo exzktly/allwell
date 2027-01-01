@@ -27,7 +27,7 @@ def test_curation_scope_clears_the_cell_overrides_file(loaded_app_shape):
     include/exclude survived a reset that said it had removed them.
     """
     from review.features.crop.controller import set_crop_region
-    from review.persistence.reset_scopes import scope_by_key
+    from review.core.reset_scopes import scope_by_key
 
     app = loaded_app_shape
     ctx = app._ctx
@@ -57,7 +57,7 @@ def test_sample_definitions_scope_clears_both_copies_of_plot_groups(loaded_app_s
     ``pipeline_info.json`` carries a second copy that hydrates first. Deleting
     persistence.json therefore left the groups fully intact.
     """
-    from review.persistence.reset_scopes import scope_by_key
+    from review.core.reset_scopes import scope_by_key
 
     app = loaded_app_shape
     ctx = app._ctx
@@ -91,7 +91,8 @@ def test_view_reset_leaves_screen_and_disk_agreeing(loaded_app_shape):
     Those stayed on screen and vanished from disk. The section is now re-saved
     rather than deleted, so the two cannot disagree.
     """
-    from review.persistence import _doc, view_state
+    from review.persistence import _doc
+    from review.core import view_state_controller as view_state
 
     app = loaded_app_shape
     ctx = app._ctx
@@ -128,7 +129,7 @@ def test_gating_scope_returns_qc_to_the_run_settings(loaded_app_shape):
     from review.features.qc.controller import get_qc_params
     from review.persistence import _doc
     from review.persistence.qc_params import _SECTION
-    from review.persistence.reset_scopes import scope_by_key
+    from review.core.reset_scopes import scope_by_key
 
     app = loaded_app_shape
     ctx = app._ctx

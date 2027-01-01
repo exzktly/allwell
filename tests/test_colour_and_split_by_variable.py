@@ -831,7 +831,7 @@ def test_restoring_a_view_saved_before_then_by_clears_it():
     and no ``sub_split_by_variable``. Restore assigns only the keys present, so
     the live sub-split survived and a saved one-level figure reopened with two
     levels. Saved Plots replays views through this same call."""
-    from review.persistence import view_state
+    from review.core import view_state_controller as view_state
 
     ctx = _nested_ctx()
     view_state.restore(ctx, {"group_by_variable": "", "colour_by_variable": "",
@@ -844,7 +844,7 @@ def test_restoring_a_view_saved_before_then_by_clears_it():
 def test_a_restore_that_names_no_split_leaves_then_by_to_its_own_key():
     """The other side: a snapshot that is silent on both keys says nothing
     about the layout, and must not clear a setting it never described."""
-    from review.persistence import view_state
+    from review.core import view_state_controller as view_state
 
     ctx = _nested_ctx()
     view_state.restore(ctx, {"group_by_variable": ""})
@@ -1097,7 +1097,7 @@ def test_resetting_the_variables_clears_both_decorations():
     Driven through the reset scope rather than by calling the setter, because
     the defect would be a *missing* line there and only the real scope has it.
     """
-    from review.persistence import reset_scopes
+    from review.core import reset_scopes
 
     variable = _line()
     ctx = _ctx(variable=variable, colour_by=variable.id, split_by=variable.id)
@@ -1115,7 +1115,7 @@ def test_the_reset_reads_the_controllers_roster_rather_than_naming_fields():
     it. The roster is the single list, so it cannot drift."""
     import inspect
 
-    from review.persistence import reset_scopes
+    from review.core import reset_scopes
 
     source = inspect.getsource(reset_scopes._clear_sample_variables)
     assert "DECORATION_CONTROLS" in source

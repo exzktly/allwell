@@ -1636,7 +1636,7 @@ class AllWellApp(QMainWindow):
         """Reset analysis decisions, chosen from a checklist, then reload.
 
         The scopes and what each one clears live in
-        ``review/persistence/reset_scopes.py``; this handler only supplies
+        ``review/core/reset_scopes.py``; this handler only supplies
         the reload. It used to delete ``persistence.json`` and name the cleared
         state in its own dialog text, which is how that text came to promise two
         things the action did not do — manual cell curation, which lives in

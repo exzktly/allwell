@@ -35,7 +35,7 @@ VOLUME_FC_LABEL = "Cell volume fold change"
 
 def _open(app, qtbot, path, wells=("A01",)):
     """Load *path* and open Nanowells from the rail, as ``test_nanowell_page_app.py`` does."""
-    from review.persistence import view_state
+    from review.core import view_state_controller as view_state
 
     app._load_path(path)
     ctx = app._ctx
@@ -89,7 +89,7 @@ def _y_label(ctx) -> str:
 def test_a_whole_volume_run_offers_cell_volume_draws_every_view_with_it_and_a_saved_plot_restores_it(
         viewer_app, qtbot, tmp_path, caplog):
     from review.features.saved_plots.controller import get_store, restore_saved_plot, save_plot_from_card
-    from review.persistence import view_state
+    from review.core import view_state_controller as view_state
 
     caplog.set_level(logging.WARNING, logger="review")
     ctx, st = _open(viewer_app, qtbot, _write(tmp_path, volume=True))

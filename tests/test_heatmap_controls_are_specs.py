@@ -285,7 +285,7 @@ def test_reading_the_grid_size_leaves_the_chosen_layout_active():
 
     from review.features.heatmap import layout_view as lv
     from review.features.heatmap.controls import HeatmapStore
-    from review.features.heatmap.models import HeatmapLayout
+    from review.domain.heatmap_layout import HeatmapLayout
 
     plate = HeatmapLayout(name="Plate", rows=2, cols=3)
     ctx = SimpleNamespace(runtime=SimpleNamespace(heatmap=SimpleNamespace(layouts=[plate])),
@@ -304,7 +304,7 @@ def test_the_layout_row_s_summary_leaves_the_chosen_layout_active():
     from types import SimpleNamespace
 
     from review.features.heatmap import layout_view as lv
-    from review.features.heatmap.models import HeatmapLayout
+    from review.domain.heatmap_layout import HeatmapLayout
 
     plate = HeatmapLayout(name="Plate", rows=2, cols=3)
     ctx = SimpleNamespace(runtime=SimpleNamespace(heatmap=SimpleNamespace(layouts=[plate])),
@@ -324,7 +324,7 @@ def test_the_labels_row_s_summary_leaves_the_chosen_layout_active():
     from types import SimpleNamespace
 
     from review.features.heatmap import labels_view
-    from review.features.heatmap.models import HeatmapLayout
+    from review.domain.heatmap_layout import HeatmapLayout
 
     plate = HeatmapLayout(name="Plate", rows=2, cols=3)
     ctx = SimpleNamespace(runtime=SimpleNamespace(heatmap=SimpleNamespace(layouts=[plate])),

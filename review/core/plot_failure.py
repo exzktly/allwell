@@ -12,7 +12,7 @@ saying the plot is not current, laid over the figure rather than replacing it; t
 artists change lifts it, so the next redraw that works shows through and nothing else has to clear it. It is called
 by the places a redraw failure is caught for a tab it can name:
 
-* ``review.domain.fold_change_scopes._call_redraw`` — every registered redraw scope (each plot leaf, by its
+* ``review.core.fold_change_scopes._call_redraw`` — every registered redraw scope (each plot leaf, by its
   ``tab_names``);
 * ``review.core.plot_orchestrator.redraw`` — Line Graphs, Distribution and Heat Map in the shared fan-out;
 * ``review.features.nanowell.controller.redraw`` — the Nanowells page, which most callers reach inside a ``swallow``;

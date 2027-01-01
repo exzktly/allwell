@@ -112,7 +112,7 @@ def test_the_large_export_question_runs_with_the_window_s_statistics_stores(qtbo
     left the window's holding the answer the edit had made stale."""
     from PySide6.QtCore import QEventLoop, QTimer
 
-    from review.core import thread_scoped
+    from review.domain import thread_scoped
     from review.features.batch_export import side_views_panel
 
     panel, ctx, out = _open(qtbot, tmp_path)

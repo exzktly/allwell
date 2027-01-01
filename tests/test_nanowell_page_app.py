@@ -22,7 +22,7 @@ def nanowell_app(viewer_app, tmp_path):
 
 
 def _open(app, qtbot):
-    from review.persistence import view_state
+    from review.core import view_state_controller as view_state
 
     ctx = app._ctx
     ctx.state.selection.selected_wells = {"A01", "B01"}
@@ -49,7 +49,7 @@ def test_every_view_draws_in_the_real_app_and_a_saved_plot_restores_the_view_and
     choices through a Saved Plot round trip."""
     from review.features.nanowell import controller as nwc
     from review.features.saved_plots.controller import get_store, restore_saved_plot, save_plot_from_card
-    from review.persistence import view_state
+    from review.core import view_state_controller as view_state
 
     caplog.set_level(logging.WARNING, logger="review")
     ctx, st = _open(nanowell_app, qtbot)
@@ -80,7 +80,7 @@ def test_every_view_draws_in_the_real_app_and_a_saved_plot_restores_the_view_and
 
 def test_a_saved_plot_restores_the_metric_the_axis_and_the_selected_nanowells(nanowell_app, qtbot):
     from review.features.saved_plots.controller import get_store, restore_saved_plot, save_plot_from_card
-    from review.persistence import view_state
+    from review.core import view_state_controller as view_state
 
     ctx, st = _open(nanowell_app, qtbot)
     st.metric, st.axis, st.selected_sites = "confluence_fc", "wells", [["B01", 0, 0]]
@@ -96,7 +96,7 @@ def test_a_saved_plot_restores_the_metric_the_axis_and_the_selected_nanowells(na
 
 def test_each_dataset_keeps_its_own_page_choices(viewer_app, qtbot, tmp_path):
     """Saved with dataset A, absent from B: B opens on the defaults and A gets its own back (D9)."""
-    from review.persistence import view_state
+    from review.core import view_state_controller as view_state
 
     a = _write_nanowell_dataset(tmp_path / "a")
     b = _write_nanowell_dataset(tmp_path / "b")
@@ -128,7 +128,7 @@ def test_group_by_and_colour_by_are_one_setting_on_the_page_and_the_plotting_ban
     from review.domain import sample_variables as sv
     from review.domain import variable_series as vs
     from review.features.nanowell import controller as nwc
-    from review.persistence import view_state
+    from review.core import view_state_controller as view_state
 
     ctx = nanowell_app._ctx
     line = sv.Variable(id="line", name="Cell line", kind=sv.TEXT, unit="",

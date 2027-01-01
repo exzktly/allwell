@@ -14,7 +14,7 @@ how well each piece fits the target, run **before anything is written**. The
 reading and the writing are :mod:`review.persistence.recipe`; the dialog is
 :mod:`review.core.recipe_view`.
 
-**The roster is the reset roster.** ``persistence/reset_scopes.ANALYSIS_SCOPES``
+**The roster is the reset roster.** ``core/reset_scopes.ANALYSIS_SCOPES``
 already names every piece of analysis state and where it lives, so each recipe
 scope is one of those keys, and every key is either here or in
 :data:`DECLINED` with its reason. ``tests/test_recipes.py`` holds the two to

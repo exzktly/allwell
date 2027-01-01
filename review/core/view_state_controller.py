@@ -23,6 +23,7 @@ from review.domain.response_colors import RESPONSE_COLOR_MODES
 import logging
 
 from review.persistence import _doc, member_names
+from review.core import view_failed_load as failed_load
 from review.core.channel_state_controller import set_active_channel
 from review.domain.ratio_models import is_ratio_key
 from core.safe import swallow, swallowed
@@ -915,6 +916,10 @@ def save_to_data_dir(ctx) -> None:
     except Exception:
         _logger.exception("view_state: snapshot failed; not saving")
         return
+    if app._app_state.dataset.view_at_failed_load is not None:
+        state = failed_load.only_what_was_set(ctx, _doc.get_section(ctx, "view_state"), state)
+        if state is None:
+            return
     _doc.set_section(ctx, "view_state", state)
 
 
@@ -1090,6 +1095,8 @@ def reset(ctx) -> None:
     ctx.features.call("scatter.reset_view", ctx)
     # Drop any pending state stashed from a previous restore.
     ctx.runtime.view_state.pending = None
+    # A reset is a choice about every setting, so all of it is saved, a failed load or not.
+    app._app_state.dataset.view_at_failed_load = None
     # Persist the reset view rather than deleting the section, so the saved copy
     # and the screen cannot disagree about what was reset.
     if app._app_state.dataset.data_dir:
@@ -1100,9 +1107,9 @@ def reset(ctx) -> None:
     # Force a redraw on whatever tab is active. The scope coalescer redraws
     # the visible fold-change tab (bar / line) and marks the rest dirty; the
     # default-scope _redraw() handles line / distribution / heat map.
-    from review.domain.fold_change_scopes import redraw_scopes_or_defer
+    from review.core.fold_change_scopes import redraw_scopes_or_defer
     try:
-        redraw_scopes_or_defer(app)
+        redraw_scopes_or_defer(ctx)
     except Exception:
         _logger.debug("reset: scope redraw failed", exc_info=True)
     try:

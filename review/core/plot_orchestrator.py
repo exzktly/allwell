@@ -60,9 +60,9 @@ def redraw(
 
     # Held (``core/plot_hold.py``): a load, or the gating pass a load started,
     # will draw the plate once at its end. Everything is owed until then.
-    from review.domain.fold_change_scopes import defer_every_scope, plots_held
+    from review.core.fold_change_scopes import defer_every_scope, plots_held
     if plots_held(ctx):
-        defer_every_scope(ctx.window)
+        defer_every_scope(ctx)
         return
 
     # 1. Line plot — always present (eager-built); the entry point that
@@ -74,8 +74,8 @@ def redraw(
     # large wells, with Home in front. When the tab on screen cannot be told,
     # it is drawn, as before: a redundant draw costs time, a skipped one a
     # stale figure.
-    from review.domain.fold_change_scopes import known_visible_scopes
-    _known = known_visible_scopes(ctx.window)
+    from review.core.fold_change_scopes import known_visible_scopes
+    _known = known_visible_scopes(ctx)
     if _known is not None and "line" not in _known:
         ctx.state.plot.fc_dirty_scopes.add("line")
     else:
@@ -263,10 +263,10 @@ def redraw_every_scope(ctx) -> None:
     contract every other cross-tab setting already follows.
     """
     from review.core.scope_registry import redraw_app_scope
-    from review.domain.fold_change_scopes import redraw_scopes_or_defer
+    from review.core.fold_change_scopes import redraw_scopes_or_defer
 
     redraw_app(ctx)
-    redraw_scopes_or_defer(ctx.window, skip=redraw_app_scope)
+    redraw_scopes_or_defer(ctx, skip=redraw_app_scope)
 
 
 def _switch_to_batch_export_tab(ctx, mode: str) -> None:

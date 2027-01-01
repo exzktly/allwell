@@ -186,7 +186,7 @@ def test_the_empty_message_names_the_spot_cutoff_when_it_cut_every_cell():
 
 
 def test_the_resolver_reads_each_counts_own_cutoff():
-    from review.core.channel_state_controller import on_cutoff_for_column
+    from review.domain.cutoffs import on_cutoff_for_column
 
     ctx = _state_ctx()
     ctx.state.cell_gating.thresh_count_on = {"mcherry": 7.0}
@@ -199,18 +199,18 @@ def test_the_resolver_reads_each_counts_own_cutoff():
 
 def test_the_gating_block_writes_and_reads_the_spot_cutoff_apart_from_the_voxel_one():
     from review.domain.gating_state import build_gating_block
-    from review.persistence.cell_gating import _write_gating_block_to_slice
+    from review.persistence.cell_gating import write_gating_block_to_slice
 
     block = build_gating_block({}, {}, thresh_count_on={"mcherry": 7.0}, thresh_spots3d_on={"mcherry": 2.0, "gfp": -1.0})
     assert block == {"thresh_count_on": {"mcherry": 7.0}, "thresh_spots3d_on": {"mcherry": 2.0}}, "a default is not written"
     cg = _state_ctx().state.cell_gating
     cg.scatter_gates, cg.gating_choices, cg.thresh_choices, cg.fov_selection = [], None, None, None
-    _write_gating_block_to_slice(cg, block)
+    write_gating_block_to_slice(cg, block)
     assert cg.thresh_count_on == {"mcherry": 7.0} and cg.thresh_spots3d_on == {"mcherry": 2.0}
     older = {"thresh_count_on": {"mcherry": 7.0}}
     cg2 = _state_ctx().state.cell_gating
     cg2.scatter_gates, cg2.gating_choices, cg2.thresh_choices, cg2.fov_selection = [], None, None, None
-    _write_gating_block_to_slice(cg2, older)
+    write_gating_block_to_slice(cg2, older)
     assert cg2.thresh_spots3d_on == {}, "a sidecar from before the column existed has no such row"
 
 

@@ -142,29 +142,11 @@ class ModeBar(QWidget):
         self._segments: list[_ModeSegment] = []
         self._data: list[object] = []
         self._current = -1
-        self._fill = False
         # Default to the tab bar's height rather than to the segments' own
         # content height: a segment is a label and a glyph, so left to itself
         # the bar collapses to about 14px and sits as a thin strip beside a
         # full-height tab row.
         self.setFixedHeight(tab_bar_height() if height is None else height)
-
-    def setFillHeight(self, fill: bool = True) -> None:  # Qt naming
-        """Stretch to the host row's height instead of pinning one.
-
-        The default is a pinned height matched to a tab bar, which is right when
-        the bar sits beside one. When it sits *inside* a taller strip, a pinned
-        height leaves a gap above and below and the bar reads as a floating chip
-        row rather than one solid band down the left edge.
-        """
-        self._fill = bool(fill)
-        if fill:
-            self.setMinimumHeight(0)
-            self.setMaximumHeight(16_777_215)   # Qt's QWIDGETSIZE_MAX
-            self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding)
-        else:
-            self.setFixedHeight(tab_bar_height())
-            self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
 
     def addSegment(self, text: str, icon: str | None = None,
                    data: object | None = None) -> int:
@@ -239,8 +221,7 @@ class ModeBar(QWidget):
     def _aw_rescale(self) -> None:
         """Re-measure the pinned height and the compact widths after a UI scale
         (segments rescale their own fonts)."""
-        if not self._fill:
-            self.setFixedHeight(tab_bar_height())
+        self.setFixedHeight(tab_bar_height())
         self._equalise_widths()
 
     def segmentText(self, index: int) -> str:

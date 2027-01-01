@@ -3855,33 +3855,19 @@ layout's larger text was on does not keep the phone's chrome at the desk.
 
 #### The rail head
 
-The window's left column is one thing from the top down. `theme.Metrics.rail_w`
-is the single statement of the Review rail's width, and the mode bar starts
-there; it fills the header strip's height (`ModeBar.setFillHeight`) and sits
-flush, with no inset — the topbar's left content margin is zero and the widgets
-after the bar carry their own leading pad, so the bar and the panel below it are
-one column rather than a chip row floating over one.
+`theme.Metrics.rail_w` is the single statement of the Review rail's width. The
+mode bar is not part of that column: at the desk it is the header's pill beside
+the application's name, at the height of a tab bar (`widgets/mode_bar.tab_bar_height`).
 
 All three modes put a fixed-width panel down the left edge: Review's rail and
 the Datasets sidebar at `rail_w`, and Analyze's form column at
 `Metrics.form_column_w` (430) — the design language gives Analyze no rail, its
 form a column of cards with a label column beside the fields (`form_chrome._row`,
 which declares a label-above phone form through `widgets.form_registry`).
-`AllWellApp.sync_mode_bar` keeps the bar at `rail_w` in every mode, re-running
-on every mode switch and panel resize, so the control a switch is made with
-never moves under the pointer; it floors at the bar's own natural width, so
-three segments that need more elide nothing.
-
-Because the bar and the panel are one column, they collapse together. The same
-method hides the bar whenever the rail is collapsed (`Ctrl+B`, or the button
-floating on the rail's edge), and the page tab strip then runs to the window's
-left edge. It is driven off the panels' own show/hide events, so it follows
-both routes into `tab_controller.apply_sidebar_visibility` without either of
-them having to know the bar exists. Left behind, the bar was a rail-width band
-of chrome hanging above an empty column, squeezed to a natural width its three
-labels do not fit inside. Re-expanding the rail brings it back — which is also
-the only way back to Analyze and Datasets while collapsed, since the bar is the
-app's sole mode switch.
+`AllWellApp.sync_mode_bar` sizes the mode bar: at the desk it is as wide as its
+three segments need and stays shown when the rail is collapsed, being the app's
+sole mode switch; in phone layout it is a control of its own on the phone's bar,
+with no pinned width.
 
 The small icon buttons do not sit in the band. They sit at the right end of the
 title bar's header row, on the same line as the logo and the version pill, so

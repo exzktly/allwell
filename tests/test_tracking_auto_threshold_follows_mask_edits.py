@@ -74,7 +74,7 @@ def _delete_nucleus_2(ds) -> None:
 def _ctx(ds):
     """What ``edit_frame`` reads of a context: the folder and the sidecar."""
     info = json.loads((ds.out_dir / "pipeline_info.json").read_text(encoding="utf-8"))
-    dataset = SimpleNamespace(data_dir=ds.out_dir, in_dir=ds.in_dir, pipeline_info=info)
+    dataset = SimpleNamespace(data_dir=ds.out_dir, in_dir=ds.in_dir, pipeline_info=info, acquisition_record=None)
     return SimpleNamespace(state=SimpleNamespace(dataset=dataset, feature_slice=lambda name: None))
 
 

@@ -194,6 +194,14 @@ class BatchRunMixin:
         held = getattr(self, "_run_style", None)
         return held if held is not None else self._batch_style()
 
+    def _note_cells_changed(self) -> None:
+        """Add to the run's list what of the cells counted differs now from its start: after each figure, so a change
+        that was undone again before the run ended is still said."""
+        if self._run_cells_at_start is None:
+            return
+        self._run_cells_changed += [name for name in cells_counted_changes(self._ctx, self._run_cells_at_start)
+                                    if name not in self._run_cells_changed]
+
     def _run_stores(self):
         """Entered on the worker around the whole run: statistics stores the run alone sees.
 
@@ -266,7 +274,7 @@ class BatchRunMixin:
         if spool.to_deck:
             self._run_ctl.report("Building PowerPoint deck\u2026")
         spool.write_deck(staging)
-        self._run_cells_changed = cells_counted_changes(self._ctx, self._run_cells_at_start)
+        self._note_cells_changed()
         if _output.wants_disk_output(self):
             changed = self._run_cells_changed
             commit_staged_export(staging, self._run_out_dir,
@@ -354,9 +362,10 @@ class BatchRunMixin:
             self._run_style = None
             self._run_settings_held = None
             self._run_control = None
-            # Said of a run that wrote nothing too (every group with no data): the manifest's list is of a commit.
-            if self._run_cells_at_start is not None and not self._run_cells_changed:
-                self._run_cells_changed = cells_counted_changes(self._ctx, self._run_cells_at_start)
+            # Said of a run that wrote nothing too (every group with no data). A committed run has its list already,
+            # the one its manifest holds, and the message says that one.
+            if not outcome.committed:
+                self._note_cells_changed()
             self._run_cells_at_start = None
             self._run_ctl = None
             self._export_run = None

@@ -257,3 +257,15 @@ def test_live_state_sets_the_thread_s_overrides_aside_and_keeps_its_own_stores()
             assert (box.setting, box.store) == ("window", "run's")
         assert (box.setting, box.store) == ("held", "run's")
     assert (box.setting, box.store) == ("window", "window's")
+
+
+def test_live_state_gives_the_overrides_back_after_a_raise():
+    class Box(thread_scoped.ThreadScoped):
+        THREAD_SCOPED = frozenset({"setting"})
+        setting = "window"
+
+    box = Box()
+    with thread_scoped.scoped(box, setting="held"):
+        with pytest.raises(RuntimeError), thread_scoped.live_state():
+            raise RuntimeError
+        assert box.setting == "held"

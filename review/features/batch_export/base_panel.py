@@ -1133,6 +1133,7 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
             drawn.append((group.name if group is not None else "", title, fig_path.name if fig_path else ""))
         if self._run_ctl is not None:
             self._run_ctl.figure_drawn()
+            self._note_cells_changed()
             # A cancel lands here, after the figure in hand is written: a mode whose one job draws many figures (a
             # Nanowells array map, a metric per well) stops after this one rather than at the end of the job.
             self._run_ctl.checkpoint()

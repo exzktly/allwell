@@ -357,8 +357,10 @@ def test_every_limit_on_the_cells_counted_is_compared(shell):  # noqa: F811
     shell.state.qc.params = dataclasses.replace(qc, enabled=not qc.enabled)
     shell.state.dataset.field_exclusions = {("A01", "1", "0"): {"reason": "out of focus"}}
     shell.state.dataset.crop_region = "another"
+    shell.runtime.review.included_overrides = {("A01", "1", "0", "1"): "0"}
     assert cells_counted_changes(shell, at_start) == [
-        "saved cells left out", "chosen fields", "gating", "QC limits", "excluded fields", "crop"]
+        "saved cells left out", "chosen fields", "gating", "QC limits", "excluded fields", "crop",
+        "cells excluded by hand"]
 
 
 def test_qc_limits_first_read_during_a_run_are_not_a_change(shell):  # noqa: F811
@@ -583,7 +585,6 @@ _MAY_STAY_LIVE = {
     # Which cells are counted stays the window's, and the run says when it changed (``cells_counted``).
     **dict.fromkeys(("qc.params", "dataset.crop_region", "dataset.field_exclusions"), "which cells are counted"),
     # Filled by the run, or once for the dataset: no one's choice.
-    "bar.split_notice": "written by each figure's own collection just before it is drawn",
     "nanowell.data": "the nanowell table read off disk",
     "nanowell.loaded_for": "which dataset and baseline that table is of",
     "review_image.source_planes": "which planes the dataset's files hold, asked once",
@@ -620,3 +621,158 @@ def test_a_side_views_run_reads_no_setting_off_the_window(qtbot, tmp_path, monke
     seen = _live_reads(monkeypatch, ctx)
     _run(qtbot, monkeypatch, panel, _named_twice(["A01"])(), tmp_path / "out")
     assert seen <= set(_MAY_STAY_LIVE), sorted(seen - set(_MAY_STAY_LIVE))
+
+
+# ── changes seen as the run goes ────────────────────────────────────────────
+
+def _run_with(qtbot, monkeypatch, panel, out, after: dict, groups=None):
+    """Run three groups of their own wells, calling ``after[k]`` once figure *k* is written. Returns the closing
+    message, the status line and the manifest's list (``[]`` for none)."""
+    import json
+
+    from review.features.batch_export import base_panel
+
+    statuses, drawn = [], []
+    monkeypatch.setattr(type(panel._ctx.notify), "set_status", lambda _self, text: statuses.append(text))
+    real = base_panel.save_export_figure
+
+    def save(fig, *a, **k):
+        result = real(fig, *a, **k)
+        drawn.append(_texts(fig))
+        if (change := after.get(len(drawn))) is not None:       # the window's, so made on a thread of its own
+            thread = threading.Thread(target=change)
+            thread.start()
+            thread.join()
+        return result
+
+    monkeypatch.setattr(base_panel, "save_export_figure", save)
+    panel._groups = groups or [BarGroup(name, solo_wells=[well])
+                               for name, well in (("One", "B01"), ("Two", "A01"), ("Three", "A02"))]
+    panel._out_dir_edit.setText(str(out))
+    panel._out_dir_edit.editingFinished.emit()
+    panel._run_btn.click()
+    qtbot.waitUntil(lambda: panel._export_run is None, timeout=60000)
+    monkeypatch.setattr(base_panel, "save_export_figure", real)
+    manifest = out / "batch_export_manifest.json"
+    listed = json.loads(manifest.read_text()).get("cells_counted_changed_during_run", []) if manifest.is_file() else []
+    return panel._prog_lbl.text(), statuses[-1], listed
+
+
+def _hand(shell):  # noqa: F811
+    if shell.runtime.review.included_overrides is None:
+        shell.runtime.review.included_overrides = {}
+    return shell.runtime.review.included_overrides
+
+
+def _exclude_by_hand(shell):  # noqa: F811
+    _hand(shell)[("A01", "1", "0", "1")] = "0"
+
+
+@pytest.mark.parametrize("change, undo, name", [
+    (lambda ctx: setattr(ctx.state.cell_sets, "exclude", "bad"), lambda ctx: setattr(ctx.state.cell_sets, "exclude", None),
+     "saved cells left out"),
+    (_exclude_by_hand, lambda ctx: _hand(ctx).clear(), "cells excluded by hand"),
+    (_exclude_by_hand, None, "cells excluded by hand"),
+    (lambda ctx: setattr(ctx.state.dataset, "crop_scope_wells", {"A01"}), None, "crop"),
+], ids=["a set, undone", "by hand, undone", "by hand", "the crop's wells"])
+def test_a_change_is_said_though_it_is_undone_before_the_run_ends(
+        qtbot, shell, tmp_path, monkeypatch, change, undo, name):  # noqa: F811
+    _a_saved_set(shell)
+    panel = _line(shell)
+    qtbot.addWidget(panel)
+    after = {1: lambda: change(shell)}
+    if undo is not None:
+        after[2] = lambda: undo(shell)
+    closing, status, listed = _run_with(qtbot, monkeypatch, panel, tmp_path / "out", after)
+    said = f" · the cells counted changed while it ran ({name})"
+    assert closing.endswith(said) and status.endswith(said) and listed == [name], (closing, status, listed)
+    # The next run of the same panel starts with nothing to say.
+    closing, status, listed = _run_with(qtbot, monkeypatch, panel, tmp_path / "again", {})
+    assert "cells counted" not in closing + status and listed == [], (closing, status, listed)
+
+
+def test_the_status_line_says_it_when_a_group_has_no_data(qtbot, shell, tmp_path, monkeypatch):  # noqa: F811
+    _a_saved_set(shell)
+    shell.state.cell_sets.exclude = "bad"               # every cell of A01, from the start
+    panel = _line(shell)
+    qtbot.addWidget(panel)
+    groups = [BarGroup("One", solo_wells=["B01"]), BarGroup("Nothing", solo_wells=["A01"])]
+    closing, status, _listed = _run_with(qtbot, monkeypatch, panel, tmp_path / "out",
+                                         {1: lambda: _exclude_by_hand(shell)}, groups)
+    assert "with no data" in closing and "had no data" in status, (closing, status)
+    assert status.endswith(" · the cells counted changed while it ran (cells excluded by hand)"), status
+
+
+def test_a_change_after_the_manifest_is_written_is_in_neither(qtbot, shell, tmp_path, monkeypatch):  # noqa: F811
+    from review.features.batch_export import _run_mixin
+
+    commit = _run_mixin.commit_staged_export
+
+    def commit_then_exclude(*a, **k):
+        commit(*a, **k)
+        _exclude_by_hand(shell)
+
+    monkeypatch.setattr(_run_mixin, "commit_staged_export", commit_then_exclude)
+    panel = _line(shell)
+    qtbot.addWidget(panel)
+    closing, status, listed = _run_with(qtbot, monkeypatch, panel, tmp_path / "out", {})
+    assert _hand(shell), "the change was not made"
+    assert "cells counted" not in closing + status and listed == [], (closing, status, listed)
+
+
+@pytest.mark.parametrize("mode", list(COUNTING))
+def test_reading_a_well_again_is_not_a_change(qtbot, shell, tmp_path, monkeypatch, mode):  # noqa: F811
+    from review.core.selection_controller import invalidate_stats_cache
+
+    def drop():
+        shell.state.dataset.cache.clear()
+        invalidate_stats_cache(shell)
+
+    panel = COUNTING[mode](shell)
+    qtbot.addWidget(panel)
+    drop()
+    closing, status, listed = _run_with(qtbot, monkeypatch, panel, tmp_path / "out", {1: drop, 2: drop})
+    assert "cells counted" not in closing + status and listed == [], (closing, status, listed)
+
+
+def test_the_projectors_of_a_run_are_given_the_run_s_own_store(qtbot, shell, tmp_path, monkeypatch):  # noqa: F811
+    """They judge by the window's settings, and still remember what they count in the store of the run alone."""
+    from review.data.population_store import RunPopulationStore
+
+    panel = _scatter("cells")(shell)
+    qtbot.addWidget(panel)
+    seen = []
+    real = data_loading._run_each_projector
+
+    def each(ctx, label):
+        if threading.current_thread() is not threading.main_thread():
+            seen.append(type(ctx.state.stats_cache.populations))
+        real(ctx, label)
+
+    monkeypatch.setattr(data_loading, "_run_each_projector", each)
+    shell.state.dataset.cache.clear()
+    _run_with(qtbot, monkeypatch, panel, tmp_path / "out", {})
+    assert seen and set(seen) == {RunPopulationStore}, seen
+
+
+def test_the_window_s_notice_is_not_drawn_on_an_exported_figure(qtbot, shell, tmp_path, monkeypatch):  # noqa: F811
+    """A redraw of the window's bar plot between a figure's collection and its drawing writes the notice the draw
+    reads."""
+    from review.features.barplot import _decorate
+
+    record = _decorate._record
+    written = []
+
+    def record_then_redraw(ctx, notice):
+        record(ctx, notice)
+        thread = threading.Thread(target=lambda: setattr(ctx.state.feature_slice("bar"), "split_notice", "WINDOW NOTICE"))
+        thread.start()
+        thread.join()
+        written.append(notice)
+
+    monkeypatch.setattr(_decorate, "_record", record_then_redraw)
+    panel = _bar(shell)
+    qtbot.addWidget(panel)
+    figures, _files = _run(qtbot, monkeypatch, panel, _two_groups(), tmp_path / "out")
+    assert written, "no bar figure was decorated, so nothing was measured"
+    assert not any("WINDOW NOTICE" in text for texts in figures for text in texts), figures

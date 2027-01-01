@@ -17,9 +17,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from review.domain.thread_scoped import ThreadScoped
+
 
 @dataclass
-class BarPlotState:
+class BarPlotState(ThreadScoped):
     """Bar-plot feature-local state.
 
     ``tp_selections`` — the dict backing the *Select Timepoints* popup
@@ -80,3 +82,8 @@ class BarPlotState:
 
     def relative_to_on(self) -> bool:
         return bool(self.rel_variable_id and self.rel_value_id)
+
+
+#: Written by each collection and read by the draw that follows it: an export run has its own, so a redraw of the
+#: window in between cannot put the window's notice on an exported figure.
+BarPlotState.THREAD_SCOPED = frozenset({"split_notice"})

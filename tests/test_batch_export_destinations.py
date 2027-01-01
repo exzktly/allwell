@@ -832,7 +832,8 @@ class _RunStub(BatchRunMixin):
                                   feature_slice=lambda name: None),
             notify=SimpleNamespace(set_status=self.statuses.append),
             runtime=SimpleNamespace(batch_export=SimpleNamespace(
-                active_run=None, stop_run=None), scatter=None),
+                active_run=None, stop_run=None), scatter=None,
+                                    review=SimpleNamespace(included_overrides={})),
         )
         self._export_run = self._run_ctl = None
 

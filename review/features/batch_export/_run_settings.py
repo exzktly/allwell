@@ -15,7 +15,7 @@ from __future__ import annotations
 import copy
 from contextlib import contextmanager
 
-from review.core.cell_sets import excluded_cells
+from review.core.cell_sets import find
 from review.domain import thread_scoped
 from review.domain.qc_params import get_qc_params
 
@@ -24,7 +24,7 @@ def copy_run_settings(ctx) -> list[tuple[object, dict]]:
     """``(state object, {name: its value now})`` for each state object a run reads. On the GUI thread."""
     state = ctx.state
     held = (state.plot, state.selection, state.channel, state.cell_gating, state.cell_sets, state.scatter,
-            state.dataset, state.feature_slice("response"))
+            state.dataset, state.feature_slice("response"), state.feature_slice("bar"))
     # One memo for the lot, so a value two of them share is still one value in the copy. A saved cell set is frozen,
     # its cells with it, so the copy holds the sets themselves: a large one would stall the window.
     saved = state.cell_sets.sets if state.cell_sets is not None else ()
@@ -52,18 +52,27 @@ def run_settings_shown(held):
 
 def cells_counted(ctx) -> dict[str, object]:
     """What decides which cells are counted, as the window has it now, whichever thread asks. The verdict columns
-    these write are not held for a run, so a run compares this at its start and its end and says what changed."""
+    these write are not held for a run, so a run compares this after each figure and says what differed.
+
+    Cheap enough for that: a saved set of cells is taken as the set itself (frozen) and the wells it no longer
+    stands for, not as its usable cells."""
     with thread_scoped.live_state():
         state = ctx.state
         cell_sets, gating, qc = state.cell_sets, state.cell_gating, state.qc
+        left_out = find(ctx, cell_sets.exclude) if cell_sets is not None and cell_sets.exclude else None
+        dataset = state.dataset
         return {
-            "saved cells left out": excluded_cells(ctx) if cell_sets is not None else None,
+            # Two values of one set compare by identity of its cells, however many they are.
+            "saved cells left out": None if left_out is None else
+            (left_out.cells, frozenset(cell_sets.stale.get(left_out.name) or ())),
             "chosen fields": None if gating is None else copy.copy(gating.fov_selection),
             "gating": None if gating is None else copy.deepcopy(gating.applied_gating),
             # Read through the accessor, which seeds them: a first read during a run is not a change.
             "QC limits": None if qc is None else copy.deepcopy(get_qc_params(ctx)),
-            "excluded fields": copy.deepcopy(state.dataset.field_exclusions),
-            "crop": state.dataset.crop_region,
+            "excluded fields": dict(dataset.field_exclusions),
+            "crop": (dataset.crop_region, copy.copy(dataset.crop_scope_wells), copy.copy(dataset.crop_scope_fovs),
+                     copy.copy(dataset.crop_scope_tps)),
+            "cells excluded by hand": dict(ctx.runtime.review.included_overrides or {}),
         }
 
 

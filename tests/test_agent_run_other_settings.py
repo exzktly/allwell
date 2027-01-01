@@ -241,7 +241,7 @@ def test_the_run_that_starts_has_every_setting_the_form_would_hand_the_runner(pl
         raise Began
 
     monkeypatch.setattr(pipeline_runner.PipelineRunner, "start", start)
-    pytest.importorskip("analyze.tracking_local")
+    pytest.importorskip("analyze.tracking_local", reason="the Tracking feature is not in this build")
     monkeypatch.setattr("analyze.tracking_local.saved_python", lambda: "/env/bin/python")
     how = {"other": {"analyze_background": "top_hat", "analyze_skip_wells": "A01", "analyze_scratch_dir": str(tmp_path / "s")}}
     plan_id = T._plan(plate, **how)["plan_id"]

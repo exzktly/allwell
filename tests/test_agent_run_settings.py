@@ -239,7 +239,7 @@ def test_a_tracking_module_that_cannot_find_what_it_needs_is_not_taken_for_a_del
     import builtins
     import sys
 
-    pytest.importorskip("analyze.tracking_controls")
+    pytest.importorskip("analyze.tracking_controls", reason="the Tracking feature is not in this build")
     from analyze import tracking_hook
 
     real = builtins.__import__

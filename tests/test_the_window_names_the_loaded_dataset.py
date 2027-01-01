@@ -124,3 +124,28 @@ def test_a_dataset_handed_to_review_is_named_when_its_load_has_run(qapp, qtbot, 
     win._open_dataset_in_review(second)
     assert win.windowTitle() == "All-Well — first · 4 wells · 3 timepoints", "not loaded yet"
     qtbot.waitUntil(lambda: win.windowTitle() == "All-Well — second · 2 wells · 1 timepoint")
+
+
+@pytest.mark.parametrize("fails", [False, True], ids=["reload", "reload-that-fails"])
+def test_homes_reload_names_what_review_then_holds(qapp, qtbot, tmp_path, monkeypatch, fails):
+    from review.core import load_controller
+    from review.features.home.controller import _reload_dataset
+
+    win = _window(qapp, qtbot)
+    folder = build_mini_dataset(tmp_path / "first")
+    later = {p: p.read_text() for p in folder.glob("mini_B*.csv")}
+    for path in later:
+        path.unlink()
+    _load(win, folder)
+    assert _named(win)[0] == "All-Well — first · 2 wells · 3 timepoints"
+    for path, text in later.items():                    # two more wells land while the dataset is open
+        path.write_text(text)
+
+    if fails:
+        monkeypatch.setattr(load_controller, "_persistence_doc_gaps", lambda *_a, **_k: 1 / 0)
+        with pytest.raises(ZeroDivisionError):
+            _reload_dataset(win._review._ctx)
+    else:
+        _reload_dataset(win._review._ctx)
+
+    assert _named(win)[0] == ("All-Well — first · 4 wells" + ("" if fails else " · 3 timepoints"))

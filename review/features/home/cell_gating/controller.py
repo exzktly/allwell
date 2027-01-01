@@ -2210,9 +2210,10 @@ def _post_notice_owed_after_pass(ctx, failure: str = "") -> None:
     ``CellGatingState.notice_after_pass`` (a refused save) is kept, not consumed: every pass ends with its own status
     line, and a later pass (another control, a load) would otherwise wipe it. A save that lands, or a dataset reset,
     clears it (``persistence/cell_gating.owed_notice``). ``load_notice`` is said once, after the pass the load started,
-    and belongs to no tab; *failure* is that pass's own error, said before it so that neither replaces the other."""
+    as is ``restore_notice`` after it; neither belongs to a tab; *failure* is that pass's own error, said before it so that neither replaces the other."""
     cg = ctx.state.cell_gating
-    gap, cg.load_notice = cg.load_notice, None
+    gap = " — ".join(filter(None, (cg.load_notice, cg.restore_notice)))
+    cg.load_notice = cg.restore_notice = None
     cg.pass_pending = False
     from review.persistence.cell_gating import owed_notice
     notices = [n for n in (failure if gap else "", gap, owed_notice(ctx)) if n]

@@ -285,7 +285,7 @@ def unusable_gating_sentence(rec) -> str:
 def _say_again_after_the_pass(ctx, line: str) -> None:
     """The gating pass the restore started ends with its own status line; have it say *line* again."""
     if ctx.state.cell_gating.pass_pending:
-        ctx.state.cell_gating.load_notice = line
+        ctx.state.cell_gating.restore_notice = line
 
 
 def absent_wells(ctx, rec) -> list[str]:

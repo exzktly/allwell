@@ -73,6 +73,10 @@ class DatasetState:
     # length so the status bar can say which well each phase is reading
     # (``review/core/load_progress.py``); ``None`` otherwise.
     read_listener: Callable[[str], None] | None = None
+
+    #: Called when a dataset load has ended, however it ended (``load_controller.load_directory``), by whoever shows
+    #: which dataset is held: the main window's title. Set by that window.
+    after_load: Callable[[], None] | None = None
     # The folder a load is reading, from the moment ``load_controller.load_path``
     # (or ``load_directory`` on its own) starts until it returns; ``None``
     # otherwise. While it is set every page's placeholder says the dataset is

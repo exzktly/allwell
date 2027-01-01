@@ -245,6 +245,8 @@ class EditorTools:
         self._refused = False
         self.cancel()
         self.nav.reset()
+        self._reshaped.clear()
+        self._reported = ""
         self._data_dir = None
         self._sync_buttons()
 
@@ -937,14 +939,15 @@ class EditorTools:
         self._refused = False
         line = words + said
         if kind == tc.MASK:
-            line += tc.removed_words(report) + _edit_notes.removed(self._editor.ctx, self._editor.well, before)
+            erased = all(op["op"] == "delete" for op in ops)           # whose own words already name the cell removed
+            line += ("" if erased else tc.removed_words(report)) + _edit_notes.removed(self._editor.ctx, self._editor.well, before)
             self._await_measure(line, ops, report)
         self._finished(line)
         return True
 
     def _report_before(self, kind: str):
-        """The well's mask report before a *kind* of edit is saved, ``None`` for an edit of the tracks."""
-        return _edit_notes.mask_report(self._editor.ctx, self._editor.well) if kind == tc.MASK else None
+        """The well's tracks before a *kind* of edit is saved, ``None`` for an edit of the tracks."""
+        return _edit_notes.tracks(self._editor.ctx, self._editor.well) if kind == tc.MASK else None
 
     def _await_measure(self, line: str, ops: list[dict], report) -> None:
         """Keep what the edit reshaped until it has been re-measured (:meth:`landed`)."""
@@ -958,7 +961,7 @@ class EditorTools:
         editor = self._editor
         if editor.well != well:
             return
-        said = _edit_notes.measured(editor.ctx, well, dict.fromkeys(cells))
+        said = _edit_notes.measured(editor.ctx, well, cells)
         if said:
             kept = [line] if self._reported == line else []                 # the edit's own words stay beside it
             self._report(" ".join([*kept, *said]), hc.DONE)
@@ -998,6 +1001,9 @@ class EditorTools:
         except (EditsFormatTooNew, EditsUnreadable, OSError) as err:
             self._report(f"Not undone: {err}.", hc.FAILED)
             return False
+        if editor.well in self._reshaped:                          # a withdrawn edit is not one to announce
+            line, cells = self._reshaped[editor.well]
+            self._reshaped[editor.well] = (line, [c for c in cells if c[0] not in entry.ids])
         self.history.withdraw(entry)
         self._sync_buttons()
         self._report(f"Undone: {entry.words[:1].lower()}{entry.words[1:]}" if count else

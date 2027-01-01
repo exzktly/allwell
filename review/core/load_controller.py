@@ -355,6 +355,7 @@ def _reset_gating_state(ctx) -> None:
     cg.notice_after_pass = None
     cg.load_notice = None
     cg.pass_pending = False
+    cg.restore_notice = None
     # The gate *values* leak the same way as the scatter-gate config: the
     # cell_gating loader merges them in additively and early-returns for a
     # dataset with no gating block, so a stale fluor gate / ThreshFracOn would
@@ -641,6 +642,9 @@ def load_directory(ctx, d: Path, label=None) -> None:
         dataset = getattr(getattr(ctx, "state", None), "dataset", None)
         if dataset is not None:
             dataset.read_listener = None
+            if dataset.after_load is not None:
+                with swallow("name the loaded dataset on the window"):
+                    dataset.after_load()
 
 
 def _load_directory_held(ctx, d: Path, label=None) -> None:

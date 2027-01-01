@@ -495,7 +495,7 @@ class AllWellApp(QMainWindow):
         self._nb = self._review._central_pane_stack
         self._nb.currentChanged.connect(self._on_tab_change)
         self._review.modeChanged.connect(self._on_review_mode_changed)
-        self._wrap_review_load_path()
+        self._follow_review_loads()
         self._adopt_title_bar_controls()
 
         # The directory-name label that used to live in ReviewApp's
@@ -1059,24 +1059,11 @@ class AllWellApp(QMainWindow):
         if app is not None:
             app.setWindowIcon(icon)
 
-    def _wrap_review_load_path(self) -> None:
-        """Hook the review tab's _load_path so the header chip updates whenever
-        a dataset is loaded (from either tab or CLI). We monkey-patch instead
-        of adding a Qt signal to avoid touching runtime_app's __init__."""
-        review = self._review
-        if review is None or not hasattr(review, "_load_path"):
-            return
-        original = review._load_path
-
-        def _patched(path, *a, **kw):
-            try:
-                return original(path, *a, **kw)
-            finally:
-                # A load that failed has changed what Review holds too.
-                with swallow("name the loaded dataset on the window"):
-                    self._update_dataset_chip()
-
-        review._load_path = _patched  # type: ignore[assignment]
+    def _follow_review_loads(self) -> None:
+        """Name the dataset on the window whenever a load of the Review pane ends, whoever asked for it (either tab,
+        the command line, Home's Reload)."""
+        if self._review is not None:
+            self._review._app_state.dataset.after_load = self._update_dataset_chip
 
     def _update_dataset_chip(self) -> None:
         """Name the dataset Review holds, with its well and timepoint counts, in the window title (which the host OS

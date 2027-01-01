@@ -23,10 +23,8 @@ from tests.test_tracking_editor_tools import _rect  # noqa: E402
 from tests.test_zstack_tracking_film import _Driver, _until  # noqa: E402
 
 PARENT_FRAME = 3                                        # 01h30m, the frame before nucleus 2 divides
-PARENT = ("Erased cell 2. Cell 2 was removed. 1 cell(s) of A01 were removed by mask corrections and left the tracks. "
-          "2 cell(s) that followed them have no parent now and start a track of their own.")
-OTHER = ("Erased cell 1. Cell 1 was removed. 1 cell(s) of A01 were removed by mask corrections and left the tracks. "
-         "1 cell(s) that followed them have no parent now and start a track of their own.")
+PARENT = "Erased cell 2. Cell 3 at 02h00m and cell 4 at 02h00m now have no parent and start tracks of their own."
+OTHER = "Erased cell 1. Cell 1 at 02h00m now has no parent and starts a track of its own."
 
 
 def _editor(qtbot, ctx):
@@ -84,11 +82,9 @@ def test_an_erase_says_what_left_the_tracks_once_and_only_of_that_erase(viewer_a
     assert _without_planes(second) == OTHER
 
     editor.tools().undo()
-    assert "removed by mask corrections" not in editor.message_text()
+    assert "no parent" not in editor.message_text()
     editor.tools().redo()
-    assert editor.message_text() == ("Redone: erased cell 1. 1 cell(s) of A01 were removed by mask corrections and left "
-                                     "the tracks. 1 cell(s) that followed them have no parent now and start a track of "
-                                     "their own.")
+    assert editor.message_text() == "Redone: erased cell 1. Cell 1 at 02h00m now has no parent and starts a track of its own."
 
     _goto(qtbot, ctx, editor, PARENT_FRAME)
     driver.tool("Cut")                                  # an edit of the tracks takes no cell out of them
@@ -178,6 +174,56 @@ def test_a_redraw_taken_back_before_it_was_measured_is_not_announced(viewer_app,
     editor.tools().redo()
     _settle(qtbot, ctx)
     assert _toast(editor) == "Redone: redrew cell 1. Cell 1 reshaped on plane 4. Volume and Z extent re-measured."
+
+
+def _redraw_again(qtbot, editor, page, corners):
+    """Cell 1 redrawn once more, on the volume's *page*, the Redraw tool still armed."""
+    editor.z_bar().set_view(ZView("plane", page))
+    _until(qtbot, lambda: editor.z().plane == CUT[page] and editor.mask() is not None, "the plane was not drawn")
+    driver = _Driver(qtbot, editor)
+    if editor.tools().tool != "Redraw":
+        driver.tool("Redraw")
+    driver.click(*_centre(editor, 1))
+    for x, y in corners:
+        driver.click(x, y)
+    qtbot.keyClick(editor.canvas(), Qt.Key_Return)
+
+
+@pytest.mark.parametrize("first_landed", [True, False], ids=["first-landed", "both-waiting"])
+def test_undoing_a_second_redraw_never_announces_it(viewer_app, qtbot, tmp_path, monkeypatch, first_landed):
+    import threading
+
+    from review.features.tracking import _mask_projector
+
+    ctx, _ds = _open_app(viewer_app, qtbot, tmp_path, True)
+    release, prepare = threading.Event(), _mask_projector.prepare
+
+    def held(*args):
+        release.wait(30)
+        return prepare(*args)
+
+    if not first_landed:
+        monkeypatch.setattr(_mask_projector, "prepare", held)
+    editor = _redraw(qtbot, ctx, True)
+    if first_landed:
+        _settle(qtbot, ctx)
+        monkeypatch.setattr(_mask_projector, "prepare", held)
+    _redraw_again(qtbot, editor, 2, _rect(6, 6, 15, 12))
+    editor.tools().undo()
+    release.set()
+
+    _settle(qtbot, ctx)
+    first = "Cell 1 reshaped on plane 4. Volume and Z extent re-measured."
+    assert _toast(editor) == ("Undone: redrew cell 1." if first_landed else first)
+
+
+def test_a_replaced_dataset_leaves_nothing_to_announce(viewer_app, qtbot, tmp_path):
+    ctx, _ds = _open_app(viewer_app, qtbot, tmp_path, True)
+    editor = _redraw(qtbot, ctx, True)
+    editor.tools().discard()
+
+    _settle(qtbot, ctx)
+    assert _toast(editor) == "Redrew cell 1."
 
 
 def test_a_landing_says_nothing_once_the_editor_shows_another_well(viewer_app, qtbot, tmp_path, monkeypatch):

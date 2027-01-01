@@ -84,3 +84,47 @@ def test_a_report_says_it_under_the_redrawn_plot(loaded_app):
 
     assert drawn.reason == ""
     assert drawn.note == LOST
+
+
+def test_a_restore_while_the_loads_pass_runs_keeps_the_loads_note_and_says_one_restore(loaded_app, qapp, qtbot,
+                                                                                     monkeypatch):
+    import threading
+
+    from review.features.home.cell_gating.controller import GatingWorker
+
+    rec = _saved(loaded_app, {"fluor_gates": {"gfp": 5.0, "mcherry": "high"}})
+    release, run = threading.Event(), GatingWorker.run
+
+    def held(worker):
+        release.wait(30)
+        run(worker)
+
+    monkeypatch.setattr(GatingWorker, "run", held)
+    loaded_app._ctx.state.cell_gating.load_notice = "What the load had to say."
+
+    _press_restore(loaded_app, qtbot)
+    _press_restore(loaded_app, qtbot)
+    release.set()
+
+    assert _settled(loaded_app, qapp, qtbot) == f"What the load had to say. — Restored “{rec.title}”. {LOST}"
+
+
+def test_a_restore_is_not_said_again_over_a_dataset_loaded_since(loaded_app, qapp, qtbot, monkeypatch):
+    import threading
+
+    from review.features.home.cell_gating.controller import GatingWorker, cell_gating_start_gating_worker
+
+    _saved(loaded_app, {"fluor_gates": {"gfp": 5.0, "mcherry": "high"}})
+    release, run = threading.Event(), GatingWorker.run
+
+    def held(worker):
+        release.wait(30)
+        run(worker)
+
+    monkeypatch.setattr(GatingWorker, "run", held)
+    _press_restore(loaded_app, qtbot)
+    loaded_app._load_path(loaded_app._app_state.dataset.data_dir)
+    release.set()
+
+    cell_gating_start_gating_worker(loaded_app._ctx)    # the next dataset's own pass, whatever starts it
+    assert _settled(loaded_app, qapp, qtbot) == "Cell gating applied."

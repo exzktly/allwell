@@ -111,7 +111,6 @@ def test_the_descriptor_is_the_one_the_row_lists():
     d = registry.get("Tracking")
     assert (d.name, d.group, d.icon, d.on_phone, d.lazy_only, d.removable) == ("Tracking", "Assays", "move", True,
                                                                               True, True)
-    assert d.per_well_selection is True
     assert sorted(d.services) == ["agent.draw_tracks", "agent.list_tracks", "agent.track_images", "agent.tracking_settings",
                                   "agent.tracks_described", "tracking.show_track", "tracking.track_frames", "tracking.track_of"]
     assert [s.key for s in d.rail_sections] == ["_sidebar_main_frame"]

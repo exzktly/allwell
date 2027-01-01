@@ -8,12 +8,10 @@ regression was **None** hiding groups there and looking broken. Everywhere else
 a plate with groups paints groups (Cell Browser mirrors them), so **All** /
 **None** show / hide every group.
 
-These used to key on ``per_well_selection`` instead, which also covers Cell
-Browser, Multivariate, Spatial and Nanowells — pages whose plate stays in group
-mode. **All** there wrote wells no plate drew and left every group hidden, and
-the plate corner (which calls ``select_all`` with every group hidden) could no
-longer bring them back. Two tests below pinned that behaviour on Cell Browser;
-they are rewritten around the plate's rule.
+Cell Browser, Multivariate, Spatial and Nanowells show individual wells and
+still keep the plate in group mode. **All** writing wells there would draw them
+on no plate and leave every group hidden, and the plate corner (which calls
+``select_all`` with every group hidden) could not bring them back.
 """
 
 from __future__ import annotations

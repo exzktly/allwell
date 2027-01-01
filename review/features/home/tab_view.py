@@ -57,7 +57,7 @@ _NOTES_KEY = "_home_notes_edit"
 #: ``active_subtabs``. Two per-tab presentation facts are still named, below and
 #: in ``controller._TABS_USING_THE_PLATE``: which tabs inset their frame, and
 #: which read the well selection. Both would sit better on the descriptors, the
-#: way ``per_well_selection`` already does for top-level tabs.
+#: way ``single_well_selection`` already does for top-level tabs.
 OVERVIEW = "Overview"
 
 def _subtab_inset(ctx, name: str) -> int:

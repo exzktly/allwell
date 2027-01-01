@@ -1299,10 +1299,6 @@ def _features() -> list[FeatureDescriptor]:
             on_activate=_activate_home,
             on_dataset_loaded=_loaded_home,
             on_selection_changed=_sel_home,
-            # The definition editors are tabs of this page, and they edit wells
-            # one at a time — so the rail plate stays an active per-well
-            # selector here even when groups exist.
-            per_well_selection=True,
         ),
         # its builder from its local fallback map. Its plot sub-tabs are the
         # sub-leaf descriptors below.
@@ -1325,7 +1321,6 @@ def _features() -> list[FeatureDescriptor]:
             on_selection_changed=_sel_multivariate,
             on_channel_changed=_channel_multivariate,
             redraw=_redraw_multivariate,
-            per_well_selection=True,
         ),
         FeatureDescriptor(
             name="Spatial", group="Analysis", on_phone=True, icon="waypoints",
@@ -1337,7 +1332,6 @@ def _features() -> list[FeatureDescriptor]:
             on_selection_changed=_sel_spatial,
             on_channel_changed=_channel_spatial,
             redraw=_redraw_spatial,
-            per_well_selection=True,
         ),
         # ── Assays: pages that mean something only on a dataset with that
         # kind of input (nanowell-array plates; smFISH channels) ───────────
@@ -1353,7 +1347,6 @@ def _features() -> list[FeatureDescriptor]:
             on_channel_changed=_channel_nanowell,
             redraw=_redraw_nanowell,
             view_state_io=_nanowell_view_state_io,
-            per_well_selection=True,
             # QC Triage's and Home's *Set anchor…* for a timepoint the run left unaddressed.
             # *nanowell.follow_qc_params*: the QC layer's after-apply step, so a Cell Gating change reaches the page
             # while it is on screen (Split View) rather than only when it is next shown.
@@ -1406,7 +1399,6 @@ def _features() -> list[FeatureDescriptor]:
             on_channel_changed=_channel_tracking,
             redraw=_redraw_tracking,
             view_state_io=_tracking_view_state_io,
-            per_well_selection=True,
             services={"tracking.show_track": _svc_tracking("show_track"),
                       "tracking.track_of": _svc_tracking("track_of"),
                       "tracking.track_frames": _svc_tracking("track_frames"),
@@ -1475,7 +1467,6 @@ def _features() -> list[FeatureDescriptor]:
             rail_sections=_MAIN, build=_build_review_csv,
             on_activate=_activate_review_csv,
             on_selection_changed=_sel_review_csv,
-            per_well_selection=True,
         ),
         # Every saved cell set and every gate in one list, each with the way to
         # look at its cells; the actions are the ones the stores already had.
@@ -1709,7 +1700,6 @@ def _features() -> list[FeatureDescriptor]:
                           on_activate=_activate_cell_browser,
                           on_selection_changed=_sel_cell_browser,
                           on_dataset_loaded=_loaded_cell_browser,
-                          per_well_selection=True,
                           # Saved Cells' *View in Cell Browser*.
                           services={"cell_browser.browse": _svc_cell_browser_browse,
                                     "cell_browser.refresh_count": _svc_cell_browser_refresh_count,

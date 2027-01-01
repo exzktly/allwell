@@ -3548,9 +3548,9 @@ Browser levels so the rest of the app can pattern-match on a leaf name (e.g.
 `"Bar Plots"`, `"Segmentation"`) — that one-level descent is exactly what keeps
 the `on_tab_change` leaf dispatch working unchanged after the consolidation.
 It deliberately does **not** descend into Home: every one of Home's tabs resolves
-to `"Home"`, so the page-level predicates (`per_well_selection`, and
-`selection_controller._WELL_EDITING_TAB_NAMES`, which keeps the rail plate an
-active per-well selector when groups exist) apply across the whole page —
+to `"Home"`, so the page-level predicate
+(`selection_controller._WELL_EDITING_TAB_NAMES`, which keeps the rail plate an
+active per-well selector when groups exist) applies across the whole page —
 Overview included, where the plate's clicks already select wells. Home's own
 sub-tab handler does the per-tab work a descent would otherwise dispatch, so a
 Home sub-leaf's `on_activate` would never fire and none declares one. The one
@@ -8057,8 +8057,8 @@ everything core used to hard-code:
   _loaded_image_table`'s post-load reset checks this flag and skips wiping the
   grid back to fresh-tab defaults when a saved one was just restored earlier in
   the same load;
-- `per_well_selection` / `single_well_selection` — selection-behaviour flags
-  that replaced the hard-coded tab-name sets in `selection_controller`;
+- `single_well_selection` — the tab works on one well at a time:
+  `selection_controller` cuts a selection of several down to one;
 - `services` — named callables the feature offers to core, keyed
   `"<area>.<verb>"` (`"labels.grid_refresh"`, `"cell_gating.start_worker"`,
   `"heatmap.build_layout_sidebar"`), each a lazy factory exactly as `redraw` is.
@@ -21877,7 +21877,7 @@ Analyze form (the record's `provenance.frame_interval_min`); uneven spacing is r
 hours only when the dataset carries a pixel size and an interval, naming the unit it used.
 
 **The Tracking page.** `review/features/tracking/` is a page of the **Assays** group beside Nanowells, registered by one
-`FeatureDescriptor` (`lazy_only`, `per_well_selection`, on the phone) with a `tracking` state slice, view-state I/O for Saved
+`FeatureDescriptor` (`lazy_only`, on the phone) with a `tracking` state slice, view-state I/O for Saved
 Plots (`view_state_io.py`; the page's settings are not written to the dataset's persistence file) and two services,
 `tracking.show_track` and `tracking.track_of`. It follows the file naming of §3: `controller.py` (hooks, collection off the GUI
 thread, empty states, focus), `controls.py` (the controls as `ui.controls` specs), `collect.py`, `state.py`, `renderer.py`,
@@ -31471,10 +31471,11 @@ selections (replicate sets / groups) defined, `_refresh_sidebar_map_now` puts
 the plate in `"passive"` mode on most tabs: per-well plate clicks are ignored
 and the plate paints group membership; clicks instead toggle a group's `hidden`
 flag (plotting tabs) or its visibility. The exceptions are
-`selection_controller._PER_WELL_TAB_NAMES` = **Home, Review CSV,
-Cell Browser** — these stay in `"select"` mode and honour `selected_wells` even with
-groups defined (the Cell Browser sources its gallery from `selected_wells`, so
-single replicate wells must be pickable there). Because the plate is passive in
+`selection_controller._WELL_EDITING_TAB_NAMES` = **Home, Review CSV**: while one
+is on screen the plate stays in `"select"` mode and honours `selected_wells` even
+with groups defined. The Cell Browser is not one of them: with groups its gallery
+draws the wells of the visible groups and the solo wells, so in a Scatter + Cell
+Browser split one click changes both panes. Because the plate is passive in
 group mode, the plate's **corner all/none toggle** (only shown in `"select"`
 mode) would vanish; it now also shows in passive mode and emits `cornerToggled`,
 which `on_sidebar_plate_corner_toggled` routes to `select_all` / `select_none`

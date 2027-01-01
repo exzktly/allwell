@@ -121,8 +121,8 @@ class DatasetState:
     # is made; this build simply refuses to write over state it cannot
     # read.
     persistence_doc_foreign: bool = False
-    # True once a save was refused because the file could not be read, or was not there, when the dataset was opened and
-    # now can be (repaired, or a folder out of reach for a moment). ``persistence/_doc.set_section`` says so on screen when it turns true, so once per dataset opened.
+    # True once a save was refused because the file could not be read when the dataset was opened and now can be (repaired,
+    # or a share in the way of the first read). ``persistence/_doc.set_section`` says so on screen when it turns true, so once per dataset opened.
     persistence_doc_reads_again: bool = False
     # Whether one of those refused saves held an edit.
     persistence_doc_edit_lost: bool = False
@@ -142,7 +142,7 @@ class DatasetState:
     unread: dict = field(default_factory=dict)
     layers_read: set = field(default_factory=set)
     wrote: set = field(default_factory=set)
-    kept: set = field(default_factory=set)
+    kept: dict = field(default_factory=dict)
     #: What a load has still to say about those files, after its own lines.
     kept_notices: list = field(default_factory=list)
     #: Every "kept as" line said, until a caller with no status line takes them (``allwell_agent.answer``).

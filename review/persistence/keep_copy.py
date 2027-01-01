@@ -8,8 +8,10 @@ can be made nothing is saved. The comparison is of contents, so nothing has to b
 and goes, or a person repairs it meanwhile. With nothing noted, nothing is compared.
 
 ``cell_overrides.json`` and ``cell_sets.json`` are noted by file, ``persistence.json`` by section. A noted section this
-session has not saved is written back as the file has it. A ``persistence.json`` that was not read at all is noted whole,
-and one that can be read after all is not written to (``_doc.READS_AGAIN_NOTICE``).
+session has not saved is written back as the file has it. A ``persistence.json`` that was not there is noted whole, and
+one that turns up, from a folder out of reach for a moment or from another window, is taken section by section in the same
+way. One that could not be read is noted whole too, and when it can be read after all it is not written to
+(``_doc.READS_AGAIN_NOTICE``).
 """
 
 from __future__ import annotations
@@ -145,7 +147,7 @@ def _mark(key: str, value: object) -> str:
 
 def _known(ds, mark: str) -> bool:
     """Whether what *mark* stands for was written by this session or is in a copy it kept."""
-    return mark in ds.wrote or mark in ds.kept
+    return mark in ds.wrote or (mark in ds.kept and ds.kept[mark].exists())
 
 
 def _keep(ds, path: Path) -> Path:
@@ -154,10 +156,10 @@ def _keep(ds, path: Path) -> Path:
 
     alt = keep_copy(path)
     data = alt.read_bytes()
-    ds.kept.add(content_mark(data))
+    ds.kept[content_mark(data)] = alt
     if path.name == _doc.PERSISTENCE_FILENAME:
         held = _doc.parsed(data, alt) or {}
-        ds.kept.update(_mark(key, held[key]) for key in ds.unread if held.get(key) is not None)
+        ds.kept.update({_mark(key, value): alt for key, value in held.items() if value is not None})
     return alt
 
 
@@ -185,6 +187,11 @@ def _section_name(key: str) -> str:
     return _doc.SECTION_TYPES[key][1] if key in _doc.SECTION_TYPES else CURATION_SECTIONS.get(key, "")
 
 
+def _each_section(keys) -> dict[str, Noted]:
+    """The notes that a ``persistence.json`` which was not there stands for: one for each section in *keys*."""
+    return {key: Noted(ABSENT, _section_name(key) or key) for key in keys if key != "schema_version"}
+
+
 def may_replace_document(ctx, path: Path, doc: dict, saving: str) -> bool:
     """:func:`may_replace` for ``persistence.json`` about to be written as *doc*, for the save of section *saving*. The
     noted sections this session has not saved are first put into *doc* as the file has them."""
@@ -201,6 +208,11 @@ def may_replace_document(ctx, path: Path, doc: dict, saving: str) -> bool:
             return True
         data = path.read_bytes()
         on_disk = _doc.parsed(data, path)
+        if path.name in notes and notes[path.name].why == ABSENT:
+            if on_disk is not None and on_disk.get("schema_version", _doc.SCHEMA_VERSION) != _doc.SCHEMA_VERSION:
+                on_disk = None                      # another build's: its sections are not this one's to take over
+            else:
+                notes = _each_section({**(on_disk or {}), **doc})
         if on_disk is not None and path.name not in notes:
             owed = _sections_to_keep(ds, notes, doc, on_disk)
             if not owed:
@@ -247,7 +259,7 @@ def _what(path: Path, names: list[str]) -> str:
 def before_replacing(ctx, path: Path, new: dict, absent: object) -> None:
     """For a writer that changes named blocks of a file as it stands (``checked_update``): keep the copy the file is owed
     before *new* replaces a section, or any of a file, that was not read. Raises ``OSError`` when none can be made. A
-    ``persistence.json`` that was not read at all needs nothing here: that writer compares each block with what it read."""
+    ``persistence.json`` that could not be read needs nothing here: that writer compares each block with what it read."""
     from review.persistence import _doc
 
     ds = ctx.state.dataset
@@ -255,15 +267,17 @@ def before_replacing(ctx, path: Path, new: dict, absent: object) -> None:
     if not own and path.name != _doc.PERSISTENCE_FILENAME:
         return
     owed = {key: noted for key, noted in ds.unread.items() if key in ([path.name] if own else new)}
+    if not own and path.name in ds.unread and ds.unread[path.name].why == ABSENT:
+        owed = _each_section(new)
     if not owed:
         return
+    to_be = {} if own else {key: None if new[key] is absent else new[key] for key in owed}
+    ds.wrote.update(_mark(key, value) for key, value in to_be.items())
     try:
         if not path.exists():
             return
         data = path.read_bytes()
         if not own:
-            to_be = {key: None if new[key] is absent else new[key] for key in owed}
-            ds.wrote.update(_mark(key, value) for key, value in to_be.items())
             owed = _sections_to_keep(ds, owed, to_be, _doc.parsed(data, path) or {})
         elif _known(ds, content_mark(data)):
             return

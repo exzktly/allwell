@@ -3771,6 +3771,10 @@ place as long as you have not changed that part in Review since opening the data
 you have, Review keeps a copy of the corrected file and saves what is on screen. An AI agent's save keeps the same copy,
 and its answer names it.
 
+The same goes for a `persistence.json` that was not there when you opened the dataset and appears later, for example from
+a second All-Well window on a new dataset: each part you have not changed stays as that file has it, and a part both
+windows changed is copied before yours is saved.
+
 This protection lasts until you close the dataset, also when a save fails or the folder is out of reach for a while. It
 covers a `cell_overrides.json` or `cell_sets.json` that was not there when you opened the dataset and appears later: it is
 copied before Review saves its own.
@@ -3778,8 +3782,8 @@ copied before Review saves its own.
 To repair a file, quit All-Well first, correct the copy in a text editor, rename it to the file's own name in place
 of the new one, and open the dataset again. A `persistence.json` that cannot be read at all is copied in the same way
 before Review writes a new one. If `persistence.json` becomes readable
-while the dataset is open, because you repaired it, or because the folder was out of reach when the dataset was opened,
-Review does not write over it: a notice says that changes made now are not being saved. Open the dataset again to use the file, then make those
+while the dataset is open because you repaired it, Review does not write over it: a notice says that changes made now
+are not being saved. Open the dataset again to use the file, then make those
 changes again. If you had changed something that was not saved, opening any dataset next says so, with the name of the
 dataset it was changed in. An unreadable `pipeline_info.json`
 is never written to, so changes to your gates or sample definitions are not saved until it is repaired. Each change

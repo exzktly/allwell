@@ -110,7 +110,7 @@ def test_sections_a_stopped_load_had_not_read_are_kept_after_the_file_was_remove
     assert json.loads((root / _copy_name(DOC)).read_text())["ratios"] == _ratio("mine")
 
 
-def test_a_document_out_of_reach_when_the_load_stopped_is_not_written_over_when_it_is_back(shell, tmp_path, monkeypatch):
+def test_a_document_out_of_reach_when_the_load_stopped_is_taken_over_when_it_is_back(shell, tmp_path, monkeypatch):
     ctx, window, said = shell
     root = build_mini_dataset(tmp_path / "x")
     content = json.dumps({"ratios": _ratio("mine"), "line_order": {"version": 1, "wells": ["A02"], "rsets": []}}).encode()
@@ -122,15 +122,114 @@ def test_a_document_out_of_reach_when_the_load_stopped_is_not_written_over_when_
             load_controller.load_directory(ctx, root)
 
     _save_line_order(ctx, window, "A01")
-    view_state.save_to_data_dir(ctx)
 
-    assert (root / DOC).read_bytes() == content
-    assert said[-1] == _doc.READS_AGAIN_NOTICE, said[-3:]
-
-    load_controller.load_directory(ctx, root)               # what the notice asks for
-    assert [r.name for r in ctx.state.channel.ratio_metrics] == ["mine"]
-    _save_line_order(ctx, window, "A01")
     assert _document(root)["ratios"] == _ratio("mine") and _document(root)["line_order"]["wells"] == ["A01"]
+    assert (root / _copy_name(DOC)).read_bytes() == content
+    assert (f"{DOC} (line order) was not there when this dataset was opened. It was kept as {_copy_name(DOC)} before saving "
+            "over it.") in said
+
+
+def _new_dataset(tmp_path):
+    root = build_mini_dataset(tmp_path / "x")
+    (root / DOC).unlink(missing_ok=True)
+    return root
+
+
+def _three_edits(ctx, window):
+    _edit_exclusions(ctx)
+    _edit_decisions(ctx)
+    _save_line_order(ctx, window, "A01")
+    window._persistence.flush_all()
+
+
+def test_a_new_dataset_is_saved_any_number_of_times_without_a_word(shell, tmp_path):
+    ctx, window, said = shell
+    root = _new_dataset(tmp_path)
+    load_controller.load_directory(ctx, root)
+    said.clear()
+    _three_edits(ctx, window)
+    for wells in (["A01"], ["A02", "A01"], ["A02"]):
+        _save_line_order(ctx, window, *wells)
+        view_state.save_to_data_dir(ctx)
+        assert _document(root)["line_order"]["wells"] == wells
+        assert {"field_exclusions", "triage_decisions", "view_state"} <= set(_document(root))
+        assert not [line for line in said if DOC in line] and not _copies(root)
+
+
+def test_a_second_window_on_a_new_dataset_does_not_stop_the_first_from_saving(shell, qtbot, tmp_path, monkeypatch):
+    ctx, window, said = shell
+    root = _new_dataset(tmp_path)
+    load_controller.load_directory(ctx, root)
+    _save_line_order(ctx, window, "A02")
+
+    other, other_window, _ = build_shell(qtbot, monkeypatch)
+    load_controller.load_directory(other, root)
+    other.state.channel.ratio_metrics = ratios_from_dict(_ratio("theirs"))
+    other_window._persistence.save("ratios")
+    view_state.save_to_data_dir(other)
+    theirs = _document(root)
+
+    _three_edits(ctx, window)
+
+    after = _document(root)
+    assert after["line_order"]["wells"] == ["A01"] and {"field_exclusions", "triage_decisions"} <= set(after)
+    assert all(after[key] == theirs[key] for key in ("ratios", "view_state")), "what the other window saved went"
+    assert not [line for line in said if DOC in line] and not _copies(root)
+
+
+def test_a_section_both_windows_saved_is_kept_before_it_is_replaced(shell, qtbot, tmp_path, monkeypatch):
+    ctx, window, said = shell
+    root = _new_dataset(tmp_path)
+    load_controller.load_directory(ctx, root)
+    other, other_window, _ = build_shell(qtbot, monkeypatch)
+    load_controller.load_directory(other, root)
+    _save_line_order(other, other_window, "A02")
+    theirs = (root / DOC).read_bytes()
+
+    _save_line_order(ctx, window, "A01")
+
+    assert _document(root)["line_order"]["wells"] == ["A01"] and (root / _copy_name(DOC)).read_bytes() == theirs
+
+
+def test_an_agents_saves_keep_only_what_others_put_in_a_new_dataset(shell, tmp_path):
+    ctx, window, _said = shell
+    root = _new_dataset(tmp_path)
+    load_controller.load_directory(ctx, root)
+    replace_blocks(ctx, root / DOC, {"ratios": _ratio("one")}, {"ratios": ABSENT}, create_missing=True)
+    replace_blocks(ctx, root / DOC, {"ratios": _ratio("two")}, {"ratios": _ratio("one")})
+    assert _document(root)["ratios"] == _ratio("two") and not _copies(root)
+
+    (root / DOC).write_text(json.dumps({**_document(root), "ratios": _ratio("mine")}))
+    _save_line_order(ctx, window, "A01")                    # carries the section on, without showing it
+    replace_blocks(ctx, root / DOC, {"ratios": _ratio("three")}, {"ratios": _ratio("mine")})
+
+    assert json.loads((root / _copy_name(DOC)).read_text())["ratios"] == _ratio("mine")
+
+
+def test_a_document_of_another_build_that_turns_up_is_kept_whole(shell, tmp_path):
+    ctx, window, _said = shell
+    root = _new_dataset(tmp_path)
+    load_controller.load_directory(ctx, root)
+    foreign = json.dumps({"schema_version": 99, "ratios": "not as here"}).encode()
+    (root / DOC).write_bytes(foreign)
+
+    _save_line_order(ctx, window, "A01")
+
+    assert (root / _copy_name(DOC)).read_bytes() == foreign
+    assert _document(root)["schema_version"] == 1 and "ratios" not in _document(root)
+
+
+def test_a_kept_copy_put_back_in_place_is_kept_again(shell, tmp_path):
+    ctx, window, _said = shell
+    root, name, content, edit, _written = _damaged(tmp_path, "cell overrides")
+    load_controller.load_directory(ctx, root)
+    edit(ctx)
+    window._persistence.flush_all()
+    (root / _copy_name(name)).replace(root / name)
+
+    window._persistence.save("cell_overrides")
+
+    assert (root / _copy_name(name)).read_bytes() == content
 
 
 @pytest.mark.parametrize("layer", sorted(OWN))

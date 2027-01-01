@@ -358,6 +358,31 @@ def test_a_setting_a_later_sample_has_and_the_run_would_drop_is_refused_by_name(
         agent_run_settings.settle(P.RunSettings(sample_settings=True), _data(sample="cho", z_step_um=1.0), "/d")
 
 
+def test_a_form_without_tracking_takes_a_sample_that_does_not_track_and_no_other(monkeypatch):
+    spelled = agent_run_settings._opts_as_pinfo_keys
+    monkeypatch.setattr(agent_run_settings, "_opts_as_pinfo_keys",
+                        lambda opts: {k: v for k, v in spelled(opts).items() if k != "track" and not k.startswith("track_")})
+
+    def settle_a_sample_with(track: str) -> agent_run_settings.Settled:
+        later = dataclasses.replace(catalogue.entry("cho"), preset=catalogue._preset(
+            nuclear_token="nuc", fluor_tokens=["nuc"], track=track))
+        monkeypatch.setattr(catalogue, "CATALOGUE", (later,))
+        return agent_run_settings.settle(P.RunSettings(sample_settings=True), _data(sample="cho", z_step_um=1.0), "/d")
+
+    assert not settle_a_sample_with("").opts.get("track")
+    with pytest.raises(P.Refused, match="track greedy, track_model general_2d.* would not be in force"):
+        settle_a_sample_with("greedy")
+
+
+def test_a_sample_that_does_not_track_is_still_held_to_a_tracking_setting_the_form_has(monkeypatch):
+    spelled = agent_run_settings._opts_as_pinfo_keys
+    monkeypatch.setattr(agent_run_settings, "_opts_as_pinfo_keys", lambda opts: {**spelled(opts), "track_model": "another"})
+    later = dataclasses.replace(catalogue.entry("cho"), preset=catalogue._preset(nuclear_token="nuc", fluor_tokens=["nuc"]))
+    monkeypatch.setattr(catalogue, "CATALOGUE", (later,))
+    with pytest.raises(P.Refused, match="track_model general_2d would not be in force"):
+        agent_run_settings.settle(P.RunSettings(sample_settings=True), _data(sample="cho", z_step_um=1.0), "/d")
+
+
 def test_a_later_samples_choices_reach_the_run(monkeypatch):
     """The four no sample of today makes, each the other way round from the form's default."""
     pytest.importorskip("analyze.tracking_section", reason="the Tracking feature is not in this build")

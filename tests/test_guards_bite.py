@@ -9355,6 +9355,21 @@ def test_a_reader_that_only_mentions_a_package_does_not_name_it(monkeypatch):
     assert said not in roster.stale_settings_rows({}, specs)
 
 
+def test_a_reader_that_is_gone_is_named_unless_it_went_with_the_tracking_feature(monkeypatch):
+    from tests import _agent_inputs_roster as roster, _track_build
+
+    gone, left_out = "review.features.nanowell_gone._agent_page", f"{_track_build.PACKAGE}.gone"
+    monkeypatch.setattr(roster, "SETTINGS_READ", {"a": ((gone,), (), ""), "b": ((left_out,), (), "")})
+
+    def said(present: bool) -> list[str]:
+        monkeypatch.setattr(_track_build, "in_this_build", lambda: present)
+        return [w for w in roster.stale_settings_rows({}, {}) if "reader" in w]
+
+    of_a = [f"a: its reader {gone} is gone", "a: its readers name no spec module"]
+    assert said(True) == [*of_a, f"b: its reader {left_out} is gone", "b: its readers name no spec module"]
+    assert said(False) == of_a
+
+
 def test_a_request_that_takes_settings_has_a_row_saying_whose():
     import dataclasses
 

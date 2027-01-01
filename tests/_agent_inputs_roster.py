@@ -16,6 +16,7 @@ from functools import lru_cache
 from typing import NamedTuple, get_args, get_type_hints
 
 from tests import _agent_settings_scan as scan
+from tests import _track_build
 from tests._repo_scan import parse_source, python_sources
 from tests._spec_pages import _drop_the_entries_of_a_feature_that_is_not_in_the_build as _drop_absent
 
@@ -177,8 +178,8 @@ def stale_settings_rows(methods: dict[str, type], specs: dict[str, set[str]]) ->
     out = [f"{n}: takes settings, and SETTINGS_READ has no row for it" for n in sorted(wanted - set(SETTINGS_READ))]
     out += [f"{n}: has a row in SETTINGS_READ and takes no dict of settings" for n in sorted(set(SETTINGS_READ) - wanted)]
     for name, (readers, besides, _why) in SETTINGS_READ.items():
-        # A reader of a feature this build left out goes with its package, which is no fault of the row.
-        here = [r for r in readers if any(scan.module_name(p).startswith(r.rpartition(".")[0] + ".") for p in python_sources())]
+        # The Tracking page's readers go with it in a build without the feature. Any other reader has to be there.
+        here = [r for r in readers if _track_build.in_this_build() or not names_package([r], _track_build.PACKAGE)]
         out += [f"{name}: its reader {r} is gone" for r in here if _source_of(r) is None]
         if here and not _read_by(readers, specs) and not besides:
             out.append(f"{name}: its readers name no spec module")

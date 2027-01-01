@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QVBoxLayout, QWidget
 from review.features.batch_export import _modes
 from review.features.batch_export import (
     BatchExportPanel,
+    LineBatchExportPanel,
     BarBatchExportPanel,
     ScatterBatchExportPanel,
 )
@@ -160,7 +161,7 @@ def _build_mode_panel(ctx, mode: str, host):
         # reaches Response Curves' collector and renderer, and there is no
         # reason to load either in a session that never opens the mode.
         return _build_response_panel(ctx, host)
-    return BatchExportPanel(ctx, host, use_sidebar_groups=False)
+    return LineBatchExportPanel(ctx, host, use_sidebar_groups=False)
 
 
 def _show_batch_mode(ctx, mode: str) -> None:

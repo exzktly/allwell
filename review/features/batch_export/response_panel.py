@@ -140,9 +140,7 @@ class ResponseBatchExportPanel(BatchExportPanel):
     #: shared state, so a panel-local control would configure nothing.
     _INCLUDES_FOLD_CHANGE = False
 
-    _CHANNEL_COMBO_ATTRS = (
-        "_response_channel_cb", "_line_channel_cb", "_bar_channel_cb",
-    )
+    _CHANNEL_COMBO_ATTRS = ("_response_channel_cb",)
 
     def _mode_key(self) -> str:
         return "response"

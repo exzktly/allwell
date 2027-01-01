@@ -159,7 +159,7 @@ def test_removing_keeps_a_set_that_also_holds_other_values():
 def panel(qtbot):
     pytest.importorskip("PySide6")
     from domain.selections_format import make_selection
-    from review.features.batch_export import BatchExportPanel
+    from review.features.batch_export import LineBatchExportPanel
     from tests._minimal_shell import minimal_shell
 
     ctx, _window = minimal_shell(qtbot)
@@ -172,7 +172,7 @@ def panel(qtbot):
         for i, r in enumerate(_sets())]
     vset, _vid, _ids = _plate()
     ctx.state.selection.variables = vset
-    p = BatchExportPanel(ctx, None, use_sidebar_groups=False)
+    p = LineBatchExportPanel(ctx, None, use_sidebar_groups=False)
     return p
 
 

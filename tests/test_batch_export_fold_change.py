@@ -39,7 +39,7 @@ from review.features.barplot.collect import (
 from review.features.batch_export._line_series_runner import (
     collect_line_series_for_group,
 )
-from review.features.batch_export.base_panel import BatchExportPanel
+from review.features.batch_export.line_panel import LineBatchExportPanel
 
 from tests.conftest import MockApp, make_agg
 
@@ -88,7 +88,7 @@ def _panel(ctx, control=None, control_map=None):
         _ctx=ctx, _fc_control=control, _fc_control_map=control_map or {})
     for name in ("_control_selections", "_fold_change_control_refs"):
         setattr(stub, name,
-                types.MethodType(getattr(BatchExportPanel, name), stub))
+                types.MethodType(getattr(LineBatchExportPanel, name), stub))
     return stub
 
 
@@ -112,14 +112,14 @@ def test_a_control_in_another_group_resolves(ctx):
     from review.domain.fold_change import resolve_control_wells
 
     panel = _panel(ctx, control=_SET("CTRL"))
-    with BatchExportPanel._app_group_scope(panel, _treat_group()):
+    with LineBatchExportPanel._app_group_scope(panel, _treat_group()):
         assert resolve_control_wells(ctx, _SET("CTRL")) == ["A01", "A02"]
 
 
 def test_the_carried_control_is_not_drawn(ctx):
     """It is carried hidden, so the group still plots only its own members."""
     panel = _panel(ctx, control=_SET("CTRL"))
-    with BatchExportPanel._app_group_scope(panel, _treat_group()):
+    with LineBatchExportPanel._app_group_scope(panel, _treat_group()):
         drawn = active_replicate_sets(ctx.state.selection.selections,
                                       ctx.state.dataset.well_paths)
         assert [r.name for r in drawn] == ["DRUG"]
@@ -129,13 +129,13 @@ def test_a_per_sample_mapping_carries_every_control_it_names(ctx):
     from review.domain.fold_change import resolve_control_wells
 
     panel = _panel(ctx, control_map={"DRUG": _SET("CTRL")})
-    with BatchExportPanel._app_group_scope(panel, _treat_group()):
+    with LineBatchExportPanel._app_group_scope(panel, _treat_group()):
         assert resolve_control_wells(ctx, _SET("CTRL")) == ["A01", "A02"]
 
 
 def test_a_control_the_group_already_holds_is_not_duplicated(ctx):
     panel = _panel(ctx, control=_SET("DRUG"))
-    with BatchExportPanel._app_group_scope(panel, _treat_group()):
+    with LineBatchExportPanel._app_group_scope(panel, _treat_group()):
         assert [s["name"] for s in ctx.state.selection.selections] == ["DRUG"]
 
 
@@ -145,7 +145,7 @@ def test_a_control_naming_nothing_loaded_is_left_unresolved(ctx):
     from review.domain.fold_change import resolve_control_wells
 
     panel = _panel(ctx, control=_SET("DELETED"))
-    with BatchExportPanel._app_group_scope(panel, _treat_group()):
+    with LineBatchExportPanel._app_group_scope(panel, _treat_group()):
         assert resolve_control_wells(ctx, _SET("DELETED")) == []
         assert "DELETED" not in [s["name"] for s in ctx.state.selection.selections]
 
@@ -153,7 +153,7 @@ def test_a_control_naming_nothing_loaded_is_left_unresolved(ctx):
 def test_the_scope_restores_what_it_replaced(ctx):
     panel = _panel(ctx, control=_SET("CTRL"))
     before = list(ctx.state.selection.selections)
-    with BatchExportPanel._app_group_scope(panel, _treat_group()):
+    with LineBatchExportPanel._app_group_scope(panel, _treat_group()):
         pass
     assert ctx.state.selection.selections == before
 
@@ -162,7 +162,7 @@ def test_the_curves_are_normalized_rather_than_blank(ctx):
     """The user-visible half, asserted on the collected series."""
     panel = _panel(ctx, control_map={"DRUG": _SET("CTRL")})
     ctx.state.plot.fc_control_map = {"DRUG": _SET("CTRL")}
-    with BatchExportPanel._app_group_scope(panel, _treat_group()):
+    with LineBatchExportPanel._app_group_scope(panel, _treat_group()):
         series = collect_line_series_for_group(
             ctx, _treat_group(), threshold=0.0, use_sem=True,
             val_col=ctx.state.channel.active_val_col, fluor_gates=None,

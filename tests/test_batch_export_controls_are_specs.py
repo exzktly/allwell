@@ -16,7 +16,7 @@ def _button(panel, text):
     return next(b for b in panel.findChildren(QAbstractButton) if b.text() == text)
 
 
-@pytest.mark.parametrize("name", ["BatchExportPanel", "BarBatchExportPanel"])
+@pytest.mark.parametrize("name", ["LineBatchExportPanel", "BarBatchExportPanel"])
 def test_add_group_clear_all_and_sync_from_app_are_bound_to_the_panel(qtbot, name):
     from review.features import batch_export
     from review.features.batch_export.controls import NO_GROUPS
@@ -34,7 +34,7 @@ def test_add_group_clear_all_and_sync_from_app_are_bound_to_the_panel(qtbot, nam
     assert _button(panel, "Export").property("variant") == "primary"
 
 
-def _panel(qtbot, name="BatchExportPanel"):
+def _panel(qtbot, name="LineBatchExportPanel"):
     from review.features import batch_export
     from tests._minimal_shell import minimal_shell
 
@@ -44,7 +44,7 @@ def _panel(qtbot, name="BatchExportPanel"):
     return panel
 
 
-@pytest.mark.parametrize("name", ["BatchExportPanel", "BarBatchExportPanel"])
+@pytest.mark.parametrize("name", ["LineBatchExportPanel", "BarBatchExportPanel"])
 def test_the_output_form_writes_the_state_the_runner_reads(qtbot, name):
     from review.features.batch_export.state import FORMAT_HINTS
 
@@ -85,7 +85,7 @@ def test_the_destination_boxes_are_locked_for_a_run_and_say_so(qtbot):
     assert panel._to_files_cb.isEnabled()
 
 
-@pytest.mark.parametrize("name, attr", [("BatchExportPanel", "_line_channel_cb"), ("BarBatchExportPanel", "_bar_channel_cb")])
+@pytest.mark.parametrize("name, attr", [("LineBatchExportPanel", "_line_channel_cb"), ("BarBatchExportPanel", "_bar_channel_cb")])
 def test_the_channel_and_property_rows_write_the_pair_the_run_reads(qtbot, name, attr):
     panel = _panel(qtbot, name)
     channel, prop = getattr(panel, attr), getattr(panel, f"{attr}_metric")

@@ -78,12 +78,12 @@ def test_every_panel_shares_one_slot(loaded_app):
     so a group built on one mode was invisible on the other and the same
     conditions had to be rebuilt per plot type. Export groups describe the
     dataset's conditions, not the plot they are drawn as."""
-    from review.features.batch_export import BatchExportPanel
+    from review.features.batch_export import LineBatchExportPanel
     from review.features.batch_export._saved_groups import SHARED_PERSIST_KEY
 
     bar = _panel(loaded_app)
     well = _add_solo_group(bar, loaded_app, name="BarGrp")
-    line = BatchExportPanel(loaded_app._ctx, None, use_sidebar_groups=False)
+    line = LineBatchExportPanel(loaded_app._ctx, None, use_sidebar_groups=False)
     assert [g.name for g in line._groups] == ["BarGrp"]
     assert line._groups[0].solo_wells == [well]
     doc = loaded_app._ctx.runtime.batch_export.export_groups_doc
@@ -137,10 +137,10 @@ def test_groups_get_distinct_colors_by_index(loaded_app):
 
 def _panel_for(app, mode: str):
     from review.features.batch_export import (
-        BarBatchExportPanel, BatchExportPanel, ScatterBatchExportPanel,
+        BarBatchExportPanel, LineBatchExportPanel, ScatterBatchExportPanel,
     )
     if mode == "line":
-        return BatchExportPanel(app._ctx, None, use_sidebar_groups=False)
+        return LineBatchExportPanel(app._ctx, None, use_sidebar_groups=False)
     if mode == "bar":
         return BarBatchExportPanel(app._ctx, None, use_sidebar_groups=False)
     return ScatterBatchExportPanel(

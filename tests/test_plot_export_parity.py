@@ -407,7 +407,7 @@ def test_a_well_with_nothing_in_the_gate_still_counts_in_the_denominator():
     "path",
     [
         "review/features/batch_export/bar_panel.py",
-        "review/features/batch_export/base_panel.py",
+        "review/features/batch_export/line_panel.py",
     ],
 )
 def test_the_batch_twins_do_not_clamp_the_fraction_under_fold_change(path):

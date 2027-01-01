@@ -39,9 +39,8 @@ from review.features.batch_export._panels import (  # noqa: E402
 from review.features.batch_export.bar_panel import (  # noqa: E402
     BarBatchExportPanel,
 )
-from review.features.batch_export.base_panel import (  # noqa: E402
-    BatchExportPanel, _parse_limit, _summarise_notes,
-)
+from review.features.batch_export.base_panel import _parse_limit, _summarise_notes  # noqa: E402
+from review.features.batch_export.line_panel import LineBatchExportPanel  # noqa: E402
 from review.features.batch_export.response_panel import (  # noqa: E402
     ResponseBatchExportPanel,
 )
@@ -296,8 +295,8 @@ def test_the_scale_entry_reads_auto_as_unset():
     from review.features.batch_export.state import AxesState, AxisFields
 
     class _Stub:
-        _snapshot_axes = BatchExportPanel._snapshot_axes
-        _flush_text_fields = BatchExportPanel._flush_text_fields
+        _snapshot_axes = LineBatchExportPanel._snapshot_axes
+        _flush_text_fields = LineBatchExportPanel._flush_text_fields
         _PANELS = (Panel("a", "A"), Panel("b", "B"), Panel("c", "C"))
         _AXES_SCALE_OFFERED = True
         _X_IS_NUMERIC = True
@@ -330,7 +329,7 @@ def test_every_mode_declares_the_panels_its_figure_actually_draws():
     three-panel figure and its third bucket would land on an axes that is not
     there.
     """
-    assert [p.key for p in BatchExportPanel._PANELS] == [
+    assert [p.key for p in LineBatchExportPanel._PANELS] == [
         "mean", "frac", "n", "cdf"]
     assert [p.key for p in BarBatchExportPanel._PANELS] == ["mean", "frac", "n"]
     assert [p.key for p in ScatterBatchExportPanel._PANELS] == ["plot"]
@@ -346,7 +345,7 @@ def test_every_mode_names_the_cell_scope_of_its_own_source_tab():
     from importlib import import_module
 
     expected = {
-        BatchExportPanel: ("Line Graphs", "lineplot"),
+        LineBatchExportPanel: ("Line Graphs", "lineplot"),
         BarBatchExportPanel: ("Bar Plots", "barplot"),
         ScatterBatchExportPanel: ("Scatter Plot", "scatter"),
         ResponseBatchExportPanel: ("Response Curves", "response"),
@@ -399,8 +398,8 @@ def test_the_x_scale_is_not_pinned_on_a_panel_the_x_row_does_not_govern():
 
 def test_every_mode_says_which_panels_its_x_row_governs():
     """``None`` means all of them, which is right for a single-axes mode."""
-    assert BatchExportPanel._X_PANELS == ("mean", "frac", "n")
-    assert "cdf" not in (BatchExportPanel._X_PANELS or ())
+    assert LineBatchExportPanel._X_PANELS == ("mean", "frac", "n")
+    assert "cdf" not in (LineBatchExportPanel._X_PANELS or ())
     assert BarBatchExportPanel._X_PANELS == ("mean", "frac", "n")
     assert ScatterBatchExportPanel._X_PANELS is None
     assert ResponseBatchExportPanel._X_PANELS is None
@@ -527,7 +526,7 @@ def test_the_scope_overrides_carry_this_run_s_column_and_timepoints():
     because a kwargs dict that is assembled and never passed would satisfy a
     test of the dict alone.
     """
-    panel = _ScopeStub(BatchExportPanel)
+    panel = _ScopeStub(LineBatchExportPanel)
     assert panel._cell_scope_kwargs(val_col="mcherry_total_intensity",
                                     timepoints=[24.0, 48.0]) == {
         "val_col": "mcherry_total_intensity", "timepoints": (24.0, 48.0)}
@@ -598,15 +597,15 @@ def _scope_ctx():
 class _SaveStub:
     """``_save_figure`` off the real class, with no widgets and no spool."""
 
-    _save_figure = BatchExportPanel._save_figure
-    _axes_pairs = BatchExportPanel._axes_pairs
-    _axes_spec = BatchExportPanel._axes_spec
-    _capture_group_params = BatchExportPanel._capture_group_params
-    _on_gui_thread = BatchExportPanel._on_gui_thread
+    _save_figure = LineBatchExportPanel._save_figure
+    _axes_pairs = LineBatchExportPanel._axes_pairs
+    _axes_spec = LineBatchExportPanel._axes_spec
+    _capture_group_params = LineBatchExportPanel._capture_group_params
+    _on_gui_thread = LineBatchExportPanel._on_gui_thread
     _run_ctl = None          # no run in flight: the capture is read directly
     _run_figures = None      # not collecting a report's figures
-    _batch_style = BatchExportPanel._batch_style
-    _figure_style = BatchExportPanel._figure_style
+    _batch_style = LineBatchExportPanel._batch_style
+    _figure_style = LineBatchExportPanel._figure_style
     _PANELS = (Panel("plot", "Plot"),)
     _X_PANELS = None
 
@@ -664,18 +663,18 @@ def test_saving_a_figure_with_no_run_axes_leaves_the_figure_alone():
 class _RowsStub:
     """``_write_cell_rows_for`` off the real class."""
 
-    _write_cell_rows_for = BatchExportPanel._write_cell_rows_for
-    _cell_scope_kwargs = BatchExportPanel._cell_scope_kwargs
-    _note_shortfall = BatchExportPanel._note_shortfall
-    _wants_cell_rows = BatchExportPanel._wants_cell_rows
-    _ticked_destinations = BatchExportPanel._ticked_destinations
-    _destinations = BatchExportPanel._destinations
-    _wants_image_files = BatchExportPanel._wants_image_files
-    _out_path = BatchExportPanel._out_path
-    _app_group_scope = BatchExportPanel._app_group_scope
-    _app_val_col_scope = BatchExportPanel._app_val_col_scope
-    _control_selections = BatchExportPanel._control_selections
-    _fold_change_control_refs = BatchExportPanel._fold_change_control_refs
+    _write_cell_rows_for = LineBatchExportPanel._write_cell_rows_for
+    _cell_scope_kwargs = LineBatchExportPanel._cell_scope_kwargs
+    _note_shortfall = LineBatchExportPanel._note_shortfall
+    _wants_cell_rows = LineBatchExportPanel._wants_cell_rows
+    _ticked_destinations = LineBatchExportPanel._ticked_destinations
+    _destinations = LineBatchExportPanel._destinations
+    _wants_image_files = LineBatchExportPanel._wants_image_files
+    _out_path = LineBatchExportPanel._out_path
+    _app_group_scope = LineBatchExportPanel._app_group_scope
+    _app_val_col_scope = LineBatchExportPanel._app_val_col_scope
+    _control_selections = LineBatchExportPanel._control_selections
+    _fold_change_control_refs = LineBatchExportPanel._fold_change_control_refs
     _CELL_SCOPE = "review.features.lineplot.cell_scope_compute"
     _CELL_SCOPE_FN = "cell_scope"
 

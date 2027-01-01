@@ -103,6 +103,7 @@ class BarBatchExportPanel(BatchExportPanel):
     """Bar-plot batch export — same group editor + timepoint multi-select."""
 
     _SOURCE_TAB = "Bar Plots"
+    _CHANNEL_COMBO_ATTRS = ("_bar_channel_cb",)
 
     #: Three panels rather than the line mode's four: a bar figure has no CDF.
     _PANELS = (

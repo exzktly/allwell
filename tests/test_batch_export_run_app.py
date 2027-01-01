@@ -33,9 +33,9 @@ pytestmark = pytest.mark.slow
 
 
 def _line(ctx, out_dir):
-    from review.features.batch_export import BatchExportPanel
+    from review.features.batch_export import LineBatchExportPanel
 
-    panel = BatchExportPanel(ctx, None, use_sidebar_groups=False)
+    panel = LineBatchExportPanel(ctx, None, use_sidebar_groups=False)
     return panel
 
 

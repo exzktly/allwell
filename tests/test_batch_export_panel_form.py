@@ -33,10 +33,8 @@ from review.features.batch_export._panels import (  # noqa: E402
 from review.features.batch_export.bar_panel import (  # noqa: E402
     BarBatchExportPanel,
 )
-from review.features.batch_export.base_panel import (  # noqa: E402
-    _CHECKBOX_INDICATOR_W, _FIELD_LABEL_W, _LABEL_PADDING_W,
-    BatchExportPanel,
-)
+from review.features.batch_export.base_panel import _CHECKBOX_INDICATOR_W, _FIELD_LABEL_W, _LABEL_PADDING_W  # noqa: E402
+from review.features.batch_export.line_panel import LineBatchExportPanel  # noqa: E402
 from review.features.batch_export.response_panel import (  # noqa: E402
     ResponseBatchExportPanel,
 )
@@ -46,7 +44,7 @@ from review.features.batch_export.scatter_panel import (  # noqa: E402
 from review.core.dataset_state import DatasetState  # noqa: E402
 from tests._real_state import real  # noqa: E402
 
-_MODES = (BatchExportPanel, BarBatchExportPanel, ScatterBatchExportPanel,
+_MODES = (LineBatchExportPanel, BarBatchExportPanel, ScatterBatchExportPanel,
           ResponseBatchExportPanel)
 
 
@@ -59,30 +57,30 @@ class _FormStub:
     """
 
     _run_dests = None        # no run in flight: the ticked boxes are read
-    _axes_complaints = BatchExportPanel._axes_complaints
-    _x_row_label = BatchExportPanel._x_row_label
-    _figure_summary_lines = BatchExportPanel._figure_summary_lines
-    _summary_figure_lead = BatchExportPanel._summary_figure_lead
-    _summary_figure_note = BatchExportPanel._summary_figure_note
-    _summary_csv_line = BatchExportPanel._summary_csv_line
-    _summary_footnotes = BatchExportPanel._summary_footnotes
-    _wants_cell_rows = BatchExportPanel._wants_cell_rows
-    _run_level_summary = BatchExportPanel._run_level_summary
-    _ticked_destinations = BatchExportPanel._ticked_destinations
-    _destinations = BatchExportPanel._destinations
-    _wants_image_files = BatchExportPanel._wants_image_files
-    _wants_deck = BatchExportPanel._wants_deck
-    _wants_gallery = BatchExportPanel._wants_gallery
-    _wants_disk_output = BatchExportPanel._wants_disk_output
-    _out_path = BatchExportPanel._out_path
-    _refresh_run_summary = BatchExportPanel._refresh_run_summary
+    _axes_complaints = LineBatchExportPanel._axes_complaints
+    _x_row_label = LineBatchExportPanel._x_row_label
+    _figure_summary_lines = LineBatchExportPanel._figure_summary_lines
+    _summary_figure_lead = LineBatchExportPanel._summary_figure_lead
+    _summary_figure_note = LineBatchExportPanel._summary_figure_note
+    _summary_csv_line = LineBatchExportPanel._summary_csv_line
+    _summary_footnotes = LineBatchExportPanel._summary_footnotes
+    _wants_cell_rows = LineBatchExportPanel._wants_cell_rows
+    _run_level_summary = LineBatchExportPanel._run_level_summary
+    _ticked_destinations = LineBatchExportPanel._ticked_destinations
+    _destinations = LineBatchExportPanel._destinations
+    _wants_image_files = LineBatchExportPanel._wants_image_files
+    _wants_deck = LineBatchExportPanel._wants_deck
+    _wants_gallery = LineBatchExportPanel._wants_gallery
+    _wants_disk_output = LineBatchExportPanel._wants_disk_output
+    _out_path = LineBatchExportPanel._out_path
+    _refresh_run_summary = LineBatchExportPanel._refresh_run_summary
 
-    _PANELS = BatchExportPanel._PANELS
-    _X_ROW_LABEL = BatchExportPanel._X_ROW_LABEL
-    _Y_ROW_LABEL = BatchExportPanel._Y_ROW_LABEL
-    _SUMMARY_FIGURE_LEAD = BatchExportPanel._SUMMARY_FIGURE_LEAD
-    _SUMMARY_FIGURE_NOTE = BatchExportPanel._SUMMARY_FIGURE_NOTE
-    _SUMMARY_CSV_LINE = BatchExportPanel._SUMMARY_CSV_LINE
+    _PANELS = LineBatchExportPanel._PANELS
+    _X_ROW_LABEL = LineBatchExportPanel._X_ROW_LABEL
+    _Y_ROW_LABEL = LineBatchExportPanel._Y_ROW_LABEL
+    _SUMMARY_FIGURE_LEAD = LineBatchExportPanel._SUMMARY_FIGURE_LEAD
+    _SUMMARY_FIGURE_NOTE = LineBatchExportPanel._SUMMARY_FIGURE_NOTE
+    _SUMMARY_CSV_LINE = LineBatchExportPanel._SUMMARY_CSV_LINE
 
     def __init__(self, spec, *, panels=None, cells=False, gallery=False,
                  deck=False, sidebar=False, files=True):
@@ -118,7 +116,7 @@ class _Label:
         self.text = text
 
 
-def _spec(panels=BatchExportPanel._PANELS, **kw):
+def _spec(panels=LineBatchExportPanel._PANELS, **kw):
     kw.setdefault("panels", tuple((p.key, PanelAxis()) for p in panels))
     return AxesSpec(**kw)
 
@@ -168,7 +166,7 @@ def test_a_log_axis_bounded_above_zero_is_fine():
 
 def test_a_panel_row_is_named_by_its_own_panel():
     panels = tuple((p.key, PanelAxis(y_min=5.0, y_max=1.0))
-                   for p in BatchExportPanel._PANELS if p.key == "frac")
+                   for p in LineBatchExportPanel._PANELS if p.key == "frac")
     spec = AxesSpec(panels=panels)
     complaints = _FormStub(spec)._axes_complaints()
     assert complaints == [
@@ -219,7 +217,7 @@ def test_the_summary_names_the_panels_a_partial_run_will_draw():
     # string — the fixture has to make the right and wrong answers differ
     # before any assertion over it can measure anything (CLAUDE.md §7.8).
     panels = tuple((p.key, PanelAxis(included=(p.key != "frac")))
-                   for p in BatchExportPanel._PANELS)
+                   for p in LineBatchExportPanel._PANELS)
     stub = _FormStub(AxesSpec(panels=panels))
     stub._refresh_run_summary()
     assert ("One figure — 3 of 4 panels (Value, N above cutoff, CDF)"
@@ -334,7 +332,7 @@ def test_only_the_categorical_mode_hides_the_x_row():
     in the run, so the row is not offered rather than offered and ignored.
     """
     assert BarBatchExportPanel._X_IS_NUMERIC is False
-    for cls in (BatchExportPanel, ScatterBatchExportPanel,
+    for cls in (LineBatchExportPanel, ScatterBatchExportPanel,
                 ResponseBatchExportPanel):
         assert cls._X_IS_NUMERIC is True, cls.__name__
 
@@ -346,7 +344,7 @@ def test_only_the_scatter_modes_decline_the_scale_column():
     one that is not lossy.
     """
     assert ScatterBatchExportPanel._AXES_SCALE_OFFERED is False
-    for cls in (BatchExportPanel, BarBatchExportPanel,
+    for cls in (LineBatchExportPanel, BarBatchExportPanel,
                 ResponseBatchExportPanel):
         assert cls._AXES_SCALE_OFFERED is True, cls.__name__
 
@@ -370,11 +368,11 @@ def test_the_modes_whose_axes_are_a_choice_place_the_block_themselves():
 def test_every_mode_names_its_own_x_axis():
     """"X:" over a row of numbers says nothing about what unit to type."""
     labels = {cls: cls._X_ROW_LABEL for cls in _MODES}
-    assert labels[BatchExportPanel] == "X (time, h)"
+    assert labels[LineBatchExportPanel] == "X (time, h)"
     assert labels[ResponseBatchExportPanel] == "X (dose)"
     assert labels[ScatterBatchExportPanel] == "X range"
     # And no two modes with different x axes share a label by inheritance.
-    assert len({labels[BatchExportPanel], labels[ResponseBatchExportPanel],
+    assert len({labels[LineBatchExportPanel], labels[ResponseBatchExportPanel],
                 labels[ScatterBatchExportPanel]}) == 3
 
 
@@ -386,14 +384,14 @@ def test_every_mode_can_answer_the_summary_from_its_own_declarations(cls):
     member", which is not what a bar or a dose-response figure draws.
     """
     assert cls._SUMMARY_CSV_LINE
-    if cls is not BatchExportPanel:
+    if cls is not LineBatchExportPanel:
         # Declared on the mode itself, not merely truthy: inherited, all three
         # promise "per-member time-series data" for a bar, a scatter and a
         # dose-response CSV, and `assert cls._SUMMARY_CSV_LINE` is happy with
         # every one of them.
         assert "_SUMMARY_CSV_LINE" in cls.__dict__, cls.__name__
         assert (cls._SUMMARY_FIGURE_NOTE
-                != BatchExportPanel._SUMMARY_FIGURE_NOTE), cls.__name__
+                != LineBatchExportPanel._SUMMARY_FIGURE_NOTE), cls.__name__
 
 
 # ── the refusal reaches the user, and the column fits its labels ────────────
@@ -402,8 +400,8 @@ def test_every_mode_can_answer_the_summary_from_its_own_declarations(cls):
 class _RefusalStub(_FormStub):
     """Enough of a panel for the pre-run guard, which needs a dialog parent."""
 
-    _axes_block_refuses_the_run = BatchExportPanel._axes_block_refuses_the_run
-    _run_is_refused = BatchExportPanel._run_is_refused
+    _axes_block_refuses_the_run = LineBatchExportPanel._axes_block_refuses_the_run
+    _run_is_refused = LineBatchExportPanel._run_is_refused
     # No export is running in these tests of the other pre-flight checks; the refusal of a second start has its own
     # tests (test_batch_export_runs_off_the_gui_thread).
     _another_run_is_active = lambda self: False  # noqa: E731
@@ -453,7 +451,7 @@ def test_an_empty_selection_is_still_refused_by_its_own_message(monkeypatch):
     monkeypatch.setattr(mod.QMessageBox, "warning",
                         lambda *a, **k: seen.append(a))
     panels = tuple((p.key, PanelAxis(included=False))
-                   for p in BatchExportPanel._PANELS)
+                   for p in LineBatchExportPanel._PANELS)
     stub = _RefusalStub(AxesSpec(panels=panels))
     assert stub._axes_block_refuses_the_run() is True
     assert seen[0][1] == "No panels"
@@ -471,7 +469,7 @@ def test_the_axes_label_column_is_wide_enough_for_the_names_in_it(qapp):
     try:
         for cls in _MODES:
             host._PANELS = cls._PANELS
-            width = BatchExportPanel._axes_label_w(host)
+            width = LineBatchExportPanel._axes_label_w(host)
             metrics = host.fontMetrics()
             widest = max(metrics.horizontalAdvance(p.label)
                          for p in cls._PANELS)
@@ -591,8 +589,8 @@ def test_the_bullets_come_back_with_the_image_files():
 class _OutDirStub(_FormStub):
     """``_resolve_out_dir`` off the real class, with the Output state it reads."""
 
-    _resolve_out_dir = BatchExportPanel._resolve_out_dir
-    _flush_text_fields = BatchExportPanel._flush_text_fields
+    _resolve_out_dir = LineBatchExportPanel._resolve_out_dir
+    _flush_text_fields = LineBatchExportPanel._flush_text_fields
 
     def __init__(self, text, data_dir, **kw):
         super().__init__(_spec(), **kw)

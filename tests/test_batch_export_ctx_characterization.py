@@ -17,7 +17,7 @@ from __future__ import annotations
 
 
 from review.features.batch_export import (
-    BatchExportPanel,
+    LineBatchExportPanel,
     BarBatchExportPanel,
     ScatterBatchExportPanel,
 )
@@ -26,7 +26,7 @@ from review.features.batch_export.response_panel import (
 )
 
 _EXPECTED_CLASS = {
-    "line": BatchExportPanel,
+    "line": LineBatchExportPanel,
     "bar": BarBatchExportPanel,
     "scatter_cells": ScatterBatchExportPanel,
     "scatter_agg": ScatterBatchExportPanel,

@@ -330,9 +330,9 @@ def test_the_mode_offers_no_fold_change_controls_of_its_own(qapp):
     it is right. Asserted on the **built row**, not on the flag: a flag the
     builder never consults is a decision that was written down and not made.
     """
-    from review.features.batch_export.base_panel import BatchExportPanel
+    from review.features.batch_export.line_panel import LineBatchExportPanel
 
-    assert BatchExportPanel._INCLUDES_FOLD_CHANGE is True
+    assert LineBatchExportPanel._INCLUDES_FOLD_CHANGE is True
     assert ResponseBatchExportPanel._INCLUDES_FOLD_CHANGE is False
 
     panel = _channel_row_stub(ResponseBatchExportPanel)
@@ -345,9 +345,9 @@ def test_the_mode_offers_no_fold_change_controls_of_its_own(qapp):
 def test_the_other_modes_still_build_their_fold_change_row(qapp):
     """The paired half of the test above — otherwise a builder that dropped the
     row for *every* mode would pass it."""
-    from review.features.batch_export.base_panel import BatchExportPanel
+    from review.features.batch_export.line_panel import LineBatchExportPanel
 
-    panel = _channel_row_stub(BatchExportPanel)
+    panel = _channel_row_stub(LineBatchExportPanel)
     host = FormGrid()
     panel._build_channel_row(host, attr="_line_channel_cb")
     assert hasattr(panel, "_fc_ctrl_combo")
@@ -411,9 +411,9 @@ def test_the_property_row_offers_the_fraction_and_resolves_its_key(qapp):
 def test_a_row_that_did_not_ask_for_the_fraction_is_not_offered_it(qapp):
     """The flag is read per row, so the line mode's Property list is unchanged."""
     from review.data.metric_labels import FRACTION_LABEL
-    from review.features.batch_export.base_panel import BatchExportPanel
+    from review.features.batch_export.line_panel import LineBatchExportPanel
 
-    panel = _channel_row_stub(BatchExportPanel)
+    panel = _channel_row_stub(LineBatchExportPanel)
     host = FormGrid()
     panel._build_channel_row(host, attr="_line_channel_cb")
     combo = panel._line_channel_cb_metric
@@ -454,7 +454,7 @@ def test_the_fold_change_control_the_scope_carries_is_the_live_one(qapp):
     said it was normalised.
     """
     from review.domain.control_ref import ControlRef, KIND_SET
-    from review.features.batch_export.base_panel import BatchExportPanel
+    from review.features.batch_export.line_panel import LineBatchExportPanel
 
     later = ControlRef(kind=KIND_SET, name="DMSO")
     panel = _channel_row_stub(ResponseBatchExportPanel)
@@ -466,7 +466,7 @@ def test_the_fold_change_control_the_scope_carries_is_the_live_one(qapp):
 
     assert panel._fold_change_control_refs() == [later]
     # The base class deliberately answers the other way, from its snapshot.
-    base = _channel_row_stub(BatchExportPanel)
+    base = _channel_row_stub(LineBatchExportPanel)
     base._fc_control = None
     base._fc_control_map = {}
     base._ctx.state.plot.fc_control = later

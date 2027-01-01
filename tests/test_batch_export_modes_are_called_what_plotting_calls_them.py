@@ -36,7 +36,7 @@ def test_the_modes_of_plotting_pages_come_in_plotting_s_order(registry):
 
 
 @pytest.mark.parametrize("cls_name,key", [
-    ("BatchExportPanel", "line"), ("BarBatchExportPanel", "bar"), ("ScatterBatchExportPanel", "scatter_cells"),
+    ("LineBatchExportPanel", "line"), ("BarBatchExportPanel", "bar"), ("ScatterBatchExportPanel", "scatter_cells"),
 ])
 def test_a_panel_exports_the_page_its_mode_is_named_after(cls_name, key):
     import review.features.batch_export as pkg
@@ -46,7 +46,7 @@ def test_a_panel_exports_the_page_its_mode_is_named_after(cls_name, key):
 
 def test_a_panel_s_title_is_its_mode_s_name():
     from review.features.batch_export.bar_panel import BarBatchExportPanel
-    from review.features.batch_export.base_panel import BatchExportPanel
+    from review.features.batch_export.line_panel import LineBatchExportPanel
     from review.features.batch_export.nanowell_panel import NanowellBatchExportPanel
     from review.features.batch_export.response_panel import ResponseBatchExportPanel
     from review.features.batch_export.scatter_panel import ScatterBatchExportPanel
@@ -58,7 +58,7 @@ def test_a_panel_s_title_is_its_mode_s_name():
             setattr(panel, k, v)
         return panel._mode_title()
 
-    assert title(BatchExportPanel) == "Line Graphs"
+    assert title(LineBatchExportPanel) == "Line Graphs"
     assert title(BarBatchExportPanel) == "Bar Plots"
     assert title(ResponseBatchExportPanel) == "Response Curves"
     assert title(NanowellBatchExportPanel) == "Nanowells"

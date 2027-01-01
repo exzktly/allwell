@@ -38,7 +38,7 @@ from PySide6.QtWidgets import (  # noqa: E402
     QHBoxLayout, QWidget,
 )
 
-from review.features.batch_export.base_panel import BatchExportPanel  # noqa: E402
+from review.features.batch_export.line_panel import LineBatchExportPanel  # noqa: E402
 from tests._repo_scan import parse_source
 from review.core.channel_state import ChannelState
 from review.core.dataset_state import DatasetState
@@ -49,7 +49,7 @@ from tests._real_state import app_state, real, viewer_ctx
 # ── item 104: the value-column scope restores what was there ────────────────
 
 class _ScopeStub:
-    _app_val_col_scope = BatchExportPanel._app_val_col_scope
+    _app_val_col_scope = LineBatchExportPanel._app_val_col_scope
 
     def __init__(self, pre):
         self._ctx = viewer_ctx(
@@ -79,10 +79,10 @@ class _ReadStub:
     # The roster the two readers share, off the real class rather than
     # respelled here: a stub that carried its own copy would go on passing
     # after a mode joined the roster and the readers stopped agreeing.
-    _CHANNEL_COMBO_ATTRS = BatchExportPanel._CHANNEL_COMBO_ATTRS
-    _selected_export_channel = BatchExportPanel._selected_export_channel
-    _export_val_col_for = BatchExportPanel._export_val_col_for
-    _selected_export_metric_key = BatchExportPanel._selected_export_metric_key
+    _CHANNEL_COMBO_ATTRS = LineBatchExportPanel._CHANNEL_COMBO_ATTRS
+    _selected_export_channel = LineBatchExportPanel._selected_export_channel
+    _export_val_col_for = LineBatchExportPanel._export_val_col_for
+    _selected_export_metric_key = LineBatchExportPanel._selected_export_metric_key
 
 
 def test_the_channel_and_the_column_are_read_together(qapp):
@@ -231,18 +231,18 @@ def test_the_multi_tp_scatter_aggregate_draws_each_point_in_its_timepoint_colour
 # ── item 45: the Control combo names the mapping it inherited ───────────────
 
 class _FcStub:
-    _FC_NO_CONTROL_LABEL = BatchExportPanel._FC_NO_CONTROL_LABEL
-    _FC_NO_BASELINE_LABEL = BatchExportPanel._FC_NO_BASELINE_LABEL
-    _FC_T0_LABEL = BatchExportPanel._FC_T0_LABEL
-    _FC_PER_SAMPLE_LABEL = BatchExportPanel._FC_PER_SAMPLE_LABEL
-    _FC_PER_SAMPLE = BatchExportPanel._FC_PER_SAMPLE
-    _build_fold_change_widgets = BatchExportPanel._build_fold_change_widgets
-    _repopulate_fc_control_combo = BatchExportPanel._repopulate_fc_control_combo
-    _fc_control_entries = BatchExportPanel._fc_control_entries
-    _fc_per_sample_in_force = BatchExportPanel._fc_per_sample_in_force
-    _fc_control_value = BatchExportPanel._fc_control_value
-    _set_fc_control = BatchExportPanel._set_fc_control
-    _fc_state = BatchExportPanel._fc_state
+    _FC_NO_CONTROL_LABEL = LineBatchExportPanel._FC_NO_CONTROL_LABEL
+    _FC_NO_BASELINE_LABEL = LineBatchExportPanel._FC_NO_BASELINE_LABEL
+    _FC_T0_LABEL = LineBatchExportPanel._FC_T0_LABEL
+    _FC_PER_SAMPLE_LABEL = LineBatchExportPanel._FC_PER_SAMPLE_LABEL
+    _FC_PER_SAMPLE = LineBatchExportPanel._FC_PER_SAMPLE
+    _build_fold_change_widgets = LineBatchExportPanel._build_fold_change_widgets
+    _repopulate_fc_control_combo = LineBatchExportPanel._repopulate_fc_control_combo
+    _fc_control_entries = LineBatchExportPanel._fc_control_entries
+    _fc_per_sample_in_force = LineBatchExportPanel._fc_per_sample_in_force
+    _fc_control_value = LineBatchExportPanel._fc_control_value
+    _set_fc_control = LineBatchExportPanel._set_fc_control
+    _fc_state = LineBatchExportPanel._fc_state
 
 
 def _fc_panel(mode, control_map):
@@ -272,7 +272,7 @@ def test_the_control_combo_names_an_inherited_per_sample_mapping(qapp):
     s = _fc_panel("per_sample", {"S1": "A01"})
     # It used to read "—", which means "no control" in every other reading of
     # this widget, while the export normalised every member against the map.
-    assert s._fc_ctrl_combo.currentText() == BatchExportPanel._FC_PER_SAMPLE_LABEL
+    assert s._fc_ctrl_combo.currentText() == LineBatchExportPanel._FC_PER_SAMPLE_LABEL
     st = s._fc_state()
     assert st.control_mode == "per_sample" and st.control_map
 
@@ -280,7 +280,7 @@ def test_the_control_combo_names_an_inherited_per_sample_mapping(qapp):
 def test_a_single_control_panel_offers_no_per_sample_entry(qapp):
     s = _fc_panel("single", {})
     texts = [s._fc_ctrl_combo.itemText(i) for i in range(s._fc_ctrl_combo.count())]
-    assert BatchExportPanel._FC_PER_SAMPLE_LABEL not in texts
+    assert LineBatchExportPanel._FC_PER_SAMPLE_LABEL not in texts
     assert s._fc_ctrl_combo.currentText() == "No control"   # named for what it does (#1385 review row F11b)
     assert s._fc_baseline_combo.itemText(0) == "No baseline"
 
@@ -295,7 +295,7 @@ def test_picking_one_control_replaces_the_inherited_mapping(qapp):
     # The entry that named the inherited mode is gone with the mode, so it
     # cannot be re-selected into a state the panel is no longer in.
     texts = [s._fc_ctrl_combo.itemText(i) for i in range(s._fc_ctrl_combo.count())]
-    assert BatchExportPanel._FC_PER_SAMPLE_LABEL not in texts
+    assert LineBatchExportPanel._FC_PER_SAMPLE_LABEL not in texts
     assert s._fc_ctrl_combo.currentText() == "B01"
 
 

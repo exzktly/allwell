@@ -363,7 +363,7 @@ def redraw_bars(ctx) -> None:
     ):
         # The seventh way the brackets go missing, and the only one
         # ``draw_significance_brackets`` cannot report on, because the per-cell
-        # path returns here without ever calling it. Violin, Beeswarm and
+        # path never calls it. Violin, Beeswarm and
         # Properties → Statistics → "Show: All points" all route through
         # ``draw_per_cell_bar_mode``, and none of them draws a bar: there is no
         # bar top for a bracket to sit on and no bar for a compared group to
@@ -379,25 +379,19 @@ def redraw_bars(ctx) -> None:
                 f"{per_cell_mode_name(ctx)} draws each column's cells rather "
                 f"than one bar, and the brackets need bars to sit on.")
         decline_relative_for_cells(ctx, ax_mean)
-        if cut_not_set:
-            blank_for_unset_cut(ax_frac, ax_n)
-        from review.core.observation_band import stamp_cells_footer
-        stamp_cells_footer(ctx, ctx.runtime.barplot.fig)
-        note_weak_baselines(ctx.runtime.barplot.fig)
-        style_bar_figure(ctx)
-        return
-    draw_grouped_bar_mode(
-        ctx,
-        ax_mean=ax_mean,
-        ax_frac=ax_frac,
-        ax_n=ax_n,
-        active_rsets=active_rsets,
-        target_ts=target_ts,
-        tp_str=tp_str_combined,
-        threshold=threshold,
-        band_lbl=band_lbl,
-        use_sem=use_sem,
-    )
+    else:
+        draw_grouped_bar_mode(
+            ctx,
+            ax_mean=ax_mean,
+            ax_frac=ax_frac,
+            ax_n=ax_n,
+            active_rsets=active_rsets,
+            target_ts=target_ts,
+            tp_str=tp_str_combined,
+            threshold=threshold,
+            band_lbl=band_lbl,
+            use_sem=use_sem,
+        )
     if cut_not_set:
         blank_for_unset_cut(ax_frac, ax_n)
     from review.core.observation_band import stamp_cells_footer

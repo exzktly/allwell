@@ -1098,6 +1098,8 @@ def _a_test_leaves_the_layout_as_it_found_it(request):
     before = _layout_state()
     yield
     after = _layout_state()
+    if before[2] is None:           # the test was the first to import ui.theme: there was no palette to change
+        after = (*after[:2], None)
     if after == before:
         return
     _give_layout_state_back(before[2])

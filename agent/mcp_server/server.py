@@ -62,13 +62,12 @@ once, and never end your turn or ask the person about it.
 
 Every answer states the wells, the replicate unit, n, the gates and cutoffs in force. Report those
 beside any value or p-value. Null is not measured or not computable, never zero. Read
-server_notices first.
+server_notices first. "kept_copies": tell the person.
 
 Before concluding from a plate, call plate_briefing: what failed, what looks odd, what to look at first. With a path it answers for
 a plate briefed earlier unopened. explain_value takes an odd value apart. Before planning, read lab_notes.
 
 "time_correction" in an answer: ask for the hours in timepoints_h as ever, and give the person corrected_h.
-"kept_copies": tell the person.
 
 On a nanowell plate ("nanowells" in open_dataset's answer is not null), test with test_nanowells and draw with
 draw_nanowells: they count each nanowell, where draw_plot and compare_groups pool a well's cells. "rules" says which

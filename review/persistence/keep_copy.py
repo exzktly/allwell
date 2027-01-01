@@ -7,6 +7,9 @@ holds, may be replaced; anything else is copied beside the file first, as ``<nam
 can be made nothing is saved. The comparison is of contents, so nothing has to be settled when a write fails, a file comes
 and goes, or a person repairs it meanwhile. With nothing noted, nothing is compared.
 
+The blocks of ``pipeline_info.json`` that hold saved work (gates and ON cutoffs, sample definitions, sample variables)
+are noted one by one, each judged on its own; a writer replaces only its own block and leaves the others as they are.
+
 ``cell_overrides.json`` and ``cell_sets.json`` are noted by file, ``persistence.json`` by section. A noted section this
 session has not saved is written back as the file has it. A ``persistence.json`` that could not be read, or was not
 there, is noted whole. Once it can be read (it was repaired, its folder was out of reach for a moment, or another window
@@ -15,17 +18,19 @@ has written it) it is taken section by section in the same way.
 
 from __future__ import annotations
 
-import errno
 import json
 import logging
-import os
-from collections.abc import Iterator
+from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
 
 from core.safe import swallow
 from review.domain.dataset_name import dataset_display_name
+from review.domain.viewer_state import (
+    PIPELINE_INFO_FILENAME, SAVED_BLOCKS, pipeline_info_is_unreadable, resolve_pipeline_info_path,
+)
 from review.persistence._io import content_mark, is_suspended
+from domain.kept_copy import keep_copy
 
 _logger = logging.getLogger("review")
 
@@ -35,13 +40,14 @@ OWN_FILES = {"cell_overrides": "cell_overrides.json", "cell_sets": "cell_sets.js
 CURATION_SECTIONS = {"field_exclusions": "field exclusions", "triage_decisions": "triage decisions",
                      "qc_params": "QC thresholds", "crop_region": "crop region"}
 
+#: What the note of a block of ``pipeline_info.json`` is filed under, before the block's key.
+_BLOCK = f"{PIPELINE_INFO_FILENAME}:"
+
 #: Why something is noted: the load could not use all of it, stopped before reading it, or did not find it.
 UNREAD = "could not be read in full when {dataset} was opened"
 NOT_LOADED = "was not read, because {dataset} did not finish loading"
 ABSENT = "was not there when {dataset} was opened"
 
-#: What ``fsync`` answers on a filesystem that has no such call. Anything else means the bytes may not be on disk.
-_NO_FSYNC = {errno.EINVAL, errno.ENOTSUP, errno.EOPNOTSUPP, errno.ENOSYS}
 #: A section read from the file each time it is used, so a load that stopped has not left it unread.
 _READ_WHEN_USED = "saved_plots"
 
@@ -49,47 +55,6 @@ _READ_WHEN_USED = "saved_plots"
 class Noted(NamedTuple):
     why: str                #: :data:`UNREAD`, :data:`NOT_LOADED` or :data:`ABSENT`
     name: str               #: what the message calls it
-
-
-def kept_names(p: Path) -> Iterator[Path]:
-    """The names a kept copy of *p* may take: numbered ones, then one that cannot already be taken, so running out of
-    tidy names never turns into abandoning every save from here on."""
-    for n in range(1, 100):
-        yield p.with_name(f"{p.stem}.unreadable-{n}{p.suffix}")
-    yield p.with_name(f"{p.stem}.unreadable-{os.getpid()}-{os.urandom(4).hex()}{p.suffix}")
-
-
-def keep_copy(p: Path) -> Path:
-    """Copy *p* beside itself and return the copy, or the copy already there that holds the same bytes. Raises
-    ``OSError`` when no copy can be made; no file that exists is written."""
-    data = p.read_bytes()
-    for alt in kept_names(p):
-        if alt.exists():
-            with swallow(f"reading the kept copy {alt}"):
-                if alt.read_bytes() == data:
-                    return alt
-            continue
-        try:
-            fh = open(alt, "xb")
-        except FileExistsError:             # a link that leads nowhere, or another program took the name just now
-            continue
-        try:
-            with fh:
-                fh.write(data)
-                fh.flush()
-                try:
-                    os.fsync(fh.fileno())
-                except OSError as exc:
-                    if exc.errno not in _NO_FSYNC:
-                        raise
-                    _logger.debug("fsync unsupported for %s: %s", alt, exc)
-        except OSError:
-            # A copy cut short must not pass for one.
-            with swallow(f"removing the part-written {alt}"):
-                alt.unlink()
-            raise
-        return alt
-    raise OSError(f"no free name to keep a copy of {p.name} under")
 
 
 def note_layer(state, domain: str, why: str = UNREAD) -> None:
@@ -125,6 +90,40 @@ def note_read(state, domain: str) -> None:
         note_layer(state, domain, ABSENT)
 
 
+def note_block(state, block: str, why: str = UNREAD) -> None:
+    """Note that saved block *block* of ``pipeline_info.json`` was not all read."""
+    state.dataset.unread.setdefault(_BLOCK + block, Noted(why, SAVED_BLOCKS[block]))
+
+
+def note_block_read(state, block: str, *, got: bool = False) -> None:
+    """:func:`note_read` for a block of ``pipeline_info.json``."""
+    ds = state.dataset
+    # *got* is a loader saying it holds the file's contents; any other is checked, at the price of a read.
+    if not got:
+        if pipeline_info_is_unreadable(Path(ds.data_dir)):
+            note_block(state, block)        # its loader got nothing of what may be there
+            return
+        if not resolve_pipeline_info_path(Path(ds.data_dir)).exists():
+            return
+    ds.layers_read.add(_BLOCK + block)
+    if _BLOCK + block in ds.unread and ds.unread[_BLOCK + block].why == NOT_LOADED:
+        del ds.unread[_BLOCK + block]
+
+
+def note_load_failed(state, domain: str) -> None:
+    """Note what *domain*'s loader raised over: it did not get what is saved."""
+    # cycle: keep_copy -> _doc -> keep_copy
+    from review.persistence import _doc
+
+    block = {"sample_variables": "variables", "sample_definitions": "sample_definitions"}.get(domain)
+    if block is not None:
+        note_block(state, block)
+    elif domain in _doc.SECTION_TYPES:
+        note_section(state, domain, _doc.SECTION_TYPES[domain][1])
+    else:
+        note_layer(state, domain)
+
+
 def note_unread_by_a_failed_load(state) -> None:
     """Note everything a load that stopped had not read: it is not on screen, so a save would write over it."""
     # cycle: keep_copy -> _doc -> keep_copy
@@ -138,6 +137,9 @@ def note_unread_by_a_failed_load(state) -> None:
     for key, name in {**names, **CURATION_SECTIONS}.items():
         if key not in state.dataset.layers_read:
             note_section(state, key, name, NOT_LOADED)
+    for block in SAVED_BLOCKS:
+        if _BLOCK + block not in state.dataset.layers_read:
+            note_block(state, block, NOT_LOADED)
 
 
 def section_mark(key: str, value: object) -> str:
@@ -162,6 +164,10 @@ def _keep(ds, path: Path) -> Path:
     if path.name == _doc.PERSISTENCE_FILENAME:
         held = _doc.parsed(data, alt) or {}
         ds.kept.update({section_mark(key, value): alt for key, value in held.items() if value is not None})
+    elif path.name == PIPELINE_INFO_FILENAME:
+        held = _doc.parsed(data, alt) or {}
+        ds.kept.update({section_mark(_BLOCK + key, held[key]): alt for key in SAVED_BLOCKS if held.get(key) is not None})
+        ds.kept[content_mark(data)] = alt
     return alt
 
 
@@ -179,6 +185,71 @@ def may_replace(ctx, path: Path) -> bool:
         say_refused(ctx, noted.name, noted.why, str(exc))
         return False
     say_kept(ctx, noted.name, noted.why, alt.name)
+    return True
+
+
+def _noted_blocks(ds) -> list[str]:
+    return [block for block in SAVED_BLOCKS if _BLOCK + block in ds.unread]
+
+
+def _block_known(ds, block: str, doc: dict) -> bool:
+    return doc.get(block) is None or _known(ds, section_mark(_BLOCK + block, doc[block]))
+
+
+def record_of(ds, *written: str) -> Callable[[dict], set | None] | None:
+    """What ``update_json_atomic`` records the writing of the blocks *written* with; ``None`` when nothing is noted.
+
+    It is asked about each document about to land. Each block of *written* is this session's from there on, whatever
+    another writer does to the rest of the file. The whole file is this session's only if every other noted block in it is
+    known too: one that another writer put there since the file was looked at is still owed a copy."""
+    noted = _noted_blocks(ds)
+    if not noted:
+        return None
+
+    def record(doc: dict) -> set | None:
+        ds.wrote.update(section_mark(_BLOCK + block, doc[block])
+                        for block in written if doc.get(block) is not None)
+        return ds.wrote if all(_block_known(ds, block, doc) for block in noted) else None
+
+    return record
+
+
+def _blocks_to_keep(ds, path: Path, blocks) -> dict:
+    """The noted blocks among *blocks* that hold, in *path*, something neither written by this session nor kept. A file
+    this session wrote, or has a copy of, is not parsed again."""
+    # cycle: keep_copy -> _doc -> keep_copy
+    from review.persistence import _doc
+
+    noted = {block: ds.unread[_BLOCK + block] for block in blocks if _BLOCK + block in ds.unread}
+    if not noted or not path.exists():
+        return {}
+    data = path.read_bytes()
+    # One that cannot be read is refused by every writer, so there is nothing to replace.
+    if _known(ds, content_mark(data)) or pipeline_info_is_unreadable(path.parent):
+        return {}
+    held = _doc.parsed(data, path) or {}
+    return {block: note for block, note in noted.items() if not _block_known(ds, block, held)}
+
+
+def may_replace_block(ctx, data_dir, block: str) -> bool:
+    """Whether saved block *block* of the dataset's ``pipeline_info.json`` may be written: what it holds is known, or the
+    file has been copied just now."""
+    ds = ctx.state.dataset
+    if _BLOCK + block not in ds.unread:
+        return True
+    path = resolve_pipeline_info_path(Path(data_dir))
+    if is_suspended(path):
+        return True
+    noted = ds.unread[_BLOCK + block]
+    what = _what(path, [noted.name])
+    try:
+        if not _blocks_to_keep(ds, path, [block]):
+            return True
+        alt = _keep(ds, path)
+    except OSError as exc:
+        say_refused(ctx, what, noted.why, str(exc))
+        return False
+    say_kept(ctx, what, noted.why, alt.name)
     return True
 
 
@@ -202,7 +273,8 @@ def may_replace_document(ctx, path: Path, doc: dict, saving: str) -> bool:
     from review.persistence import _doc
 
     ds = ctx.state.dataset
-    notes = {key: noted for key, noted in ds.unread.items() if key not in OWN_FILES.values()}
+    notes = {key: noted for key, noted in ds.unread.items()
+             if key not in OWN_FILES.values() and not key.startswith(_BLOCK)}
     if not notes or is_suspended(path):
         return True
     ds.wrote.add(section_mark(saving, doc.get(saving)))
@@ -262,6 +334,9 @@ def before_replacing(ctx, path: Path, new: dict, absent: object) -> None:
 
     ds = ctx.state.dataset
     own = path.name in OWN_FILES.values()
+    if path.name == PIPELINE_INFO_FILENAME:
+        _before_replacing_blocks(ctx, path, new)
+        return
     if not own and path.name != _doc.PERSISTENCE_FILENAME:
         return
     owed = {key: noted for key, noted in ds.unread.items() if key in ([path.name] if own else new)}
@@ -287,6 +362,20 @@ def before_replacing(ctx, path: Path, new: dict, absent: object) -> None:
         raise OSError(f"{_what(path, [noted.name for noted in owed.values()])} {first.why.format(dataset='this dataset')}, "
                       f"and no copy of it could be made: {exc}") from exc
     say_kept(ctx, _what(path, [noted.name for noted in owed.values()]), next(iter(owed.values())).why, alt.name)
+
+
+def _before_replacing_blocks(ctx, path: Path, blocks) -> None:
+    ds = ctx.state.dataset
+    try:
+        owed = _blocks_to_keep(ds, path, blocks)
+        if not owed:
+            return
+        alt = _keep(ds, path)
+    except OSError as exc:
+        noted = [ds.unread[_BLOCK + block] for block in blocks if _BLOCK + block in ds.unread]
+        raise OSError(f"{_what(path, [note.name for note in noted])} {noted[0].why.format(dataset='this dataset')}, "
+                      f"and no copy of it could be made: {exc}") from exc
+    say_kept(ctx, _what(path, [note.name for note in owed.values()]), next(iter(owed.values())).why, alt.name)
 
 
 def _dataset_words(ds) -> str:

@@ -10,6 +10,7 @@ import logging
 import math
 
 from core.safe import swallowed
+from review.domain.saved_shapes import usable_heat_map_settings
 from review.core.timepoint_sync import set_focus_tp
 from review.features.heatmap.layout_view import refresh_heatmap_layout_panel
 
@@ -68,6 +69,7 @@ def apply_persisted_settings(ctx) -> None:
     settings = hm.persisted_settings if hm is not None else None
     if not isinstance(settings, dict) or not settings:
         return
+    settings = usable_heat_map_settings(settings)
     cmap_cb = ctx.widgets.get_or_none("_heatmap_cmap_cb")
     scale_cb = ctx.widgets.get_or_none("_heatmap_scale_cb")
     # Bail until the tab is built; init/build will call us again.

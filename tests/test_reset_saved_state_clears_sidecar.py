@@ -19,6 +19,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from review.core.dataset_state import DatasetState  # noqa: E402
 from review.core.cell_gating_state import CellGatingState
 
 
@@ -31,7 +32,7 @@ def _sidecar(tmp_path: Path, payload: dict) -> Path:
 def _ctx(tmp_path: Path, *, cell_gating=None):
     return SimpleNamespace(
         state=SimpleNamespace(
-            dataset=SimpleNamespace(data_dir=tmp_path),
+            dataset=DatasetState(data_dir=tmp_path),
             cell_gating=cell_gating if cell_gating is not None else CellGatingState(),
         ),
         runtime=SimpleNamespace(smfish=SimpleNamespace(thresholds_saved={"cy5": 1500.0})),

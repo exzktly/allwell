@@ -168,23 +168,35 @@ class HeatmapLayout:
         }
 
     @classmethod
-    def from_dict(cls, data: dict) -> HeatmapLayout:
+    def from_dict(cls, data: dict, lost: list | None = None) -> HeatmapLayout:
         rows = int(data.get("rows", 1) or 1)
         cols = int(data.get("cols", 1) or 1)
         cells: dict[tuple[int, int], list[str]] = {}
-        for entry in data.get("cells", []) or []:
+        lost = [] if lost is None else lost
+        listed = data.get("cells", []) or []
+        if not isinstance(listed, list):
+            lost.append("cells")
+            listed = []
+        for j, entry in enumerate(listed):
+            if not isinstance(entry, dict) or not isinstance(entry.get("wells") or [], list):
+                lost.append(j)
+                continue
             try:
                 r = int(entry.get("row", -1))
                 c = int(entry.get("col", -1))
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
+                lost.append(j)
                 continue
             if not (0 <= r < rows and 0 <= c < cols):
+                lost.append(j)
                 continue
             wells = [str(w).strip() for w in (entry.get("wells", []) or []) if str(w).strip()]
             if wells:
                 cells[(r, c)] = wells
         row_labels = data.get("row_labels")
         col_labels = data.get("col_labels")
+        lost.extend(name for name, value in (("row_labels", row_labels), ("col_labels", col_labels))
+                    if not isinstance(value, (list, type(None))))
 
         def _typed(key: str, limit: int) -> list[int]:
             """The in-range tick indices under *key*, deduplicated and sorted.
@@ -202,7 +214,7 @@ class HeatmapLayout:
             for entry in raw:
                 try:
                     i = int(entry)
-                except (TypeError, ValueError):
+                except (TypeError, ValueError, OverflowError):
                     continue
                 if 0 <= i < limit:
                     out.add(i)
@@ -220,17 +232,25 @@ class HeatmapLayout:
         )
 
 
-def layouts_from_dict(data: object) -> list[HeatmapLayout]:
+def layouts_from_dict(data: object, lost: list | None = None) -> list[HeatmapLayout]:
+    """The usable layouts of *data*; *lost* is given one entry for each layout, cell or label list that is dropped."""
+    lost = [] if lost is None else lost
     if not isinstance(data, list):
+        if data is not None:
+            lost.append(("layout", 0))
         return []
     out: list[HeatmapLayout] = []
-    for entry in data:
+    for i, entry in enumerate(data):
         if not isinstance(entry, dict):
+            lost.append(("layout", i))
             continue
+        inner: list = []
         try:
-            out.append(HeatmapLayout.from_dict(entry))
-        except (TypeError, ValueError):
+            out.append(HeatmapLayout.from_dict(entry, lost=inner))
+        except (TypeError, ValueError, OverflowError):
+            lost.append(("layout", i))
             continue
+        lost.extend(("cell", i, j) for j in inner)
     return out
 
 

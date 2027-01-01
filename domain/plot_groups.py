@@ -16,7 +16,7 @@ import uuid
 from typing import Any
 from collections.abc import Iterable
 
-from domain.selections_format import _clean_wells
+from domain.selections_format import _clean_wells, wells_lost
 
 
 def _mint_id(used: set[str]) -> str:
@@ -62,16 +62,23 @@ def make_plot_group(
     }
 
 
-def validate_repair_plot_groups(groups: Any) -> list[dict]:
-    """Coerce arbitrary JSON into a list of valid Plot Groups."""
+def validate_repair_plot_groups(groups: Any, lost: list | None = None) -> list[dict]:
+    """Coerce arbitrary JSON into a list of valid Plot Groups. *lost* is given ``("group", index)`` for each entry that
+    could not be used whole."""
+    lost = [] if lost is None else lost
     if not isinstance(groups, (list, tuple)):
+        if groups is not None:
+            lost.append(("group", 0))
         return []
     used_names: set[str] = set()
     used_ids: set[str] = set()
     out: list[dict] = []
-    for raw in groups:
+    for i, raw in enumerate(groups):
         if not isinstance(raw, dict):
+            lost.append(("group", i))
             continue
+        if wells_lost(raw.get("wells")):
+            lost.append(("group", i))
         group = make_plot_group(
             name=raw.get("name"),
             wells=raw.get("wells", []),
@@ -81,6 +88,8 @@ def validate_repair_plot_groups(groups: Any) -> list[dict]:
         )
         if group["wells"]:
             out.append(group)
+        else:
+            lost.append(("group", i))
     return out
 
 

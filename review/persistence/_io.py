@@ -383,7 +383,7 @@ def update_json_atomic(
     attempts: int = 4,
     durable: bool = True,
     deferrable: bool = False,
-    record: set[str] | None = None,
+    record: "set[str] | Callable[[dict], set[str] | None] | None" = None,
 ) -> bool:
     """Read *path*, apply *mutate* to the object in it, and write it back.
 
@@ -415,7 +415,8 @@ def update_json_atomic(
     is deliberate; the alternative is a lock protocol every writer of the file,
     in every process, would have to honour.
 
-    *record* is passed to :func:`atomic_write_json`.
+    *record* is passed to :func:`atomic_write_json`; a callable is given each document about to be written, as *mutate* left
+    it, and answers the set or ``None``. It runs where *mutate* does.
 
     *mutate* is called with the parsed object and returns the object to write,
     or ``None`` to abandon the update. It must be free of side effects the
@@ -455,7 +456,7 @@ def _update_json_now(
     create_missing: bool,
     attempts: int,
     durable: bool,
-    record: set[str] | None,
+    record: "set[str] | Callable[[dict], set[str] | None] | None",
 ) -> bool:
     """:func:`update_json_atomic`'s loop, always inline on the calling thread."""
     for attempt in range(max(1, attempts)):
@@ -499,7 +500,7 @@ def _update_json_now(
             continue
 
         try:
-            atomic_write_json(path, updated, durable=durable, record=record)
+            atomic_write_json(path, updated, durable=durable, record=record(updated) if callable(record) else record)
         except OSError as exc:
             _logger.warning("Could not write %s: %s", path, exc)
             return False

@@ -124,19 +124,25 @@ def ratios_to_dict(ratios: Iterable[RatioMetric]) -> list[dict]:
     return [r.to_dict() for r in ratios]
 
 
-def ratios_from_dict(data: object) -> list[RatioMetric]:
+def ratios_from_dict(data: object, lost: list | None = None) -> list[RatioMetric]:
+    """The usable ratios of *data*; *lost* is given the index of each entry that is dropped."""
+    lost = [] if lost is None else lost
     if not isinstance(data, list):
         return []
     out: list[RatioMetric] = []
-    for entry in data:
+    for i, entry in enumerate(data):
         if not isinstance(entry, dict):
+            lost.append(i)
             continue
         try:
             ratio = RatioMetric.from_dict(entry)
         except (TypeError, ValueError):
+            lost.append(i)
             continue
         if ratio.name and ratio.numerator_channel and ratio.denominator_channel:
             out.append(ratio)
+        else:
+            lost.append(i)
     return out
 
 

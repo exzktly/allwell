@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 from types import SimpleNamespace
 
+from review.core.dataset_state import DatasetState  # noqa: E402
 from review.core import persistence_domains
 from review.core.cell_gating_controller import load_from_pipeline_info
 from review.core.cell_gating_state import CellGatingState
@@ -61,7 +62,7 @@ def test_loading_the_gating_block_asks_the_feature_to_show_it_and_start_the_pass
     monkeypatch.setattr(cell_gating_controller, "ensure_cell_gating_tab_built", lambda _ctx: True)
     monkeypatch.setattr(cell_gating_controller, "refresh_thresh_frac_quick_edit", lambda _ctx: None)
     asked: list[str] = []
-    state = SimpleNamespace(dataset=SimpleNamespace(data_dir=tmp_path, pipeline_info={}),
+    state = SimpleNamespace(dataset=DatasetState(data_dir=tmp_path, pipeline_info={}),
                             cell_gating=CellGatingState(),
                             channel=SimpleNamespace(fluor_channels=["gfp"], active_channel="gfp", ratio_index={}),
                             plot=SimpleNamespace(held_for=""))

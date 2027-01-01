@@ -133,10 +133,12 @@ def test_a_late_failure_notes_what_is_loaded_after_it_and_a_later_load_of_that_s
         with pytest.raises(RuntimeError, match="injected"):
             load_controller.load_directory(ctx, x)
 
-    assert set(ctx.state.dataset.unread) - set(keep_copy.OWN_FILES.values()) == {"multivariate", "nanowell"}
+    #: This shell reads no sample definitions, so their block stays noted beside the pages nobody has shown.
+    block = "pipeline_info.json:sample_definitions"
+    assert set(ctx.state.dataset.unread) - set(keep_copy.OWN_FILES.values()) == {"multivariate", "nanowell", block}
 
     window._persistence.load("nanowell")                    # the page is shown: what is saved is on screen
-    assert set(ctx.state.dataset.unread) - set(keep_copy.OWN_FILES.values()) == {"multivariate"}
+    assert set(ctx.state.dataset.unread) - set(keep_copy.OWN_FILES.values()) == {"multivariate", block}
     window._persistence.save("nanowell")
     assert _copies(x) == []
 

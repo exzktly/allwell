@@ -26,6 +26,7 @@ from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import QWidget
 
 from ui import theme
+from review.core.dataset_state import DatasetState  # noqa: E402
 from review.domain import sample_variables as sv
 
 
@@ -65,7 +66,7 @@ def tab(qtbot, request):
     ctx = SimpleNamespace(
         widgets=_Registry(),
         state=SimpleNamespace(selection=SelectionState(),
-                              dataset=SimpleNamespace(well_paths=wells)),
+                              dataset=DatasetState(well_paths=wells)),
         persistence=SimpleNamespace(schedule_save=saves.append),
     )
     frame = QWidget()

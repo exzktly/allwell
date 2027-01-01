@@ -7,6 +7,7 @@ groups, the replicate sets and well paths of the open dataset, and its ``ctx``.
 
 from __future__ import annotations
 
+from review.domain.saved_shapes import export_group_lists
 from review.domain.batch_models import BarGroup
 from review.persistence.member_names import MARK
 from util.well_token import canonical_well_label
@@ -55,10 +56,11 @@ def deserialize_groups(items, rep_sets: list, well_paths) -> list[BarGroup]:
         if not isinstance(item, dict):
             continue
         grp = BarGroup(str(item.get("name", "Group")), hidden=bool(item.get("hidden", False)))
-        for rname in item.get("members", []):
+        members, solo_wells = export_group_lists(item)
+        for rname in members:
             if rname in rep_by_name:
                 grp.members.append(rep_by_name[rname])
-        for raw_tok in item.get("solo_wells", []):
+        for raw_tok in solo_wells:
             tok = norm_well_token(str(raw_tok))
             if tok in well_paths:
                 grp.solo_wells.append(tok)

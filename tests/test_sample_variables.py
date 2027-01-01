@@ -20,6 +20,7 @@ import pathlib
 
 import pytest
 
+from review.core.dataset_state import DatasetState  # noqa: E402
 from review.domain import sample_variables as sv
 
 
@@ -335,8 +336,7 @@ def _ctx(pipeline_info=None, data_dir=None):
 
     return types.SimpleNamespace(
         state=types.SimpleNamespace(
-            dataset=types.SimpleNamespace(data_dir=data_dir,
-                                          pipeline_info=pipeline_info or {}),
+            dataset=DatasetState(data_dir=data_dir, pipeline_info=pipeline_info or {}),
             selection=SelectionState(),
         ),
     )
@@ -735,7 +735,7 @@ def test_a_failed_variables_save_is_reported_loudly(tmp_path, monkeypatch, caplo
     monkeypatch.setattr(_io, "update_json_atomic", lambda *a, **k: False)
     ctx = types.SimpleNamespace(
         state=types.SimpleNamespace(
-            dataset=types.SimpleNamespace(data_dir=tmp_path),
+            dataset=DatasetState(data_dir=tmp_path),
             selection=types.SimpleNamespace(variables=sv.VariableSet()),
         ),
     )

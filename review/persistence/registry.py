@@ -87,8 +87,13 @@ class PersistenceRegistry:
         load = self._load.get(name)
         if load is None:
             return None
-        said = load(self._ctx)
         state = getattr(self._ctx, "state", None)        # a caller may pass no context, as for ``say_not_saved``
+        try:
+            said = load(self._ctx)
+        except Exception:
+            if state is not None:
+                keep_copy.note_load_failed(state, name)
+            raise
         if state is not None:
             keep_copy.note_read(state, name)
         return said

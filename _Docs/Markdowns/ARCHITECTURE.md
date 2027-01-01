@@ -9382,13 +9382,43 @@ handling of its own. A mark is recorded as the write is handed over (`atomic_wri
 a file that holds the marked text was written by this session whenever that happened. With nothing noted, nothing is
 compared.
 
-What is noted: a layer whose loader raises or answers anything but `True` (`_read_layer`), a section of the wrong type
+What is noted: a layer whose loader raises or answers anything but `True` (`_read_layer`), any persistence domain whose
+loader raises (`PersistenceRegistry.load`, `keep_copy.note_load_failed`), a section of the wrong type
 (`_doc.unread_sections`), a saved view that did not all come back, everything a stopped load had not reached
 (`note_unread_by_a_failed_load`), a `cell_overrides.json` or `cell_sets.json` that was not there (`note_read`), and the
 whole of a `persistence.json` that could not be read or was not there (`note_document`). `PersistenceRegistry.load`
 records the loaders that ran (`DatasetState.layers_read`), so one run late after a stopped load, as a page's is when it is
 first shown, takes the note of its section away. Saved Plots are read from the file each time they are used and are not
-noted by a stopped load. `_clear_the_last_dataset` begins with everything a save writes (gates, cell overrides,
+noted by a stopped load.
+
+**A bad row or value among good ones is noted too** (`persistence/losses.py`). The load's report calls
+`losses.in_document` and `losses.in_pipeline_info` before any loader runs: each section or block with something its
+reader leaves behind gets one item such as `ratios: 1 of 3 records unreadable` and a note, also a section no page has
+read yet. **The reader itself says what it leaves behind**: each parser takes a `lost` list
+(`selections_from_block`, `validate_repair_plot_groups`, `sample_variables.from_block`, `ratios_from_dict`,
+`layouts_from_dict`, the two pages' `apply_config`), and the values read inside feature packages share one check with
+their reader (`domain/saved_shapes.py` for the heat map's settings, Saved Plots and Batch Export groups;
+`view_state_controller.usable_view` for the saved view, which keeps the good names of a list;
+`restore` says what it leaves out, so a damaged saved plot does not pass for a whole one). So a form a reader converts on purpose is never counted, and
+only what is wrong in itself counts, never a well or group the open dataset does not have. A new block, section or saved
+view key needs its reader to report (`tests/test_what_a_load_did_not_get_is_kept.py`). Counting never fails a load.
+
+**The blocks of `pipeline_info.json` that hold saved work** (`cell_gating`, `sample_definitions`, `variables`) are noted
+and copied the same way, each on its own: after a load that stopped, after a loader that raised or could not read the
+file, for a bad row or value, for a block of the wrong type, and for all three when the file could not be read or was
+not there. Their writers ask `may_replace_block` first, which copies the whole file (`pipeline_info.unreadable-<n>.json`)
+when the block being written holds something not yet known, and hand `update_json_atomic` what `record_of` returns.
+That is asked about each document just before it lands, on the thread that writes it. The block written is recorded as this
+session's, whatever a writer that records nothing (`smfish.save_threshold`, a run that ends) does to the file later. The
+whole file is recorded only when every other noted block in it is known too, so a block another writer put there after the
+save looked is still copied before it is saved over; a file so recorded, or copied, is not parsed again. A file its writers refuse, such as one with a byte-order mark, is not copied,
+since nothing is saved over it.
+
+The copy itself is made by `domain/kept_copy.keep_copy`, which `datasets/core/inclusion_carry.py` uses too: before it
+writes the inclusion sections over a destination `persistence.json` that is not a readable JSON object (it reads it as
+`utf-8-sig`, as Review does), it keeps a copy, Concatenate's summary names it, and with no copy the file is left alone.
+
+`_clear_the_last_dataset` begins with everything a save writes (gates, cell overrides,
 saved cells, QC thresholds, sample definitions, selections, plot settings, ratios, heat-map layouts, Batch Export groups and
 the Multivariate and Nanowells settings), before any step that could fail. The Multivariate and Nanowells pages read their
 section when they are first shown after a load (`config_loaded`, `config_for`, which the same function clears), and the failure handler puts an unread heat map's settings at their defaults,
@@ -31447,8 +31477,8 @@ ReviewApp._load_path(path)        ← runtime_app.py
         ▼
 load_controller.load_path(app, path)  ← review/core/load_controller.py
         ├── detect in/out layout
-        ├── app._read_pipeline_info(out_dir)  ← schema, fluor tokens, smFISH tokens
-        ├── app._fov_tp_extractor ← make_schema_extractor(sep, fov_idx, tp_idx)
+        ├── app._read_pipeline_info(out_dir)  ← schema, fluor tokens, smFISH tokens,
+        │   held aside (`_Incoming`) until the open dataset has been saved
         └── load_directory(app, dir)
               ├── exit Split View if active (§5.10) — restore the single
               │   notebook before view-state restore + redraw touch it
@@ -31475,6 +31505,15 @@ way `load_path` decides the layout when opening the folder, so a genuinely flat
 dataset whose own top-level folder happens to be called `out` keeps its own
 name. Three sites derived this independently and only the dataset button
 climbed; `tests/test_dataset_name_is_derived_once.py` holds the rest at one.
+
+**The dataset being left is saved under its own run's facts.** `load_path` reads
+the new folder's `pipeline_info.json` but does not put it into the state: it hands
+it to `load_directory` as `incoming`, which takes it on (`_take_on`: `in_dir`,
+`pipeline_info`, the field/timepoint extractor and the smFISH channels) only after
+`_save_the_outgoing_dataset`, and only for a folder that holds wells. The save
+still waiting out its 500 ms delay reads these (the focus cut is stamped with the
+run's Z setting), so taking them on earlier would falsify the dataset being left,
+and a folder with no wells would leave the open dataset with another's.
 
 **Cross-dataset state reset on swap.** The per-dataset persistence
 loaders **early-return** (or merge additively) when the new dataset's

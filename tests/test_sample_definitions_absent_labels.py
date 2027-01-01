@@ -20,6 +20,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from review.core.dataset_state import DatasetState  # noqa: E402
 from review.core.widget_registry import WidgetRegistry
 from review.domain.sample_definitions import build_sample_definitions_v2
 from review.core import sample_definitions_controller as sample_definitions
@@ -44,7 +45,7 @@ def plate(tmp_path, monkeypatch):
     info.write_text(json.dumps({"fluor_tokens": ["gfp"],
                                 "sample_definitions": block}, indent=2))
 
-    dataset = SimpleNamespace(
+    dataset = DatasetState(
         data_dir=tmp_path, well_paths={"A01": 1, "A02": 2},
         well_labels={}, tok_to_label={}, cache={},
     )

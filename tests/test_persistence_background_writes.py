@@ -27,6 +27,7 @@ import pytest
 from PySide6.QtCore import QCoreApplication
 from PySide6.QtWidgets import QApplication
 
+from review.core.dataset_state import DatasetState  # noqa: E402
 from review.domain.sample_variables import (
     Variable, VariableSet, VariableValue,
 )
@@ -80,7 +81,7 @@ def _registry(tmp_path: Path, label: str = "Cell line"):
     notify = _Notify()
     ctx = types.SimpleNamespace(
         state=types.SimpleNamespace(
-            dataset=types.SimpleNamespace(data_dir=str(tmp_path)),
+            dataset=DatasetState(data_dir=str(tmp_path)),
             selection=types.SimpleNamespace(variables=_vset(label)),
         ),
         notify=notify,

@@ -17,8 +17,9 @@ from review.core.ui_helpers import (
     commit_focused_notes as _commit_focused_notes,
 )
 from review.domain import selections_model as _sel
+from review.persistence import keep_copy
 from review.domain.sample_definitions import (
-    build_sample_definitions_v2, read_sample_definitions, save_to_pipeline_info as _write_block,
+    SAMPLE_DEFINITIONS_KEY, build_sample_definitions_v2, read_sample_definitions, save_to_pipeline_info as _write_block,
 )
 
 _logger = logging.getLogger("review")
@@ -126,7 +127,10 @@ def autosave_to_pipeline_info(ctx, *, keep_absent_labels: bool = True) -> None:
         # the Variables tab. This arm catches and logs every failure anyway, so
         # deferring loses no report — the background writer makes the same one,
         # and also puts it on the status line.
-        _write_block(ds.data_dir, block, deferrable=True)
+        # What was not read when the dataset was opened is replaced only once the file has been kept.
+        if not keep_copy.may_replace_block(ctx, ds.data_dir, SAMPLE_DEFINITIONS_KEY):
+            return
+        _write_block(ds.data_dir, block, deferrable=True, record=keep_copy.record_of(ds, SAMPLE_DEFINITIONS_KEY))
     except Exception:
         # Autosave is best-effort and runs off a debounce timer with no user
         # dialog, so any failure (disk error *or* a malformed-selection build
@@ -172,8 +176,11 @@ def save_to_pipeline_info(ctx) -> None:
         _labels_to_write(app._app_state.dataset, keep_absent=True),
         selections, current_id, notes=notes_text, plot_groups=plot_groups,
     )
+    ds = app._app_state.dataset
+    if not keep_copy.may_replace_block(ctx, ds.data_dir, SAMPLE_DEFINITIONS_KEY):
+        return
     try:
-        info_path = _write_block(app._app_state.dataset.data_dir, block)
+        info_path = _write_block(ds.data_dir, block, record=keep_copy.record_of(ds, SAMPLE_DEFINITIONS_KEY))
     except FileNotFoundError as exc:
         QMessageBox.warning(app, "pipeline_info.json missing", str(exc))
         return
@@ -277,6 +284,7 @@ def load_from_pipeline_info(ctx) -> bool:
         return False
     block = read_sample_definitions(ctx.state.dataset.data_dir)
     ctx.state.selection.blocks_read["sample_definitions"] = block
+    keep_copy.note_block_read(ctx.state, SAMPLE_DEFINITIONS_KEY)
     if not block:
         return False
     applied, well_labels = _apply_unified_state(ctx, block)

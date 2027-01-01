@@ -531,9 +531,9 @@ class ReviewApp(QWidget):
 
     def _load_path(self, path): return load_path_shim(self._ctx, path)
 
-    def _load_directory(self, d: Path, label: str | None = None) -> None:
+    def _load_directory(self, d: Path, label: str | None = None, incoming=None) -> None:
         self._drain_pending_centre_builders()
-        _load_directory_controller(self._ctx, d, label=label)
+        _load_directory_controller(self._ctx, d, label=label, incoming=incoming)
         refresh_plot_empty_states(self)
 
     def _drain_pending_centre_builders(self) -> None: return drain_pending_centre_builders(self._ctx)

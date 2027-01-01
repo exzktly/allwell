@@ -2813,6 +2813,7 @@ review/
 │   │                                    Nanowells page's Colour & split page; settle clears what the plate lost (§2)
 │   ├── population_band.py            ← the Plotting band's Population picker (all cells or one Cell
 │   │                                    Gating size class, §6.2j) and the footer line naming it
+│   ├── weak_baseline_mark.py         ← the † such a fold change is drawn with, and its footer sentence
 │   ├── threshold_note.py             ← the sentence an unset, cut-nothing ON cutoff draws instead of bars
 │   └── ui_helpers.py, notifications.py, dnd.py
 ├── data/                          ← IO + decode
@@ -2850,6 +2851,7 @@ review/
 │   ├── batch_models.py, ratio_models.py, selections_model.py, plate_layout.py
 │   ├── fold_change.py, fold_change_scopes.py, fold_change_state.py
 │   ├── fold_change_series_cache.py, control_ref.py
+│   ├── baseline_reliability.py       ← which fold changes rest on a baseline smaller than its own SEM
 │   ├── plot_members.py, plot_order.py, fold_change_pairing.py
 │   ├── member_names.py               ← which member a saved name with a unit on every label means (§5.7;
 │   │                                    `persistence/member_names.py` applies it)
@@ -5556,7 +5558,7 @@ outside `held_view`. Three things tell a request's rule from the dataset's:
   and in `settings`, a quality filter with nothing to judge.
 
 `share_of_cells_on` and `n_cells_on` in a figure's `values` are whole counts over all the row's cells, where `fraction_on` and
-`cells_on` are means over its replicates. A figure's histograms answer their bins (`histograms`: `bin_edges`, and `cells_in_bin` for
+`cells_on` are means over its replicates. `baseline_below_its_sem` names those of a row's values the figure marks †. A figure's histograms answer their bins (`histograms`: `bin_edges`, and `cells_in_bin` for
 each group): the renderers note the counts on the bars they draw (`domain/column_histogram.note_counts`), and `counts_drawn` reads them
 back off the figure. A group with too few cells for bars is named (`no_bars_for`), and past 2,000 bars none are listed.
 
@@ -31731,13 +31733,14 @@ CSV output (additive in both line and bar paths):
      features/batch_export/bar_panel._run_batch      (bar)
 
    The mean_<ch>_<metric> / err_<band>_<ch>_<metric> columns always
-   carry the RAW values. When fold-change is active, five columns are
+   carry the RAW values. When fold-change is active, six columns are
    appended:
        fold_change_mean             — normalized mean
        fold_change_<sd|sem>         — normalized spread
        fold_change_mode             — "control" | "t0" | "control+t0"
        fold_change_control          — the control THIS row was divided by
        fold_change_outcome          — why the row is what it is
+       fold_change_unreliable       — why the figure marks it †, else blank
 
    Both CSVs are implemented via two calls to their tab's own
    collector — collect_bar_items / collect_bar_items_for_group for
@@ -31942,6 +31945,21 @@ baseline was resolved at while the panel's values were computed (`BarItem.baseli
 nothing is computed twice and each panel counts its own (`baseline_fallbacks`). The Line tab and the batch line
 figure title their panels before the series are collected and reword them afterwards
 (`lineplot.controller.retitle_fallbacks`), and the batch bar figure does the same once its bars are collected.
+
+**A baseline smaller than its own SEM is marked, never blanked** (`domain/baseline_reliability`). It is a pass over
+what the collectors already produced and changes no number: `BaselineCheck` reads the timepoint each panel's baseline
+was resolved at (`baseline_ts`) and the control the member was divided by, takes their value and SEM there from the
+producers the plots reduce, always with `use_sem=True`, and `weak_baseline` says whether what was divided by is
+smaller than its SEM. Under *Control first* that is the member after its control, both errors propagated by
+`_apply_axis`; under *Baseline first* the member's baseline and its control's are judged separately. The flags are
+carried as `weak` on `BarItem` and `LineSeries` (one per panel), on `ResponsePoint` and on `CellScaleSpec`. A bar, a
+point and a CSV row at the baseline's own timepoint are 1 by construction and not flagged (`BaselineCheck.at`,
+`weak_at`). *Then relative to* judges the baseline *bar* instead, and collects the bars a second time with the SEM
+when the SD is shown (`barplot/_baseline_ratio._bars_with_sem`). The drawing is `core/weak_baseline_mark`: each panel
+records that it drew a mark, and `note_weak_baselines` spends that record to add the sentence to the observations
+footer, so it is called once per draw, after `stamp_cells_footer`. `_draw_values` lists the marked values of a row
+for an agent under `baseline_below_its_sem`. `tests/test_an_unreliable_baseline_is_marked.py` holds it.
+
 `fold_change_suffix_for(ctx, scope)` needs the scope because the
 member list differs per tab; a caller that names none gets the single-control
 reading rather than a guess.

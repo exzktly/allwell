@@ -1756,6 +1756,8 @@ class CellScaleSpec(NamedTuple):
     missing: bool
     #: The timepoint *t0_mean* was taken at, ``None`` with no baseline.
     baseline_t: float | None = None
+    #: The baseline is smaller than its own SEM: the column is drawn and marked (``domain/baseline_reliability``).
+    weak: bool = False
 
 
 def apply_cell_scale(vals, spec: CellScaleSpec | None):
@@ -1884,6 +1886,21 @@ def build_cell_scaling(
                 control_series=control_series, op_ctrl=op_ctrl,
             )
 
+    from review.domain.baseline_reliability import weak_baseline
+    from review.domain.fold_change_series_cache import ControlSeriesCache
+
+    with_sem = ControlSeriesCache(ctx, threshold=threshold, val_col=val_col, use_sem=True,
+                                  per_fov_spread=per_fov_spread, fluor_gates=fluor_gates)
+
+    def _weak(well: str) -> bool:
+        """Whether the baseline *well*'s cells are divided by is smaller than its own SEM."""
+        t = t0_tp_by_well.get(well)
+        if not fc_vs_t0 or op_t0 == "subtract" or t is None:
+            return False
+        ref = _control_ref(well) if fc_vs_ctrl else None
+        return weak_baseline(with_sem.stats_at(well, t), None if ref is None else with_sem.stats_at(ref, t),
+                             op_ctrl=op_ctrl, op_t0=op_t0, order=order)
+
     def scale_for(well: str, tp: float) -> CellScaleSpec:
         missing = False
         cm: float | None = None
@@ -1912,6 +1929,7 @@ def build_cell_scaling(
             order=order,
             missing=missing,
             baseline_t=t0_tp_by_well.get(well),
+            weak=_weak(well),
         )
 
     return scale_for

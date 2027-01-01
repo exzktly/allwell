@@ -25,6 +25,7 @@ from review.domain.bar_colors import apply_bar_color_mode, mono_bar_color
 from review.core.channel_state_controller import get_all_fluor_gates, on_cutoff_for_column
 from review.core.empty_state_copy import NO_DATASET_MESSAGE
 from review.core.plot_orchestrator import refresh_order_lists
+from review.core.weak_baseline_mark import marked_names, note_weak_baselines
 from review.data.data_loading import get_rows
 from review.domain.time_rescale import format_scaled as _rescale_tp
 from review.domain.time_rescale import rescale_for as _time_rescale_for
@@ -289,6 +290,7 @@ def _draw_column_shapes(ctx, ax_mean, ax_frac, wells, colors, xlabels, target_t,
     frac_vals: list[float] = []
     shapes: list[tuple] = []        # (x, colour, values drawn, median of every cell)
     of: list[dict] = []             # what each shape is of, for ``column_histogram.note_counts``
+    weak = [False] * n              # the columns whose baseline is smaller than its own SEM
     used: list[tuple] = []          # (column, its baseline's timepoint) for each column drawn under a fold change
 
     columns: list[ColumnCells] = []
@@ -325,6 +327,7 @@ def _draw_column_shapes(ctx, ax_mean, ax_frac, wells, colors, xlabels, target_t,
                 vals = vals[np.isfinite(vals)]
                 if vals.size:
                     used.append((lbl, spec.baseline_t))
+                    weak[i] = spec.weak
 
             xi = xs[i] if i < len(xs) else i
             if vals.size < 3 or (shape != "histogram" and np.ptp(vals) == 0):
@@ -365,7 +368,7 @@ def _draw_column_shapes(ctx, ax_mean, ax_frac, wells, colors, xlabels, target_t,
     xlim_hi = (max(xs) + 0.6) if xs else 0.4
     for ax in (ax_mean, ax_frac):
         ax.set_xticks(xs)
-        ax.set_xticklabels(xlabels,
+        ax.set_xticklabels(marked_names(ax, xlabels, weak if ax is ax_mean else ()),
                            rotation=45 if n > 8 else 0,
                            ha="right" if n > 8 else "center",
                            fontsize=theme.PlotType.caption)
@@ -566,6 +569,7 @@ def draw_beeswarm(
     pitch = swarm_pitch(ctx, ax_mean, xlim_hi - xlim_lo)
     columns: list[ColumnCells] = []
     swarms: list = []          # (dots, column centre) — packed again on the page once the y range is known
+    weak = [False] * n         # the columns whose baseline is smaller than its own SEM
     used: list[tuple] = []     # (column, its baseline's timepoint) for each column drawn under a fold change
 
     try:
@@ -593,6 +597,7 @@ def draw_beeswarm(
                     cell_vals = cell_vals[np.isfinite(cell_vals)]
                     if cell_vals.size:
                         used.append((lbl, spec.baseline_t))
+                        weak[i] = spec.weak
 
             if skipped_scale:
                 ax_mean.scatter([xi], [0], c=theme.Colors.text_disabled, s=16,
@@ -632,7 +637,7 @@ def draw_beeswarm(
                         alpha=0.5, zorder=1)
     for ax in (ax_mean, ax_frac):
         ax.set_xticks(xs)
-        ax.set_xticklabels(xlabels,
+        ax.set_xticklabels(marked_names(ax, xlabels, weak if ax is ax_mean else ()),
                            rotation=45 if n > 8 else 0,
                            ha="right" if n > 8 else "center",
                            fontsize=theme.PlotType.caption)
@@ -1548,6 +1553,7 @@ def redraw_bars(ctx) -> None:
             blank_for_unset_cut(ax_frac, ax_n)
         from review.core.observation_band import stamp_cells_footer
         stamp_cells_footer(ctx, ctx.runtime.barplot.fig)
+        note_weak_baselines(ctx.runtime.barplot.fig)
         _style_bar_figure(ctx)
         return
     draw_grouped_bar_mode(
@@ -1566,6 +1572,7 @@ def redraw_bars(ctx) -> None:
         blank_for_unset_cut(ax_frac, ax_n)
     from review.core.observation_band import stamp_cells_footer
     stamp_cells_footer(ctx, ctx.runtime.barplot.fig)
+    note_weak_baselines(ctx.runtime.barplot.fig)
     _style_bar_figure(ctx)
 
 

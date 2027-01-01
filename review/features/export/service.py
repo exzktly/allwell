@@ -9,6 +9,7 @@ from pathlib import Path
 
 from PySide6.QtWidgets import QMessageBox
 from review.data.metric_labels import spread_label
+from review.domain.baseline_reliability import REASON as WEAK_BASELINE, weak_at
 from review.domain.numeric import is_number
 from review.core.channel_state_controller import (
     get_all_fluor_gates,
@@ -468,6 +469,7 @@ def bar_fold_change_fieldnames(band_lbl: str) -> list:
         "fold_change_mode",
         "fold_change_control",
         "fold_change_outcome",
+        "fold_change_unreliable",
     ]
 
 
@@ -484,6 +486,7 @@ def bar_relative_fieldnames(band_lbl: str) -> list:
         f"relative_to_baseline_{band_lbl.lower()}",
         "relative_to_baseline_baseline",
         "relative_to_baseline_outcome",
+        "relative_to_baseline_unreliable",
         "interaction_test",
         "interaction_scale",
         "interaction_estimate",
@@ -515,6 +518,7 @@ def attach_bar_relative_columns(row: dict, item, band_lbl: str) -> None:
         spread_cell(item.spread) if applied and item.has_mean else "")
     row["relative_to_baseline_baseline"] = str(getattr(item, "rel_baseline", "") or "")
     row["relative_to_baseline_outcome"] = str(getattr(item, "rel_outcome", "") or "")
+    row["relative_to_baseline_unreliable"] = unreliable_cell(item.weak[0] and item.has_mean)
     test = getattr(item, "interaction", None)
     row["interaction_test"] = str(getattr(item, "interaction_label", "") or "")
     row["interaction_scale"] = str(getattr(test, "scale", "") or "") if test else ""
@@ -530,6 +534,11 @@ def attach_bar_relative_columns(row: dict, item, band_lbl: str) -> None:
     row["interaction_undefined"] = str(getattr(test, "undefined", "") or "") if test else ""
 
 
+def unreliable_cell(weak: bool) -> str:
+    """A ``*_unreliable`` cell: why the value beside it is marked on the figure, blank for one that is not."""
+    return WEAK_BASELINE if weak else ""
+
+
 def attach_bar_fold_change_columns(
     row: dict,
     *,
@@ -541,6 +550,7 @@ def attach_bar_fold_change_columns(
     vs_t0: bool,
     control_label: str,
     outcome: str = "",
+    weak: bool = False,
 ) -> None:
     """Append the fold-change columns to a bar-plot CSV row in place.
 
@@ -576,6 +586,7 @@ def attach_bar_fold_change_columns(
     row["fold_change_mode"] = _fc_mode_str(vs_control, vs_t0)
     row["fold_change_control"] = control_label if vs_control else ""
     row["fold_change_outcome"] = str(outcome or "") if vs_control else ""
+    row["fold_change_unreliable"] = unreliable_cell(weak and fc_has)
 
 
 def _warn(parent, title: str, msg: str) -> None:
@@ -697,6 +708,7 @@ def export_plot_data(ctx) -> None:
                 row["fold_change_outcome"] = (
                     str(getattr(fc_series, "fc_outcome", "") or "")
                     if fc_vs_ctrl else "")
+                row["fold_change_unreliable"] = unreliable_cell(fc_has and weak_at(fc_series, point.t))
             rows_out.append(row)
     if not rows_out:
         _warn(ctx.window, "Export", "No data to export for the current selection.")
@@ -712,6 +724,7 @@ def export_plot_data(ctx) -> None:
             "fold_change_mode",
             "fold_change_control",
             "fold_change_outcome",
+            "fold_change_unreliable",
         ]
     try:
         with open(out_path, "w", newline="") as fh:
@@ -811,6 +824,7 @@ def export_bar_plot_data(ctx) -> None:
                     vs_control=fc_vs_ctrl, vs_t0=fc_vs_t0,
                     control_label=_control_cell(fc_item.fc_control),
                     outcome=fc_item.fc_outcome,
+                    weak=fc_item.weak[0] and not fc_item.rel_outcome,   # with the second stage on, the mark is its own
                 )
                 if rel_active:
                     attach_bar_relative_columns(row, fc_item, band_lbl)

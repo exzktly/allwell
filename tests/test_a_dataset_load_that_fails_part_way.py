@@ -909,10 +909,6 @@ _READS_AGAIN = ("persistence.json could not be read when this dataset was opened
                 "saved and will be lost. Open the dataset again to use the file, then make them again.")
 
 
-def _refuse_to_read(_path):
-    raise PermissionError("in use by another program")
-
-
 @pytest.mark.parametrize("repaired", [True, False], ids=["repaired", "first read failed once"])
 def test_a_document_that_reads_again_is_not_saved_over_and_the_user_is_told(shell, tmp_path, monkeypatch, repaired):
     ctx, window, said = shell
@@ -925,7 +921,7 @@ def test_a_document_that_reads_again_is_not_saved_over_and_the_user_is_told(shel
         (root / _DOC).write_bytes(good)
     else:       # a share or a sync client in the way of the first read only
         with monkeypatch.context() as once:
-            once.setattr(_doc, "_load_json", _refuse_to_read)
+            once.setattr(_doc, "_parsed", lambda _path: None)
             load_controller.load_directory(ctx, root)
     assert said[-1] == f"Loaded with 1 item(s) missing: {_BRIEF_DOC}", said[-1]
     said.clear(), toasts.clear()

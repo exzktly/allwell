@@ -167,7 +167,8 @@ def parsed(data: bytes, p: Path) -> dict | None:
 def _parsed(p: Path) -> dict | None:
     """:func:`parsed` of the file *p*."""
     try:
-        data = p.read_bytes()
+        with open(p, "rb") as fh:
+            data = fh.read()
     except OSError as exc:
         _logger.warning("Failed to read %s: %s", p, exc)
         return None

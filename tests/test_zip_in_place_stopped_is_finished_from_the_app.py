@@ -731,6 +731,23 @@ def test_a_first_run_does_not_stack_a_file_with_a_picture_its_header_does_not_te
     assert f"{PLANE} already holds 2 planes" in _page(folder, schema=Z_SCHEMA)._readout.text()
     _ok, failed = _run(folder, schema=Z_SCHEMA)
     assert f"{PLANE} already holds 2 planes" in failed[0] and _files(folder) == before
+    # The page and the worker look at some of the images first; the conversion itself looks at every one.
+    from datasets.import_loose import apply
+
+    with pytest.raises(ValueError, match=f"{PLANE} already holds 2 planes"):
+        apply.convert_in_place(folder, filename_schema=Z_SCHEMA, filename_sep="_", move_source_tifs=True)
+    assert _files(folder) == before
+
+
+def test_a_picture_after_a_first_page_marked_as_a_smaller_copy_is_counted(tmp_path):
+    from datasets.import_loose.import_loose_compute import pictures_in
+
+    with tifffile.TiffWriter(tmp_path / "one.tif") as tif:
+        tif.write(SAME, photometric="minisblack", subfiletype=1, metadata=None)
+        tif.write(OTHER, photometric="minisblack", metadata=None, description="another")
+    with tifffile.TiffFile(tmp_path / "one.tif") as tif:
+        assert len(tif.pages) == 2 and tif.pages[0].is_reduced
+    assert pictures_in(tmp_path / "one.tif") == 2
 
 
 def test_a_smaller_copy_under_the_page_is_no_other_picture(tmp_path):

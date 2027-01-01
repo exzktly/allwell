@@ -6,6 +6,7 @@ nanowell lane). These drive :func:`run_preview` with a stand-in for ``subprocess
 
 from __future__ import annotations
 
+import ast
 import pickle
 import sys
 import types
@@ -14,6 +15,7 @@ from pathlib import Path
 import pytest
 
 import services.nanowell_preview_job as job_mod
+from tests._repo_scan import REPO_ROOT, parse_source
 
 CRASH = 0xC0000138
 
@@ -97,7 +99,6 @@ def test_the_child_command_frozen_uses_the_launcher_sentinel(monkeypatch):
 
 
 def test_the_launcher_dispatches_the_sentinel_to_the_child_entry():
-    from tests._repo_scan import REPO_ROOT
 
     source = (REPO_ROOT / "all_well_launcher.py").read_text(encoding="utf-8")
     assert f'sys.argv[1] == "{job_mod.FROZEN_SENTINEL}"' in source
@@ -107,15 +108,26 @@ def test_the_launcher_dispatches_the_sentinel_to_the_child_entry():
 
 def test_the_gui_never_measures_in_its_own_process():
     """The window's worker calls the child runner, and nothing in the GUI module reaches the analysis directly."""
-    from tests._repo_scan import REPO_ROOT, parse_source
-    import ast
+    reached = _names_reached(parse_source(REPO_ROOT / "analyze" / "nanowell_preview.py"))
+    assert "nanowell_preview_job.run_preview" in reached
+    assert not {name for name in reached if name.split(".")[-1] in MEASURES}
 
-    tree = parse_source(REPO_ROOT / "analyze" / "nanowell_preview.py")
-    imported = {(node.module, alias.name) for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)
-                for alias in node.names}
-    assert ("services.nanowell_preview_job", "run_preview") in imported
-    assert not any(module and module.startswith("pipeline.") and name in {"preview_timepoint", "measure_timepoint"}
-                   for module, name in imported)
+
+MEASURES = {"preview_timepoint", "measure_timepoint"}
+
+
+def _names_reached(tree: ast.AST) -> set[str]:
+    """What *tree* takes out of other modules, as ``module.name``, spelled ``from module import name`` or ``module.name``."""
+    return ({f"{(node.module or '').split('.')[-1]}.{alias.name}" for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)
+             for alias in node.names}
+            | {f"{node.value.id}.{node.attr}" for node in ast.walk(tree)
+               if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name)})
+
+
+@pytest.mark.parametrize("source", ["from pipeline.nanowell_run import measure_timepoint",
+                                    "from pipeline import nanowell_run\nnanowell_run.measure_timepoint(1)"])
+def test_either_way_of_reaching_the_analysis_is_seen(source):
+    assert "nanowell_run.measure_timepoint" in _names_reached(ast.parse(source))
 
 
 def test_the_child_entry_writes_an_error_outcome_rather_than_dying(tmp_path, monkeypatch):

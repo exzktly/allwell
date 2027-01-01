@@ -282,6 +282,10 @@ class ControlDenominators:
             return frozenset()
         return frozenset(self._controls.hidden_members())
 
+    def controls_with_sem(self):
+        """The control series this pass reads, with the SEM as their spread (``domain/baseline_reliability``)."""
+        return self._cache.with_sem()
+
     def control_for(self, member_key: str):
         """``(control, outcome)`` for *member_key*, before any timepoint."""
         if not self._on:

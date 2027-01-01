@@ -18,7 +18,6 @@ from __future__ import annotations
 from domain.tp_match import tp_close
 from review.domain import fold_change as _fc
 from review.domain import stats_compute as _stats
-from review.domain.fold_change_series_cache import ControlSeriesCache
 from review.domain.numeric import is_number
 
 #: What a marked value carries beside its name.
@@ -78,8 +77,7 @@ class BaselineCheck:
         self._ops = dict(op_ctrl=_fc.parse_fc_op_ctrl(ctx), op_t0=_fc.parse_fc_op_t0(ctx),
                          order=_fc.parse_fc_order(ctx))
         self._on = bool(fc.vs_t0_on) and self._ops["op_t0"] != "subtract"
-        self._controls = ControlSeriesCache(ctx, use_sem=True, per_fov_spread=self._per_fov,
-                                            fluor_gates=fluor_gates, **self._kw)
+        self._controls = denoms.controls_with_sem() if self._on else None
         self._memo: dict = {}
 
     def panels(self, key: str, baseline_ts, *, rset=None) -> tuple[bool, ...]:

@@ -192,3 +192,33 @@ def test_on_a_phone_held_sideways_the_frame_takes_the_view_s_full_height_beside_
         pump(qapp, 5, 50)
         assert editor.header().parent() is editor and not body.is_side_by_side()
         assert rect_in(editor.header(), editor).bottom() < rect_in(body, editor).top()
+
+
+def test_on_a_phone_held_sideways_the_view_needs_only_the_taller_of_the_frame_and_the_column(
+        qtbot, qapp, tmp_path, phone_layout_on):
+    """It asked for the height of the header, the frame and the bar one under another though it stands them side by side, so
+    a whole volume's view, whose bar is taller, was taller than the phone."""
+    from review.features.tracking.state import VIEWS
+
+    with _phone(qtbot, qapp, tmp_path, "sideways", wells=("A01",)) as phone:
+        ctx = phone.ctx
+        ctx.widgets.get("_tr_view_bar").setCurrentIndex(VIEWS.index("cells"))
+        editor = ctx.widgets.get("_tr_editor")
+        qtbot.waitUntil(lambda: editor.mask() is not None, timeout=10000)
+        body, header, bar = editor.body(), editor.header(), editor.frame_bar()
+        frame_h = body._strip.minimumSizeHint().height()
+        column = header.sizeHint().height() + theme.Spacing.sm + bar.sizeHint().height()
+        body.resize(900, 600)
+        least = body.minimumSizeHint().height()
+        assert least == max(frame_h, column)
+        # A frame so wide that its full height leaves the column too little: at the least height they still stand beside
+        # each other, the frame giving up the width, and nothing overlaps or is cut.
+        body._strip.aspect = lambda: 5.0
+        body.resize(900, least)
+        assert body.is_side_by_side()
+        assert body._strip.geometry().right() < header.x() == bar.x()
+        assert header.geometry().bottom() < bar.y() and bar.geometry().bottom() < least
+        assert header.width() >= header.minimumSizeHint().width() and body._strip.width() >= frame_h
+        body.resize(320, 600)                                     # too narrow for both: the three stacked, and their height
+        assert not body.is_side_by_side()
+        assert body.minimumSizeHint().height() == column + theme.Spacing.sm + frame_h

@@ -196,3 +196,44 @@ def test_swapped_stage_one_controls_are_refused():
         "Mut-drug": S("WT-veh"), "Mut-veh": S("WT-drug")}
     assert _items(ctx)["Mut-drug"].rel_outcome == rr.NOT_CROSSED
     assert "would not be a ratio of ratios" in bar.rel_notice
+
+
+@pytest.mark.parametrize("missing, outcome, said", [
+    ("Mut-drug", rr.NO_VALUE, "Mut-drug: no mean at this timepoint"),
+    ("Mut-veh", rr.BASELINE_NO_VALUE, "Mut-drug: its baseline Mut-veh has no mean at this timepoint"),
+])
+def test_a_missing_mean_blanks_the_mean_panel_alone(missing, outcome, said):
+    """A bar with no cell above the cut has no mean, and its fraction and its events were still measured."""
+    from dataclasses import replace
+
+    from review.features.barplot import _baseline_ratio
+
+    ctx, ids = _app()
+    bar = _on(ctx, ids)
+    real = _baseline_ratio.apply_relative_to
+
+    def with_a_missing_mean(ctx_, collector, items):
+        frac = {"Mut-drug": 1.2, "Mut-veh": 0.8, "WT-veh": 1.0, "WT-drug": 1.0}
+        n = {"Mut-drug": 3.0, "Mut-veh": 0.5, "WT-veh": 1.0, "WT-drug": 1.0}
+        items = [replace(it, frac=frac[it.key], frac_spread=0.1, has_frac=True, n_above=n[it.key], n_above_spread=0.2,
+                         mean=math.nan if it.key == missing else it.mean, has_mean=it.key != missing) for it in items]
+        return real(ctx_, collector, items)
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr("review.features.barplot.collect.apply_relative_to", with_a_missing_mean)
+        item = _items(ctx)["Mut-drug"]
+    assert not item.has_mean and math.isnan(item.mean) and item.interaction is None
+    assert item.rel_outcome == outcome and said in bar.rel_notice
+    assert item.has_frac and item.frac == pytest.approx(1.2 / 0.8)
+    assert item.frac_spread == pytest.approx(1.5 * math.hypot(0.1 / 1.2, 0.1 / 0.8))
+    assert item.n_above == pytest.approx(3.0 / 0.5) and item.rel_tick == "Vehicle"
+
+
+def test_a_fraction_that_was_not_computed_stays_blank_whatever_number_stands_in_its_place():
+    from types import SimpleNamespace
+
+    from review.features.barplot._baseline_ratio import _panel
+
+    item, base = SimpleNamespace(frac=0.0, frac_spread=0.0), SimpleNamespace(frac=0.5, frac_spread=0.0)
+    assert all(math.isnan(v) for v in _panel(item, base, "frac", "frac_spread", False, "ratio"))
+    assert _panel(item, base, "frac", "frac_spread", True, "ratio")[0] == 0.0

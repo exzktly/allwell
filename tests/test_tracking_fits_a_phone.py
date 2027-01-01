@@ -277,7 +277,9 @@ def test_the_page_is_held_to_the_least_height_of_the_view_on_show_and_not_of_the
             pump(qapp, 20, 100)
             stack = phone.ctx.widgets.get("_tr_card_scroll").parentWidget()
             least[view] = stack.minimumSizeHint().height()
-        assert least["cells"] >= 200 > least["lineage"], least
+        # Cells puts its pictures side by side on a sideways phone, so it needs far less height than it did stacked; it
+        # still needs more than Lineage, which is what shows that the page follows the view on show.
+        assert least["cells"] > 150 > least["lineage"], least
 
 
 # ── the viewer, in the Detail tab ───────────────────────────────────────────────────────────────────────────

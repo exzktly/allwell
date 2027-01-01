@@ -1822,7 +1822,7 @@ SLICE_CLEAN = {
 
 
 @pytest.mark.parametrize("shape", sorted(SLICE_VIOLATIONS))
-def test_feature_slice_guard_catches(tmp_path, monkeypatch, shape):
+def test_feature_slice_attribute_guard_catches(tmp_path, monkeypatch, shape):
     path = _write(tmp_path, f"probe_{shape}.py", SLICE_VIOLATIONS[shape])
     exc = _run_scan(monkeypatch, "tests.test_disabled_feature_slices",
                     "test_no_code_outside_a_feature_reaches_its_slice_by_attribute",
@@ -1831,7 +1831,7 @@ def test_feature_slice_guard_catches(tmp_path, monkeypatch, shape):
 
 
 @pytest.mark.parametrize("shape", sorted(SLICE_CLEAN))
-def test_feature_slice_guard_clears(tmp_path, monkeypatch, shape):
+def test_feature_slice_attribute_guard_clears(tmp_path, monkeypatch, shape):
     """The kept-forever case matters most: flagging `state.bar` would push
     every caller through a `None` check for something that cannot be None."""
     path = _write(tmp_path, f"probe_{shape}.py", SLICE_CLEAN[shape])
@@ -5588,8 +5588,9 @@ def test_the_connected_action_guard_clears_safe_shapes(shape):
 # ── lazy targets resolve ─────────────────────────────────────────────────────
 #
 # `tests/test_lazy_targets_resolve.py` reads `lazy` / `lazy_names` calls by
-# their literal strings; each spelling the codebase uses must be seen, and a
-# call built from variables is not a target it can resolve.
+# their strings, literal or held by module-level names; each spelling the
+# codebase uses must be seen. A name set inside a function is not a target it
+# can resolve, and the resolve test refuses that call.
 
 LAZY_TARGET_SHAPES = {
     "lazy": ("_x = lazy('review.core.lazy', 'gone')\n", ["gone"]),
@@ -5598,7 +5599,9 @@ LAZY_TARGET_SHAPES = {
                    ["lazy", "gone"]),
     "module_attribute": ("import review.core.lazy as L\n"
                          "_x = L.lazy('review.core.lazy', 'gone')\n", ["gone"]),
-    "built_from_variables": ("m = 'review.core.lazy'\n_x = lazy(m, 'gone')\n", []),
+    "built_from_variables": ("m = 'review.core.lazy'\n_x = lazy(m, 'gone')\n", ["gone"]),
+    "built_with_an_f_string": ("m = 'review.core'\n_x = lazy(f'{m}.lazy', 'gone')\n", ["gone"]),
+    "set_inside_a_function": ("def f():\n    m = 'review.core.lazy'\n    return lazy(m, 'gone')\n", []),
     "registry_hook": ("h = lambda: _import_attr('review.core.lazy', 'gone')\n",
                       ["gone"]),
     "registry_projector": ("p = _lazy_projector('review.core.lazy', 'gone', a=1)\n",

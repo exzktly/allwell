@@ -10403,7 +10403,8 @@ and its "this is ink" marker from one import. A test may still patch a name one
 of these modules imports *and calls*, since that patch is the one that reaches
 the call. `tests/test_plotting_facades_are_frozen.py` holds all of it, and
 `tests/test_lazy_targets_resolve.py` resolves every `lazy(...)` /
-`_import_attr(...)` string target, which no import scan can see. The low-level pass that flattens each figure's x-tick labels to
+`_import_attr(...)` string target, which no import scan can see, and the
+`import_module` names a file spells. The low-level pass that flattens each figure's x-tick labels to
 the `x_tick_angle` preference lives in `core/plot_style._style_x_tick_angle`, one pass of `apply_export_style_prefs`;
 it is the single chokepoint every plot tab routes through, so it **syncs
 horizontal alignment with the applied angle** — `ha="center"` at 0°,
@@ -35178,7 +35179,7 @@ The map (each rule links to the test that holds it):
 | A closed minimal shell with the Playground built is collected and leaves no top-level widget behind (§10.4) — fast lane | `tests/test_a_closed_shell_is_freed.py` |
 | A menu or toolbar action whose signal is connected is built with `widgets.owned_action`, never by `addAction(text)` (§7) — fast lane | `tests/test_connected_actions_are_owned.py`, bite cases in `tests/test_guards_bite.py` |
 | `core/plot_style`, `barplot/{controller,collect}` and `export/{style,properties_view}` serve only names they define, apart from declared re-exports that are live and are the owner's own object (only `plot_style.follows_theme`); each name in `services.remote_runner.__all__` is the object its owner defines (§5.8, *Plotting import paths*) | `tests/test_plotting_facades_are_frozen.py`, bite cases in `tests/test_guards_bite.py` |
-| Every literal `lazy` / `lazy_names` / registry `_import_attr` target names something its module defines | `tests/test_lazy_targets_resolve.py`, bite cases in `tests/test_guards_bite.py` |
+| Every `lazy` / `lazy_names` / registry `_import_attr` target names something its module defines, whether spelled as a literal, a module-level name, an f-string of those or an argument a wrapper is called with; a target that cannot be read that way is refused | `tests/test_lazy_targets_resolve.py`, bite cases in `tests/test_guards_bite.py` |
 | Split View is one-line removable — uninstalled, the resolvers collapse to single-tab (§5.10) | `tests/test_split_view.py::test_not_installed_is_single_tab` |
 | Build profiles: a subset boots + loads, the strip plan matches the runtime filter, and the binary drops the excluded features' deps (§5.3 *Build profiles*) | `tests/test_feature_profile.py`, `tests/test_derive_profile.py`, `tests/test_profile_build.py` |
 | CSV / batch export produces the expected values, and the single-plot and batch paths agree byte-for-byte | `tests/test_csv_batch_export_eval.py` (drives a real headless `ReviewApp`) |

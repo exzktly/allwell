@@ -93,7 +93,7 @@ def _params(fn) -> list[str]:
     return [a.arg for a in [*fn.args.posonlyargs, *fn.args.args]]
 
 
-def lazy_targets(tree: ast.Module, path: Path | None = None) -> tuple[list[tuple[int, str, str | None]],
+def read_targets(tree: ast.Module, path: Path | None = None) -> tuple[list[tuple[int, str, str | None]],
                                                                       list[tuple[int, str]]]:
     """``(targets, refused)``. A target is ``(line, module, name)`` for every ``lazy``/``lazy_names`` call, and for
     every ``import_module`` of a name the source spells (``name`` is ``None`` where nothing is taken from it at once).
@@ -144,6 +144,11 @@ def lazy_targets(tree: ast.Module, path: Path | None = None) -> tuple[list[tuple
     return found, refused
 
 
+def lazy_targets(tree: ast.Module, path: Path | None = None) -> list[tuple[int, str, str]]:
+    """The targets of :func:`read_targets` that name something in their module, for the guards that judge each name."""
+    return [(line, module, attr) for line, module, attr in read_targets(tree, path)[0] if attr is not None]
+
+
 def _resolves(module: str, attr: str | None) -> bool:
     try:
         imported = importlib.import_module(module)
@@ -161,7 +166,7 @@ def test_every_lazy_target_resolves():
     for path in python_sources():
         if rel(path) == "review/core/lazy.py":
             continue
-        targets, refused = lazy_targets(parse_source(path), path)
+        targets, refused = read_targets(parse_source(path), path)
         unread += [f"{rel(path)}:{line}: {source}" for line, source in refused]
         missing += [f"{rel(path)}:{line}: {module}.{attr or ''}" for line, module, attr in targets
                     if not _resolves(module, attr)]
@@ -192,14 +197,14 @@ def test_every_lazy_target_resolves():
      [("a", "b")], 0),
 ])
 def test_the_target_reader(source, targets, refused):
-    found, unread = lazy_targets(ast.parse(source))
+    found, unread = read_targets(ast.parse(source))
     assert ([(module, attr) for _line, module, attr in found], len(unread)) == (targets, refused)
 
 
 def test_a_name_held_by_a_module_of_the_same_folder_is_read():
     path = REPO_ROOT / "review" / "features" / "agent" / "image_movie.py"
     source = 'from . import _image_page as ip\nf = lazy(f"{ip._PACKAGE}.export", "g")'
-    assert lazy_targets(ast.parse(source), path) == (
+    assert read_targets(ast.parse(source), path) == (
         [(2, "review.features.image_browser.image_table.export", "g")], [])
 
 

@@ -467,6 +467,17 @@ def _factor(value) -> bool:
         return False
 
 
+_NAME_LISTS = ("selected_wells", "line_order_rsets", "line_order_wells", "group_by_hidden_values")
+#: What a restore calls a setting it cannot read, where that is not its key in words.
+_GAP_NAMES = {"use_sem": "error-bar mode", "err_kind": "error-bar kind", "show_mode": "error-bar display",
+              "show_threshold_line": "threshold line", "line_color_mode": "line colors",
+              "response_color_mode": "response curve colors", "show_value_labels": "value labels",
+              "value_label_format": "value-label format", "show_significance": "significance marks",
+              "legend_visible": "legend visibility", "line_order_rsets": "draw order", "line_order_wells": "draw order",
+              "use_fov_replicates": "FOV replicates", "selection_visibility": "group visibility",
+              "active_centre_tab": "page", "active_channel": "channel", "active_metric": "metric", "tabs": "page settings",
+              "export_style_prefs": "figure style", "export_axis_prefs": "axis settings"}
+
 #: What each key :func:`snapshot` writes must hold for :func:`restore` to take it; ``null`` is a key that is not there.
 #: :func:`usable_view` is the one gate, so what a load reports as unreadable is what is left out.
 VIEW_VALUES = {
@@ -475,7 +486,7 @@ VIEW_VALUES = {
                      "sub_split_by_variable"), _of(str)),
     **dict.fromkeys(("use_sem", "use_fov_replicates", "show_threshold_line", "show_significance",
                      "show_value_labels"), _of((bool, int))),
-    **dict.fromkeys(("selected_wells", "line_order_rsets", "line_order_wells", "group_by_hidden_values"),
+    **dict.fromkeys(_NAME_LISTS,
                     lambda value: isinstance(value, list) and all(isinstance(item, str) for item in value)),
     **dict.fromkeys(("selection_visibility", "legend_visible", "tabs", "fold_change", "export_style_prefs"), _of(dict)),
     "export_axis_prefs": lambda value: isinstance(value, dict) and all(isinstance(v, dict) for v in value.values()),
@@ -487,8 +498,8 @@ VIEW_VALUES = {
 
 
 def usable_view(view: dict, lost: list | None = None) -> dict:
-    """*view* without the values that cannot be read, each of which is given to *lost*. A figure's axis preferences are
-    kept one by one, so only the unusable ones go."""
+    """*view* without the values that cannot be read, each of which is given to *lost*. The usable names of a list and
+    the usable figures of the axis preferences are kept."""
     lost = [] if lost is None else lost
     out = {}
     for key, value in view.items():
@@ -496,8 +507,12 @@ def usable_view(view: dict, lost: list | None = None) -> dict:
             continue
         if value is not None and key in VIEW_VALUES and not VIEW_VALUES[key](value):
             lost.append(key)
+            if key in _NAME_LISTS and isinstance(value, list):
+                value = [item for item in value if isinstance(item, str)]
+                if not value:
+                    continue
             # ``restore`` reports a focus it cannot take itself, so that one is left for it.
-            if key != "focus_timepoint" and not (key == "export_axis_prefs" and isinstance(value, dict)):
+            elif key != "focus_timepoint" and not (key == "export_axis_prefs" and isinstance(value, dict)):
                 continue
         out[key] = value
     return out
@@ -539,7 +554,9 @@ def restore(ctx, state: dict, *, prefer_home: bool = False) -> list[str]:
     failed: list[str] = []
     if not isinstance(state, dict):
         return failed
-    state = member_names.for_view(ctx, usable_view(state))
+    lost: list[str] = []
+    state = member_names.for_view(ctx, usable_view(state, lost))
+    failed.extend(dict.fromkeys(_GAP_NAMES.get(key, key.replace("_", " ")) for key in lost if key != "focus_timepoint"))
 
     # Cross-cutting state — apply eagerly.
 
@@ -1092,7 +1109,8 @@ def load_from_data_dir(ctx) -> list[str]:
         state = migrated
     try:
         # The dataset-arrival path, and the only one that lands on Home.
-        return restore(ctx, _without_pages_of_their_own(ctx, state), prefer_home=True) or []
+        # The load's own report counts what cannot be read (:func:`view_losses`), so only the rest is named here.
+        return restore(ctx, usable_view(_without_pages_of_their_own(ctx, state)), prefer_home=True) or []
     except Exception:
         _logger.exception("view_state: restore failed; continuing with defaults")
         return ["saved view"]

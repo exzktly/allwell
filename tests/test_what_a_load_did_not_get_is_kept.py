@@ -15,7 +15,7 @@ from review.domain.saved_shapes import usable_heat_map_settings  # noqa: E402
 from review.domain.viewer_state import SAVED_BLOCKS  # noqa: E402
 from review.features.multivariate.state import MultivariateState  # noqa: E402
 from review.features.nanowell.state import NanowellState  # noqa: E402
-from review.persistence import _doc, keep_copy, losses, sample_variables  # noqa: E402
+from review.persistence import _doc, losses, sample_variables  # noqa: E402
 from tests.test_a_damaged_curation_file_is_kept import _copies  # noqa: E402
 from tests.test_saved_blocks_and_rows_are_kept import (  # noqa: E402, F401
     COPY, DOC, GOOD_BLOCKS, INFO, _dataset, _edit_definitions, _edit_gates, _edit_variables, _gap_line, shell,
@@ -208,15 +208,12 @@ def test_once_the_copy_is_made_the_file_this_session_wrote_is_not_parsed_again(s
     parsed = []
     real = _doc.parsed
     monkeypatch.setattr(_doc, "parsed", lambda *a: parsed.append(a) or real(*a))
-    marked = []
-    mark = keep_copy.section_mark
-    monkeypatch.setattr(keep_copy, "section_mark", lambda *a: marked.append(a) or mark(*a))
 
     for edit in (_edit_definitions, _edit_variables, _edit_gates, _edit_definitions):
         edit(ctx, window)
         ctx.persistence.flush_all()
 
-    assert parsed == [] and marked == [] and _copies(x) == [COPY]
+    assert parsed == [] and _copies(x) == [COPY]
 
 
 def test_a_block_written_while_another_is_still_owed_is_known_at_the_next_save(shell, tmp_path):

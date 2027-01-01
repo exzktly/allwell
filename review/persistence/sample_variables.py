@@ -67,8 +67,7 @@ def save_to_data_dir(ctx) -> None:
     # What was not read when the dataset was opened is replaced only once the file has been kept.
     if not keep_copy.may_replace_block(ctx, dataset.data_dir, BLOCK_KEY):
         return
-    keep_copy.wrote_block(dataset, BLOCK_KEY, block)
-    record = keep_copy.record_of(dataset)
+    record = keep_copy.record_of(dataset, BLOCK_KEY)
 
     def _mutate(existing: dict) -> dict:
         # Runs against the bytes this attempt actually read, and may run again

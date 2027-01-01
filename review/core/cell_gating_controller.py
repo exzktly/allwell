@@ -70,15 +70,13 @@ def save_to_pipeline_info(ctx) -> bool:
         state.cell_gating.unsaved = True
         return False
     written = save_gating_to_pipeline_info(state.dataset.data_dir, live_block(ctx),
-                                           record=keep_copy.record_of(state.dataset))
+                                           record=keep_copy.record_of(state.dataset, CELL_GATING_KEY))
     if written is None and (state.cell_gating.sidecar_present or pipeline_info_available(state.dataset.data_dir)):
         state.cell_gating.unsaved = True
         state.cell_gating.notice_after_pass = say_not_saved(
             ctx, "cell gating", "pipeline_info.json refused the update; see the log")
         return False
     note_sidecar_block(ctx)
-    if keep_copy.block_is_noted(state.dataset, CELL_GATING_KEY):
-        keep_copy.wrote_block(state.dataset, CELL_GATING_KEY, read_gating_params(state.dataset.data_dir))
     # A save that lands is the user's edit against the values now on disk, so the refusal notice is out of date.
     state.cell_gating.notice_after_pass = None
     if state.cell_gating.unsaved:

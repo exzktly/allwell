@@ -119,7 +119,7 @@ def save_to_pipeline_info(
     sample_definitions: dict[str, Any],
     *,
     deferrable: bool = False,
-    record: set[str] | None = None,
+    record=None,
 ) -> Path:
     """Merge ``sample_definitions`` into the pipeline_info.json sidecar.
 

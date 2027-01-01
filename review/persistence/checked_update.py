@@ -66,7 +66,7 @@ def replace_blocks(ctx, path: Path, new: dict[str, Any], read: dict[str, Any], *
     # A file of its own has just been kept, or is this session's. ``persistence.json`` may hold blocks nobody here has read,
     # which this write carries on, so what it writes is not all this session's.
     if path.name == PIPELINE_INFO_FILENAME:
-        record = keep_copy.record_of(ctx.state.dataset)
+        record = keep_copy.record_of(ctx.state.dataset, *new)
     else:
         record = ctx.state.dataset.wrote if path.name in keep_copy.OWN_FILES.values() else None
     with writes_allowed(path):

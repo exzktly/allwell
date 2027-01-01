@@ -184,7 +184,7 @@ class HeatmapLayout:
             try:
                 r = int(entry.get("row", -1))
                 c = int(entry.get("col", -1))
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 lost.append(j)
                 continue
             if not (0 <= r < rows and 0 <= c < cols):
@@ -214,7 +214,7 @@ class HeatmapLayout:
             for entry in raw:
                 try:
                     i = int(entry)
-                except (TypeError, ValueError):
+                except (TypeError, ValueError, OverflowError):
                     continue
                 if 0 <= i < limit:
                     out.add(i)
@@ -247,7 +247,7 @@ def layouts_from_dict(data: object, lost: list | None = None) -> list[HeatmapLay
         inner: list = []
         try:
             out.append(HeatmapLayout.from_dict(entry, lost=inner))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             lost.append(("layout", i))
             continue
         lost.extend(("cell", i, j) for j in inner)

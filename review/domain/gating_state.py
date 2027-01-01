@@ -347,7 +347,7 @@ def _with_z_provenance(block: dict[str, Any], existing: dict[str, Any]) -> dict[
 
 def save_gating_to_pipeline_info(
     out_dir: Path,
-    gating_block: dict[str, Any], record: set[str] | None = None,
+    gating_block: dict[str, Any], record=None,
 ) -> Path | None:
     """Merge ``gating_block`` into the pipeline_info.json sidecar.
 

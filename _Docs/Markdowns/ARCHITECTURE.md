@@ -9360,7 +9360,8 @@ read yet. **The reader itself says what it leaves behind**: each parser takes a 
 (`selections_from_block`, `validate_repair_plot_groups`, `sample_variables.from_block`, `ratios_from_dict`,
 `layouts_from_dict`, the two pages' `apply_config`), and the values read inside feature packages share one check with
 their reader (`domain/saved_shapes.py` for the heat map's settings, Saved Plots and Batch Export groups;
-`view_state_controller.usable_view` for the saved view). So a form a reader converts on purpose is never counted, and
+`view_state_controller.usable_view` for the saved view, which keeps the good names of a list;
+`restore` says what it leaves out, so a damaged saved plot does not pass for a whole one). So a form a reader converts on purpose is never counted, and
 only what is wrong in itself counts, never a well or group the open dataset does not have. A new block, section or saved
 view key needs its reader to report (`tests/test_what_a_load_did_not_get_is_kept.py`). Counting never fails a load.
 
@@ -9368,9 +9369,11 @@ view key needs its reader to report (`tests/test_what_a_load_did_not_get_is_kept
 and copied the same way, each on its own: after a load that stopped, after a loader that raised or could not read the
 file, for a bad row or value, for a block of the wrong type, and for all three when the file could not be read or was
 not there. Their writers ask `may_replace_block` first, which copies the whole file (`pipeline_info.unreadable-<n>.json`)
-when the block being written holds something not yet known, and record what they write: the whole file
-(`record_of`, when no noted block in it is still owed a copy) or else the block (`wrote_block`). A file this session
-wrote or has copied is not parsed again. A file its writers refuse, such as one with a byte-order mark, is not copied,
+when the block being written holds something not yet known, and hand `update_json_atomic` what `record_of` returns.
+That is asked about each document just before it lands, on the thread that writes it. The block written is recorded as this
+session's, whatever a writer that records nothing (`smfish.save_threshold`, a run that ends) does to the file later. The
+whole file is recorded only when every other noted block in it is known too, so a block another writer put there after the
+save looked is still copied before it is saved over; a file so recorded, or copied, is not parsed again. A file its writers refuse, such as one with a byte-order mark, is not copied,
 since nothing is saved over it.
 
 The copy itself is made by `domain/kept_copy.keep_copy`, which `datasets/core/inclusion_carry.py` uses too: before it

@@ -182,7 +182,7 @@ def test_batch_export_stacks_when_the_explicit_left_minimum_does_not_fit(qapp):
     smaller size hint; counting the hint alone said the two cards fit in a
     viewport 114 px too narrow for them, and the page overflowed with no
     horizontal scroll bar."""
-    from review.features.batch_export.base_panel import BatchExportPanel
+    from review.features.batch_export.line_panel import LineBatchExportPanel
     left = QWidget()
     left.setMinimumWidth(420)
     right = QWidget()
@@ -192,14 +192,14 @@ def test_batch_export_stacks_when_the_explicit_left_minimum_does_not_fit(qapp):
     panel = SimpleNamespace(
         _use_sidebar_groups=False, _split_outer=outer, _split_left=left,
         _split_right=right, _split_right_index=1,
-        _effective_min_width=BatchExportPanel._effective_min_width,
+        _effective_min_width=LineBatchExportPanel._effective_min_width,
         _viewport_width=lambda: 1260)
     # 420 + 866 + the 12 px gap between the cards + 24 px of slack = 1322 needed; 1315 is offered, which would
     # fit if the gap were not counted.
-    BatchExportPanel.apply_split_orientation(panel, 1315)
+    LineBatchExportPanel.apply_split_orientation(panel, 1315)
     assert outer.direction() == QBoxLayout.TopToBottom
     # And with room for both (plus the slack) it goes back beside.
-    BatchExportPanel.apply_split_orientation(panel, 1322 + 61)
+    LineBatchExportPanel.apply_split_orientation(panel, 1322 + 61)
     assert outer.direction() == QBoxLayout.LeftToRight
 
 

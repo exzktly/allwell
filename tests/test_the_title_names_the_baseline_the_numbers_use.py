@@ -345,9 +345,9 @@ def _batch(qtbot, tmp_path):
 
 
 def _batch_line(ctx, grp):
-    from review.features.batch_export import BatchExportPanel
+    from review.features.batch_export import LineBatchExportPanel
 
-    panel = BatchExportPanel(ctx, None, use_sidebar_groups=False)
+    panel = LineBatchExportPanel(ctx, None, use_sidebar_groups=False)
     with panel._app_group_scope(grp), panel._app_val_col_scope("gfp_mean_intensity"):
         return panel._render_group_figure(grp, 0.0, True, "SEM", val_col="gfp_mean_intensity",
                                           fc_state=panel._fc_state())
@@ -378,9 +378,9 @@ def test_each_exported_line_panel_counts_what_it_draws(qtbot, tmp_path):
     ctx.state.plot.use_fov_replicates = True
     _against(ctx, "24")
     grp = BarGroup("G", members=[], solo_wells=["A01", "B01", "B02"])
-    from review.features.batch_export import BatchExportPanel
+    from review.features.batch_export import LineBatchExportPanel
 
-    panel = BatchExportPanel(ctx, None, use_sidebar_groups=False)
+    panel = LineBatchExportPanel(ctx, None, use_sidebar_groups=False)
     with panel._app_group_scope(grp), panel._app_val_col_scope("gfp_mean_intensity"):
         fig = panel._render_group_figure(grp, 50.0, True, "SEM", val_col="gfp_mean_intensity", fc_state=panel._fc_state())
     for ax, words in zip(fig.axes, ("2 of 3", "1 of 2", "1 of 2")):

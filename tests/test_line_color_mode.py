@@ -504,7 +504,7 @@ def test_the_batch_line_figure_resolves_the_mode_from_the_same_state():
     from tests._repo_scan import REPO_ROOT, parse_source
 
     path = (REPO_ROOT / "review" / "features" / "batch_export"
-            / "base_panel.py")
+            / "line_panel.py")
     # Through ``_repo_scan`` rather than ``ast.parse(path.read_text())``: the
     # tree is parsed once per process and shared with the sixty-odd other
     # guards that want it, and ``test_the_fast_lane_stays_fast`` fails any test

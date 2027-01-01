@@ -87,6 +87,7 @@ def test_no_data_path_module_still_asks_which_class_produced_the_number():
         "review/features/lineplot/controller.py",
         "review/features/barplot/controller.py",
         "review/features/batch_export/base_panel.py",
+        "review/features/batch_export/_rows_compute.py",
     ]
     offenders = []
     for rel in swept:

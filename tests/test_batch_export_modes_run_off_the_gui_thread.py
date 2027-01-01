@@ -144,9 +144,9 @@ def _tick(panel, wanted=None):
 
 
 def _line(ctx):
-    from review.features.batch_export import BatchExportPanel
+    from review.features.batch_export import LineBatchExportPanel
 
-    return BatchExportPanel(ctx, None, use_sidebar_groups=False)
+    return LineBatchExportPanel(ctx, None, use_sidebar_groups=False)
 
 
 def _bar(ctx):

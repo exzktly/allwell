@@ -6,7 +6,7 @@ runner reads it — never a widget — so a run is what the state says, whatever
 
 ``to_files`` is the **Image files** destination, which defaults on; the deck and the gallery are offered only where the
 build has Saved Plots, and are off until ticked. ``running`` is set for the length of a run: it locks the destination
-boxes and the per-cell box, so what they show is what the run is using (``base_panel._destinations`` snapshots the same
+boxes and the per-cell box, so what they show is what the run is using (``_output.destinations`` snapshots the same
 answer, which is what keeps a mid-run click harmless).
 """
 
@@ -55,8 +55,8 @@ class AxisFields:
     """One row of the Axes block as typed: the bounds as the user wrote them, and the scale entry.
 
     ``low`` / ``high`` are text because blank is a value (*leave this bound to the figure*) and a half-typed number is
-    not a number yet; the run parses them once (``base_panel._parse_limit``). ``scale`` indexes the three entries every
-    mode offers (``base_panel._SCALE_CHOICES``: Auto, Linear, Log). ``included`` is a panel's tick — whether the figure
+    not a number yet; the run parses them once (``_axes_block.parse_limit``). ``scale`` indexes the three entries every
+    mode offers (``_axes_block.SCALE_CHOICES``: Auto, Linear, Log). ``included`` is a panel's tick — whether the figure
     draws that panel at all — and is unused on the x row."""
 
     included: bool = True

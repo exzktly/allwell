@@ -46,6 +46,7 @@ from review.core.lazy import lazy as _lazy
 from review.core.threshold_note import cut_applies
 from review.domain.baseline_reliability import unreliable_cell
 from widgets.form_grid import FormGrid
+from review.features.batch_export._page import AttrRegistry, FormRows
 from review.features.batch_export import _modes
 from review.features.batch_export._page import form_row
 from review.features.batch_export._common import (
@@ -58,9 +59,8 @@ from review.features.batch_export import controls
 from review.features.batch_export._panels import Panel
 from review.features.batch_export.state import ResponseOptions
 from ui.controls.build import render_rows
-from review.features.batch_export.base_panel import (
-    BatchExportPanel, SkippedJob, _AttrRegistry, _FormRows,
-)
+from review.features.batch_export._run import SkippedJob
+from review.features.batch_export.base_panel import BatchExportPanel
 from review.core.timepoint_sync import plottable_timepoints
 from review.domain.sample_variables import NUMBER
 from review.data.metric_labels import FRACTION_METRIC_KEY
@@ -68,6 +68,9 @@ from review.domain.time_rescale import (
     figure_timepoints_label as _tp_label, rescale_for as _rescale_for,
 )
 from review.core.plot_style import DEFAULT_LOG_BASE
+from review.features.batch_export import _axes_block
+from review.features.batch_export import _output
+from review.features.batch_export import _fold_change_row
 
 # Response Curves is a removable feature, so every symbol comes through a lazy
 # proxy — a call, not an ``import`` statement, so a build without the feature
@@ -139,9 +142,7 @@ class ResponseBatchExportPanel(BatchExportPanel):
     #: shared state, so a panel-local control would configure nothing.
     _INCLUDES_FOLD_CHANGE = False
 
-    _CHANNEL_COMBO_ATTRS = (
-        "_response_channel_cb", "_line_channel_cb", "_bar_channel_cb",
-    )
+    _CHANNEL_COMBO_ATTRS = ("_response_channel_cb",)
 
     def _mode_key(self) -> str:
         return "response"
@@ -175,7 +176,7 @@ class ResponseBatchExportPanel(BatchExportPanel):
         return _modes.label("response")
 
     def _build_output_panel(self, output: FormGrid, plot: FormGrid) -> None:
-        self._build_output_header_and_io(output)
+        _output.build_output_header_and_io(self, output)
         # ``include_fraction`` (which also offers the events count beside it):
         # the fraction above the ON cutoff is often the
         # readout a dose response is actually about, and an EC50 fitted to it is
@@ -190,7 +191,7 @@ class ResponseBatchExportPanel(BatchExportPanel):
         # whatever "X variable" was set to (``_build_output_tail``).
         self._build_output_tail(plot)
 
-        self._build_timepoints_section(plot)
+        _fold_change_row.build_timepoints_section(self, plot)
         self._init_timepoints()
 
     # ── the run summary ──────────────────────────────────────────────────
@@ -217,9 +218,9 @@ class ResponseBatchExportPanel(BatchExportPanel):
         instead — see ``_scale_combo_labels``."""
         self._resp = ResponseOptions()
         specs = {spec.id: spec for spec in controls.RESPONSE_SPECS}
-        rows = _FormRows(form)
+        rows = FormRows(form)
         rows.hugged = True
-        registry = _AttrRegistry(self)
+        registry = AttrRegistry(self)
         render_rows(rows, [specs["x_var"], specs["series"]], self._cmd_binder, registry=registry)
         for name in ("_x_var_cb", "_series_var_cb"):
             getattr(self, name).setMinimumWidth(_VAR_COMBO_MIN_W)
@@ -241,7 +242,7 @@ class ResponseBatchExportPanel(BatchExportPanel):
                 return widgets[0]
 
         specs = {spec.id: spec for spec in controls.RESPONSE_SPECS}
-        registry = _AttrRegistry(self)
+        registry = AttrRegistry(self)
         for spec_id in ("fit_model", "fit_top", "fit_bottom"):
             render_rows(_Inline(), [specs[spec_id]], self._cmd_binder, registry=registry)
         for bound in (self._fit_top_edit, self._fit_bottom_edit):
@@ -343,7 +344,7 @@ class ResponseBatchExportPanel(BatchExportPanel):
 
     def _selected_log_x(self) -> bool | None:
         """The x scale this run asked for, from the AXES row."""
-        return self._snapshot_axes().x_log
+        return _axes_block.snapshot_axes(self).x_log
 
     def _selected_fit(self) -> tuple[str, float | None, float | None]:
         """``(model, fixed_top, fixed_bottom)`` from this panel's own controls.
@@ -369,7 +370,7 @@ class ResponseBatchExportPanel(BatchExportPanel):
             QMessageBox.warning(self, "No groups",
                                 "Define at least one non-empty group.")
             return
-        self._flush_text_fields()
+        _axes_block.flush_text_fields(self)
         variable_id = self._resp.x_var
         if not variable_id:
             QMessageBox.warning(

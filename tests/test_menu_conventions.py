@@ -46,9 +46,9 @@ def test_presets_is_a_menu_button_with_one_arrow(qtbot, app_sheet):
 def test_quick_setup_shows_an_arrow(qtbot, app_sheet):
     from PySide6.QtWidgets import QToolButton
 
-    from review.features.batch_export import base_panel
+    from review.features.batch_export import _group_editor
 
-    source = open(base_panel.__file__, encoding="utf-8").read()
+    source = open(_group_editor.__file__, encoding="utf-8").read()
     assert 'qs_btn.setProperty("hasMenu", True)' in source
     assert "menu-indicator { image: none" not in source
     # And the theme draws that property's chevron on a real button.

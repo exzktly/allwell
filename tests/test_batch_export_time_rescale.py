@@ -133,7 +133,7 @@ def test_the_line_batch_figure_marks_its_axis():
     """The batch line figure duplicates the on-tab Line tab's axis label, so it
     needed the same treatment; ``test_time_rescale_marker`` guards the label text
     itself, this pins the formatter alongside it."""
-    names = _names_in(_fn(Path("base_panel.py"), "_render_group_figure"))
+    names = _names_in(_fn(Path("line_panel.py"), "_render_group_figure"))
     assert "apply_time_rescale" in names
     assert names & set(MARKERS)
 

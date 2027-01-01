@@ -20,10 +20,10 @@ first value added to an auto-named group names it (``HeLa``), a second extends
 the name (``HeLa + U2OS``), removing a value drops it from the name, and a
 later plate drag leaves the name alone, because the group is no longer one the
 app named from its wells. Renaming by hand ends all of that
-(``_vsel_forget_name``, called from ``_grp_rename``).
+(``_vsel_forget_name``, called from ``_group_editor.rename_group``).
 
 Mixed into :class:`base_panel.BatchExportPanel`, which owns ``_groups``,
-``_active_grp``, ``_refresh_group_list`` and the auto-name bookkeeping this
+``_active_grp``, ``_group_editor.refresh_group_list`` and the auto-name bookkeeping this
 reads and writes. Names carry a ``_vsel_`` prefix so they cannot collide with
 the Response panel's own variable combos.
 """
@@ -55,8 +55,9 @@ from review.features.batch_export._variable_groups import (
 from widgets.overflow_row import OverflowRow
 from ui import theme
 from ui.text_roles import NOT_SET
+from review.features.batch_export import _group_editor
 
-# The same roster the plate drag reads (``base_panel._rep_sets_loaded``), so a
+# The same roster the plate drag reads (``_group_editor.apply_drag``), so a
 # set chosen here is the set a drag would have pulled in.
 _rep_sets_loaded = _lazy("review.domain.plot_members", "plot_replicate_sets_loaded")
 
@@ -291,7 +292,7 @@ class VariableSelectMixin:
             # Nothing left that the name stood for: back to a member name.
             names.pop(id(grp), None)
             self._auto_named_group_ids.add(id(grp))
-            self._refresh_auto_group_name(grp)
+            _group_editor.refresh_auto_group_name(self, grp)
 
     def _vsel_add(self) -> None:
         membership, label = self._vsel_membership()
@@ -300,7 +301,7 @@ class VariableSelectMixin:
         if not membership.wells:
             self._vsel_say(f"No loaded well holds {label}.")
             return
-        grp = self._active_group()
+        grp = _group_editor.active_group(self)
         if grp is None:
             # The obvious intent of "add these wells" with no group: a group of
             # them. Refusing would make the user find "Add" and come back.
@@ -310,7 +311,7 @@ class VariableSelectMixin:
             self._active_grp = len(self._groups) - 1
         gained = add_membership(grp, membership)
         self._vsel_name_after_add(grp, label)
-        self._refresh_group_list()
+        _group_editor.refresh_group_list(self)
         text = f"Added {_plural(gained, 'well')} to “{grp.name}”."
         if gained < len(membership.wells):
             text += f" {len(membership.wells) - gained} were already in it."
@@ -325,7 +326,7 @@ class VariableSelectMixin:
         self._vsel_say(text, warnings)
 
     def _vsel_remove(self) -> None:
-        grp = self._active_group()
+        grp = _group_editor.active_group(self)
         if grp is None:
             self._vsel_say("Select a group first.")
             return
@@ -334,7 +335,7 @@ class VariableSelectMixin:
             return
         removed, kept = remove_membership(grp, membership)
         self._vsel_name_after_remove(grp, label)
-        self._refresh_group_list()
+        _group_editor.refresh_group_list(self)
         text = f"Removed {_plural(removed, 'well')} from “{grp.name}”."
         warnings = []
         if kept:
@@ -408,7 +409,7 @@ class VariableSelectMixin:
             self._vsel_value_names()[id(grp)] = [vg.name]
             split.extend(s for s in m.split_sets if s not in split)
         self._active_grp = 0 if self._groups else -1
-        self._refresh_group_list()
+        _group_editor.refresh_group_list(self)
         warnings = []
         if unassigned:
             warnings.append(

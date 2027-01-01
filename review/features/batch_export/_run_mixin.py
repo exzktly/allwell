@@ -37,6 +37,8 @@ from review.features.batch_export._run import EndedRun, ExportRun, RunOutcome
 from review.features.batch_export.service import commit_staged_export, discard_staging, new_staging_dir
 from ui import text_roles
 from util.state_dir import gui_temp_dir
+from review.features.batch_export import _axes_block
+from review.features.batch_export import _output
 
 _logger = logging.getLogger("review")
 
@@ -154,7 +156,7 @@ class BatchRunMixin:
         # the source plot's Properties are not, and a figure drawn after an edit there would differ from the ones before.
         self._run_style = copy.deepcopy(self._batch_style())
         # Locked at once, before any worker exists: the Write to row, Export, and Cancel's own enabling follow it.
-        self._set_destination_row_enabled(False)
+        _output.set_destination_row_enabled(self, False)
         self._prog_bar.setVisible(True)
         self._prog_bar.setMaximum(max(len(jobs), 1))
         self._prog_bar.setValue(0)
@@ -211,12 +213,12 @@ class BatchRunMixin:
         _scroll_into_view(self._prog_bar)
         # Fixed before the first job, and before the staging directory is chosen from it. Everything downstream —
         # ``_out_path``, the spool, the commit, the headline — reads this one answer. See ``_destinations``.
-        self._run_dests = self._ticked_destinations()
+        self._run_dests = _output.ticked_destinations(self)
         # A gallery-only run stages nowhere near the user's folder: it never commits, and ``new_staging_dir``
         # creates ``out_dir`` to hold its temp directory — so a run that writes nothing to disk was still leaving an
         # empty folder of the user's making behind it. Every other run stages inside ``out_dir``, which is what
         # keeps the commit's ``os.replace`` calls on one filesystem.
-        if self._wants_disk_output():
+        if _output.wants_disk_output(self):
             staging = new_staging_dir(out_dir)
         else:
             staging = Path(tempfile.mkdtemp(prefix="allwell_batch_nodisk_", dir=str(gui_temp_dir())))
@@ -230,13 +232,13 @@ class BatchRunMixin:
         # Read here rather than in each mode's ``_run_batch``, so a mode gets the axes controls by declaring its
         # panels rather than by remembering to snapshot them — and so the read happens once, before the first job,
         # for every mode at the same point in the run.
-        self._run_axes = self._snapshot_axes()
+        self._run_axes = _axes_block.snapshot_axes(self)
         self._run_notes = []
         self._run_figures = []
         # Staged beside whatever it will be copied into: the output folder for a run that writes there, and the
         # dataset folder for a gallery-only run, whose records go to that folder's ``saved_plots/`` and which must
         # leave ``out_dir`` untouched.
-        spool.begin(out_dir if self._wants_disk_output() else (self._ctx.state.dataset.data_dir or staging))
+        spool.begin(out_dir if _output.wants_disk_output(self) else (self._ctx.state.dataset.data_dir or staging))
         return staging
 
     # ── on the worker ────────────────────────────────────────────────────────────────────────────────────
@@ -248,7 +250,7 @@ class BatchRunMixin:
         if spool.to_deck:
             self._run_ctl.report("Building PowerPoint deck\u2026")
         spool.write_deck(staging)
-        if self._wants_disk_output():
+        if _output.wants_disk_output(self):
             commit_staged_export(staging, self._run_out_dir)
             spool.note_stale_deck(self._run_out_dir)
         else:
@@ -303,8 +305,8 @@ class BatchRunMixin:
         """Report the run and put the controls back. On the GUI thread, once, however the run ended."""
         spool = self._spool
         out_dir = self._run_out_dir
-        where = self._where_it_went(out_dir) if out_dir is not None and spool is not None else None
-        place = "the output folder" if self._wants_disk_output() else "Saved Plots"
+        where = _output.where_it_went(self, out_dir) if out_dir is not None and spool is not None else None
+        place = "the output folder" if _output.wants_disk_output(self) else "Saved Plots"
         try:
             # The gallery is filled only by a run that committed, and only while the dataset it was run on is still
             # the open one: the records go to the open dataset's ``saved_plots/``. Filling it as each figure was
@@ -339,7 +341,7 @@ class BatchRunMixin:
             runtime = self._ctx.runtime.batch_export
             runtime.active_run = None
             runtime.stop_run = None
-            self._set_destination_row_enabled(True)
+            _output.set_destination_row_enabled(self, True)
             self._prog_bar.setVisible(False)
         if outcome.aborted:
             self._prog_lbl.setText("")

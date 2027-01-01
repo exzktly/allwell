@@ -27,6 +27,7 @@ from tests.test_batch_export_runs_off_the_gui_thread import FIGURES, Gate, _fini
 from tests.test_batch_export_side_views_mode import TIMEPOINTS, _open  # noqa: E402
 from tests.test_batch_export_nanowell_mode import panel  # noqa: E402,F401  (fixture)
 from tests.test_nanowell_review_load import run_with_a_cell  # noqa: E402,F401  (module fixture)
+from review.features.batch_export import _group_editor
 
 
 @pytest.fixture
@@ -79,7 +80,7 @@ def test_a_well_taken_out_of_a_group_mid_run_is_still_drawn_by_that_run(qtbot, t
 
     panel._run_batch()
     qtbot.waitUntil(gate.reached.is_set, timeout=30000)
-    panel._grp_remove_solo(1, "A02")             # the group editor, while Drug A's first field is being drawn
+    _group_editor.remove_solo(panel, 1, "A02")             # the group editor, while Drug A's first field is being drawn
     assert panel._groups[1].solo_wells == []
     gate.release.set()
     _finished(qtbot, panel)

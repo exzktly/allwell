@@ -137,7 +137,7 @@ def _by_spec(panel, spec_id):
     return found
 
 
-@pytest.mark.parametrize("name", ["BatchExportPanel", "BarBatchExportPanel"])
+@pytest.mark.parametrize("name", ["LineBatchExportPanel", "BarBatchExportPanel"])
 def test_batch_exports_error_band_and_points_rows_are_the_shared_specs(qtbot, name):
     """Written through the panel's own controls they reach the plot state the run reads, and written there (a plot
     page, a restored view) they are shown by the panel's controls.

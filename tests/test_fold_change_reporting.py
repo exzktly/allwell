@@ -212,11 +212,11 @@ def test_the_columns_are_blank_when_the_control_axis_is_off():
 def test_the_batch_row_writer_matches_the_on_tab_one():
     """Two writers answering the same question. Converting one and not the
     other lands the half-sweep in the artifact users analyse."""
-    from review.features.batch_export.base_panel import _attach_fc_row
+    from review.features.batch_export._rows_compute import attach_fc_row
     from review.features.export.service import attach_bar_fold_change_columns
 
     batch: dict = {}
-    _attach_fc_row(batch, (0.0, 2.0, 0.1), "SEM", True, False, "DMSO", "ok")
+    attach_fc_row(batch, (0.0, 2.0, 0.1), "SEM", True, False, "DMSO", "ok")
     tab: dict = {}
     attach_bar_fold_change_columns(
         tab, fc_mean=2.0, fc_spread=0.1, fc_has=True, band_lbl="SEM",

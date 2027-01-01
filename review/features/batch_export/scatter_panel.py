@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 from matplotlib.figure import Figure as _Figure
 import pandas as _pd
 
+from review.features.batch_export._page import AttrRegistry
 from review.features.batch_export import _modes
 from review.features.batch_export._common import (
     BarGroup,
@@ -29,7 +30,8 @@ from review.features.batch_export._common import (
 )
 from review.features.batch_export._panels import Panel
 from review.features.batch_export import controls
-from review.features.batch_export.base_panel import BatchExportPanel, SkippedJob, _AttrRegistry
+from review.features.batch_export._run import SkippedJob
+from review.features.batch_export.base_panel import BatchExportPanel
 from review.features.batch_export.state import ChannelPick, ScatterOptions
 from ui.controls.build import render_rows
 from review.domain import thread_scoped
@@ -49,6 +51,8 @@ from review.data.metric_labels import (
     CALCULATED_VAL_LABEL, METRIC_LABEL_TO_KEY, spread_label, SYNTHETIC_METRIC_LABEL_TO_KEY,
 )
 from review.core.plot_style import apply_axis_log_scale
+from review.features.batch_export import _output
+from review.features.batch_export import _fold_change_row
 # Lazy for the same reason every other scatter symbol here is: a profile
 # built without the Scatter feature must still import this panel.
 _annotate_agg_points = _lazy("review.features.scatter._annotations",
@@ -201,7 +205,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
         return _modes.label("scatter_cells" if self._scatter_mode == "cells" else "scatter_agg")
 
     def _build_output_panel(self, output: FormGrid, plot: FormGrid) -> None:
-        self._build_output_header_and_io(output)
+        _output.build_output_header_and_io(self, output)
 
         # X / Y selection rows. Each axis carries its own Channel +
         # Property pair so the batch export mirrors the per-tab plot UI
@@ -223,11 +227,11 @@ class ScatterBatchExportPanel(BatchExportPanel):
         # channel those rows just chose (``_build_output_tail``).
         self._build_output_tail(plot)
 
-        self._build_timepoints_section(plot)
+        _fold_change_row.build_timepoints_section(self, plot)
         self._init_timepoint_dropdown()
 
         self._scat = ScatterOptions(agg_xlog=False, agg_ylog=False)
-        render_rows(_FormWide(plot), [controls.SCATTER_SPLIT_SPEC], self._cmd_binder, registry=_AttrRegistry(self))
+        render_rows(_FormWide(plot), [controls.SCATTER_SPLIT_SPEC], self._cmd_binder, registry=AttrRegistry(self))
 
         self._build_scatter_display_options(plot)
 
@@ -267,7 +271,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
 
         specs = (controls.SCATTER_CELLS_DISPLAY_SPECS if self._scatter_mode == "cells"
                  else controls.SCATTER_AGG_DISPLAY_SPECS)
-        render_rows(_Row(), list(specs), self._cmd_binder, registry=_AttrRegistry(self))
+        render_rows(_Row(), list(specs), self._cmd_binder, registry=AttrRegistry(self))
         row.addStretch(1)
         form_row(form, "Display", row)
         self._cmd_binder.refresh()
@@ -307,7 +311,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
                 return widgets[0]
 
         channel_spec, property_spec = controls.channel_specs(attr, metric_attr)
-        registry = _AttrRegistry(self)
+        registry = AttrRegistry(self)
         render_rows(_Inline(), [channel_spec], self._cmd_binder, registry=registry)
         render_rows(_Inline(), [property_spec], self._cmd_binder, registry=registry)
         for name in (attr, metric_attr):

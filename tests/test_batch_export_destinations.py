@@ -37,9 +37,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 
 from tests._repo_scan import REPO_ROOT, parse_source, rel  # noqa: E402
 from review.features.batch_export._run_mixin import BatchRunMixin  # noqa: E402
-from review.features.batch_export.base_panel import (  # noqa: E402
-    BatchExportPanel,
-)
+from review.features.batch_export.line_panel import LineBatchExportPanel  # noqa: E402
 from review.core.channel_state import ChannelState  # noqa: E402
 from review.core.selection_state import SelectionState  # noqa: E402
 from tests._real_state import real  # noqa: E402
@@ -233,7 +231,7 @@ def test_every_batch_panel_declares_where_its_figures_came_from():
     whose Restore lands on the wrong tab.
     """
     from review.features.batch_export.bar_panel import BarBatchExportPanel
-    from review.features.batch_export.base_panel import BatchExportPanel
+    from review.features.batch_export.line_panel import LineBatchExportPanel
     from review.features.batch_export.nanowell_panel import (
         NanowellBatchExportPanel,
     )
@@ -248,7 +246,7 @@ def test_every_batch_panel_declares_where_its_figures_came_from():
                 ScatterBatchExportPanel, NanowellBatchExportPanel):
         assert "_SOURCE_TAB" in cls.__dict__, cls.__name__
         assert "_mode_key" in cls.__dict__, cls.__name__
-    tabs = {BatchExportPanel._SOURCE_TAB, BarBatchExportPanel._SOURCE_TAB,
+    tabs = {LineBatchExportPanel._SOURCE_TAB, BarBatchExportPanel._SOURCE_TAB,
             ResponseBatchExportPanel._SOURCE_TAB,
             ScatterBatchExportPanel._SOURCE_TAB,
             NanowellBatchExportPanel._SOURCE_TAB}
@@ -327,12 +325,11 @@ def test_the_capture_callback_runs_after_the_file_and_before_the_close():
 class _ParamScopeStub:
     """The two scope helpers and the capture, off the real class."""
 
-    _app_group_scope = BatchExportPanel._app_group_scope
-    _app_val_col_scope = BatchExportPanel._app_val_col_scope
-    _control_selections = BatchExportPanel._control_selections
-    _fold_change_control_refs = BatchExportPanel._fold_change_control_refs
-    _capture_group_params = BatchExportPanel._capture_group_params
-    _mode_key = BatchExportPanel._mode_key
+    _app_group_scope = LineBatchExportPanel._app_group_scope
+    _app_val_col_scope = LineBatchExportPanel._app_val_col_scope
+    _fold_change_control_refs = LineBatchExportPanel._fold_change_control_refs
+    _capture_group_params = LineBatchExportPanel._capture_group_params
+    _mode_key = LineBatchExportPanel._mode_key
     _SOURCE_TAB = "Line Graphs"
 
     def __init__(self, live_selections):
@@ -794,27 +791,18 @@ class _RunStub(BatchRunMixin):
     question from the one being asked.
     """
 
-    _new_destination_spool = BatchExportPanel._new_destination_spool
+    _new_destination_spool = LineBatchExportPanel._new_destination_spool
     # The runner reads the AXES block once per run, so a stub driving it needs
     # the real reader — borrowed rather than stubbed, so a mode that stopped
     # snapshotting fails here rather than exporting whatever the fields held at
     # the moment each figure happened to be rendered.
-    _snapshot_axes = BatchExportPanel._snapshot_axes
     # The runner asks whether anything lands on disk before it commits, so a
     # stub answering that itself would decide the very thing under test.
-    _ticked_destinations = BatchExportPanel._ticked_destinations
-    _destinations = BatchExportPanel._destinations
-    _where_it_went = BatchExportPanel._where_it_went
-    _set_destination_row_enabled = BatchExportPanel._set_destination_row_enabled
-    _wants_image_files = BatchExportPanel._wants_image_files
-    _wants_deck = BatchExportPanel._wants_deck
-    _wants_gallery = BatchExportPanel._wants_gallery
-    _wants_cell_rows = BatchExportPanel._wants_cell_rows
-    _out_path = BatchExportPanel._out_path
-    _wants_disk_output = BatchExportPanel._wants_disk_output
-    _PANELS = BatchExportPanel._PANELS
+    _wants_cell_rows = LineBatchExportPanel._wants_cell_rows
+    _out_path = LineBatchExportPanel._out_path
+    _PANELS = LineBatchExportPanel._PANELS
     _SOURCE_TAB = "Line Graphs"
-    _mode_key = BatchExportPanel._mode_key
+    _mode_key = LineBatchExportPanel._mode_key
 
     def __init__(self, data_dir, *, to_gallery=False, to_deck=False,
                  to_files=True):

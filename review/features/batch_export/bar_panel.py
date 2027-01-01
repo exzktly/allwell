@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 )
 from matplotlib.figure import Figure as _Figure
 
+from review.features.batch_export._page import AttrRegistry
 from review.features.batch_export import _modes
 from review.features.batch_export._common import (
     BarGroup,
@@ -34,7 +35,8 @@ from review.features.batch_export._common import (
     _CLR_ERR_BAR,
 )
 from review.features.batch_export._panels import Panel
-from review.features.batch_export.base_panel import BatchExportPanel, SkippedJob
+from review.features.batch_export._run import SkippedJob
+from review.features.batch_export.base_panel import BatchExportPanel
 from core.safe import swallow
 # ── ctx-native god-method forms (A8 / Epic-A14 panel conversion) ─────────────
 from review.core.lazy import lazy as _lazy
@@ -42,7 +44,6 @@ from widgets.form_grid import FormGrid
 from review.features.batch_export._page import form_row, form_wide, hug
 from ui.controls.build import adopt, render_rows
 from review.features.batch_export import controls
-from review.features.batch_export.base_panel import _AttrRegistry
 from review.features.batch_export.state import BarOptions
 from widgets.styled_slider import StyledSlider
 from review.domain.column_histogram import BINS_DEFAULT, clamp_bins
@@ -70,6 +71,9 @@ from review.core.threshold_note import cut_applies
 from review.domain.fold_change_pairing import build_per_member_controls
 from review.core.observation_band import finish_cell_figure
 from review.domain.plate_layout import WELL_COLORS as _WELL_COLORS
+from review.features.batch_export import _axes_block
+from review.features.batch_export import _output
+from review.features.batch_export import _fold_change_row
 
 
 def _tps_text(tps) -> str:
@@ -102,6 +106,7 @@ class BarBatchExportPanel(BatchExportPanel):
     """Bar-plot batch export — same group editor + timepoint multi-select."""
 
     _SOURCE_TAB = "Bar Plots"
+    _CHANNEL_COMBO_ATTRS = ("_bar_channel_cb",)
 
     #: Three panels rather than the line mode's four: a bar figure has no CDF.
     _PANELS = (
@@ -136,11 +141,11 @@ class BarBatchExportPanel(BatchExportPanel):
         return _modes.label("bar")
 
     def _build_output_panel(self, output: FormGrid, plot: FormGrid) -> None:
-        self._build_output_header_and_io(output)
+        _output.build_output_header_and_io(self, output)
         self._build_channel_row(plot, attr="_bar_channel_cb")
         self._build_output_tail(plot)
 
-        self._build_timepoints_section(plot)
+        _fold_change_row.build_timepoints_section(self, plot)
 
         _update_bar_tp_menu(self._ctx)
         _tp_cb = self._ctx.runtime.barplot.tp_cb
@@ -154,7 +159,7 @@ class BarBatchExportPanel(BatchExportPanel):
         # (group, tp), rsets pooled, bars).
         self._bar = BarOptions(hist_bins=BINS_DEFAULT)
         specs = {spec.id: spec for spec in controls.BAR_SPECS}
-        binder, registry = self._cmd_binder, _AttrRegistry(self)
+        binder, registry = self._cmd_binder, AttrRegistry(self)
 
         class _Rows:
             """Each control on the form: a checkbox across both columns, anything else beside its label."""
@@ -186,7 +191,7 @@ class BarBatchExportPanel(BatchExportPanel):
         row.addWidget(slider)
         row.addWidget(readout)
         form_row(plot, spec.label_for(self._cmd_binder.store), hug(holder))
-        adopt(spec, slider, self._cmd_binder, registry=_AttrRegistry(self))
+        adopt(spec, slider, self._cmd_binder, registry=AttrRegistry(self))
         self._violin_smooth_label = readout
         self._cmd_binder.after_refresh(lambda: readout.setEnabled(slider.isEnabled()))
 
@@ -527,11 +532,11 @@ class BarBatchExportPanel(BatchExportPanel):
         _tp_rescale = _tr_for(self._ctx.state.plot)
         _tp_titles = [_rescale_tp(t, _tp_rescale) for t in target_ts]
         tp_title = _tps_text(_tp_titles)
-        spec = self._axes_spec()
+        spec = _axes_block.axes_spec(self)
         drawn = spec.drawn_keys() or tuple(p.key for p in self._PANELS)
-        fig = _Figure(figsize=self._panel_figsize(8, 10, len(drawn)),
+        fig = _Figure(figsize=_axes_block.panel_figsize(self, 8, 10, len(drawn)),
                       dpi=300, facecolor=theme.CPub.bg)
-        laid = self._panel_figure(fig)
+        laid = _axes_block.panel_figure(self, fig)
         ax_mean = laid.axes["mean"]
         ax_frac = laid.axes["frac"]
         ax_n = laid.axes["n"]
@@ -736,7 +741,7 @@ class BarBatchExportPanel(BatchExportPanel):
     def _mean_axis_is_log(self, fig, ax_mean) -> bool:
         """Whether this run puts the mean panel's y axis on a log scale: its Axes row's Scale when the run pinned one
         (``pin_scales`` stamps it after drawing), else what the style pass will make of the batch style."""
-        pinned = self._axes_spec().for_panel("mean").y_log
+        pinned = _axes_block.axes_spec(self).for_panel("mean").y_log
         if pinned is not None:
             return bool(pinned)
 

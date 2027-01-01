@@ -64,7 +64,8 @@ from review.features.batch_export._page import form_wide
 from review.features.batch_export._panels import Panel
 from review.features.batch_export._run import ABORT
 from review.features.batch_export.tab_view import has_stacks
-from review.features.batch_export.base_panel import BatchExportPanel, SkippedJob
+from review.features.batch_export._run import SkippedJob
+from review.features.batch_export.base_panel import BatchExportPanel
 from ui import theme
 from widgets.form_grid import FormGrid
 from review.data import dataset_dims, frame_load
@@ -72,6 +73,7 @@ from review.data.dataset_dims import dataset_is_volume
 from review.core import side_views_figure as fig
 from review.core.frame_render import lut_to_u8, tint_rgb
 from review.data.image_repository import ImageRepository
+from review.features.batch_export import _output
 
 _logger = logging.getLogger("review")
 
@@ -136,7 +138,7 @@ class SideViewsBatchExportPanel(BatchExportPanel):
     def _build_output_panel(self, output: FormGrid, plot: FormGrid) -> None:
         # No Axes block (a figure of images has no axis to limit) and no per-cell rows.
         self._x_min_edit = self._x_max_edit = self._x_scale_cb = None
-        self._build_output_header_and_io(output)
+        _output.build_output_header_and_io(self, output)
         note = QLabel(FORM_NOTE)
         note.setWordWrap(True)
         note.setProperty("textRole", "help")

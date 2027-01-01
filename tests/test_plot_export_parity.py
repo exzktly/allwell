@@ -155,7 +155,7 @@ def test_the_line_fraction_panel_is_not_clamped_under_fold_change():
     "path,marker",
     [
         ("review/features/batch_export/bar_panel.py", "rows_csv"),
-        ("review/features/batch_export/base_panel.py", "rows_out"),
+        ("review/features/batch_export/_run.py", "rows_out"),
     ],
 )
 def test_an_empty_batch_group_reports_rather_than_saving_a_blank_figure(path, marker):
@@ -186,7 +186,7 @@ def _drive_runner(job_results):
     to, and that decision is three lines of pure logic. Re-deriving it here
     would prove nothing, so the real predicate is imported.
     """
-    from review.features.batch_export.base_panel import SkippedJob
+    from review.features.batch_export._run import SkippedJob
 
     errors, skipped = [], []
     for err in job_results:
@@ -212,7 +212,7 @@ def test_an_empty_group_does_not_discard_the_whole_batch():
     run and told the user only "Done with 1 error(s)" — a far worse outcome
     than the blank figure it was meant to prevent.
     """
-    from review.features.batch_export.base_panel import SkippedJob
+    from review.features.batch_export._run import SkippedJob
 
     staging, errors, skipped = _drive_runner(
         [None, None, SkippedJob("g3: no data"), None])
@@ -230,7 +230,7 @@ def test_a_run_where_every_group_is_empty_writes_nothing():
     """Nothing was written, so committing would replace the previous run's
     manifest with an empty one while that run's files stay on disk — an audit
     record contradicting the directory it describes."""
-    from review.features.batch_export.base_panel import SkippedJob
+    from review.features.batch_export._run import SkippedJob
 
     staging, _, skipped = _drive_runner(
         [SkippedJob("a: none"), SkippedJob("b: none")])
@@ -244,7 +244,7 @@ def test_every_no_data_return_in_the_batch_panels_is_a_notice():
     import re as _re
 
     offenders = []
-    for name in ("bar_panel.py", "base_panel.py", "scatter_panel.py"):
+    for name in ("bar_panel.py", "_run.py", "scatter_panel.py"):
         path = REPO_ROOT / "review" / "features" / "batch_export" / name
         for lineno, line in enumerate(path.read_text().splitlines(), 1):
             if not _re.search(r"return f?\"", line):
@@ -407,7 +407,7 @@ def test_a_well_with_nothing_in_the_gate_still_counts_in_the_denominator():
     "path",
     [
         "review/features/batch_export/bar_panel.py",
-        "review/features/batch_export/base_panel.py",
+        "review/features/batch_export/line_panel.py",
     ],
 )
 def test_the_batch_twins_do_not_clamp_the_fraction_under_fold_change(path):

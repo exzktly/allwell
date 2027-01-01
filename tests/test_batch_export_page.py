@@ -9,6 +9,7 @@ so run it as ``scripts/test.sh tests/test_batch_export_page.py -m ""``.
 from __future__ import annotations
 
 from PySide6.QtWidgets import QLabel, QWidget
+from review.features.batch_export import _group_editor
 
 _MODES = ("line", "bar", "scatter_cells", "scatter_agg", "response", "nanowell")
 
@@ -76,13 +77,13 @@ def test_the_groups_card_says_there_are_none_until_one_is_added(loaded_app):
     panel = _panel(loaded_app, "line")
     panel._groups = []
     panel._active_grp = -1
-    panel._refresh_group_list()
+    _group_editor.refresh_group_list(panel)
     # What the list holds now (a refresh hands the old rows to deleteLater, so children alone would count them).
     listed = _layout_widgets(panel._grp_inner_layout)
     assert [type(n).__name__ for n in listed] == ["Notice"]
     assert (listed[0].lead(), listed[0].severity()) == ("No export groups yet.", "information")
 
-    panel._grp_add()
+    _group_editor.add_group(panel)
     rows = _layout_widgets(panel._grp_inner_layout)
     assert len(rows) == 1 and not isinstance(rows[0], Notice)
     # The header's commands are one OverflowRow (#1393, "a row of buttons is one shared row"), whose own ⋯ button

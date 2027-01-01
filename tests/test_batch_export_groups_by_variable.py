@@ -31,6 +31,7 @@ from review.features.batch_export._variable_groups import (
     membership_for_value,
     remove_membership,
 )
+from review.features.batch_export import _group_editor
 
 LOADED = ["A01", "A02", "A03", "A04", "B01", "B02", "C01"]
 
@@ -159,7 +160,7 @@ def test_removing_keeps_a_set_that_also_holds_other_values():
 def panel(qtbot):
     pytest.importorskip("PySide6")
     from domain.selections_format import make_selection
-    from review.features.batch_export import BatchExportPanel
+    from review.features.batch_export import LineBatchExportPanel
     from tests._minimal_shell import minimal_shell
 
     ctx, _window = minimal_shell(qtbot)
@@ -172,7 +173,7 @@ def panel(qtbot):
         for i, r in enumerate(_sets())]
     vset, _vid, _ids = _plate()
     ctx.state.selection.variables = vset
-    p = BatchExportPanel(ctx, None, use_sidebar_groups=False)
+    p = LineBatchExportPanel(ctx, None, use_sidebar_groups=False)
     return p
 
 
@@ -189,7 +190,7 @@ def _status(panel):
 def test_the_add_button_fills_the_active_group(panel, qtbot):
     from PySide6.QtCore import Qt
 
-    panel._grp_add()
+    _group_editor.add_group(panel)
     _pick(panel._vsel_var_cb, "Cell line")
     _pick(panel._vsel_val_cb, "HeLa")
     qtbot.mouseClick(panel._vsel_add_btn, Qt.LeftButton)
@@ -206,8 +207,8 @@ def test_the_add_button_fills_the_active_group(panel, qtbot):
     # for exactly the group's wells (CLAUDE.md §7.4 #1).
     sent = {}
     panel._map_plate.setWellColors = lambda mapping: sent.update(mapping)
-    panel._refresh_map()
-    colour = panel._group_color(0)
+    _group_editor.refresh_map(panel)
+    colour = _group_editor.group_color(panel, 0)
     assert sorted(w for w, c in sent.items() if c == colour) == sorted(grp.wells)
 
     qtbot.mouseClick(panel._vsel_remove_btn, Qt.LeftButton)
@@ -215,7 +216,7 @@ def test_the_add_button_fills_the_active_group(panel, qtbot):
 
 
 def test_the_name_follows_the_values_and_survives_a_drag(panel):
-    panel._grp_add()
+    _group_editor.add_group(panel)
     _pick(panel._vsel_var_cb, "Cell line")
     _pick(panel._vsel_val_cb, "HeLa")
     panel._vsel_add()
@@ -234,15 +235,14 @@ def test_the_name_follows_the_values_and_survives_a_drag(panel):
 
 
 def test_a_hand_given_name_is_kept(panel, monkeypatch):
-    from review.features.batch_export import base_panel
 
-    panel._grp_add()
+    _group_editor.add_group(panel)
     _pick(panel._vsel_var_cb, "Cell line")
     _pick(panel._vsel_val_cb, "HeLa")
     panel._vsel_add()
     assert panel._groups[0].name == "HeLa"
-    monkeypatch.setattr(base_panel, "ask_name_dialog", lambda *a, **k: "Mine")
-    panel._grp_rename(0)
+    monkeypatch.setattr(_group_editor, "ask_name_dialog", lambda *a, **k: "Mine")
+    _group_editor.rename_group(panel, 0)
     # A group the value had named, then renamed by hand, keeps the hand name.
     _pick(panel._vsel_val_cb, "U2OS")
     panel._vsel_add()

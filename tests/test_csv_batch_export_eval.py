@@ -13,7 +13,7 @@ bytes written to disk for:
     * distribution    — ``export_distribution_data``
 
   Batch Export tab panels      (``features/batch_export/``)
-    * line  batch — ``base_panel._run_batch``
+    * line  batch — ``line_panel._run_batch``
     * bar   batch — ``bar_panel._run_batch``   (pooled + expanded replicates)
     * scatter-cells batch — ``scatter_panel._run_batch``
     * atomic staging + manifest (``service.commit_staged_export``)
@@ -364,13 +364,13 @@ def test_ontab_distribution(ctx, tmp_path):
 
 
 # =============================================================================
-# 4. BATCH LINE EXPORT  (base_panel._run_batch)
+# 4. BATCH LINE EXPORT  (line_panel._run_batch)
 # =============================================================================
 
 def _run_line_batch(ctx, groups, out_dir):
-    from review.features.batch_export import BatchExportPanel
+    from review.features.batch_export import LineBatchExportPanel
 
-    panel = BatchExportPanel(ctx, None, use_sidebar_groups=False)
+    panel = LineBatchExportPanel(ctx, None, use_sidebar_groups=False)
     panel._groups = list(groups)
     panel._out_dir_edit.setText(str(out_dir))
     panel._out_dir_edit.editingFinished.emit()
@@ -442,9 +442,9 @@ def test_batch_line_figure_has_four_panels_incl_n_above(ctx):
     stacked panels (mean / fraction / N(above) / CDF) but the batch line figure
     dropped the N(above) panel. The batch figure now reuses the tab's renderer,
     so it must have four axes with the N(above) panel third."""
-    from review.features.batch_export import BatchExportPanel
+    from review.features.batch_export import LineBatchExportPanel
 
-    panel = BatchExportPanel(ctx, None, use_sidebar_groups=False)
+    panel = LineBatchExportPanel(ctx, None, use_sidebar_groups=False)
     grp = _make_mixed_group("Cond1")
     with panel._app_group_scope(grp), panel._app_val_col_scope("gfp_mean_intensity"):
         fig = panel._render_group_figure(grp, 50.0, True, "SEM")
@@ -835,9 +835,9 @@ def test_batch_failure_preserves_prior_export(ctx, tmp_path, monkeypatch):
     assert prior
 
     # Now force the figure render to blow up and re-run.
-    from review.features.batch_export import base_panel
+    from review.features.batch_export import LineBatchExportPanel
     monkeypatch.setattr(
-        base_panel.BatchExportPanel, "_render_group_figure",
+        LineBatchExportPanel, "_render_group_figure",
         lambda self, *a, **k: (_ for _ in ()).throw(RuntimeError("boom")),
     )
     panel = _run_line_batch(ctx, [_make_mixed_group("Cond1")], out_dir)
@@ -856,7 +856,7 @@ def test_batch_failure_preserves_prior_export(ctx, tmp_path, monkeypatch):
 # that writes nothing and never calls `_out_path`. So every `_out_path` call
 # site and every `if csv_path is not None:` skip in the four real job bodies
 # was unexercised: a reviewer put `raise RuntimeError` as the first statement
-# of `base_panel._run_group` and 140 tests stayed green. These are the tests
+# of `_run.export_line_group` and 140 tests stayed green. These are the tests
 # that run the real thing.
 
 def _deck_only(panel, out):
@@ -893,10 +893,10 @@ def test_a_line_batch_with_image_files_off_writes_only_the_deck(ctx, tmp_path):
     ``_out_path``, got ``None``, and wrote through some other path would
     satisfy every fast-lane test and fail this one.
     """
-    from review.features.batch_export import BatchExportPanel
+    from review.features.batch_export import LineBatchExportPanel
 
     out = tmp_path / "nofiles"
-    panel = BatchExportPanel(ctx, None, use_sidebar_groups=False)
+    panel = LineBatchExportPanel(ctx, None, use_sidebar_groups=False)
     panel._groups = [_make_mixed_group("Cond1")]
     _deck_only(panel, out)
     panel._run_batch()
@@ -908,10 +908,10 @@ def test_a_line_batch_with_image_files_off_writes_only_the_deck(ctx, tmp_path):
 def test_a_line_batch_with_no_destination_but_the_gallery_writes_nothing(
         ctx, tmp_path):
     """And the folder is not even created. Complementary to the deck case."""
-    from review.features.batch_export import BatchExportPanel
+    from review.features.batch_export import LineBatchExportPanel
 
     out = tmp_path / "gallery_only"
-    panel = BatchExportPanel(ctx, None, use_sidebar_groups=False)
+    panel = LineBatchExportPanel(ctx, None, use_sidebar_groups=False)
     panel._groups = [_make_mixed_group("Cond1")]
     panel._out_dir_edit.setText(str(out))
     panel._out_dir_edit.editingFinished.emit()
@@ -929,10 +929,10 @@ def test_the_same_batch_with_image_files_on_writes_them(ctx, tmp_path):
     group that resolved to no wells, a mode that returned early — would give
     an empty directory and read as the feature working.
     """
-    from review.features.batch_export import BatchExportPanel
+    from review.features.batch_export import LineBatchExportPanel
 
     out = tmp_path / "withfiles"
-    panel = BatchExportPanel(ctx, None, use_sidebar_groups=False)
+    panel = LineBatchExportPanel(ctx, None, use_sidebar_groups=False)
     panel._groups = [_make_mixed_group("Cond1")]
     panel._out_dir_edit.setText(str(out))
     panel._out_dir_edit.editingFinished.emit()

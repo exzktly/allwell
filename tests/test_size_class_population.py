@@ -420,7 +420,7 @@ def test_the_line_graph_has_a_ratio_line_and_its_cdf_panel_says_why_it_has_no_cu
 
 def test_the_batch_line_figure_s_cdf_panel_says_why_too():
     from review.domain.size_classes import class_ratio_column, class_ratio_not_per_cell
-    from review.features.batch_export.base_panel import _class_ratio_cdf_msg
+    from review.features.batch_export.line_panel import _class_ratio_cdf_msg
 
     col = class_ratio_column(RATIO_RULE)
     assert _class_ratio_cdf_msg(col) == class_ratio_not_per_cell(col)

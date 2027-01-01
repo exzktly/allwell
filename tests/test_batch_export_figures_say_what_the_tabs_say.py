@@ -46,9 +46,9 @@ def _footers(fig):
 
 
 def _line_figure(ctx, channel):
-    from review.features.batch_export import BatchExportPanel
+    from review.features.batch_export import LineBatchExportPanel
 
-    panel = BatchExportPanel(ctx, None, use_sidebar_groups=False)
+    panel = LineBatchExportPanel(ctx, None, use_sidebar_groups=False)
     grp = _group()
     with panel._app_group_scope(grp), panel._app_val_col_scope(f"{channel}_mean_intensity"):
         return panel._render_group_figure(grp, 0.0, True, "SEM", val_col=f"{channel}_mean_intensity")
@@ -98,13 +98,13 @@ def test_a_stored_cut_draws_and_the_footer_stays(nw_ctx, figure):
 
 def test_a_standard_plate_s_exported_figure_carries_no_footer(qtbot, mini_dataset):
     from review.domain.batch_models import BarGroup
-    from review.features.batch_export import BatchExportPanel
+    from review.features.batch_export import LineBatchExportPanel
     from tests._minimal_shell import load_dataset, minimal_shell
 
     ctx, window = minimal_shell(qtbot)
     window._ctx, window._app_state, window._features = ctx, ctx.state, ctx.features
     load_dataset(ctx, mini_dataset)
-    panel = BatchExportPanel(ctx, None, use_sidebar_groups=False)
+    panel = LineBatchExportPanel(ctx, None, use_sidebar_groups=False)
     wells = sorted(ctx.state.dataset.well_paths)[:2]
     grp = BarGroup("G", members=[], solo_wells=wells)
     with panel._app_group_scope(grp), panel._app_val_col_scope("gfp_mean_intensity"):

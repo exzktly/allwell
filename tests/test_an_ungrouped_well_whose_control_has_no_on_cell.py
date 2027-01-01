@@ -123,10 +123,10 @@ def test_the_csv_leaves_the_undefined_cells_empty(ctx, tmp_path, monkeypatch):
 
 
 def test_batch_export_draws_and_writes_the_lines(ctx, tmp_path, monkeypatch):
-    from review.features.batch_export.base_panel import BatchExportPanel
+    from review.features.batch_export.line_panel import LineBatchExportPanel
 
     ctx.state.plot.fc_op_ctrl = "subtract"
-    panel = BatchExportPanel(ctx, None, use_sidebar_groups=False)
+    panel = LineBatchExportPanel(ctx, None, use_sidebar_groups=False)
     jobs: dict = {}
     drawn: list = []
     monkeypatch.setattr(panel, "_groups_for_export", lambda: [BarGroup("g", solo_wells=["A02"])])

@@ -49,7 +49,7 @@ def test_a_2d_dataset_lists_no_3d_spot_metric_anywhere(qtbot):
     from PySide6.QtWidgets import QComboBox
 
     from review.core.channel_state_controller import populate_metric_combo
-    from review.features.batch_export.base_panel import BatchExportPanel
+    from review.features.batch_export.line_panel import LineBatchExportPanel
 
     ctx = _state_ctx(volume=False, spots3d=())
     assert SPOTS not in _band_labels(ctx)
@@ -58,7 +58,7 @@ def test_a_2d_dataset_lists_no_3d_spot_metric_anywhere(qtbot):
     populate_metric_combo(ctx, combo, channel_entry="mcherry", smfish_channel="mcherry")
     assert SPOTS not in [combo.itemText(i) for i in range(combo.count())]
     panel = SimpleNamespace(_picks={"x": SimpleNamespace(channel="mcherry", include_fraction=True)}, _ctx=ctx)
-    assert SPOTS not in [label for label, _ in BatchExportPanel._property_items(panel, "x")]
+    assert SPOTS not in [label for label, _ in LineBatchExportPanel._property_items(panel, "x")]
 
 
 def test_a_greyed_smfish_count_keeps_its_earlier_words_in_a_2d_dataset():
@@ -107,9 +107,9 @@ def test_the_batch_export_list_says_voxels_in_a_volume_dataset():
 
     ctx = _state_ctx()
     panel = SimpleNamespace(_picks={"x": SimpleNamespace(channel="mcherry", include_fraction=False)}, _ctx=ctx)
-    from review.features.batch_export.base_panel import BatchExportPanel
+    from review.features.batch_export.line_panel import LineBatchExportPanel
 
-    panel._property_items = lambda attr: BatchExportPanel._property_items(panel, attr)
+    panel._property_items = lambda attr: LineBatchExportPanel._property_items(panel, attr)
     shown = {o.value: o.label for o in _property_options("x")(SimpleNamespace(panel=panel))}
     assert shown["smFISH Count"] == "smFISH Count (voxels)" and shown[SPOTS] == SPOTS
 
@@ -117,19 +117,19 @@ def test_the_batch_export_list_says_voxels_in_a_volume_dataset():
 def test_a_greyed_spot_metric_in_the_batch_export_list_says_why_it_is_greyed_not_that_there_is_no_count():
     """A channel with a voxel count but no 3-D spot column is greyed for the spots, and the reason is the spots' own."""
     from review.core.channel_state_controller import NO_SPOTS3D_TIP
-    from review.features.batch_export.base_panel import BatchExportPanel
+    from review.features.batch_export.line_panel import LineBatchExportPanel
     from review.features.batch_export.controls import NO_SMFISH, _property_options
 
     ctx = _state_ctx()
     panel = SimpleNamespace(_picks={"x": SimpleNamespace(channel="gfp", include_fraction=False)}, _ctx=ctx)
-    panel._property_items = lambda attr: BatchExportPanel._property_items(panel, attr)
+    panel._property_items = lambda attr: LineBatchExportPanel._property_items(panel, attr)
     shown = {o.value: o for o in _property_options("x")(SimpleNamespace(panel=panel))}
     assert not shown[SPOTS].enabled and shown[SPOTS].tip == NO_SPOTS3D_TIP
     assert shown["smFISH Count"].enabled, "gfp does carry the count"
 
     ctx = _state_ctx(smfish=("mcherry",), spots3d=("mcherry",))
     panel = SimpleNamespace(_picks={"x": SimpleNamespace(channel="gfp", include_fraction=False)}, _ctx=ctx)
-    panel._property_items = lambda attr: BatchExportPanel._property_items(panel, attr)
+    panel._property_items = lambda attr: LineBatchExportPanel._property_items(panel, attr)
     shown = {o.value: o for o in _property_options("x")(SimpleNamespace(panel=panel))}
     assert not shown["smFISH Count"].enabled and shown["smFISH Count"].tip == NO_SMFISH
 

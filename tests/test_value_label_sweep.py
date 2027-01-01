@@ -206,7 +206,7 @@ def test_the_guard_can_see_every_known_call_site():
     line = _call_sites(_LINE_CALL_NAMES, _LINE_DEFINITION)
     assert {"review/features/barplot/_grouped_bars.py",
             "review/features/batch_export/bar_panel.py"} <= bar, sorted(bar)
-    assert {"review/features/batch_export/base_panel.py",
+    assert {"review/features/batch_export/line_panel.py",
             "review/features/lineplot/controller.py"} <= line, sorted(line)
 
 

@@ -77,6 +77,14 @@ def test_a_record_naming_the_remote_host_s_copy_restores_an_empty_field_and_says
     assert tab._collect_run_spec().opts["nanowell_registration_from"] == "/data/run1/out"
 
 
+@pytest.fixture
+def bench_box_saved(tmp_path, monkeypatch):
+    """``bench-box`` is in ``remotes.toml``: a server the file does not hold is refused under *Run on*."""
+    (tmp_path / "remotes.toml").write_text('[remote.bench-box]\nssh_alias = "bench-box"\n', encoding="utf-8")
+    monkeypatch.setenv("ALLWELL_REMOTES", str(tmp_path / "remotes.toml"))
+
+
+@pytest.mark.usefixtures("bench_box_saved")
 def test_on_a_remote_host_the_run_goes_and_the_log_says_the_records_are_sent(  # noqa: F811
         tab, refused, tmp_path):  # noqa: F811
     root, _ = _plate(tmp_path)

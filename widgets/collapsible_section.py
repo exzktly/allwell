@@ -190,9 +190,6 @@ class CollapsibleSection(QWidget):
         lay.insertWidget(at, widget, stretch)
         self._header_extras += 1
 
-    def body(self) -> QWidget:
-        return self._body
-
     def chevron(self) -> QLabel:
         return self._header.chevron
 

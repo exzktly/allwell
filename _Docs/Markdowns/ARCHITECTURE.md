@@ -9341,7 +9341,20 @@ What is noted: a layer whose loader raises or answers anything but `True` (`_rea
 whole of a `persistence.json` that could not be read or was not there (`note_document`). `PersistenceRegistry.load`
 records the loaders that ran (`DatasetState.layers_read`), so one run late after a stopped load, as a page's is when it is
 first shown, takes the note of its section away. Saved Plots are read from the file each time they are used and are not
-noted by a stopped load. `_clear_the_last_dataset` begins with everything a save writes (gates, cell overrides,
+noted by a stopped load.
+
+**A bad row among good ones is noted too** (`persistence/losses.py`), so that the four curation layers' loaders are not
+the only ones that say what they dropped. The load's report calls `losses.in_pipeline_info`
+before any loader runs: each block that has a row or value its reader would not keep gets one item such as
+`sample definitions: 1 of 3 records unreadable` and a note. Only what is wrong in itself counts,
+never a well or group the open dataset does not have, so a block this app wrote counts nothing.
+
+**The blocks of `pipeline_info.json` that hold saved work** (`cell_gating`, `sample_definitions`, `variables`) are noted
+and copied the same way, each on its own: after a load that stopped, for a bad row, for a block of the wrong type, and
+for all three when the file could not be read at all. Their writers ask `may_replace_block` first and record what they
+write (`wrote_block`); the copy is the whole file, `pipeline_info.unreadable-<n>.json`.
+
+`_clear_the_last_dataset` begins with everything a save writes (gates, cell overrides,
 saved cells, QC thresholds, sample definitions, selections, plot settings, ratios, heat-map layouts, Batch Export groups and
 the Multivariate and Nanowells settings), before any step that could fail. The Multivariate and Nanowells pages read their
 section when they are first shown after a load (`config_loaded`, `config_for`, which the same function clears), and the failure handler puts an unread heat map's settings at their defaults,

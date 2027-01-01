@@ -13,9 +13,10 @@ from review.core.channel_state_controller import ensure_cell_gating_tab_built, r
 from review.core.selection_controller import invalidate_stats_cache
 from review.data.fov_selection import apply_fov_selection_to_cache
 from review.domain.gating_state import (
-    CUTOFF_BANKS, gating_block_of, pipeline_info_available, read_gating_params, read_sidecar,
+    CELL_GATING_KEY, CUTOFF_BANKS, gating_block_of, pipeline_info_available, read_gating_params, read_sidecar,
     save_gating_to_pipeline_info,
 )
+from review.persistence import keep_copy
 from review.persistence.cell_gating import (
     CANNOT_BE_READ, SAVED_AGAIN, live_block, note_sidecar_block, sidecar_cannot_be_read, usable_block,
     write_gating_block_to_slice,
@@ -64,6 +65,10 @@ def save_to_pipeline_info(ctx) -> bool:
         return True
 
     _take_back_own_gates(ctx)
+    # What was not read when the dataset was opened is replaced only once the file has been kept.
+    if not keep_copy.may_replace_block(ctx, state.dataset.data_dir, CELL_GATING_KEY):
+        state.cell_gating.unsaved = True
+        return False
     written = save_gating_to_pipeline_info(state.dataset.data_dir, live_block(ctx))
     if written is None and (state.cell_gating.sidecar_present or pipeline_info_available(state.dataset.data_dir)):
         state.cell_gating.unsaved = True
@@ -71,6 +76,8 @@ def save_to_pipeline_info(ctx) -> bool:
             ctx, "cell gating", "pipeline_info.json refused the update; see the log")
         return False
     note_sidecar_block(ctx)
+    if keep_copy.block_is_noted(state.dataset, CELL_GATING_KEY):
+        keep_copy.wrote_block(state.dataset, CELL_GATING_KEY, read_gating_params(state.dataset.data_dir))
     # A save that lands is the user's edit against the values now on disk, so the refusal notice is out of date.
     state.cell_gating.notice_after_pass = None
     if state.cell_gating.unsaved:
@@ -204,6 +211,8 @@ def load_from_pipeline_info(ctx) -> bool:
         if cg.sidecar_seen is None or not sidecar_cannot_be_read(ctx, present, data):
             block = gating_block_of(data)
             note_sidecar_block(ctx, block)
+            if data is not None:
+                keep_copy.note_block_read(state, CELL_GATING_KEY)
     if not block:
         # A tab built for an earlier dataset still shows that one's cutoffs, and a commit reads every field back.
         runtime = getattr(getattr(ctx, "runtime", None), "cell_gating", None)
@@ -259,6 +268,8 @@ def clear_from_pipeline_info(ctx) -> bool:
     data_dir = ctx.state.dataset.data_dir
     if not data_dir:
         return True
+    if not keep_copy.may_replace_block(ctx, data_dir, CELL_GATING_KEY):
+        return False
     # An empty block removes the key outright — see save_gating_to_pipeline_info.
     if save_gating_to_pipeline_info(data_dir, {}) is None:
         present, data = read_sidecar(data_dir)

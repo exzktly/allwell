@@ -3773,10 +3773,13 @@ In the saved gating, a floor or ON cutoff that is not a number, a drawn gate wit
 gate name of the wrong kind are left out and counted, for example *ThreshFracOn: 1 of 3 values unreadable*. Nothing is
 converted: `"5"` in quotes is not read as 5. The next change of gating writes only what was loaded.
 
+The same is said of one bad entry among good ones in the sample definitions and sample variables, for example *sample
+definitions: 1 of 4 records unreadable*.
+
 **A copy is kept before anything is saved over work that could not be read.** The first time your change would
-replace `cell_overrides.json`, `cell_sets.json` or a part of `persistence.json` that the notice named, All-Well first
-copies the file, in the same folder, as `cell_overrides.unreadable-1.json`, `cell_sets.unreadable-1.json` or
-`persistence.unreadable-1.json` (then `-2`, and so on for later damage), and the status line says so, for example
+replace `cell_overrides.json`, `cell_sets.json` or a part of `persistence.json` or `pipeline_info.json` that the notice
+named, All-Well first copies the file, in the same folder, as `cell_overrides.unreadable-1.json`,
+`cell_sets.unreadable-1.json`, `persistence.unreadable-1.json` or `pipeline_info.unreadable-1.json` (then `-2`, and so on for later damage), and the status line says so, for example
 *cell_overrides.json could not be read in full when this dataset was opened. It was kept as
 cell_overrides.unreadable-1.json before saving over it.* All-Well never writes to a kept copy or deletes one. If no
 copy can be made, for example on a full disk, nothing is saved over the file and a warning says why. A later save
@@ -3784,7 +3787,7 @@ tries again; the change is lost if none succeeds before you open a dataset or qu
 
 After a dataset *Could not finish loading*, the same copy is kept before you save over anything it had not read, which
 can also be your ratios, saved selections, line order, heat map layouts, Batch Export groups, Nanowells or Multivariate
-settings or saved view. Those start empty or at their defaults; nothing is taken over from the dataset you had open
+settings, saved view, gates and ON cutoffs, sample definitions or sample variables. Those start empty or at their defaults; nothing is taken over from the dataset you had open
 before. If you correct a damaged part of `persistence.json` while its dataset is open, Review leaves your correction in
 place as long as you have not changed that part in Review since opening the dataset; open the dataset again to see it. If
 you have, Review keeps a copy of the corrected file and saves what is on screen. An AI agent's save keeps the same copy,

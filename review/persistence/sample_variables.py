@@ -39,7 +39,7 @@ from review.domain.sample_variables import (
 )
 from review.domain.viewer_state import resolve_pipeline_info_path
 from review.persistence._io import defer_io
-from review.persistence import _io
+from review.persistence import _io, keep_copy
 
 _logger = logging.getLogger("review")
 
@@ -64,6 +64,10 @@ def save_to_data_dir(ctx) -> None:
 
     vset = ctx.state.selection.variables or VariableSet()
     block = to_block(vset)
+    # What was not read when the dataset was opened is replaced only once the file has been kept.
+    if not keep_copy.may_replace_block(ctx, dataset.data_dir, BLOCK_KEY):
+        return
+    keep_copy.wrote_block(dataset, BLOCK_KEY, block)
 
     def _mutate(existing: dict) -> dict:
         # Runs against the bytes this attempt actually read, and may run again
@@ -170,6 +174,7 @@ def load_from_data_dir(ctx) -> None:
         return
     block = read_block(dataset.data_dir)
     ctx.state.selection.blocks_read[BLOCK_KEY] = block
+    keep_copy.note_block_read(ctx.state, BLOCK_KEY)
     ctx.state.selection.variables = from_block(block)
     # The one-step undo belongs to the plate that is going away. Carried across
     # a swap it would sit under a live Undo button offering the *previous*

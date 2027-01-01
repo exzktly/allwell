@@ -38,7 +38,7 @@ from review.data.field_exclusions import apply_field_exclusions_to_cache
 from review.domain.dataset_name import dataset_display_name
 from review.domain.gating_state import CUTOFF_BANKS
 from review.domain.viewer_state import mistyped_blocks, pipeline_info_is_unreadable
-from review.persistence import _doc, keep_copy
+from review.persistence import _doc, keep_copy, losses
 from review.core import idle_memory, plot_hold, view_failed_load as failed_load
 from review.domain.state_defaults import restore_slice_defaults
 from review.persistence.cell_gating import unusable_entries
@@ -581,10 +581,11 @@ def _persistence_doc_gaps(ctx) -> list[_Gap]:
 def _run_record_gaps(ctx) -> list[_Gap]:
     """``pipeline_info.json`` as one missing item, when none of it can be read; every save into it refuses then
     (``_io.update_json_atomic``), so it stays as it is. When it can, the blocks of the wrong type in it, which each
-    reader takes as absent."""
+    reader takes as absent, and the saved rows that cannot be used."""
+    rows = losses.in_pipeline_info(ctx.state)
     if not pipeline_info_is_unreadable(ctx.state.dataset.data_dir):
         saved, record = mistyped_blocks(ctx.state.dataset.data_dir)
-        return [_Gap(name) for name in saved + unusable_entries(ctx.state.dataset.data_dir)] + (
+        return [_Gap(name) for name in saved + unusable_entries(ctx.state.dataset.data_dir) + rows] + (
             [_Gap(f"pipeline_info.json entries {', '.join(record)}")] if record else [])
     return [_Gap(f"everything in pipeline_info.json ({_IN_THE_RUN_RECORD}), which could not be read and is left "
                  "untouched, so changes to these made now will not be saved",

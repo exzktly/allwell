@@ -29,6 +29,31 @@ def test_loading_the_heat_map_section_asks_the_heat_map_to_show_it(monkeypatch):
     assert asked == ["heatmap.show_loaded"]
 
 
+def test_showing_the_heat_map_section_fills_the_layout_list_and_the_page(monkeypatch):
+    """Without the second step a dataset saved with its own colour map and a log scale opens in the defaults."""
+    from review.core.widget_registry import WidgetRegistry
+    from review.features.heatmap import _saved_settings
+    from review.features.heatmap.state import HeatmapState
+
+    lut: list[tuple] = []
+    window = SimpleNamespace()
+    widgets = WidgetRegistry(window)
+    widgets.register("_heatmap_layout_table", object())
+    widgets.register("_heatmap_cmap_cb", SimpleNamespace(
+        blockSignals=lambda _on: False, setLut=lambda name, reverse: lut.append((name, reverse))))
+    saved = HeatmapState(persisted_settings={"cmap": "magma_r", "log_scale": True, "show_error": True, "vmax": 900.0})
+    fresh = HeatmapState()
+    assert (fresh.cmap_name, fresh.log_scale, fresh.show_error, fresh.vmax) != ("magma_r", True, True, 900.0)
+    ctx = SimpleNamespace(window=window, widgets=widgets, state=SimpleNamespace(feature_slice=lambda _name: saved))
+    listed: list = []
+    monkeypatch.setattr(_saved_settings, "refresh_heatmap_layout_panel", listed.append)
+
+    _saved_settings.show_loaded(ctx)
+    assert listed == [ctx]
+    assert (saved.cmap_name, saved.log_scale, saved.show_error, saved.vmax) == ("magma_r", True, True, 900.0)
+    assert lut == [("magma", True)]
+
+
 def test_loading_the_gating_block_asks_the_feature_to_show_it_and_start_the_pass(tmp_path, monkeypatch):
     from review.core import cell_gating_controller
 

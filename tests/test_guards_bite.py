@@ -9163,6 +9163,10 @@ LOWER_LAYER_VIOLATIONS = {
         "persistence", 'a, b = lazy_names("review.core.reset_scopes", "a", "b")\n'),
     "domain_core": ("domain", "def f(ctx):\n    from review.core.plot_failure import show_redraw_failed\n"),
     "domain_import_module": ("domain", 'import importlib\nm = importlib.import_module("review.core.plot_style")\n'),
+    "persistence_window": ("persistence", "def f():\n    from review.runtime_app import ReviewApp\n"),
+    "persistence_message_box": ("persistence", "from PySide6.QtWidgets import QMessageBox\n"),
+    "persistence_theme": ("persistence", "from ui import theme\n"),
+    "domain_widget_package": ("domain", "from widgets import canvas\n"),
     "data_widgets": ("data", "from PySide6.QtWidgets import QLabel\n"),
     "data_widget_package": ("data", "def f():\n    from widgets import canvas\n"),
 }

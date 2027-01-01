@@ -75,8 +75,8 @@ LATE_IMPORTERS = frozenset({"lazy", "lazy_names", "_lazy", "_lazy_names", "impor
 
 #: Layer under ``review/`` → the packages it imports nothing from.
 UPWARD = {
-    "persistence": ("review.core", "review.features"),
-    "domain": ("review.core", "review.features"),
+    "persistence": ("review.core", "review.features", "review.runtime_app", "PySide6.QtWidgets", "widgets", "ui"),
+    "domain": ("review.core", "review.features", "review.runtime_app", "PySide6.QtWidgets", "widgets"),
     "data": ("PySide6.QtWidgets", "widgets"),
 }
 
@@ -119,7 +119,7 @@ def _upward_imports(review_root: Path) -> list[str]:
 def test_the_lower_layers_import_nothing_above_them():
     offenders = _upward_imports(ROOT)
     assert not offenders, (
-        "review/persistence and review/domain import nothing from review/core or review/features, and review/data "
-        "no Qt widgets, at any nesting. Move a pure function down, or return to the caller what happened and let it "
+        "review/persistence and review/domain import nothing from review/core, review/features or the window, and "
+        "neither they nor review/data import a Qt widget, at any nesting. Move a pure function down, or return to the caller what happened and let it "
         "act:\n  " + "\n  ".join(offenders)
     )

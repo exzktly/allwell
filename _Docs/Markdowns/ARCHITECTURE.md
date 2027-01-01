@@ -2821,7 +2821,7 @@ review/
 │   ├── scatter/      controller.py, collect.py, callbacks.py,
 │   │                 tab_view.py, cells_tab_view.py, agg_tab_view.py,
 │   │                 _cells.py, _pooled.py   ← the one scatter cell; the sampled path
-│   ├── heatmap/      controller.py, controls.py, models.py, layout_view.py, tab_view.py, _phone.py,
+│   ├── heatmap/      controller.py, controls.py, layout_view.py, tab_view.py, _phone.py,
 │   │                 view_state_io.py
 │   ├── distribution/ controller.py, controls.py, state.py, tab_view.py, view_state_io.py,
 │   │                 _pooled.py   ← curves from a sample, numbers from every value
@@ -3118,8 +3118,8 @@ beside the destination and the destination exists only after the closing
 - A `models.py` under `features/` is rare (the convention under `domain/` is `_models.py`).
 - `features/agent/` holds one module per question an agent asks about the open dataset, named for the question (`describe.py`, `draw.py`, `compare.py`, `field_image.py`, `draw_multivariate.py`, `draw_spatial.py`, `image_grid.py`, `image_movie.py`, `cell_images.py`, `cell_lists.py`, `edit_image.py`, `image_files.py` (which answers `list_files`), `plate_map.py`, `export_report.py`, `batch_export.py`, `save_groups.py`, `save_cell_rules.py`, `save_ratios.py`, `suggest_cutoff.py`, `save_plot.py`), each a service with no tab or controller behind it. Its `state.py` holds only the figures the process drew last.
 - `data/` modules use bare names (`data_loading.py`, `auto_threshold.py`, `image_discovery.py`, `image_resolver.py`, `metric_labels.py`, `plate_map_file.py`, `zipfile_cache.py`) — each is one self-contained utility, no internal suffix scheme.
-- `domain/` mixes suffixed (`stats_compute`, `fold_change_scopes`, `fold_change_state`, `fold_change_series_cache`, `fold_change_pairing`, `gating_state`) and bare (`fold_change.py`, `control_ref.py`, `plot_members.py`, `plot_order.py`, `selections_model.py`, `viewer_state.py`, `plate_layout.py`) names.
-- `persistence/` modules are named for the `pipeline_info.json` block they persist (`sample_definitions.py`, `ratios.py`, `cell_gating.py`) — no `_persistence.py` suffix.
+- `domain/` mixes suffixed (`stats_compute`, `fold_change_state`, `fold_change_series_cache`, `fold_change_pairing`, `gating_state`) and bare (`fold_change.py`, `control_ref.py`, `plot_members.py`, `plot_order.py`, `selections_model.py`, `viewer_state.py`, `plate_layout.py`) names.
+- `persistence/` modules are named for the `pipeline_info.json` block they persist (`sample_variables.py`, `ratios.py`, `cell_gating.py`) — no `_persistence.py` suffix.
 - `features/image_browser/image_table/view_state_io.py`, `features/heatmap/view_state_io.py` and `features/distribution/view_state_io.py` — feature-owned `view_state` (de)serialization modules (the `view_state_io` descriptor hook, §5.3); a persistence-IO role, not a view/compute one.
 - `runtime_app.py`, `viewer_context.py` — top-level singletons; no suffix.
 

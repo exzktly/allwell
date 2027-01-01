@@ -308,6 +308,8 @@ merged: it is absent from the integration branch.
 | A41 | Opening a dataset within the save delay writes the new dataset's Z setting into the old one's saved quality cuts | A18 | open | Confirmed by the A18 review at `8a3a770c0` and on `adf2e7355`: a focus cut of 0.09 was stamped `middle` instead of `max` and deleted when the dataset was next opened. |
 | A42 | `tests/test_track_feature_removable.py` fails on `main`: its list of Tracking options is out of date, and sixteen of the tests that must survive the feature fail without it | - | open | Confirmed while merging pull request 1455: the same two tests and the same sixteen inner tests fail on `main` at `1abb6d21c` and on the merged code. |
 | A43 | One malformed row in a readable section of `persistence.json` is dropped with no copy, and Concatenate replaces a destination `persistence.json` that it cannot read | A18 | open | Confirmed by the second A18 review at `4709f5c4d`: ratios, saved selections, heat map layouts and Saved Plots each lost one bad row; `carry_inclusion` replaced an unreadable file, a JSON list, and a good file that starts with a byte-order mark. |
+| A44 | The Tracking editor jumps to the first frame after a mask edit lands, and loads leave smaller things unsaid | A34, A35 | open | Found building and reviewing A34 to A39. The jump was measured in the real app: after Erase at `01h30m` the editor showed `00h00m` within about a second. The rest was read, not run; the brief says which. |
+| A45 | Two windows on one dataset: a window that opened a good `persistence.json` writes its older copy over what the other window has saved since | A18 | open | Reproduced by the fifth A18 review at `1cb4a1404`: window 1 saves, window 2 opens, window 1 excludes a field, window 2 saves its line order, and the exclusion is gone from the file with no copy and no message until window 1 saves again. |
 | B1a | `getattr` with a default on declared fields: `pipeline`, `process_microscopy.py`, `services`, `analyze` | A1, A5 | in progress | PARTIAL. `getattr_with_default`: 2450 to 2291 app-wide, 159 converted (`process_microscopy.py` 4, `pipeline` 32, `services` 106, `analyze` 17); `hasattr_calls` 249, unchanged. Left in these packages: 170 on `self` in `analyze` (C9), 21 in the files other batches hold (`remote_transport` 8, `remote_fetch` 4, `remote_fetch_nanowells` 3, `remote_hold` 3, `remote_plate_grids` 2, `remote_upload` 1), and 169, by reason: 41 object may be `None`, 38 third-party object, 29 union, optional protocol or introspection, 17 platform attribute, 16 `args` built by a producer that can lack the flag, 15 computed name, 8 attribute set only later or by an optional section, 4 stand-in runner of `RunWindow`, 1 identity-rules digest (`Timepoint._loader`: declaring it would change the digest `IDENTITY_VERSION` pins). A classical-threshold plate run through `process_microscopy.py` in two settings gives identical CSVs and archives, and the same JSON apart from times and paths; the argument list from three Analyze form states is identical. |
 | B1b | `getattr` with a default on declared fields: `review` outside `features` | A2 | in progress | PARTIAL. `getattr_with_default`: 2280 to 2078 app-wide, 202 converted (`review/core` 75, `review/data` 70, `review/domain` 42, `review/persistence` 15). 520 left in these packages: 88 are chains that start at the bare context, written for a caller that passes none or a partial one (commented); 16 read a runtime namespace a stand-in page may not carry; 1 is read by the flat-field preview's worker on a snapshot without the field (`dataset_dims.source_planes`); 11 name a field the class does not declare (feature slices); 130 are third-party objects and `_aw_` marks; 95 are on the window, application or a panel; 179 are on receivers whose class was not established. 38 more are in the files other batches hold (`load_controller.py`, `cell_gating.py`, `_doc.py`). A real window over the mini dataset draws the same figure data, warnings and dataset files (apart from the summary fingerprints' file times) at base and head. |
 | B1c | `getattr` with a default on declared fields: `review/features` |  | in progress | PARTIAL. `getattr_with_default`: 3041 to 2452 app-wide, 1396 to 807 in `review/features` (589 converted). The 807 left, by reason: 612 untyped receiver, 55 computed name, 49 `ctx` may be `None`, 47 field not declared on the class, 31 `data` may be `None`, 9 feature slice (absent when its feature is disabled), 3 facade may be `None`, 1 not on `AppState`; they carry no per-site comment. A reviewer's sample of 30 untyped sites suggests about 490 of the 612 could be typed in a later round. Test stand-ins carry the fields the real classes declare, and `tests/_real_state.py` refuses a name a class does not declare. |
@@ -377,6 +379,8 @@ they depend on, or a row in the same files, is still being built.
 | 1 | `a-remote` | A5, A9 | `services/remote_*.py`, `pipeline/ome_explode.py` |
 | 2 | `a11` | A11 | The lines that build an rsync argument list in `services/remote_upload.py`, `remote_code_sync.py`, `remote_plate_grids.py`, `remote_transport.py`, `remote_fetch.py`, `remote_fetch_tracks.py`, `remote_fetch_nanowells.py`; it starts when `a-remote` has merged, and `b1a` leaves those lines alone |
 | 2 | `a12` | A12 | `analyze/qc_controls.py`, `analyze/domain/run_options.py`; it starts when `a-pipeline` has merged |
+| 2 | `a44` | A44 | `review/features/tracking/` editor files, `review/core/load_controller.py`, `review/features/saved_plots/controller.py` |
+| 2 | `a45` | A45 | `review/persistence/keep_copy.py`, `review/persistence/_doc.py`, `review/core/dataset_state.py` |
 | 2 | `a-tests` | A13, A14 | `tests/test_home_plate_colors.py`, `tests/test_upload_rail_counts_wells.py`, and for A14 the widget that owns `OverflowRow` once the cause is found |
 | 2 | `a-datasets` | A15, A16 | `datasets/concatenate/concatenate_compute.py`, `datasets/subset/subset_compute.py` and the views that show their warnings, `pipeline/field_quality_record.py` for a function that merges or narrows a block; it starts when `a-pipeline` has merged |
 | 2 | `a17` | A17 | `process_microscopy.py` (`_correct_image_group` and its callers), `pipeline/correction_shortfall.py`, `pipeline/field_quality_record.py`; it starts when `a-pipeline` has merged, and `b1a` leaves `_correct_image_group` alone |
@@ -1510,6 +1514,37 @@ renamed copy is kept and the status line says so. Two places still lose work wit
 
 **Done when** a test for each listed section and each of the three files fails without the change, with the old content
 compared byte for byte in the copy, and a good dataset still gets no copy and no message.
+
+### A44 — the editor's jump, and what a load leaves unsaid
+
+Reproduce each item before changing anything; record the ones that do not happen as declined, with what was run.
+
+1. **Measured.** Open a tracked dataset in the Tracking editor, go to a later frame and erase a cell. When the re-measure
+   lands the editor shows the first frame. It should stay on the frame the person is looking at.
+2. **Read.** Opening a folder without results replaces the loaded dataset's `pipeline_info` and `in_dir` before the load is
+   refused, so the dataset still on screen has the other folder's record.
+3. **Read.** When saving the dataset being left raises, the load stops without *Could not finish loading*.
+4. **Read.** With several notes from one load, the status line keeps the last one only.
+5. **Read.** If a second gating pass starts after the first has ended and before its signal is handled, the load's note is
+   posted and then wiped by the second pass's *Cell gating applied.*
+6. **Read.** While a deck export redraws saved plots, *Restored "X". Not read…* can appear though nobody restored anything.
+7. **Read.** A whole-volume merge does not say that the kept cell was measured again, and mask edits written by the agent or
+   by a round trip say nothing of what they removed.
+
+**Done when** every item that was reproduced has a test that failed before the change.
+
+### A45 — two windows on one dataset
+
+Row A18 compares a section with what this session wrote only when the file, or the section, was not read at opening. A
+`persistence.json` that was read properly is written from the copy in memory, so a section the other window saved since is
+replaced by its older value. `keep_copy.may_replace_document` already has what is needed: treat each section as read at the
+value it had when it was read. A section this session has not changed is carried on from the file, and one that both have
+changed is copied first, as ruling 6 says. Mind the cost: this is every save of every dataset, and it reads the file back on
+the UI thread (about 17 ms for 2.8 MB), so measure it, and look for two copies in a row where one will do.
+`cell_overrides.json` and `cell_sets.json` have the same gap.
+
+**Done when** two real shells can save alternately, each into sections of its own and into the same one, and nothing either
+saved is missing from both the file and the copies, with no copy made where only one window is open.
 
 ### B1a, B1b, B1c — `getattr` with a default on objects whose fields are declared
 

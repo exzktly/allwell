@@ -234,9 +234,6 @@ narrow_to_selected() {
     LANE_ARGS=(-p tests._lane_files "--lane-files=$LANE_FILES")
 }
 
-# ALLWELL_RESUME=1: run only what the recorded runs of this lane left unsettled (scripts/lane_status.py --unsettled):
-# the files holding a test no run at this commit passed, plus what the changes since the last run can reach. It
-# replaces the narrowing below; with nothing recorded to resume from, the lane runs as it would have.
 # A long list goes to pytest as a file too, unless it names single tests, which the plugin does not read.
 if (( ${#LISTED[@]} > 20 )) && [[ "${LISTED[*]}" != *::* ]]; then
     set -- "${rest[@]+"${rest[@]}"}"
@@ -244,6 +241,9 @@ if (( ${#LISTED[@]} > 20 )) && [[ "${LISTED[*]}" != *::* ]]; then
     narrow_to_selected
 fi
 
+# ALLWELL_RESUME=1: run only what the recorded runs of this lane left unsettled (scripts/lane_status.py --unsettled):
+# the files holding a test no run at this commit passed, plus what the changes since the last run can reach. It
+# replaces the narrowing below; with nothing recorded to resume from, the lane runs as it would have.
 RESUMED=""
 if [[ -n "${ALLWELL_RESUME:-}" ]]; then
     SELECTED=()

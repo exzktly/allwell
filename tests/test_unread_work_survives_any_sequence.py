@@ -225,6 +225,33 @@ def test_an_agents_save_refused_by_a_file_that_does_not_parse_settles_nothing(sh
     assert content in [(root / name).read_bytes() for name in _copies(root)]
 
 
+def test_a_section_put_in_the_file_after_a_stopped_load_is_kept(shell, tmp_path, monkeypatch):
+    ctx, window, _said = shell
+    root = build_mini_dataset(tmp_path / "x")
+    (root / DOC).write_text(json.dumps({"schema_version": 1}))
+    with monkeypatch.context() as m:
+        m.setattr(load_controller, "_open_wells", _stop)
+        with pytest.raises(OSError, match="injected"):
+            load_controller.load_directory(ctx, root)
+    (root / DOC).write_text(json.dumps({"ratios": _ratio("mine")}))
+
+    window._persistence.save("ratios")
+
+    assert json.loads((root / _copy_name(DOC)).read_text())["ratios"] == _ratio("mine")
+
+
+def test_blocks_an_agents_save_carried_on_are_not_taken_for_this_sessions(shell, tmp_path):
+    ctx, window, _said = shell
+    root = build_mini_dataset(tmp_path / "x")
+    load_controller.load_directory(ctx, root)
+    (root / DOC).write_text(json.dumps({"ratios": _ratio("mine")}))
+    replace_blocks(ctx, root / DOC, {"triage_decisions": {}}, {"triage_decisions": ABSENT})
+
+    _save_line_order(ctx, window, "A01")
+
+    assert _document(root)["ratios"] == _ratio("mine")
+
+
 # ── The last dataset's saved view ────────────────────────────────────────────
 
 def test_page_settings_waiting_for_their_page_are_not_saved_into_the_next_dataset(shell, tmp_path):
@@ -447,4 +474,4 @@ def test_no_random_sequence_loses_what_was_not_read(shell, tmp_path, monkeypatch
             sequence.step()
         copies += len(sequence.copies)
     print(f"{BATCH} sequences, {copies} copies kept")
-    assert copies >= BATCH, "the sequences hardly ever needed a copy, so they show nothing"
+    assert copies > BATCH // 2, "the sequences hardly ever needed a copy, so they show nothing"

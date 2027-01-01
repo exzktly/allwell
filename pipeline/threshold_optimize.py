@@ -25,10 +25,6 @@ Stdlib + numpy only, and listed in
 
 from __future__ import annotations
 
-# Names used only in annotations. Under ``from __future__ import
-# annotations`` these are never evaluated, so importing them for real would
-# add startup cost and, for several of these, an import cycle.
-
 import math
 from dataclasses import dataclass
 import csv

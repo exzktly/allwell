@@ -26,7 +26,6 @@ from ._page_figure import (
     the_timepoint, view_to_list,
 )
 from domain.tp_match import tp_close, tp_close_mask
-from review.domain.spatial_compute import SUMMARY_METRICS, summary_units
 
 _recompute, _refresh, _frame_wells, _summary_wells, _panels_at_most = lazy_names(
     "review.features.spatial.controller", "sp_recompute", "refresh_pickers", "_frame_wells", "_summary_wells", "frame_panels_at_most")
@@ -437,6 +436,8 @@ def _measured(panel: Panel) -> dict:
 
 def _read_summary(page: PageFigure, view: str, placed: set[str]) -> tuple[dict, list[str]]:
     """Every timepoint of every well, a number each: the page's matrix, checked against what is drawn of it."""
+    # the feature can be removed: the module goes with Spatial
+    from review.domain.spatial_compute import SUMMARY_METRICS, summary_units
     state, payload = page.state, page.state.last_result
     key, wells, hours, summaries = state.summary_metric_key, payload["wells"], payload["timepoints"], payload["summaries"]
     asked = {w for _name, ws in page.groups for w in ws}

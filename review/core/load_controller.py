@@ -39,6 +39,7 @@ from review.domain.gating_state import CUTOFF_BANKS
 from review.domain.viewer_state import mistyped_blocks, pipeline_info_is_unreadable
 from review.persistence import _doc, keep_copy
 from review.core import view_failed_load as failed_load
+from review.domain.state_defaults import restore_slice_defaults
 from review.persistence.cell_gating import unusable_entries
 from review.core.view_state_controller import default_replicate_unit, say_gaps
 
@@ -543,12 +544,9 @@ def _persistence_doc_gaps(ctx) -> list[_Gap]:
     """``persistence.json`` as one missing item, when none of it can be read; otherwise its sections that cannot.
 
     An unread document's sections then all look absent to their loaders, exactly like a plate nobody has ever configured, and the natural
-    next move is to define all of it again. *Degraded*: the file cannot be parsed, and ``_doc.write`` sets it aside on
-    the next save. *Foreign*: another build's ``schema_version``, so this session writes nothing to it and an edit made
+    next move is to define all of it again. *Degraded*: the file cannot be parsed, and the next save keeps a copy of
+    it first. *Foreign*: another build's ``schema_version``, so this session writes nothing to it and an edit made
     now is lost when the window closes.
-
-    Asked before any section is loaded: a loader that writes (absorbing a legacy ``qc_params.json``) sets the
-    unreadable file aside and clears the flag.
     """
     _doc.read(ctx.state)
     ds = ctx.state.dataset
@@ -698,7 +696,7 @@ def _load_directory_held(ctx, d: Path, label=None) -> None:
     # ``schedule_save`` timer that survives the swap fires against the *new*
     # dataset's directory and writes the previous dataset's ratios, layouts or
     # curation into it.
-    left = _save_the_outgoing_dataset(ctx, app, d)
+    left = _save_the_outgoing_dataset(ctx)
     # DatasetState resets the per-dataset caches (data dir, well paths, row
     # cache, persistence doc) for the switch to the new data directory.
     app._app_state.dataset.begin_load(d)
@@ -748,6 +746,8 @@ def _load_directory_held(ctx, d: Path, label=None) -> None:
             if not app._app_state.dataset.view_restored:
                 default_replicate_unit(ctx)
             refresh_inclusion_controls(ctx)
+        with swallow("reset the heat map settings that were not read"):
+            _reset_unread_heat_map(ctx)
         with swallow("keep the saved view of the dataset that did not finish loading"):
             failed_load.hold(ctx)
         with swallow("note what the load had not read"):
@@ -757,13 +757,17 @@ def _load_directory_held(ctx, d: Path, label=None) -> None:
 
 def _clear_the_last_dataset(ctx, app) -> None:
     """Drop what the screen and the state hold of the dataset being left, before the new one's is read."""
-    # Let this dataset speak for itself about a missing ``area_px``. The
-    # warning is deduplicated per entry point so it is one line rather than one
-    # per redraw, and a set never cleared makes the *second* dataset a session
-    # opens the silent one — which is the one whose empty plots are harder to
-    # explain, because the first dataset's warning has scrolled away.
-    from review.data.data_loading import reset_missing_area_warnings
-    reset_missing_area_warnings()
+    # Everything a save writes goes first, before anything here that could fail: a load that stops must not leave the last
+    # dataset's corrections or settings to be saved into this one.
+    # Clear the prior dataset's gate / override / cell-gating state before the
+    # new dataset hydrates (audit X1 — stops cross-dataset gate leakage).
+    _reset_gating_state(ctx)
+    # Same X1 pattern for the sample-definition selection state (replicate sets /
+    # groups / notes / solo wells): the hydrator early-returns for a dataset with
+    # no sample_definitions block, so clear before it runs.
+    _reset_sample_definitions_state(ctx)
+    # And for the curation the new dataset may fail to read: nothing of the old one may go on filtering its rows.
+    _reset_curation_state(ctx)
     app._app_state.selection.selected_wells.clear()
     app._app_state.selection.last_sel = None
     app._app_state.selection.prev_sel = set()
@@ -776,6 +780,14 @@ def _clear_the_last_dataset(ctx, app) -> None:
     app._app_state.plot.reset_for_new_dataset()
     app._app_state.export_prefs.reset_for_new_dataset()
     app._app_state.image_view.reset_for_new_dataset()
+    _clear_saved_settings(ctx)
+    # Let this dataset speak for itself about a missing ``area_px``. The
+    # warning is deduplicated per entry point so it is one line rather than one
+    # per redraw, and a set never cleared makes the *second* dataset a session
+    # opens the silent one — which is the one whose empty plots are harder to
+    # explain, because the first dataset's warning has scrolled away.
+    from review.data.data_loading import reset_missing_area_warnings
+    reset_missing_area_warnings()
     # Drop every Image Table cache that describes the previous dataset — decoded
     # images, last render, prefetch markers, the hover readout's MFI index, the
     # pooled Auto LUT — through the slice's own list, so a cache added to it
@@ -810,15 +822,6 @@ def _clear_the_last_dataset(ctx, app) -> None:
         ImageRepository.invalidate()
     except Exception:
         swallowed()  # was: pass (silent except)
-    # Clear the prior dataset's gate / override / cell-gating state before the
-    # new dataset hydrates (audit X1 — stops cross-dataset gate leakage).
-    _reset_gating_state(ctx)
-    # Same X1 pattern for the sample-definition selection state (replicate sets /
-    # groups / notes / solo wells): the hydrator early-returns for a dataset with
-    # no sample_definitions block, so clear before it runs.
-    _reset_sample_definitions_state(ctx)
-    # And for the curation the new dataset may fail to read: nothing of the old one may go on filtering its rows.
-    _reset_curation_state(ctx)
     # Signal any in-flight smFISH "Apply to All" worker to abort so
     # it doesn't overwrite the *new* dataset's CSVs with counts
     # computed against the previous dataset.
@@ -830,19 +833,48 @@ def _clear_the_last_dataset(ctx, app) -> None:
             swallowed()  # was: pass (silent except)
 
 
-def _save_the_outgoing_dataset(ctx, app, incoming: Path) -> str:
-    """Save the open dataset before *incoming* takes its place. Returns what the load then has to say about it."""
-    dataset = app._app_state.dataset
+def _clear_saved_settings(ctx) -> None:
+    """The last dataset's ratios, heat-map layouts, Batch Export groups and page settings. Its heat-map display settings
+    go only if the load stops before reading this one's (:func:`_reset_unread_heat_map`)."""
+    ctx.state.channel.set_ratio_metrics([])
+    ctx.runtime.heatmap.layouts = []
+    ctx.runtime.batch_export.export_groups_doc = {}
+    for panel in ((ctx.runtime.batch_export.inline_state or {}).get("panels") or {}).values():
+        with swallow("drop the last dataset's Batch Export groups"):
+            panel._reload_persisted_groups()
+    multivariate = ctx.state.feature_slice("multivariate")
+    if multivariate is not None:
+        restore_slice_defaults(multivariate, "multivariate")
+        ctx.runtime.multivariate.config_loaded = False      # the page reads its section when it is next shown
+    nanowell = ctx.state.feature_slice("nanowell")
+    if nanowell is not None:
+        nanowell.apply_config({})
+        nanowell.config_for = None                          # likewise
+
+
+def _reset_unread_heat_map(ctx) -> None:
+    """After a load that stopped before the heat-map settings were read: its defaults, not the last dataset's.
+
+    A load that finishes leaves them, so a dataset that saved none keeps the ones on screen."""
+    heatmap = ctx.state.feature_slice("heatmap")
+    if heatmap is not None and "heatmap_layouts" not in ctx.state.dataset.layers_read:
+        restore_slice_defaults(heatmap, "heatmap")
+        ctx.features.call("heatmap.sync_widgets", ctx)
+
+
+def _save_the_outgoing_dataset(ctx) -> str:
+    """Save the open dataset before another takes its place. Returns what the load then has to say about it."""
+    dataset = ctx.state.dataset
     if dataset.data_dir is None:
         return ""
     dataset.persistence_doc_leaving = True
     try:
         try:
-            app._persistence.save("view_state")
+            ctx.persistence.save("view_state")
         except Exception:
             logging.getLogger("review").exception("view_state save on switch failed")
         try:
-            app._persistence.flush_all()
+            ctx.persistence.flush_all()
         except Exception:
             logging.getLogger("review").exception(
                 "pending autosave flush on dataset switch failed")
@@ -850,7 +882,7 @@ def _save_the_outgoing_dataset(ctx, app, incoming: Path) -> str:
         dataset.persistence_doc_leaving = False
     said = " — ".join(dataset.kept_notices)
     dataset.kept_notices.clear()
-    return _after(_doc.notice_on_leaving(ctx.state, incoming), said)
+    return said
 
 
 def _after(first: str, notice: str) -> str:
@@ -904,7 +936,6 @@ def _read_layer(ctx, persistence, domain: str, name: str, unread: list[_Gap]) ->
     except Exception:
         keep_copy.note_layer(ctx.state, domain)
         raise
-    ctx.state.dataset.layers_read.add(domain)
     if said is not None and said is not True:
         # Before anything can save over it: what was not read is kept beside the new file then.
         keep_copy.note_layer(ctx.state, domain)

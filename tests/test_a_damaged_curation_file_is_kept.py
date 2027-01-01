@@ -6,9 +6,11 @@ the real save paths, on real files.
 
 from __future__ import annotations
 
+import errno
 import json
 from dataclasses import fields
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -22,6 +24,7 @@ from review.features.image_browser.review_image.controller import set_review_cel
 from review.features.qc import controller as qc  # noqa: E402
 from review.persistence import _doc, keep_copy
 from review.core import view_state_controller as view_state  # noqa: E402
+from review.persistence.checked_update import ABSENT  # noqa: E402
 from tests.fixtures.mini_dataset import build_mini_dataset  # noqa: E402
 from tests.test_a_dataset_load_that_fails_part_way import _curated, _toasts, build_shell  # noqa: E402
 
@@ -198,7 +201,8 @@ def test_without_a_copy_the_file_is_left_as_it_is_and_the_warning_says_so(shell,
         qtbot.wait(1)
         refused = (f"WARNING — {_what(layer, name)} could not be saved to disk (it could not be read in full when this "
                    "dataset was opened, and no copy of it could be made: No space left on device). The file is left as "
-                   "it is. The edit is lost when you open a dataset or quit. See the log.")
+                   "it is. A later save tries again; the edit is lost if none succeeds before you open a dataset or quit. "
+                   "See the log.")
         assert said[-1] == refused, said[-3:]
         assert (root / name).read_bytes() == content
         # Another save of the same document may not carry the damaged section off either.
@@ -299,6 +303,10 @@ def test_one_copy_of_the_document_holds_every_damaged_section(shell, qtbot, tmp_
     assert _copies(root) == [_copy_name(DOC)]
     assert said[-1] == _kept("field exclusions", DOC), said[-3:]
 
+    ctx.state.dataset.triage_decisions.clear()
+    window._persistence.save("triage_decisions")        # what it replaces now was written by this session
+    assert _copies(root) == [_copy_name(DOC)]
+
 
 def test_a_file_that_is_whole_or_absent_is_saved_with_no_copy_and_no_message(shell, qtbot, tmp_path):
     ctx, window, said = shell
@@ -330,7 +338,7 @@ def test_a_damaged_file_deleted_since_is_written_anew(shell, tmp_path):
     assert _copies(root) == []
 
 
-def test_a_truncated_document_is_moved_aside_and_that_is_said(shell, qtbot, tmp_path):
+def test_a_truncated_document_is_copied_and_that_is_said(shell, qtbot, tmp_path):
     ctx, window, said = shell
     root = build_mini_dataset(tmp_path / "x")
     content = b'{"field_exclusions": [{"well": "A0'
@@ -345,24 +353,25 @@ def test_a_truncated_document_is_moved_aside_and_that_is_said(shell, qtbot, tmp_
                         "persistence.unreadable-1.json before saving over it."), said[-3:]
 
 
-def test_a_truncated_document_that_cannot_be_moved_is_left_and_that_is_said(shell, qtbot, tmp_path, monkeypatch):
+def test_a_truncated_document_that_cannot_be_copied_is_left_and_that_is_said(shell, qtbot, tmp_path, monkeypatch):
     ctx, window, said = shell
     root = build_mini_dataset(tmp_path / "x")
     content = b'{"field_exclusions": [{"well": "A0'
     (root / DOC).write_bytes(content)
     load_controller.load_directory(ctx, root)
 
-    def read_only(self, _target):
+    def read_only(_path):
         raise OSError("Read-only file system")
 
-    monkeypatch.setattr(Path, "replace", read_only)
+    monkeypatch.setattr(keep_copy, "keep_copy", read_only)
     _edit_exclusions(ctx)
     qtbot.wait(1)
 
     assert (root / DOC).read_bytes() == content
     assert said[-1] == ("WARNING — persistence.json could not be saved to disk (it could not be read in full when this "
-                        "dataset was opened, and no copy of it could be made: it could not be renamed). The file is left "
-                        "as it is. The edit is lost when you open a dataset or quit. See the log."), said[-3:]
+                        "dataset was opened, and no copy of it could be made: Read-only file system). The file is left "
+                        "as it is. A later save tries again; the edit is lost if none succeeds before you open a dataset "
+                        "or quit. See the log."), said[-3:]
 
 
 def test_a_saved_view_that_could_not_be_restored_is_copied_before_it_is_replaced(shell, tmp_path):
@@ -424,7 +433,7 @@ def test_the_marks_of_one_dataset_are_not_carried_to_the_next(shell, tmp_path):
     _edit_overrides(ctx)
     window._persistence.flush_all()
 
-    assert _copies(y) == [] and ctx.state.dataset.damaged_files == {}
+    assert _copies(y) == [] and ctx.state.dataset.unread == {}
 
 
 def test_a_running_gating_pass_is_left_the_message_to_say_again(shell, tmp_path):
@@ -533,7 +542,7 @@ def test_the_message_is_dropped_once_another_load_has_begun(shell, qtbot, tmp_pa
 
 @pytest.mark.parametrize("gated", [False, True])
 def test_a_copy_made_during_a_load_is_said_after_it(shell, tmp_path, monkeypatch, gated):
-    """An old ``qc_params.json`` is absorbed into a document that cannot be read, which moves the document aside."""
+    """An old ``qc_params.json`` is absorbed into a document that cannot be read, which keeps a copy of it first."""
     ctx, _window, said = shell
     root = build_mini_dataset(tmp_path / "x")
     (root / DOC).write_bytes(b'{"field_exclusions": [{"well": "A0')
@@ -554,3 +563,365 @@ def test_a_copy_made_during_a_load_is_said_after_it(shell, tmp_path, monkeypatch
     if gated:
         assert kept in ctx.state.cell_gating.load_notice, ctx.state.cell_gating.load_notice
         ctx.runtime.cell_gating.worker = None
+
+
+# ── Loaders, marks and messages ──────────────────────────────────────────────
+
+def _raise(*_a, **_k):
+    raise OSError("injected")
+
+
+@pytest.mark.parametrize("domain,layer", [("cell_overrides", "cell overrides"), ("qc_params", "QC thresholds")])
+def test_a_layer_whose_loader_raises_is_noted(shell, qtbot, tmp_path, monkeypatch, domain, layer):
+    ctx, window, said = shell
+    root = _curated(tmp_path / "x")
+    name = "cell_overrides.json" if domain == "cell_overrides" else DOC
+    before = (root / name).read_bytes()
+    if domain == "qc_params":
+        (root / DOC).write_text(json.dumps({**json.loads(before), "qc_params": {"min_area": 3}}))
+        before = (root / name).read_bytes()
+    monkeypatch.setitem(window._persistence._load, domain, _raise)
+    load_controller.load_directory(ctx, root)
+
+    (_edit_overrides if domain == "cell_overrides" else _edit_thresholds)(ctx)
+    window._persistence.flush_all()
+    qtbot.wait(1)
+
+    assert (root / _copy_name(name)).read_bytes() == before
+    assert said[-1] == _kept(layer, name), said[-3:]
+
+
+def test_the_noted_sections_of_one_dataset_are_not_carried_to_the_next(shell, tmp_path):
+    ctx, window, _said = shell
+    root, _name, _content, _edit, _written = _damaged(tmp_path, "field exclusions")
+    load_controller.load_directory(ctx, root)
+    y = build_mini_dataset(tmp_path / "y")
+    load_controller.load_directory(ctx, y)
+
+    assert "field_exclusions" not in ctx.state.dataset.unread
+    _edit_exclusions(ctx)
+    window._persistence.flush_all()
+    assert _copies(y) == []
+
+
+def test_a_save_refused_during_a_load_is_said_after_its_lines(shell, tmp_path, monkeypatch):
+    ctx, _window, said = shell
+    root = build_mini_dataset(tmp_path / "x")
+    (root / DOC).write_bytes(b'{"field_exclusions": [{"well": "A0')
+    (root / "qc_params.json").write_text(json.dumps({"qc_params": {"min_area": 7}}))
+
+    def read_only(_path):
+        raise OSError("Read-only file system")
+
+    monkeypatch.setattr(keep_copy, "keep_copy", read_only)
+    load_controller.load_directory(ctx, root)
+
+    assert said[-1].startswith("Loaded with") and said[-1].endswith(
+        "The file is left as it is. A later save tries again; the edit is lost if none succeeds before you open a dataset "
+        "or quit. See the log."), said[-3:]
+
+
+def test_the_view_is_named_when_it_is_what_could_not_be_saved(shell, tmp_path, monkeypatch):
+    ctx, window, said = shell
+    root, _name, content, edit, _written = _damaged(tmp_path, "field exclusions")
+    load_controller.load_directory(ctx, root)
+    monkeypatch.setattr(keep_copy, "keep_copy", _raise)
+    edit(ctx)
+
+    window._persistence.save("view_state")
+
+    assert said[-1].startswith("WARNING — persistence.json (field exclusions, saved view) could not be saved"), said[-1]
+
+
+def test_leaving_with_only_the_view_refused_does_not_claim_changes(shell, tmp_path, monkeypatch):
+    ctx, window, said = shell
+    root = build_mini_dataset(tmp_path / "x")
+    content = json.dumps({"view_state": {"schema_version": 999}}).encode()
+    (root / DOC).write_bytes(content)
+    load_controller.load_directory(ctx, root)
+    monkeypatch.setattr(keep_copy, "keep_copy", _raise)
+
+    load_controller.load_directory(ctx, build_mini_dataset(tmp_path / "y"))
+
+    assert said[-1] == ("WARNING — persistence.json (saved view) could not be saved to disk (it could not be read in full "
+                        "when x was opened, and no copy of it could be made: injected). The file is left as it is, and the "
+                        "saved view of x was not updated. See the log."), said[-3:]
+    assert (root / DOC).read_bytes() == content
+
+
+# ── A file repaired while the app is open ────────────────────────────────────
+
+def test_a_section_repaired_by_hand_is_carried_on_by_the_next_view_save(shell, tmp_path):
+    ctx, window, _said = shell
+    root, name, content, _edit, _written = _damaged(tmp_path, "field exclusions")
+    load_controller.load_directory(ctx, root)
+    repaired = [{"well": "A01", "fov": "1", "timepoint": "24h", "reason": "repaired", "at": ""}]
+    (root / name).write_text(json.dumps({**json.loads(content), "field_exclusions": repaired}))
+
+    view_state.save_to_data_dir(ctx)
+
+    view_state.save_to_data_dir(ctx)
+    assert json.loads((root / name).read_text())["field_exclusions"] == repaired
+    assert _copies(root) == []
+
+    before_edit = (root / name).read_bytes()
+    _edit_exclusions(ctx)                       # still not on screen, so the repaired file is kept before it is replaced
+    window._persistence.flush_all()
+    assert (root / _copy_name(name)).read_bytes() == before_edit
+
+
+def test_a_section_removed_by_hand_stays_removed(shell, tmp_path):
+    ctx, _window, _said = shell
+    root, name, content, _edit, _written = _damaged(tmp_path, "field exclusions")
+    load_controller.load_directory(ctx, root)
+    doc = json.loads(content)
+    del doc["field_exclusions"]
+    (root / name).write_text(json.dumps(doc))
+
+    view_state.save_to_data_dir(ctx)
+
+    assert "field_exclusions" not in json.loads((root / name).read_text())
+
+
+def test_a_file_that_has_stopped_parsing_is_copied_before_any_save(shell, tmp_path):
+    ctx, _window, _said = shell
+    root, name, _content, _edit, _written = _damaged(tmp_path, "field exclusions")
+    load_controller.load_directory(ctx, root)
+    (root / name).write_bytes(b"{half a repair")
+
+    view_state.save_to_data_dir(ctx)
+
+    assert (root / _copy_name(name)).read_bytes() == b"{half a repair"
+
+
+def _two_damaged(tmp_path):
+    """A dataset with the field exclusions and the triage decisions damaged: ``(root, its document)``."""
+    root = build_mini_dataset(tmp_path / "x")
+    doc = {"schema_version": 1, "field_exclusions": {"a": 1}, "triage_decisions": [1]}
+    (root / DOC).write_text(json.dumps(doc))
+    return root, doc
+
+
+REPAIRED = [{"well": "A02", "fov": "1", "timepoint": "24h", "reason": "repaired", "at": ""}]
+
+
+def _repair(root):
+    (root / DOC).write_text(json.dumps({**json.loads((root / DOC).read_text()), "field_exclusions": REPAIRED}))
+
+
+def _save_line_order(ctx, window, *wells):
+    ctx.state.plot.line_order_wells = list(wells)
+    window._persistence.save("line_order")
+
+
+def test_a_repair_made_after_a_copy_for_another_section_is_carried_on(shell, tmp_path):
+    ctx, window, _said = shell
+    root, _doc_then = _two_damaged(tmp_path)
+    load_controller.load_directory(ctx, root)
+    _edit_decisions(ctx)
+    assert _copies(root) == [_copy_name(DOC)]
+    _repair(root)
+
+    _save_line_order(ctx, window, "A02")
+
+    saved = json.loads((root / DOC).read_text())
+    assert saved["field_exclusions"] == REPAIRED and saved["line_order"]["wells"] == ["A02"]
+    assert _copies(root) == [_copy_name(DOC)]
+
+    before_edit = (root / DOC).read_bytes()
+    _edit_exclusions(ctx)                       # the repair is in no copy yet
+    assert _copies(root) == [_copy_name(DOC), _copy_name(DOC, 2)]
+    assert (root / _copy_name(DOC, 2)).read_bytes() == before_edit
+
+
+def test_a_repair_replaced_straight_after_a_copy_for_another_section_is_copied(shell, tmp_path):
+    ctx, _window, said = shell
+    root, _doc_then = _two_damaged(tmp_path)
+    load_controller.load_directory(ctx, root)
+    _edit_decisions(ctx)
+    _repair(root)
+    repaired = (root / DOC).read_bytes()
+
+    _edit_exclusions(ctx)
+
+    assert (root / _copy_name(DOC, 2)).read_bytes() == repaired
+    assert _kept("field exclusions", DOC, 2) in said, said[-3:]
+
+
+def test_a_copy_of_a_file_that_had_stopped_parsing_does_not_count_for_the_sections_it_lacks(shell, tmp_path):
+    ctx, window, _said = shell
+    root, _doc_then = _two_damaged(tmp_path)
+    load_controller.load_directory(ctx, root)
+    (root / DOC).write_bytes(b"{half a repair")
+    _save_line_order(ctx, window, "A02")
+    assert _copies(root) == [_copy_name(DOC)]
+    assert json.loads((root / DOC).read_text())["field_exclusions"] == {"a": 1}
+    before_edit = (root / DOC).read_bytes()
+
+    _edit_exclusions(ctx)
+
+    assert (root / _copy_name(DOC, 2)).read_bytes() == before_edit
+
+
+@pytest.mark.parametrize("layer", sorted(SECTIONS))
+def test_a_refused_save_names_the_section_that_was_edited(shell, tmp_path, monkeypatch, layer):
+    ctx, window, said = shell
+    root = build_mini_dataset(tmp_path / "x")
+    content = json.dumps({"ratios": "damage"}).encode()
+    (root / DOC).write_bytes(content)
+    load_controller.load_directory(ctx, root)
+    monkeypatch.setattr(keep_copy, "keep_copy", _raise)
+    window._persistence.save("ratios")          # refused, and still to be written by the next save
+
+    SECTIONS[layer][2](ctx)
+    window._persistence.flush_all()
+
+    assert [line for line in said if line.startswith(f"WARNING — persistence.json (ratios, {layer}) could not be saved")], said
+    assert (root / DOC).read_bytes() == content
+
+
+# ── A name that cannot be taken ──────────────────────────────────────────────
+
+def test_a_link_that_leads_nowhere_is_passed_over_for_the_next_name(shell, tmp_path):
+    ctx, window, _said = shell
+    root, name, content, edit, written = _damaged(tmp_path, "cell overrides")
+    link = root / _copy_name(name)
+    link.symlink_to(root / "nowhere")
+    load_controller.load_directory(ctx, root)
+
+    edit(ctx)
+    window._persistence.flush_all()
+
+    assert link.is_symlink() and not link.exists()
+    assert (root / _copy_name(name, 2)).read_bytes() == content
+    assert written in (root / name).read_bytes()
+
+
+# ── fsync ────────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("code", ["ENOSPC", "EDQUOT", "EIO"])
+def test_a_copy_that_did_not_reach_the_disk_stops_the_save(tmp_path, monkeypatch, code):
+    p = tmp_path / "cell_sets.json"
+    p.write_bytes(b"damage")
+
+    def fail(_fd):
+        raise OSError(getattr(errno, code), code)
+
+    monkeypatch.setattr(keep_copy.os, "fsync", fail)
+    with pytest.raises(OSError, match=code):
+        keep_copy.keep_copy(p)
+    assert _copies(tmp_path) == []
+
+
+def test_a_filesystem_without_fsync_still_keeps_the_copy(tmp_path, monkeypatch):
+    p = tmp_path / "cell_sets.json"
+    p.write_bytes(b"damage")
+
+    def unsupported(_fd):
+        raise OSError(errno.EINVAL, "Invalid argument")
+
+    monkeypatch.setattr(keep_copy.os, "fsync", unsupported)
+
+    assert keep_copy.keep_copy(p).read_bytes() == b"damage"
+
+
+# ── The agent's writer (``checked_update.replace_blocks``) ───────────────────
+
+def _replace(ctx, root, name, new):
+    from review.persistence.checked_update import replace_blocks
+
+    on_disk = json.loads((root / name).read_text())
+    replace_blocks(ctx, root / name, new, {key: on_disk[key] for key in new if key in on_disk})
+
+
+@pytest.mark.parametrize("new", [{"a": "b"}, ABSENT])
+def test_the_agents_save_keeps_the_file_and_has_something_to_answer(shell, tmp_path, new):
+    ctx, _window, _said = shell
+    root, name, content, _edit, _written = _damaged(tmp_path, "triage decisions")
+    load_controller.load_directory(ctx, root)
+
+    _replace(ctx, root, name, {"triage_decisions": new})
+
+    assert (root / _copy_name(name)).read_bytes() == content
+    assert ctx.state.dataset.kept_said == [_kept("triage decisions", name)]
+
+
+def test_the_agents_second_save_of_a_section_needs_no_second_copy(shell, tmp_path):
+    ctx, _window, _said = shell
+    root, _doc_then = _two_damaged(tmp_path)
+    content = (root / DOC).read_bytes()
+    load_controller.load_directory(ctx, root)
+
+    _replace(ctx, root, DOC, {"triage_decisions": {"a": "b"}})
+    _replace(ctx, root, DOC, {"triage_decisions": {"c": "d"}})
+    _replace(ctx, root, DOC, {"field_exclusions": []})              # the first copy holds these as they were
+    _replace(ctx, root, DOC, {"field_exclusions": REPAIRED})
+
+    assert _copies(root) == [_copy_name(DOC)]
+    assert (root / _copy_name(DOC)).read_bytes() == content
+    assert ctx.state.dataset.kept_said == [_kept("triage decisions", DOC)]
+
+
+def test_what_was_kept_of_the_last_dataset_is_not_answered_for_the_next(shell, tmp_path):
+    ctx, _window, _said = shell
+    root, name, _content, _edit, _written = _damaged(tmp_path, "triage decisions")
+    load_controller.load_directory(ctx, root)
+    _replace(ctx, root, name, {"triage_decisions": {"a": "b"}})
+    assert ctx.state.dataset.kept_said
+
+    load_controller.load_directory(ctx, build_mini_dataset(tmp_path / "y"))
+
+    assert ctx.state.dataset.kept_said == []
+
+
+def test_the_agents_save_of_another_section_needs_no_copy(shell, tmp_path):
+    ctx, _window, _said = shell
+    root, name, _content, _edit, _written = _damaged(tmp_path, "triage decisions")
+    load_controller.load_directory(ctx, root)
+
+    _replace(ctx, root, name, {"line_order": {"wells": ["B01"]}})
+
+    assert _copies(root) == []
+
+
+def test_the_agents_save_without_a_copy_writes_nothing(shell, tmp_path, monkeypatch):
+    ctx, _window, _said = shell
+    root, name, content, _edit, _written = _damaged(tmp_path, "triage decisions")
+    load_controller.load_directory(ctx, root)
+    monkeypatch.setattr(keep_copy, "keep_copy", _raise)
+
+    with pytest.raises(OSError, match="persistence.json \\(triage decisions\\) could not be read in full when this dataset "
+                                      "was opened, and no copy of it could be made: injected"):
+        _replace(ctx, root, name, {"triage_decisions": {}})
+
+    assert (root / name).read_bytes() == content
+
+
+def test_the_agents_save_of_a_damaged_file_of_its_own_keeps_it(shell, tmp_path):
+    from review.persistence.checked_update import replace_blocks
+
+    ctx, _window, _said = shell
+    root = build_mini_dataset(tmp_path / "x")
+    content = b'{"version": 1, "sets": [{"name": 5}], "highlight": "gone"}'
+    (root / "cell_sets.json").write_bytes(content)
+    load_controller.load_directory(ctx, root)
+
+    replace_blocks(ctx, root / "cell_sets.json", {"sets": []}, {})
+
+    assert (root / "cell_sets.unreadable-1.json").read_bytes() == content
+
+
+def test_the_agent_answers_with_what_was_kept_once(monkeypatch):
+    import allwell_agent
+    from review.core import headless_session
+
+    said = ["x was kept"]
+    ctx = SimpleNamespace(state=SimpleNamespace(dataset=SimpleNamespace(kept_said=said)),
+                          features=SimpleNamespace(query=lambda *_a: {"ok": 1}),
+                          persistence=SimpleNamespace(flush_all=lambda: None))
+    monkeypatch.setattr(headless_session, "settle", lambda _ctx: None)
+    worker = allwell_agent.Worker(build=lambda: SimpleNamespace(_ctx=ctx))
+    worker.is_open = True
+
+    assert worker.ask("agent.save_ratios", SimpleNamespace(image=None)) == {"ok": 1, "kept_copies": ["x was kept"]}
+    assert worker.ask("agent.save_ratios", SimpleNamespace(image=None)) == {"ok": 1}

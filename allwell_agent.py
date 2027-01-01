@@ -246,9 +246,19 @@ class Worker:
         ctx = self.app._ctx
         settle(ctx)
         try:
-            return ctx.features.query(service, ctx, params)
+            result = ctx.features.query(service, ctx, params)
+            if kept := self.kept_copies():
+                result = {**result, "kept_copies": kept}
+            return result
         finally:
             ctx.persistence.flush_all()
+
+    def kept_copies(self) -> list[str]:
+        """What has been said since the last answer about files copied aside before a save wrote over them."""
+        said = self._app._ctx.state.dataset.kept_said
+        taken = list(said)
+        said.clear()
+        return taken
 
     def open_dataset(self, params) -> dict:
         """Open ``params.path`` in place of whatever is open, and describe it."""

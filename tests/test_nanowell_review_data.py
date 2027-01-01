@@ -28,6 +28,8 @@ from review.features.nanowell.series_compute import (
 )
 from review.features.nanowell.state import NanowellState
 from review.features.nanowell.summary_compute import group_summary, well_summary
+from review.core.dataset_state import DatasetState
+from tests._real_state import real
 
 #: Labels in an order that is not their time order; recorded starts 0 h, 5 h, 10 h, 30 h after the first.
 STARTS = {"t_c": "2026-03-01T09:00:00", "t_a": "2026-03-01T14:00:00", "t_d": "2026-03-01T19:00:00",
@@ -407,7 +409,7 @@ def test_a_scheme_refusal_reaches_the_state_as_a_reason(tmp_path):
 
 # ── D9: persistence ──────────────────────────────────────────────────────────
 def _ctx(data_dir):
-    dataset = SimpleNamespace(data_dir=str(data_dir), persistence_doc=None, persistence_doc_degraded=False)
+    dataset = real(DatasetState, data_dir=str(data_dir))
     return SimpleNamespace(state=SimpleNamespace(dataset=dataset))
 
 

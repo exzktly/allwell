@@ -9279,15 +9279,9 @@ rather than at each call site.
 but cannot be read — corrupt JSON, bytes that are not UTF-8 or an OS error — the in-memory doc is empty
 *by failure*, and writing it back would erase every section the file still
 holds because one byte failed. `DatasetState.persistence_doc_degraded` records
-that, and `_doc.write` (after reading the file again: one repaired on disk since
-is neither renamed nor written over: the save is refused, `persistence_doc_reads_again` is
-set, and `set_section` says `READS_AGAIN_NOTICE` on the status line and in a toast, once per
-dataset opened, because the edits of that session are lost; while a load is saving the dataset it is leaving
-(`persistence_doc_leaving`) it says nothing, and the load says `_doc.notice_on_leaving` after its own lines instead: the
-dataset by name when another folder is opened, and, when the same folder is opened again, nothing unless a section other
-than `view_state` was refused (`persistence_doc_edit_lost`)) renames the unreadable file to
-`persistence.unreadable-N.json` before starting a fresh one, so the user's work
-stays recoverable by hand.
+that until the dataset is closed. The next save keeps a copy of the file first, so the user's work
+stays recoverable by hand, and then writes a new one (`keep_copy.may_replace_document`, below). If the file can be read
+after all by then, it is taken over section by section and no save is refused.
 
 A `schema_version` this build does not understand is a different case and
 carries its own flag, `persistence_doc_foreign`. That file is not damaged, just
@@ -9320,19 +9314,38 @@ which takes the view as the failure left it into `DatasetState.view_at_failed_lo
 when nothing does (`only_what_was_set`). A page's block counts from how the page first opens (`note_page_opened`,
 from `on_tab_change`); a page nobody opened keeps its saved block. *Reset view* saves the whole view.
 
-**A curation file that was not all read is copied before it is saved over** (`persistence/keep_copy.py`). The load
-notes it: `_read_layer` when a curation loader raises or answers anything but `True`, `_doc.unread_sections` for a
-section of the wrong type, the load for a saved view that did not all come back, and the failure handler
-(`note_unread_by_a_failed_load`) for every curation layer a load that stopped had not read. `cell_overrides.json` and
-`cell_sets.json` are noted by file (`DatasetState.damaged_files`), and their savers ask `may_replace` first.
-`persistence.json` is noted by section with the value it held (`damaged_sections`): `_doc.set_section` asks
-`may_replace_sections`, which needs a copy only when the write would change a noted section, and one copy settles
-them all. A copy is `<name>.unreadable-<n>.json`, the names an unreadable `persistence.json` is moved to; it is never
-written over, and a copy already holding the same bytes is used again. With no copy, nothing is written, through
-`registry.say_not_saved`. A message is put on the status line again after the handler that made the edit returns,
+**Saved work that was not read is copied before it is saved over** (`persistence/keep_copy.py`). One rule holds it. What
+a load did not read is noted in `DatasetState.unread` and stays noted until the dataset is closed. While a note stands,
+a save first looks at what is on the disk: what this session wrote (`DatasetState.wrote`) or what a copy kept in this
+session holds (`DatasetState.kept`) may be replaced, and anything else is copied first. Both are sets of content marks
+(`_io.content_mark`), so a write that fails, a folder that goes away and comes back, or a repair by hand needs no
+handling of its own. A mark is recorded as the write is handed over (`atomic_write_json(record=…)`), before it lands:
+a file that holds the marked text was written by this session whenever that happened. With nothing noted, nothing is
+compared.
+
+What is noted: a layer whose loader raises or answers anything but `True` (`_read_layer`), a section of the wrong type
+(`_doc.unread_sections`), a saved view that did not all come back, everything a stopped load had not reached
+(`note_unread_by_a_failed_load`), a `cell_overrides.json` or `cell_sets.json` that was not there (`note_read`), and the
+whole of a `persistence.json` that could not be read or was not there (`note_document`). `PersistenceRegistry.load`
+records the loaders that ran (`DatasetState.layers_read`), so one run late after a stopped load, as a page's is when it is
+first shown, takes the note of its section away. Saved Plots are read from the file each time they are used and are not
+noted by a stopped load. `_clear_the_last_dataset` begins with everything a save writes (gates, cell overrides,
+saved cells, QC thresholds, sample definitions, selections, plot settings, ratios, heat-map layouts, Batch Export groups and
+the Multivariate and Nanowells settings), before any step that could fail. The Multivariate and Nanowells pages read their
+section when they are first shown after a load (`config_loaded`, `config_for`, which the same function clears), and the failure handler puts an unread heat map's settings at their defaults,
+so no save writes the last dataset's into this one. The files with a name of their own are compared whole (`may_replace`),
+`persistence.json` by section (`may_replace_document`, asked by `_doc.set_section`): a noted section this session has not
+saved is written back as the file has it, a repair made there since included, and one it has saved replaces only what is
+known. A document noted whole, because it could not be read or was not there (every newly analysed dataset's), is compared by
+section like that for all of its sections as soon as the file can be read: what a repair, another window or a folder that
+comes back puts in it is carried on, and only a section that both have is copied first. While it cannot be read, or is
+another build's, it is compared whole. A copy is `<name>.unreadable-<n>.json`; it is never written over, and a
+copy already holding the same bytes is used again. An `fsync` that fails for any reason but
+the filesystem lacking it is a copy not made. With no copy, nothing is written, through `registry.say_not_saved`. The
+agent's writer, `checked_update.replace_blocks`, asks `before_replacing` first; what was kept is in the worker's answer
+as `kept_copies` (`DatasetState.kept_said`). A message is put on the status line again after the handler that made the edit returns,
 is left for a running gating pass to post (`CellGatingState.load_notice`), and one raised while a dataset is being
-left or loaded waits in `DatasetState.kept_notices` for the load's last line. Every check is made against what the
-load noted: no save reads the file it is about to write unless it is one of these.
+left or loaded waits in `DatasetState.kept_notices` for the load's last line.
 
 
 The reading and writing of every "save state into the dataset folder" path lives under
@@ -9358,7 +9371,7 @@ screen, the module that does it is in `review/core/` or the feature, and calls d
 | `persistence.json::ratios` | `ratios.py` | User-defined ratio channels. |
 | `persistence.json::heatmap_layouts` | `heatmap_layouts.py` (shown by `features/heatmap/_saved_settings.py`) | Saved heatmap layouts + cmap/scale state, plus the selected timepoint. **The timepoint is stored as a value, not as a position in the combo.** The combo is rebuilt from the plate's own `tp_values` every time those change, so the add-timepoints workflow (§9.7) leaves a saved index pointing at a different hour on a tab whose entire output is one timepoint. `_restore_timepoint` matches the saved value against the plate's live timepoints (`math.isclose`, so a JSON round trip cannot miss); a value this plate does not have restores nothing and logs, because falling back to the index would put up an arbitrary timepoint indistinguishable from a restored one. Only a file written before the value was recorded uses the index. **The collector declines to write anything when the Heat Map tab was never built in the session.** `_tab_was_built` tests the same three widgets `apply_persisted_settings` already tests — named once in `_BUILT_MARKERS` so the save side and the restore side cannot disagree about what "built" means — and when they are absent `_collect_settings` hands back `HeatmapState.persisted_settings` unchanged instead of reading eight typed fields nothing has filled in. Without that guard any save at all (another section's autosave rewrites the whole document) replaced a saved `{cmap: magma, scale_mode: Manual, vmin: 10.0, vmax: 900.0, repset_avg: True, log_scale: True}` block with the dataclass defaults. A reset still empties the section: `reset_scopes.restore_slice_defaults` puts `persisted_settings` back to `None` *before* it saves, so the guard returns `{}` there. |
 | `persistence.json::line_order` | `line_order.py` | Line plot replicate-set / well draw order. |
-| `persistence.json::view_state` | `core/view_state_controller.py` | Active tab, selected wells, channel/metric, fold-change scopes, per-tab combos, export-style prefs. Saved on dataset switch + app close. **The two "absent" stashes are per-plate and are cleared before the section is read.** `restore` remembers the wells a saved view names that the plate in front of it does not hold, so `snapshot` can union them back and a subset load does not prune them — but those sets describe one particular `persistence.json`, and they are the only piece of view state written by `restore` and read by `snapshot` without either being keyed to a data directory. `restore` reassigns both, and it only runs when the new plate *has* a `view_state` section; when it has none the assignment never happens and the previous plate's wells were unioned into this plate's saved selection. `forget_absent_wells(ctx)` empties them, called at the top of `load_from_data_dir` before the section is read and therefore ahead of every path that returns without reaching `restore` — no saved block, a section that is not a dict, a document that cannot be migrated. **The replicate unit is set back to wells at the same point** (`default_replicate_unit`): it decides n, the error bars and every p-value, so a dataset that saved no choice opens counting wells whatever the previous one counted. The other view preferences a dataset does not state stay as they are. |
+| `persistence.json::view_state` | `core/view_state_controller.py` | Active tab, selected wells, channel/metric, fold-change scopes, per-tab combos, export-style prefs. Saved on dataset switch + app close. **The two "absent" stashes are per-plate and are cleared before the section is read.** `restore` remembers the wells a saved view names that the plate in front of it does not hold, so `snapshot` can union them back and a subset load does not prune them — but those sets describe one particular `persistence.json`, and they are the only piece of view state written by `restore` and read by `snapshot` without either being keyed to a data directory. `restore` reassigns both, and it only runs when the new plate *has* a `view_state` section; when it has none the assignment never happens and the previous plate's wells were unioned into this plate's saved selection. `forget_the_last_view(ctx)` empties them, and the settings waiting for pages not visited yet (`runtime.view_state.pending`), called at the top of `load_from_data_dir` before the section is read and therefore ahead of every path that returns without reaching `restore` — no saved block, a section that is not a dict, a document that cannot be migrated. **The replicate unit is set back to wells at the same point** (`default_replicate_unit`): it decides n, the error bars and every p-value, so a dataset that saved no choice opens counting wells whatever the previous one counted. The other view preferences a dataset does not state stay as they are. |
 | `persistence.json::qc_params` | `qc_params.py` | QC debris-gating thresholds edited on the Home → Cell Gating tab (the fundamental always-applied inclusion layer); seeded from `pipeline_info.json` `qc_options` when unset. |
 | `cell_overrides.json` | `cell_overrides.py` | Per-cell `Included` overrides set on the Segmentation tab (kept separate — large + write-heavy). |
 | `persistence.json::field_exclusions` | `field_exclusions.py` | Fields excluded by hand from QC triage, as a list of `{well, fov, timepoint, reason, at}` records, read into `DatasetState.field_exclusions`. Feeds the `Excluded_Field_Pass` layer (`data/field_exclusions.py`). A record that cannot be read is dropped and logged rather than guessed at, because a half-read exclusion could remove the wrong field. Written sorted, so an unchanged set writes identical bytes. |

@@ -46,6 +46,9 @@ STARTED_BY_PATH = {
 
 @pytest.mark.parametrize("path", sorted(STARTED_BY_PATH))
 def test_a_file_started_by_path_finds_its_imports(path, tmp_path):
+    if path.startswith("review/features/") and not (ROOT / path).parent.is_dir():
+        pytest.skip("this build leaves the feature out")
+    assert (ROOT / path).is_file(), f"{path} is gone: take it off the roster, or name the file that took its place"
     env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
     env["QT_QPA_PLATFORM"] = "offscreen"
     done = subprocess.run([sys.executable, str(ROOT / path), "--help"], cwd=tmp_path, env=env, capture_output=True,

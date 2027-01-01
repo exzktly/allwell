@@ -1929,7 +1929,7 @@ def build_cell_scaling(
             order=order,
             missing=missing,
             baseline_t=t0_tp_by_well.get(well),
-            weak=_weak(well),
+            weak=not missing and _weak(well),
         )
 
     return scale_for

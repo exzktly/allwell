@@ -370,7 +370,7 @@ def test_the_gallery_counts_only_the_wells_with_results_in_the_plane_1_clause(tm
 
     block = {**_cut_block(z_handling="max"), "page0_wells": ["A01", "H12"]}
     ctx = SimpleNamespace(state=SimpleNamespace(dataset=SimpleNamespace(
-        data_dir=tmp_path, pipeline_info={"z": block}, well_paths={"A01": "x", "B01": "y"}), review_image=None))
+        data_dir=tmp_path, acquisition_record=None, pipeline_info={"z": block}, well_paths={"A01": "x", "B01": "y"}), review_image=None))
     assert _tiles_note_line(ctx).endswith("; 1 well on plane 1 (earlier version).")
 
 

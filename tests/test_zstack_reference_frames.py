@@ -88,7 +88,7 @@ def _ctx(block, *, phase: bool, plane_index=None, channel="GFP"):
         key = "phase_plane_index" if phase else "best_focus_plane_index"
         info[FIELD_QUALITY_BLOCK] = {"wells": {"A01": {"fields": [{"fov": "F001", "timepoint": "0", key: plane_index}]}}}
     info = json.loads(json.dumps(info))
-    dataset = types.SimpleNamespace(pipeline_info=info, data_dir=None)
+    dataset = types.SimpleNamespace(pipeline_info=info, data_dir=None, acquisition_record=None)
     return types.SimpleNamespace(state=types.SimpleNamespace(dataset=dataset), window=types.SimpleNamespace())
 
 

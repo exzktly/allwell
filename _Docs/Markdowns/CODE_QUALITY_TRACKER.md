@@ -92,6 +92,10 @@ These are decisions of the user. A worker follows them and does not reopen them.
 9. **Every row is built.** Asked whether the structural rows C1, C2, C3, C5, C8, C12, C14, C15, C18, C21 and C25 could wait for
    later, the user answered "Complete all work" (2026-12-31, Pacific time). None is dropped or put off for its cost, and a weekly
    quota that runs out pauses the work until it resets.
+10. **How many workers** (user, 2027-01-01): one builder at a time, and at most four agents in all, only until the weekly quota
+    resets (2027-01-02, 10:00 AM Pacific time). From then on the standing rules for parallel work apply again (CLAUDE.md section
+    6.5): up to four builders on rows that share no file, plus their reviewers, under ten agents in all. Work stays in this
+    session's own container.
 
 ## The inspector branch, worked on at the same time
 

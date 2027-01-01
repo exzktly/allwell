@@ -9522,7 +9522,9 @@ picked for **Swap parents** it shows each cell's parent now and after the swap; 
 
 **Undo** (Ctrl+Z, or the toolbar's arrow) and **Redo** (Ctrl+Shift+Z or Ctrl+Y) walk back and forward through what you saved in this window, one edit at a
 time; a new edit clears Redo. Every edit is checked before it is saved: if it cannot apply, a message says `Not saved:` and
-why, and nothing is written. Erase cell, Remove from tracks and Segmentation's **Delete** are three different things: erase removes a
+why, and nothing is written. An edit that takes a cell out of the tracks says how many left and how many that followed them now start
+a track of their own, and on a volume a cell you redrew or drew says *Cell 41 reshaped on plane 6. Volume and Z extent re-measured.*
+once its new values are in. Erase cell, Remove from tracks and Segmentation's **Delete** are three different things: erase removes a
 cell's pixels, remove takes it out of the tracks only, and Segmentation's **Delete** leaves the cell's pixels and excludes its numbers.
 
 **Edits are an overlay, and they can be withdrawn.** Saving an edit writes it to `<WELL>_mask_corrections.json` (outlines) or

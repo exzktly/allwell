@@ -298,21 +298,22 @@ def correction_notes(tracks: WellTracks) -> tuple[str, ...]:
     return tuple(notes)
 
 
-def removal_notes(tracks: WellTracks) -> tuple[str, ...]:
+def removal_notes(tracks: WellTracks, before: MaskReport | None = None) -> tuple[str, ...]:
     """What mask corrections took out of the tracks, in words: empty when they took nothing.
 
     Not a problem (the corrections were applied as written) and so not in :func:`correction_notes`; a page that
-    says what an edit did reads this one. A removed cell that was never in the tracks is not mentioned here, it is
-    in ``mask_report.removed``.
+    says what an edit did reads this one, with *before*, the report as it stood before that edit: only what the
+    edit added is said. A removed cell that was never in the tracks is not mentioned here, it is in
+    ``mask_report.removed``.
     """
     mask = tracks.mask_report
-    if mask is None or not mask.unlinked:
+    earlier = before or MaskReport()
+    unlinked = mask.unlinked - earlier.unlinked if mask else frozenset()
+    if not unlinked:
         return ()
-    notes = [f"{len(mask.unlinked)} cell(s) of {tracks.well} were removed by mask corrections and left the tracks."]
-    if mask.orphaned:
-        notes.append(
-            f"{len(mask.orphaned)} cell(s) that followed them have no parent now and start a track of their own."
-        )
+    notes = [f"{len(unlinked)} cell(s) of {tracks.well} were removed by mask corrections and left the tracks."]
+    if orphaned := mask.orphaned - earlier.orphaned:
+        notes.append(f"{len(orphaned)} cell(s) that followed them have no parent now and start a track of their own.")
     return tuple(notes)
 
 

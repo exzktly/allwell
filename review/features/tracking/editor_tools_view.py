@@ -51,7 +51,7 @@ from PySide6.QtGui import QColor, QImage, QKeySequence, QPainterPath, QPen, QPix
 from PySide6.QtWidgets import (QGraphicsEllipseItem, QGraphicsItem, QGraphicsPathItem, QGraphicsPixmapItem, QHBoxLayout,
                                QWidget)
 
-from review.features.tracking import _frame_masks, _remeasure_reads, editor_compute, strip_compute
+from review.features.tracking import _edit_notes, _frame_masks, _remeasure_reads, editor_compute, strip_compute
 from review.features.tracking.z_note_compute import PROJECTION_EDIT
 from review.features.tracking import editor_items_view as items
 from review.features.tracking import controller as trc
@@ -121,6 +121,10 @@ class EditorTools:
         self.link_child: tuple[str, str, int] | None = None
         self._pending: _Pending | None = None
         self.history = tc.History()
+        #: Per well, the cells saved mask edits reshaped that wait to be re-measured, and the line that reported the last edit.
+        self._reshaped: dict[str, tuple[str, list]] = {}
+        #: The last sentence these tools reported (the redraw after an edit clears the editor's own record of it).
+        self._reported = ""
         self.mask_reason: str | None = None
         self._refused = False                                    # the last attempt to save was refused
         self._data_dir: Path | None = None
@@ -338,6 +342,7 @@ class EditorTools:
                 self._refused = True
                 self._sync_buttons()
             said = said.message
+        self._reported = said
         self._editor.report(said, kind)
 
     # ── the canvas's events ─────────────────────────────────────────────────────────────────────────────────
@@ -921,6 +926,7 @@ class EditorTools:
         if refused is not None:
             self._report(Outcome(False, refused), hc.REFUSED)
             return False
+        before = self._report_before(kind)
         try:
             self._write(kind, ops)
         except (EditsFormatTooNew, EditsUnreadable, OSError, ValueError) as err:
@@ -929,8 +935,33 @@ class EditorTools:
             return False
         self.history.saved(tc.Entry(kind, tuple(ops), words))
         self._refused = False
-        self._finished(words + said + (tc.removed_words(report) if kind == tc.MASK else ""))
+        line = words + said
+        if kind == tc.MASK:
+            line += tc.removed_words(report) + _edit_notes.removed(self._editor.ctx, self._editor.well, before)
+            self._await_measure(line, ops, report)
+        self._finished(line)
         return True
+
+    def _report_before(self, kind: str):
+        """The well's mask report before a *kind* of edit is saved, ``None`` for an edit of the tracks."""
+        return _edit_notes.mask_report(self._editor.ctx, self._editor.well) if kind == tc.MASK else None
+
+    def _await_measure(self, line: str, ops: list[dict], report) -> None:
+        """Keep what the edit reshaped until it has been re-measured (:meth:`landed`)."""
+        well = self._editor.well
+        cells = self._reshaped.get(well, ("", []))[1]
+        self._reshaped[well] = (line, cells + _edit_notes.reshaped(ops, report))
+
+    def landed(self, well: str) -> None:
+        """The saved mask edits of *well* have been re-measured: say which drawn cells of a volume now have new values."""
+        line, cells = self._reshaped.pop(well, ("", []))
+        editor = self._editor
+        if editor.well != well:
+            return
+        said = _edit_notes.measured(editor.ctx, well, dict.fromkeys(cells))
+        if said:
+            kept = [line] if self._reported == line else []                 # the edit's own words stay beside it
+            self._report(" ".join([*kept, *said]), hc.DONE)
 
     def _finished(self, words: str) -> None:
         """An edit was saved: what was in progress is done, and the redraw the writer started will show it."""
@@ -982,10 +1013,12 @@ class EditorTools:
             return False
         entry = self.history.undone[-1]
         ops = list(entry.ops)
-        refused = tc.refusal_text(self._preview(entry.kind, ops), entry.ids)
+        report = self._preview(entry.kind, ops)
+        refused = tc.refusal_text(report, entry.ids)
         if refused is not None:
             self._report(refused.replace("Not saved", "Not redone", 1), hc.REFUSED)
             return False
+        before = self._report_before(entry.kind)
         try:
             self._write(entry.kind, ops)
         except (EditsFormatTooNew, EditsUnreadable, OSError, ValueError) as err:
@@ -994,5 +1027,9 @@ class EditorTools:
         self.history.redo()
         self._refused = False
         self._sync_buttons()
-        self._report(f"Redone: {entry.words[:1].lower()}{entry.words[1:]}", hc.DONE)
+        line = f"Redone: {entry.words[:1].lower()}{entry.words[1:]}"
+        if entry.kind == tc.MASK:
+            line += _edit_notes.removed(self._editor.ctx, self._editor.well, before)
+            self._await_measure(line, ops, report)
+        self._report(line, hc.DONE)
         return True

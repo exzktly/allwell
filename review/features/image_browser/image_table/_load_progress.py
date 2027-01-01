@@ -18,7 +18,10 @@ Two choices keep it from being noise or a hazard:
 
 from __future__ import annotations
 
+import functools
 import time
+
+from core import gui_busy
 
 #: Seconds a Generate runs before its bar appears.
 SHOW_AFTER_S = 0.3
@@ -107,10 +110,6 @@ def one_at_a_time(generate):
     waits until the busy work ends (``core.gui_busy``), and any number of asks
     run as one Generate, re-walking missing folders when any of them asked to.
     """
-    import functools
-
-    from core import gui_busy
-
     @functools.wraps(generate)
     def guarded(ctx, *, retry_missing: bool = False) -> None:
         if gui_busy.is_busy():

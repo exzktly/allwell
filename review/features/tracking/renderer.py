@@ -21,7 +21,15 @@ import math
 import re
 import textwrap
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 
+import matplotlib
+from matplotlib.collections import LineCollection
+from matplotlib.colors import Normalize
+from matplotlib.figure import Figure
+from matplotlib.lines import Line2D
+from matplotlib.patches import Patch
+from matplotlib.ticker import MaxNLocator
 import numpy as np
 
 from review.features.tracking import _focus_outline, caption_compute
@@ -72,6 +80,7 @@ class TraceLabels:
 
 
 def _ink(artist, *, muted: bool = False):
+    # heavy: would load PySide6
     from widgets.plot_card import follows_theme
 
     return follows_theme(artist, muted=muted)
@@ -79,15 +88,12 @@ def _ink(artist, *, muted: bool = False):
 
 def _host(host):
     """*host* (an axes or a figure) as an object ``tokens_for`` can read the figure of."""
-    from types import SimpleNamespace
-
-    from matplotlib.figure import Figure
-
     return SimpleNamespace(figure=host) if isinstance(host, Figure) else host
 
 
 def _inks(host) -> tuple[str, str, str]:
     """``(ground, ink, secondary ink)`` of the theme the figure of *host* (an axes or a figure) is drawn on."""
+    # heavy: would load PySide6
     from review.core.plot_style import tokens_for
 
     bg, fg, muted, _grid, _spine = tokens_for(_host(host))
@@ -103,6 +109,7 @@ def _publication(host) -> bool:
 def _theme_axes(ax) -> None:
     """Give *ax* the card's own ground, spines and tick ink: an axes added after the card was themed is matplotlib's
     white otherwise."""
+    # heavy: would load PySide6
     from widgets.plot_card import apply_axes_style
 
     apply_axes_style(ax, "publication" if _publication(ax) else "screen")
@@ -111,6 +118,7 @@ def _theme_axes(ax) -> None:
 def _paired(artist, host, *, screen, publication, screen_text=None, publication_text=None):
     """Mark a line, an outline or text as a screen / publication pair and give it what its own theme says now, so a capture
     that flips the theme with no redraw (``PlotCard._publication_capture``) repaints it as ``setPlotTheme`` would."""
+    # heavy: would load PySide6
     from widgets.plot_card import repaint_theme_pair, theme_paired_colours
 
     if hasattr(artist, "get_paths"):                                     # the outline: a LineCollection
@@ -133,6 +141,7 @@ def _focus_ink(host) -> str:
 def _paired_focus(artist, host):
     """A focus line, outline, id label or legend swatch as a pair: the focus yellow on screen, the foreground on
     publication."""
+    # heavy: would load PySide6
     from widgets.plot_card import plot_tokens
 
     return _paired(artist, host, screen=theme.Colors.focused_cell, publication=plot_tokens("publication")[1])
@@ -146,6 +155,7 @@ def _name_ink(ax, colour: str) -> str:
 
 def _paired_name(annotation, ax, colour: str):
     """A group's name at the end of its line: its colour on screen and the foreground on publication, as a pair."""
+    # heavy: would load PySide6
     from widgets.plot_card import plot_tokens
 
     return _paired(annotation, ax, screen=colour, publication=plot_tokens("publication")[1])
@@ -154,6 +164,7 @@ def _paired_name(annotation, ax, colour: str):
 def _weighted(line, pt: float):
     """Give *line* its place in DESIGN §3.1's hierarchy of widths, so the style pass multiplies it by the Line width
     preference (relative to its default) and does not flatten the hierarchy to one width."""
+    # heavy: would load PySide6
     from review.core.plot_style import DEFAULT_LINE_WIDTH
 
     line._aw_line_weight = pt / DEFAULT_LINE_WIDTH
@@ -164,6 +175,7 @@ def _caption_text(fig, y: float, lines, k: int, *, warns: bool, ink: str):
     """Caption line *k*. The warning line is amber on screen, and on the publication theme the foreground colour with
     ``Warning: `` before it (the amber has a contrast of 1.8 on white): the one line, a pair of the two. Any other
     line is in the muted ink."""
+    # heavy: would load PySide6
     from widgets.plot_card import plot_tokens
 
     warning = warns and k == 0
@@ -179,6 +191,7 @@ def mark_column_names(ax) -> None:
     """Record that *ax* names its groups under its columns, which are drawn in the foreground colour on the publication
     theme (DESIGN.md §9: group colours are not text colours there) and in the muted tick ink on screen. A pair on the
     tick labels, so the style pass the Properties panel re-runs, and a capture, keep it."""
+    # heavy: would load PySide6
     from widgets.plot_card import plot_tokens, theme_paired_ticklabels
 
     theme_paired_ticklabels(ax, axis="x", screen=plot_tokens("screen")[2], publication=plot_tokens("publication")[1])
@@ -213,9 +226,7 @@ def _legend(fig, *, tracks: bool, wells: bool, band: bool, focused: bool, togeth
             below: bool = False):
     """The legend across the top (the bottom edge, ``below``), in as few rows as keep it inside the figure; returns the
     legend."""
-    from matplotlib.lines import Line2D
-    from matplotlib.patches import Patch
-
+    # heavy: would load PySide6
     from review.core.plot_style import tokens_for
 
     ink = tokens_for(fig.axes[0])[2] if fig.axes else theme.CPub.text_muted
@@ -258,14 +269,12 @@ def _legend_ink(legend, handles, ink: str) -> None:
     """The legend's text in the plot's ink now (matplotlib's own is black, unreadable on the screen theme) and tagged to
     follow the theme, and its sample lines carrying the pair and the ink tag their handles were marked with, which the
     legend's own copies of them do not (so a capture repaints a swatch as well as a text)."""
-    from matplotlib.lines import Line2D
-
+    # heavy: would load PySide6
     from widgets.plot_card import THEME_INK_ATTR
 
     for text in legend.get_texts():
         text.set_color(ink)
         _ink(text, muted=True)
-    from matplotlib.patches import Patch
 
     for kind, copies in ((Line2D, legend.get_lines()), (Patch, legend.get_patches())):
         for copy, orig in zip(copies, [h for h in handles if isinstance(h, kind)]):
@@ -663,6 +672,7 @@ def _draw_cursor(ax, cursor_x: float, fx, fy) -> None:
     plot's foreground on either theme (white on the screen's dark ground, the publication foreground on white), and
     neither takes the Properties line and marker preferences: the line is not in data coordinates and the ring is
     flagged."""
+    # heavy: would load PySide6
     from widgets.plot_card import plot_tokens
 
     pair = dict(screen=plot_tokens("screen")[1], publication=plot_tokens("publication")[1])
@@ -749,8 +759,7 @@ def field_height(rows: float) -> float:
 
 def _lineage_legend(fig, fates, *, focused: str, total: float) -> int:
     """The legend across the top, in as few rows as keep it inside the figure; returns how many rows it took."""
-    from matplotlib.lines import Line2D
-
+    # heavy: would load PySide6
     from review.core.plot_style import tokens_for
 
     ink = tokens_for(fig.axes[0])[1] if fig.axes else theme.CPub.text_muted
@@ -783,8 +792,6 @@ def _strip(ax, well, track, x, value, y, *, half, cmap, norm, grey, width=STRIP_
     """One branch: a collection with one segment per cell, from half a step before the cell to half a step after it,
     each colored by that cell's own value (the missing-value color where the cell is not included, or grey where there
     is no scale), as one artist whose ``gid`` names it."""
-    from matplotlib.collections import LineCollection
-
     segments = [[(xi - half, y), (xi + half, y)] for xi in x]
     strip = LineCollection(segments, linewidths=width, capstyle="butt", zorder=3, gid=f"branch:{well}:{track}")
     if norm is None:
@@ -813,7 +820,6 @@ def _colour_bar(fig, ax, mappable, title: str, fg: str, ink: str, *, ticks: int 
     """The color bar to the right of the branches, in the room reserved for it, headed by what is measured. *ticks* is
     about how many values it names, for a bar so tall that only a part of it is on screen, and *lift_pt* raises its
     title over what is written along the top of the plot."""
-    from matplotlib.ticker import MaxNLocator
     from mpl_toolkits.axes_grid1 import make_axes_locatable
 
     # Placed by a divider, in inches beside the branches: a phone's layout engine moves the branches' axes and leaves an
@@ -861,10 +867,6 @@ def draw_lineage(fig, layout, *, well: str, values: dict, timepoints: dict, labe
     ``lineage_compute.stack_layouts``') the rows are closer, so branches and marks are smaller, only the roots are named,
     beside their branches, and the legend names the focused track. The caller ends the redraw with the style pass.
     """
-    import matplotlib
-    from matplotlib.collections import LineCollection
-    from matplotlib.colors import Normalize
-
     fig.clear()
     total = height_in or figure_height(len(layout.leaf_order))
     width = fig.get_figwidth()
@@ -1277,6 +1279,7 @@ def draw_motility(fig, data, groups, *, colours: dict, labels: MotilityLabels, f
     fig.clear()
     # Two grids, one over the other, laid out in inches: the phone's layout engine solves them apart and draws one over the
     # other (``plot_style.OWN_LAYOUT``).
+    # heavy: would load PySide6
     from review.core.plot_style import OWN_LAYOUT
 
     narrow = is_narrow(fig, narrow)

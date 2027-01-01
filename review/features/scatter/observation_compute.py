@@ -79,6 +79,7 @@ class NanowellScatter:
 
 
 def _hours(label) -> float:
+    # heavy: would load tifffile
     from pipeline.nanowell_task import timepoint_hours
 
     return timepoint_hours(label)

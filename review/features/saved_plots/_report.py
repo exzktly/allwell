@@ -20,6 +20,7 @@ from widgets.rc_lock import rc_overrides
 
 from ._pages import PageWords, ReportedPlot, draw_plot, read_picture, wrapped
 from .state import undrawn_note
+from ._cover import MAX_HISTORY_ROWS_PRINTED
 
 # Letter page in inches.
 _PAGE_W, _PAGE_H = 8.5, 11.0
@@ -131,8 +132,6 @@ def _rich_cover(pdf, cover, *, count: int) -> None:
     leave thinking the plate was whole; then what the data is, how it was made,
     what was edited, and what the report itself did; then the history.
     """
-    from ._cover import MAX_HISTORY_ROWS_PRINTED
-
     flow = _Flow(pdf, f"{cover.dataset_name} · Saved Plots Report")
     version = f" · All-Well {cover.app_version}" if cover.app_version else ""
     flow.title("Saved Plots Report",

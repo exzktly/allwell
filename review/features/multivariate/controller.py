@@ -13,8 +13,14 @@ from __future__ import annotations
 
 import importlib.util
 import logging
+from pathlib import Path
+
+from PySide6.QtWidgets import QMessageBox
+import numpy as np
+import pandas as pd
 
 from core.safe import swallowed
+from review.core import csv_export
 from review.core.ui_helpers import refresh_plot_empty_states
 from review.domain import multivariate_compute as mvc
 from review.features.multivariate import state as mv_state
@@ -40,8 +46,6 @@ def _subsample_for_projection(X, data, method: str):
     of at most ``_MAX_PROJECTION_CELLS`` cells — ``X`` and every parallel per-cell
     array in ``data`` sliced by the same indices — plus the original cell count
     (or 0 when no subsampling happened). PCA and small selections pass through."""
-    import numpy as np
-
     n = X.shape[0]
     if method not in ("tsne", "umap") or n <= _MAX_PROJECTION_CELLS:
         return X, data, 0
@@ -414,10 +418,6 @@ def mv_set_timepoints(ctx, tps) -> None:
 
 def mv_export_csv(ctx) -> None:
     """Write the current feature matrix (+ any cluster labels) to a CSV file."""
-    from PySide6.QtWidgets import QMessageBox
-
-    import numpy as np
-
     st = _state(ctx)
     if st is None:
         return
@@ -440,8 +440,7 @@ def mv_export_csv(ctx) -> None:
     # also suggests a filename, which this one did not: it passed the dataset
     # directory as the initial *path*, so the picker opened in the right place
     # with the name field empty while every sibling dialog pre-filled one.
-    from review.core.csv_export import ask_save_csv
-    path = ask_save_csv(ctx, "Export feature matrix", "feature_matrix.csv")
+    path = csv_export.ask_save_csv(ctx, "Export feature matrix", "feature_matrix.csv")
     if not path:
         return
     try:
@@ -492,10 +491,6 @@ def _write_cluster_profile_csv(ctx, st, res, matrix_path: str) -> str | None:
     feature within each cluster, the interpretable "what does each cluster mean"
     table. Returns the path, or None when the displayed result carries no
     clustering."""
-    import numpy as np
-    import pandas as pd
-    from pathlib import Path
-
     prof = res.get("profile") if isinstance(res, dict) else None
     if not prof:
         return None
@@ -521,10 +516,6 @@ def _write_pca_loadings_csv(ctx, st, data, matrix_path: str) -> str | None:
     Rows are features; columns are PC1..PCk (each cell = that feature's loading
     on that PC), followed by an ``explained_variance_ratio`` row. Skipped (returns
     ``None``) when the matrix can't support PCA (< 2 features or < 2 cells)."""
-    import numpy as np
-    import pandas as pd
-    from pathlib import Path
-
     X = np.asarray(data["X"], dtype=float)
     if X.ndim != 2 or X.shape[1] < 2 or X.shape[0] < 2:
         return None

@@ -8,6 +8,12 @@ wires them to the canvas events.
 
 from __future__ import annotations
 
+import logging
+import traceback
+
+from PySide6.QtWidgets import QMessageBox
+import numpy as np
+
 from core.safe import swallowed
 from review.features.scatter.cell_viewer_view import open_scatter_cell_viewer
 from review.features.scatter.gating import gate_edge_at
@@ -72,7 +78,6 @@ def _nearest_point(event, points):
     ex, ey = getattr(event, "x", None), getattr(event, "y", None)
     if ex is None or ey is None:
         return None, float("inf")
-    import numpy as np
 
     coords = np.asarray([(x, y) for x, y, _meta in points], dtype=float)
     with np.errstate(invalid="ignore", divide="ignore"):
@@ -121,9 +126,6 @@ def on_scatter_click(ctx, event) -> None:
     except Exception as e:
         # The user clicked expecting a popup -- surface the failure instead of
         # swallowing it into a fleeting status line.
-        import logging
-        import traceback
-        from PySide6.QtWidgets import QMessageBox
         logging.getLogger(__name__).exception("Error handling scatter-plot cell click")
         tb = traceback.format_exc()
         ctx.notify.set_status(f"Could not open cell viewer: {e}")

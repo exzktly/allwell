@@ -19,6 +19,11 @@ from review.features.tracking._lineage_reads import field_value, lineage_value
 from review.features.tracking._units_page import hours_known
 from review.features.tracking.state import VIEWS
 from review.features.tracking.time_compute import resolve_steps
+from review.core.channel_state_controller import (
+    col_for_scatter_axis, metric_choice, metric_options, plot_channel_options,
+)
+from review.domain.ratio_models import is_ratio_key
+from review.data.metric_labels import METRIC_LABEL_TO_KEY
 
 
 def channel_options(ctx) -> list[Option]:
@@ -27,9 +32,6 @@ def channel_options(ctx) -> list[Option]:
     A ratio is not a column of the per-cell rows, and this page reads columns, so an option whose channel key is a
     ratio's (``review.domain.ratio_models.is_ratio_key``) is left out.
     """
-    from review.core.channel_state_controller import plot_channel_options
-    from review.domain.ratio_models import is_ratio_key
-
     keys = ctx.state.channel.label_to_channel_key
     return [o for o in plot_channel_options(ctx) if not is_ratio_key(keys.get(o.value))]
 
@@ -46,9 +48,6 @@ class Chosen:
 
 def chosen(ctx) -> Chosen:
     """What :class:`~review.features.tracking.state.TrackingState`'s ``channel`` and ``metric`` mean on this dataset."""
-    from review.core.channel_state_controller import col_for_scatter_axis, metric_choice, metric_options
-    from review.data.metric_labels import METRIC_LABEL_TO_KEY
-
     st = ctx.state.feature_slice("tracking")
     offered = [o.value for o in channel_options(ctx) if o.enabled and not o.heading and not o.separator]
     channel = st.channel if st.channel in offered else (offered[0] if offered else "")

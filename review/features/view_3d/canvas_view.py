@@ -16,6 +16,7 @@ from vispy import scene
 from vispy.color import Colormap
 from vispy.visuals.filters import ShadingFilter
 from vispy.visuals.transforms import STTransform
+from PySide6.QtGui import QColor
 
 from review.features.view_3d import volume_compute as vc
 
@@ -27,8 +28,6 @@ FAINT = 0.35
 
 
 def _rgba(colour) -> tuple[float, float, float, float]:
-    from PySide6.QtGui import QColor
-
     c = QColor(colour)
     return c.redF(), c.greenF(), c.blueF(), 1.0
 

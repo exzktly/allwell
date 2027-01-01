@@ -27,7 +27,7 @@ import math
 import numpy as np
 
 from domain.image_identity import normalize_fov
-from review.data import track_join
+from review.data import data_loading, track_join
 from review.features.tracking import _mask_projector
 from review.features.tracking.inspector_compute import FrameRows
 from review.features.tracking.mask_projection_compute import REGION_AREA_COLUMN, measurement_columns
@@ -40,10 +40,8 @@ def _in_frame(cells, fov: str, timepoint: str) -> frozenset:
 
 def read_frame_rows(ctx, well: str, fov: str, timepoint: str) -> FrameRows:
     """The effective rows of field *fov* at *timepoint* of *well* (see the module docstring). Call it on a worker."""
-    from review.data.data_loading import get_rows
-
     want, tp = normalize_fov(fov), str(timepoint)
-    frame = get_rows(ctx, well)
+    frame = data_loading.get_rows(ctx, well)
     rows: dict[int, dict] = {}
     columns: list[str] = []
     if frame is not None and len(frame):

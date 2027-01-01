@@ -14,7 +14,10 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from review.domain.observation import NANOWELLS
+from review.domain import observation
+from review.domain.observation import (
+    group_points, NANOWELLS, scoped_counts, well_medians, well_statistic, wells_without_value,
+)
 
 LEAF = "Heat Map"
 
@@ -32,10 +35,8 @@ class NanowellGrid:
 def nanowell_grid(ctx, layout, tp: float, expand) -> NanowellGrid | None:
     """The grid's values under Nanowells, or ``None`` when the Heat Map draws cells. *expand* maps a cell's wells to
     the wells they stand for (a replicate set's members)."""
+    # heavy: would load PySide6, matplotlib, matplotlib.backends
     from review.core.observation_band import chosen_metric, effective_observations, nanowell_table_for
-    from review.domain.observation import (
-        footer_line, group_points, scoped_counts, well_medians, well_statistic, wells_without_value,
-    )
 
     if effective_observations(ctx, LEAF) != NANOWELLS:
         return None
@@ -59,7 +60,7 @@ def nanowell_grid(ctx, layout, tp: float, expand) -> NanowellGrid | None:
     finite = all_medians["median"].dropna()
     vmin, vmax = (float(finite.min()), float(finite.max())) if len(finite) else (None, None)
     used, total, excluded = scoped_counts(table, key, every, [tp])
-    footer = footer_line(NANOWELLS, used, total, excluded) + (" · a cell is the mean over its wells of each well's "
+    footer = observation.footer_line(NANOWELLS, used, total, excluded) + (" · a cell is the mean over its wells of each well's "
                                                                  f"{well_statistic(table, key)}")
     missing = wells_without_value(here)
     if missing:

@@ -5,9 +5,15 @@ from __future__ import annotations
 
 import csv
 import math
+import math as _math
 from pathlib import Path
+import queue
+import threading
 
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QMessageBox
+import numpy as np
+import pandas as pd
 from review.data.metric_labels import spread_label
 from review.domain.baseline_reliability import unreliable_cell, weak_at
 from review.domain.numeric import is_number
@@ -21,6 +27,15 @@ from review.features.export.worker import DONE, CellExportWriter
 # Bound lazily so export imports without scatter / barplot present — keeps those
 # features deletable. Each proxy resolves its target on first call.
 from review.domain.selections_model import figure_names_map
+from review.domain.stats_compute import replicate_unit
+from review.domain import cutoffs, fold_change as _fc, stats_compute
+from review.domain.observation import NANOWELLS
+from review.data import data_loading
+from review.domain.size_classes import class_ratio_not_per_cell, is_class_ratio_column
+from review.domain.gating_state import active_fluor_gates
+from review.core.z_note import measured_on_line
+from review.core.progress_jobs import busy as _panel_job_busy
+from core import worker_bridge
 
 _scatter_collect_agg_data = _lazy("review.features.scatter.collect", "collect_scatter_agg_data")
 _scatter_collect_data = _lazy("review.features.scatter.collect", "collect_scatter_data")
@@ -312,8 +327,6 @@ def spread_unit_for(ctx, n_wells: int = 1) -> str:
     the other — SD as SEM x sqrt(n) — otherwise takes two columns that do not
     share a denominator.
     """
-    from review.domain.stats_compute import replicate_unit
-
     unit = replicate_unit(int(n_wells), bool(ctx.state.plot.use_fov_replicates))
     return "" if unit == "none" else unit
 
@@ -608,8 +621,6 @@ def export_plot_data(ctx) -> None:
     ``well_names`` / ``n_wells`` columns say which wells went into it. In
     per-well mode the identifying columns stay ``well`` / ``well_name``.
     """
-    from review.domain import fold_change as _fc
-
     ch = ctx.state.channel.active_channel
     metric = ctx.state.channel.active_metric
     threshold = on_cutoff_for_column(
@@ -730,7 +741,7 @@ def export_plot_data(ctx) -> None:
 
 
 def export_bar_plot_data(ctx) -> None:
-    from review.domain import fold_change as _fc
+    # the feature can be removed
     from review.features.barplot.collect import FC_STATE_OFF
 
     # Pull EVERY selected timepoint from the multi-select popup, falling
@@ -885,15 +896,14 @@ SCATTER_EXPORT_NOT_NANOWELLS = (
 def _scatter_draws_nanowells(ctx) -> bool:
     """Whether the Scatter pages draw nanowells now — the question their redraw asks
     (``scatter._observations.sync_controls``), asked of the same leaf."""
+    # heavy: would load matplotlib, matplotlib.backends
     from review.core.observation_band import effective_observations
-    from review.domain.observation import NANOWELLS
 
     return effective_observations(ctx, "Scatter Plot") == NANOWELLS
 
 
 def export_scatter_data(ctx) -> None:
     """Export scatter plot data to CSV."""
-    from review.domain.cutoffs import get_fluor_gate
     if ctx.widgets.get_or_none("_scatter_canvas") is None:      # the tab is not built
         _warn(ctx.window, "Export", "Select channels and timepoint first.")
         return
@@ -934,8 +944,8 @@ def export_scatter_data(ctx) -> None:
     col_x = _scatter_col_for_axis(ctx, ch_x_entry, metric_x)
     col_y = _scatter_col_for_axis(ctx, ch_y_entry, metric_y)
 
-    fluor_gate_x = get_fluor_gate(ctx, ch_x_base)
-    fluor_gate_y = get_fluor_gate(ctx, ch_y_base)
+    fluor_gate_x = cutoffs.get_fluor_gate(ctx, ch_x_base)
+    fluor_gate_y = cutoffs.get_fluor_gate(ctx, ch_y_base)
 
     # This is the *tab's* Export CSV button, so it exports what the tab is
     # drawing. With "Cells: In gates" on, the plot shows only the cells inside the
@@ -1088,7 +1098,6 @@ def export_scatter_agg_data(ctx) -> None:
 
 def export_heatmap_data(ctx) -> None:
     """Export the currently displayed heatmap grid values to CSV."""
-    import math as _math
     arr = ctx.runtime.heatmap.array
     layout = ctx.runtime.heatmap.layout_active
     cell_index = ctx.runtime.heatmap.cell_well_index
@@ -1178,13 +1187,7 @@ def export_heatmap_data(ctx) -> None:
 
 def export_distribution_data(ctx) -> None:
     """Export the per-cell values currently shown in the Distribution tab to CSV."""
-    from review.data.data_loading import _all_fluor_values_filtered, iter_plot_groups
-    import math as _math
-
-    import numpy as np
-
     val_col = ctx.state.channel.active_val_col
-    from review.domain.size_classes import class_ratio_not_per_cell, is_class_ratio_column
 
     if is_class_ratio_column(val_col):
         # The tab draws nothing for a size-class ratio (no per-cell values); its export writes nothing either.
@@ -1202,14 +1205,13 @@ def export_distribution_data(ctx) -> None:
     ch = ctx.state.channel.active_channel
     well_labels = figure_names_map(ctx)
     well_paths = _well_paths_keys(ctx)
-    import pandas as pd
     chunks = []
     tp_tag_str = f"{tp_h:g}" if _math.isfinite(tp_h) else ""
     # The figure's grouping: with *Pool replicates* off the tab draws each well
     # of a replicate set as its own series, and the file says the same.
     pool = bool(getattr(getattr(ctx.state, "distribution", None), "pool_replicates", True))
-    for name, _color, df in iter_plot_groups(ctx, pool=pool):
-        vals = _all_fluor_values_filtered(
+    for name, _color, df in data_loading.iter_plot_groups(ctx, pool=pool):
+        vals = data_loading._all_fluor_values_filtered(
             df, val_col=val_col,
             fluor_gates=fluor_gates,
             ratios=ratios,
@@ -1285,14 +1287,13 @@ def _dataset_signature(ctx) -> tuple:
     except Exception:
         swallowed("cell export: QC params signature")
         qc_sig = None
-    from review.domain.stats_compute import _gate_cache_sig
     fovs = ctx.state.cell_gating.fov_selection
     return (
         int(ds.rows_version or 0),
         str(ds.data_dir or ""),
         qc_sig,
         ds.crop_region,
-        _gate_cache_sig(ctx),
+        stats_compute._gate_cache_sig(ctx),
         # The Cell Gating FOV selection rewrites ``FOV_Pass`` the same way.
         None if fovs is None else tuple(sorted(fovs)),
     )
@@ -1307,8 +1308,8 @@ def _scope_block(ctx, scope, *, wells, missing_verdicts, header_len: int,
     last line names the row the table starts on, so a reader that would rather
     not treat ``#`` as a comment can skip to it instead.
     """
+    # heavy: would load matplotlib, matplotlib.backends
     from review.core.threshold_note import cut_applies
-    from review.domain.gating_state import active_fluor_gates
 
     tps = ", ".join(f"{t:g}" for t in scope.timepoints) or "all"
     on_rule = (f"{scope.on_col} > 0.5" if scope.on_col
@@ -1328,7 +1329,6 @@ def _scope_block(ctx, scope, *, wells, missing_verdicts, header_len: int,
         f"# wells ({len(wells)}): " + ", ".join(w for _g, w in wells),
     ]
     # What the cells were measured on, for a Z-stack dataset (the same line the Plotting band and a saved plot carry).
-    from review.core.z_note import measured_on_line
     measured_on = measured_on_line(ctx, [w for _g, w in wells])
     if measured_on:
         lines.append(f"# {measured_on}")
@@ -1362,7 +1362,6 @@ def _gating_busy(ctx) -> bool:
     slice would straddle two gating generations wide rather than theoretical.
     Refusing to start is cheaper than detecting it afterwards.
     """
-    from review.core.progress_jobs import busy as _panel_job_busy
     # A Cell Gating panel edit re-projecting the verdict layers behind its
     # progress popup rewrites the same frames, on its own thread.
     if _panel_job_busy(ctx):
@@ -1383,14 +1382,6 @@ def export_cell_data(ctx, scope) -> None:
     to a cached frame that another thread rewrites in place. See
     ``export/worker.py``.
     """
-    import queue
-    import threading
-
-    from PySide6.QtCore import QTimer
-
-    from core.worker_bridge import run_off_thread
-    from review.data.data_loading import get_rows
-
     if scope is None:
         return
     if ctx.runtime.export.cell_cancel is not None:
@@ -1419,7 +1410,7 @@ def export_cell_data(ctx, scope) -> None:
     unreadable: list[str] = []
     for _group, well in wells:
         try:
-            columns_by_well[well] = list(get_rows(ctx, well).columns)
+            columns_by_well[well] = list(data_loading.get_rows(ctx, well).columns)
         except Exception:
             swallowed(f"cell export: rows for {well!r}")
             unreadable.append(well)
@@ -1492,7 +1483,7 @@ def export_cell_data(ctx, scope) -> None:
         group, well = wells[state["i"]]
         state["i"] += 1
         try:
-            df = get_rows(ctx, well) if well in columns_by_well else None
+            df = data_loading.get_rows(ctx, well) if well in columns_by_well else None
         except Exception as exc:
             _abort(f"could not read {well}: {exc}")
             return
@@ -1547,7 +1538,7 @@ def export_cell_data(ctx, scope) -> None:
     def _on_progress(done: int, total: int) -> None:
         ctx.notify.set_status(f"Saving cell data… {done}/{total} well(s)")
 
-    ctx.runtime.export.cell_bridge = run_off_thread(
+    ctx.runtime.export.cell_bridge = worker_bridge.run_off_thread(
         writer, on_done=_on_done, on_failed=_on_failed, on_progress=_on_progress)
     ctx.runtime.export.cell_writer = writer
     # The Review pane's teardown reaches the cancel through this rather than by

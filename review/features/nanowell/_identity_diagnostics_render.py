@@ -35,6 +35,10 @@ from __future__ import annotations
 import math
 from types import SimpleNamespace
 
+from matplotlib import patheffects
+from matplotlib.lines import Line2D
+from matplotlib.patches import Circle, Rectangle
+from matplotlib.ticker import MaxNLocator
 import numpy as np
 
 from review.core.plot_style import plot_font_family
@@ -42,6 +46,7 @@ from review.features.nanowell import _identity_diagnostics_layout as dl
 from review.features.nanowell._identity_render import IdentityDrawn, _image_axes, _ink, _inks, title_text
 from review.features.nanowell.renderer import _PREF_PT, MAP_CMAP
 from ui import theme
+from ui.theme import Colors
 
 #: The glyph each check state is drawn with.
 STATE_GLYPHS = {"pass": "✓", "fail": "✗", "warn": "!", "info": "•", "skip": "–"}
@@ -58,8 +63,6 @@ BAR_LABEL, BAR_LABEL_SHORT = "match score", "score"
 
 def state_colour(state: str, muted: str) -> str:
     """The theme colour a check state is drawn in: passed success, failed danger, a warning warn, the rest muted."""
-    from ui.theme import Colors
-
     return {"pass": Colors.success, "fail": Colors.danger, "warn": Colors.warn}.get(state, muted)
 
 
@@ -84,8 +87,6 @@ def _match_ok(pair) -> bool:
 
 
 def _crop_texts(pair, crops) -> dict:
-    from ui.theme import Colors
-
     turn = float((pair.entry.get("square") or {}).get("rotation_deg") or 0.0)
     found_note = (f"{pair.timepoint}, turned {turn:+.1f}° into {pair.reference}'s orientation" if crops is not None
                   and crops.turned else f"{pair.timepoint} as imaged, where the square was expected")
@@ -110,8 +111,6 @@ def _crop_texts(pair, crops) -> dict:
 
 def _surface_marks(pair, diag) -> list[tuple]:
     """``(where, swatch, colour, words, gid)`` for each mark on the match-score surface that has a place."""
-    from ui.theme import Colors
-
     square = pair.entry.get("square") or {}
     marks = ((diag.relative(diag.expected_um), "plus", Colors.accent, f"at {pair.reference}", "nw-identity-expected"),
              (diag.relative(diag.found_um), "circle", Colors.success if _match_ok(pair) else Colors.danger,
@@ -157,16 +156,10 @@ class _Pen:
 
 def _ticks(side: float, per: float):
     """A tick locator giving an axis *side* points long about one tick every *per* points."""
-    from matplotlib.ticker import MaxNLocator
-
     return MaxNLocator(nbins=max(1, int(side // per)), steps=[1, 2, 2.5, 5, 10])
 
 
 def _halo():
-    from matplotlib import patheffects
-
-    from ui.theme import Colors
-
     return [patheffects.withStroke(linewidth=3.2, foreground=Colors.canvas)]
 
 
@@ -209,9 +202,6 @@ def _draw_footer(pen: _Pen, lay: dl.Layout) -> None:
 
 def _swatch(pen: _Pen, kind: str, colour, x: float, y: float) -> None:
     """The mark a key entry names, centred at (*x*, *y*) points, drawn as it is on the picture."""
-    from matplotlib.lines import Line2D
-    from matplotlib.patches import Rectangle
-
     fig, side = pen.fig, 7.0
     if kind in ("dashed-square", "square"):
         artist = Rectangle(pen.frac(x - side / 2, y - side / 2), side / pen.w, side / pen.h, fill=False,
@@ -275,8 +265,6 @@ def _say(pen: _Pen, ts, ax, side: float, text: str, gid: str = "nw-identity-pane
 
 
 def _square(ax, centre, side: float, colour, *, dashed: bool, gid: str):
-    from matplotlib.patches import Rectangle
-
     return ax.add_patch(Rectangle((centre[0] - side / 2, centre[1] - side / 2), side, side, fill=False,
                                   edgecolor=colour, linewidth=1.6, linestyle=(0, (4.0, 2.5)) if dashed else "-",
                                   zorder=4, gid=gid))
@@ -284,10 +272,6 @@ def _square(ax, centre, side: float, colour, *, dashed: bool, gid: str):
 
 def _crop_panels(pen: _Pen, ts, lay, texts, pair, diag, crops, why: str) -> dict:
     """*What was looked for* and *Where it was found*, on one grid measured from the square's centre."""
-    from matplotlib.patches import Circle
-
-    from ui.theme import Colors
-
     axes = {name: _panel(pen, ts, lay.panels[name], texts[name], name) for name in ("looked", "found")}
     pitch = float(getattr(pair.ref, "pitch", 0) or diag.pitch_um or 0)
     if crops is None:

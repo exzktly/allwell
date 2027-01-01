@@ -23,6 +23,8 @@ import logging
 import time
 from contextlib import contextmanager
 
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QApplication
 import numpy as _np
 
 from core.safe import swallowed
@@ -34,6 +36,8 @@ from review.features.image_browser.review_image.collect import (
 from review.features.image_browser.review_image.display_view import (
     refresh_review_image_ctx, render_review_image_display,
 )
+from domain.image_identity import CellKey, normalize_fov, normalize_tp
+from review.core import selection_controller
 
 _logger = logging.getLogger(__name__)
 
@@ -59,7 +63,6 @@ def override_key(well: str, fov: object, tp: object, nid: object) -> tuple | Non
     Returns ``None`` when any component normalises away to empty, which means
     the row cannot be identified and must not be written.
     """
-    from domain.image_identity import CellKey
     key = CellKey.from_row({"fov": fov, "timepoint": tp, "nucleus_id": nid}, well="")
     well = str(well or "").strip()
     if not (well and key.fov and key.tp and key.nid):
@@ -79,7 +82,6 @@ def commit_included_overrides(ctx, items) -> int:
     The canvas view transform is restored around the refresh so a delete never
     throws away the user's zoom and pan. Returns the number of overrides written.
     """
-    from review.core.selection_controller import invalidate_stats_cache
     wells: set[str] = set()
     # Distinct keys, not writes: a CSV carrying two rows for the same
     # (fov, tp, nucleus_id) produces two items and one override, and the caller
@@ -97,7 +99,7 @@ def commit_included_overrides(ctx, items) -> int:
     for well in wells:
         apply_curation_to_cache(ctx, well)
     try:
-        invalidate_stats_cache(ctx)
+        selection_controller.invalidate_stats_cache(ctx)
     except Exception:
         swallowed()  # was: pass (silent except)
     ctx.persistence.schedule_save("cell_overrides")
@@ -134,7 +136,6 @@ def resolve_delete_scope(ctx, well: str, fov: str, tp: str):
     has. An armed field the user emptied resolves to an empty set, which selects
     nothing rather than everything.
     """
-    from domain.image_identity import normalize_fov, normalize_tp
     ri = ctx.state.review_image
     wells = ({str(well or "").strip()} if ri.delete_scope_wells is None
              else {str(w).strip() for w in ri.delete_scope_wells})
@@ -154,9 +155,6 @@ def _busy(ctx, n_wells: int):
     decision about whether this needs a worker is made from a measurement rather
     than an impression.
     """
-    from PySide6.QtCore import Qt
-    from PySide6.QtWidgets import QApplication
-
     # ``setOverrideCursor`` aborts the process when no QApplication exists, so
     # the cursor half is conditional on one being live; the timing half is not,
     # which keeps this callable from a headless test.

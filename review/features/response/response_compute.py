@@ -11,6 +11,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, replace as _replace
 from typing import Any
+import warnings
 
 #: A log x axis is offered by default once the positive values span this many
 #: decades. Two is the point at which a linear axis stops being readable: a
@@ -256,8 +257,6 @@ def fit_response(xs, ys, *, model: str, fixed_top: float | None = None,
             fixed_bottom if fixed_bottom is not None else values["bottom"],
             fixed_top if fixed_top is not None else values["top"],
             values["log_ec50"], values["hill"])
-
-    import warnings
 
     from scipy.optimize import OptimizeWarning, curve_fit
     try:

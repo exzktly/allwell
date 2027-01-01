@@ -37,9 +37,16 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
+import tifffile
 
+from pipeline import zstack
+from pipeline.zstack import stack_header
 from review.domain.z_view import ZView
 from review.features.nanowell.image_compute import _member_for, no_plane_sentence, read_tile, tile_read
+from util.nanowell_anchors import (
+    anchors_path, AnchorsFileError, origin_phrase, read_anchors, well_anchors,
+    wells_with_unused_anchors,
+)
 
 #: Levels this coarse and coarser (1/4 resolution, 1/8, …) are kept for every tile once it is read.
 KEEP_FROM_LEVEL = 2
@@ -141,10 +148,6 @@ def montage_source(data, well: str, timepoint: str, channel: str = "") -> tuple[
 
 def _tile_shape(archive: Path, member: str) -> tuple[int, int] | str:
     """``(rows, columns)`` of one tile image, from its TIFF header; the reader's reason (a ``str``) when it cannot be read."""
-    import tifffile
-
-    from pipeline.zstack import stack_header
-
     try:
         with zipfile.ZipFile(archive) as zf:
             rows, columns, _dtype, _depth = stack_header(zf.read(member))
@@ -157,13 +160,10 @@ def _tile_depth(archive: Path, member: str) -> int:
     """How many pages one tile image holds, decoding no pixel; 1 for an image that cannot be read (the read says so itself)."""
     # Not ImageRepository.page_count: that reads the member into Review's decode cache, which the nanowell stores avoid
     # (read_tile uses cache=False), and it must count the shown channel's own tile (Q87), not the archive's first member.
-    import tifffile
-
-    from pipeline.zstack import page_count
 
     try:
         with zipfile.ZipFile(archive) as zf, zf.open(member) as handle:
-            return page_count(handle)
+            return zstack.page_count(handle)
     except (OSError, ValueError, KeyError, zipfile.BadZipFile, tifffile.TiffFileError):
         return 1
 
@@ -234,8 +234,6 @@ class TileStore:
         Tile by tile: one that cannot be read is recorded in :attr:`failed` with its reason and the rest are still
         read — a well with one corrupt image is drawn without it, never left half-read, and the failed tile is not
         asked for again (the first version re-read it on every repaint, for ever)."""
-        import tifffile
-
         by_name = {t.tile: t for t in self.source.tiles}
         fine = level is not None and level < KEEP_FROM_LEVEL
         for name in names:
@@ -395,16 +393,12 @@ def zoom_region(region, factor: float, at_um: tuple[float, float]):
 # ── the anchor ──────────────────────────────────────────────────────────────
 def anchors_file(data) -> Path | None:
     """The dataset's anchors file (``util.nanowell_anchors``), or ``None`` without an ``in/`` folder to keep it in."""
-    from util.nanowell_anchors import anchors_path
-
     return None if data.in_dir is None else anchors_path(data.in_dir)
 
 
 def read_well_anchor(data, well: str, timepoint: str) -> tuple[tuple[float, float] | None, str]:
     """``(position, "")`` of the anchor set for *well* at *timepoint*, ``(None, "")`` without one, or
     ``(None, why)`` when the file cannot be used."""
-    from util.nanowell_anchors import AnchorsFileError, read_anchors, well_anchors
-
     path = anchors_file(data)
     if path is None:
         return None, ""
@@ -416,8 +410,6 @@ def read_well_anchor(data, well: str, timepoint: str) -> tuple[tuple[float, floa
 
 def anchored_wells(data) -> list[str]:
     """The wells with an anchor set at any timepoint: what a re-run to use them is limited to."""
-    from util.nanowell_anchors import AnchorsFileError, read_anchors
-
     path = anchors_file(data)
     try:
         return sorted({well for well, _tp in read_anchors(path)}) if path is not None else []
@@ -431,8 +423,6 @@ def wells_to_rerun(data) -> list[str]:
     (``util.nanowell_anchors.wells_with_unused_anchors``, the same test the run's own skip makes). A well whose
     anchors the last run already used, accepted or refused, is left out: running it again would locate it from the
     same click. Without a results folder to compare against, every anchored well."""
-    from util.nanowell_anchors import wells_with_unused_anchors
-
     if data.in_dir is None:
         return []
     if data.out_dir is None:
@@ -449,8 +439,6 @@ def status_text(well: str, timepoint: str, status: str, reason: str, origin_meth
                 anchor_problem: str = "") -> str:
     """What the Array view says about this timepoint when its anchor is shown: how it was addressed (or why not),
     and what its anchor does — set and used, set and not yet used, or how to set one."""
-    from util.nanowell_anchors import origin_phrase
-
     head = f"{well} at {timepoint}: {status or 'no status'}"
     if origin_method:
         head += f", origin from {origin_phrase(origin_method)}"

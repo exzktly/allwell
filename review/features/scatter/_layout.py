@@ -10,9 +10,14 @@ faceted renderer clears the interaction cache and never arms the gate selector.
 
 from __future__ import annotations
 
+import math
+
 from core.safe import swallowed
 from review.core.plot_annotations import value_label_settings
-from review.core.plot_style import apply_export_style_to_current, figure_prefs
+from review.core.plot_style import (
+    apply_export_style_to_current, figure_prefs, log_base_value, reconfigure_stacked_axes,
+    tokens_for as _tokens_for_ax,
+)
 from review.features.scatter._annotations import note_sampled, note_value_labels_unavailable
 from review.domain.time_rescale import rescale_for
 from review.features.scatter._cell_rings import store_interaction_points
@@ -22,6 +27,7 @@ from review.features.scatter.gating import (
     paint_gates, refresh_gate_selector, render_scatter_points,
 )
 from ui import theme
+from review.data.metric_labels import column_label
 
 #: Minimum on-screen height (px) per stacked panel in "Separate axes" mode.
 #: Below this, panels squish to unreadable slivers; instead the card grows
@@ -37,8 +43,6 @@ def log1p_axis_suffix(on: bool, base="10") -> str:
     (the ``x_log_base`` / ``y_log_base`` text: ``"10"``, ``"2"``, ``"e"`` …)."""
     if not on:
         return ""
-    from review.core.plot_style import log_base_value
-    import math
 
     value = log_base_value(base)
     if math.isclose(value, math.e):
@@ -56,7 +60,6 @@ def scatter_log_suffix(prefs, which: str) -> str:
 
 def _scatter_col_label(col: str) -> str:
     """Readable axis label for a metric/shape column (``metric_labels.column_label``)."""
-    from review.data.metric_labels import column_label
     return column_label(col)
 
 
@@ -68,7 +71,6 @@ def _style_scatter_ax(ctx, ax, fig=None):
     to the single / faceted scatter figure (``_scatter_fig``). The aggregate
     scatter passes ``_scatter_agg_fig``. (audit A16 — this was re-inlined at both
     scatter/controller.py call sites.)"""
-    from review.core.plot_style import tokens_for as _tokens_for_ax
     _bg, _title_fg, _muted_fg, _grid, _spine = _tokens_for_ax(ax)
     if fig is None:
         fig = ctx.widgets.get_or_none("_scatter_fig")
@@ -93,8 +95,6 @@ def _setup_scatter_axes(ctx, n_axes: int):
     count matches; otherwise rebuilds. ``_ax_scatter`` is aliased to the first
     axis for the overlay path + gate tooling. Mirrors the Distribution tab's
     ``_setup_axes``."""
-    from review.core.plot_style import reconfigure_stacked_axes
-
     def _build(fig):
         if n_axes == 1:
             axes = [fig.add_subplot(1, 1, 1)]

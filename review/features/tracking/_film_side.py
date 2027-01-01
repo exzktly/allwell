@@ -24,6 +24,7 @@ import numpy as np
 from review.data import frame_load, volume_mask
 from review.data.image_repository import ImageRepository
 from review.data.mask_source import mask_signature
+from review.domain import side_views as sv
 from review.features.tracking import film_compute
 
 
@@ -43,8 +44,6 @@ class Windowed:
     @property
     def note(self) -> str:
         """What the figure says beside the strips: the raw-planes note and the outlines' note, each when it applies."""
-        from review.domain import side_views as sv
-
         return sv.notes(sv.raw_strips_note(self.raw_note, self.partial), self.labels_note)
 
 

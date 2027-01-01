@@ -19,7 +19,7 @@ from review.core.channel_state_controller import set_active_metric
 from review.domain.state_defaults import restore_defaults
 from review.domain.time_rescale import CORRECTION_FIELDS
 from review.domain.viewer_state import resolve_pipeline_info_path
-from review.core import view_state_controller as view_state
+from review.core import selection_controller, tab_controller, view_state_controller as view_state
 
 #: The state slices a plot reads its settings from. ``dataset`` and ``qc`` are the data's own and stay as they are.
 _SLICES = ("plot", "export_prefs", "channel", "selection", "cell_gating", "cell_sets",
@@ -63,14 +63,11 @@ def _dataset_files(ctx) -> list:
 @contextmanager
 def held_view(ctx, kind: str) -> Iterator[None]:
     """Everything the plot *kind* reads as it is now, put back on exit; nothing of the dataset is written meanwhile."""
-    from review.core.selection_controller import note_group_visibility_changed
-    from review.core.tab_controller import current_centre_tab
-
     slices = _slices(ctx)
     kept = {name: {f.name: copy.deepcopy(getattr(s, f.name)) for f in fields(s)
                    if f.name in _FIELDS.get(name, (f.name,))} for name, s in slices.items()}
     runtime = {(ns, name): copy.deepcopy(getattr(getattr(ctx.runtime, ns), name)) for ns, name in _RUNTIME}
-    reads, tab = ctx.runtime.reads, current_centre_tab(ctx)
+    reads, tab = ctx.runtime.reads, tab_controller.current_centre_tab(ctx)
     page = ctx.features.get(kind).view_state_io
     block = page()[0](ctx) if page is not None else None
     # A setting written through the page's own store asks for a save half a second later. What was owed before is written
@@ -96,7 +93,7 @@ def held_view(ctx, kind: str) -> Iterator[None]:
                 setattr(getattr(ctx.runtime, ns), name, value)
             # The draw told the Statistics controls its own replicate unit, so they are told the restored one. The
             # statistics memo is keyed by wells, gates and cutoffs, so it needs nothing.
-            note_group_visibility_changed(ctx)
+            selection_controller.note_group_visibility_changed(ctx)
             _tell_controls(ctx)
             with swallow("agent plot: go back to the tab that was open"):
                 notebook = getattr(ctx.window, "_notebook", None)

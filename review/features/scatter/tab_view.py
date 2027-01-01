@@ -33,6 +33,8 @@ from review.features.scatter._cell_rings import plot_marks_cells
 from review.features.scatter.controller import redraw_scatter_orchestrate
 from review.features.scatter.controller import update_scatter_menus
 from core.safe import swallowed
+from review.core.ui_helpers import PLOTTING_BAND_KEY, plotting_slot_name
+from review.core import fold_change_scopes, inspector_panels, inspector_service
 
 
 _MODE_CELLS = "cells"
@@ -51,7 +53,6 @@ def _show_mode_controls(ctx, mode: str) -> None:
     and unguarded that would pull scatter's controls into the row over whichever
     other plot the user is looking at.
     """
-    from review.core.ui_helpers import PLOTTING_BAND_KEY, plotting_slot_name
     band = ctx.widgets.get_or_none(PLOTTING_BAND_KEY)
     if band is None:
         return
@@ -62,8 +63,6 @@ def _show_mode_controls(ctx, mode: str) -> None:
 
 def build_scatter_tab(ctx, parent: QWidget) -> None:
     """Construct the unified Scatter Plot tab inside *parent*."""
-    from review.core import inspector_panels, inspector_service
-
     inspector_service.set_detail_hint("Scatter Plot", "Click a point to see its cell.",
                                       when=plot_marks_cells)
     # Which mode's band slot is the page's is its state's mode, not whichever slot the band happens to show
@@ -113,7 +112,6 @@ def build_scatter_tab(ctx, parent: QWidget) -> None:
             binder.refresh()
         # The inspector holds the last mode's pages and figure style until told; a page change would refill it, a
         # mode change is not one (#1385 review row C1).
-        from review.core import inspector_service
         if inspector_service.current_leaf(ctx) == "Scatter Plot":
             inspector_service.page_mode_changed(ctx)
         elif mode != previous:                    # off screen (a saved view restored): its pick was the other mode's
@@ -143,8 +141,7 @@ def scatter_active_mode(ctx) -> str:
 
 def scatter_redraw_active(ctx) -> None:
     """Redraw whichever scatter mode is currently visible."""
-    from review.core.fold_change_scopes import plots_held
-    if plots_held(ctx):  # a load draws the visible tab once, at its end (core/plot_hold.py)
+    if fold_change_scopes.plots_held(ctx):  # a load draws the visible tab once, at its end (core/plot_hold.py)
         return
     if scatter_active_mode(ctx) == _MODE_AGG:
         redraw_scatter_agg_orchestrate(ctx)

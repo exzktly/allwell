@@ -75,6 +75,9 @@ from ui.controls.build import build_control
 from widgets.flow_layout import FlowLayout
 from widgets.overflow_row import OverflowRow
 from widgets.control_band_form import HEADING_PROPERTY
+from review.data import track_join
+from domain.image_identity import normalize_fov
+from review.core import inspector_service
 
 log = logging.getLogger(__name__)
 
@@ -990,8 +993,6 @@ class TrackViewer(QWidget):
     def _read_link_states(self, well: str) -> None:
         """The link state of every cell of the field on show, from the well's effective links (``WellTracks.links``) and
         the field's first and last timepoint in the tracks record: never from the frames on screen."""
-        from review.data import track_join
-
         shown = next((f for f in self._frames if f is not None), None)
         self._link_states = {}
         if shown is None:
@@ -1005,10 +1006,6 @@ class TrackViewer(QWidget):
     def _raw_fields(self, well: str) -> dict[str, str]:
         """The field tokens as the archives and the edits file write them (``001``), by the normalised token the per-cell
         table carries (``1``): a cell's address is the raw token, and so is what the viewer reads images with."""
-        from domain.image_identity import normalize_fov
-
-        from review.data import track_join
-
         fields = (track_join.load_for(self.ctx, well).record or {}).get("fields") or {}
         return {normalize_fov(k): str(k) for k in fields}
 
@@ -1726,7 +1723,6 @@ class TrackViewer(QWidget):
         """Move the viewer into a non-modal window of its own; closing the window puts it back in the Detail tab."""
         if self._popout is not None or not self._frames:
             return
-        from review.core import inspector_service
 
         inspector_service.forget_detail(self.ctx, self)      # no page takes it out of its window
         self._popout = TrackViewerWindow(self.ctx.window, self)
@@ -1738,7 +1734,6 @@ class TrackViewer(QWidget):
         self._popout = None
         self.setParent(self.ctx.window)
         self.hide()
-        from review.core import inspector_service
 
         if self.focused_track() is None:
             inspector_service.sync_hint(self.ctx)             # nothing to put back: the Detail tab says how to pick

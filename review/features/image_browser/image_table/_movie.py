@@ -26,7 +26,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtWidgets import QFileDialog, QMessageBox
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox, QProgressDialog
 
 from core.safe import swallowed
 from review.data.frame_load import missing_frame_note
@@ -173,9 +174,6 @@ def render_movie(ctx, path, opts: M.MovieOptions, *, ffmpeg: str | None = None,
 
 def _progress_dialog(ctx, total: int) -> Any | None:
     """A modal progress dialog with a Cancel button, or ``None`` if it can't be built."""
-    from PySide6.QtCore import Qt
-    from PySide6.QtWidgets import QApplication, QProgressDialog
-
     try:
         dlg = QProgressDialog("Rendering movie…", "Cancel", 0, total, ctx.window)
         dlg.setWindowTitle("Export movie")
@@ -223,8 +221,6 @@ def image_table_export_movie(ctx, *, ffmpeg: str | None = None) -> None:
     has to be drawn first, because every frame is rendered here from the cells.
     The caller flushes any debounced shelf edit before calling, as Generate does.
     """
-    from PySide6.QtWidgets import QApplication
-
     refusal = movie_refusal(ctx)
     if refusal:
         QMessageBox.information(ctx.window, "Export movie", refusal)

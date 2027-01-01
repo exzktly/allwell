@@ -13,10 +13,6 @@ from review.core.fold_change_scopes import plots_held
 # Names used only in annotations. Under ``from __future__ import
 # annotations`` these are never evaluated, so importing them for real would
 # add startup cost and, for several of these, an import cycle.
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from review.core.ui_helpers import EmptyReason
 
 import math
 from collections.abc import Iterable
@@ -25,6 +21,7 @@ import numpy as np
 from ui import theme
 from matplotlib import patches as mpatches
 from matplotlib import colormaps as mpl_colormaps
+from matplotlib.colors import LogNorm
 
 
 from review.domain.heatmap_layout import (
@@ -45,7 +42,7 @@ from review.core.plot_state import error_bar_settings, spread_kind_label
 from review.core.channel_state_controller import active_channel_label
 from review.domain.cutoffs import get_all_fluor_gates, on_cutoff_for_column
 from review.core.threshold_note import cut_applies
-from review.core.timepoint_sync import current_focus_tp
+from review.core.timepoint_sync import current_focus_tp, set_focus_tp
 from review.domain.numeric import nearest_index
 from domain.tp_match import tp_close
 
@@ -65,8 +62,20 @@ from review.domain.heatmap_metrics import (  # noqa: F401
     METRIC_RATIO,
 )
 from review.features.heatmap._observations import nanowell_grid
-from review.core.plot_style import forget_renderer_marks, own_xtick_angle
+from review.core.plot_style import (
+    forget_renderer_marks, own_xtick_angle, tokens_for, tokens_for as _tf,
+    tokens_for as _tokens_for,
+)
 from review.core.figure_fit import mark_cell_value
+from review.core.ui_helpers import EmptyReason, refresh_empty_state_pages
+from review.domain.plot_members import plot_replicate_sets_loaded
+from review.domain.sample_variables import labels_for_axis_lines
+from review.domain.time_rescale import (
+    figure_timepoint_label as _tp_label, rescale_for as _rescale_for,
+)
+from review.core.observation_band import FOOTER_GID, stamp_cells_footer, write_footer
+from review.core import plot_style, selection_controller
+from review.data.metric_labels import METRIC_KEY_TO_LABEL as _MLB
 
 # Selection-rectangle outline. Deliberately its own colour, not
 # ``theme.Colors.danger`` — ``danger`` already marks the drag-reorder
@@ -208,8 +217,6 @@ def heatmap_empty_reason(ctx) -> EmptyReason | None:
     is never reached. Whether that seeding should change is a separate question
     about this tab's default; either way the placeholder states the truth.
     """
-    from review.core.ui_helpers import EmptyReason
-
     if active_layout(ctx).cells:
         return None
     return EmptyReason(
@@ -247,8 +254,6 @@ def set_timepoint(ctx, tp) -> None:
     """The page's Timepoint chosen: publish it as the shared focus timepoint (N5). In Split View the other pane redraws
     live from the signal; otherwise the value is set silently, this page redraws, and the other tabs pick it up on
     their next show."""
-    from review.core.timepoint_sync import set_focus_tp
-
     if ctx.runtime.split.active:
         set_focus_tp(ctx, tp)
     else:
@@ -273,6 +278,7 @@ def persist_settings(ctx) -> None:
 
 def transpose_layout(ctx) -> None:
     """Swap the rows and columns of the active layout, then redraw and refresh the layout panel."""
+    # cycle: controller -> layout_view -> controller
     from review.features.heatmap.layout_view import (
         _ensure_sidebar_layout, _persist_and_redraw, refresh_heatmap_layout_panel,
     )
@@ -286,7 +292,6 @@ def _repsets_loaded(ctx) -> list:
     """Every loaded replicate set (incl. hidden) over ``ctx.state`` — the
     pool the heatmap's rep-set-average expansion walks. Derived from the
     domain resolver so no god-object / feature import is needed."""
-    from review.domain.plot_members import plot_replicate_sets_loaded
     return plot_replicate_sets_loaded(ctx)
 
 
@@ -527,7 +532,6 @@ def _sample_map_axis_labels(ctx, layout, grid_row_labels,
     vset = ctx.state.selection.variables
     if vset is None or not vset.variables:
         return blank
-    from review.domain.sample_variables import labels_for_axis_lines
 
     cells = layout.cells or {}
     row_wells = [
@@ -731,7 +735,6 @@ def redraw_heatmap(ctx) -> None:
 def _refresh_empty_state(ctx) -> None:
     """Re-evaluate this tab's empty-state reason, which reads ``layout.cells``."""
     try:
-        from review.core.ui_helpers import refresh_empty_state_pages
         refresh_empty_state_pages(ctx.window)
     except Exception:
         swallowed()
@@ -755,7 +758,6 @@ def _draw_heatmap(ctx) -> None:
         forget_renderer_marks(ax)
         # Themed muted token, not a hard-coded "gray" — see the same sweep in
         # distribution/controller._empty_msg.
-        from review.core.plot_style import tokens_for as _tf
         _bg, _title_fg, _muted_fg, _grid, _spine = _tf(ax)
         ax.text(
             0.5, 0.5, "No timepoints loaded.",
@@ -806,7 +808,6 @@ def _draw_heatmap(ctx) -> None:
     # fill, figure background, and axes background all track the theme — the
     # heatmap deliberately skips PlotCard.setPlotTheme on redraw, so without
     # this the figure rendered on matplotlib's default white inside the dark UI.
-    from review.core.plot_style import tokens_for as _tokens_for
     _bg, _title_fg, _muted_fg, _grid, _spine = _tokens_for(ax)
     fig.patch.set_facecolor(_bg)
 
@@ -821,7 +822,6 @@ def _draw_heatmap(ctx) -> None:
     norm = None
     log_scale = bool(ctx.state.heatmap.log_scale)
     if log_scale:
-        from matplotlib.colors import LogNorm
         positive = masked.filled(np.nan)
         positive = positive[np.isfinite(positive) & (positive > 0)]
         log_vmin = float(np.min(positive)) if positive.size else None
@@ -1058,10 +1058,6 @@ def _draw_heatmap(ctx) -> None:
     # title cannot read like real hours. Drawing the raw number left this tab
     # naming a different hour from the Bar, Line, Spatial and batch-export
     # figures of the same plate, with nothing on either figure to say which.
-    from review.domain.time_rescale import (
-        figure_timepoint_label as _tp_label,
-        rescale_for as _rescale_for,
-    )
     title = (
         f"{_grid_subject(ctx, nw)}"
         f" — {_metric_words(metric, ctx, nw)} — {_tp_label(tp, _rescale_for(ctx.state.plot))}"
@@ -1161,14 +1157,11 @@ def _grid_subject(ctx, nw) -> str:
 
 def _stamp_grid_footer(ctx, fig, nw, muted) -> None:
     """Replace the grid's observations footer: the nanowell grid's, or none for cells."""
-    from review.core.observation_band import FOOTER_GID, write_footer
-
     for text in [t for t in fig.texts if t.get_gid() == FOOTER_GID]:
         text.remove()
     if nw is not None:
         write_footer(fig, nw.footer, muted)
     else:
-        from review.core.observation_band import stamp_cells_footer
         layout = ctx.runtime.heatmap.layout_active
         stamp_cells_footer(ctx, fig, sorted({w for ws in getattr(layout, "cells", {}).values() for w in ws}))
 
@@ -1245,8 +1238,7 @@ def _format_cell_error(v: float, metric: str, fmt: str = "") -> str:
 def _cell_value_format(ctx, fig) -> str:
     """The Properties panel's printf format for this heat map's cell numbers."""
     try:
-        from review.core.plot_style import figure_prefs
-        return str(figure_prefs(ctx, fig).get("heatmap_value_format", "") or "")
+        return str(plot_style.figure_prefs(ctx, fig).get("heatmap_value_format", "") or "")
     except Exception:
         swallowed()  # a missing pref must never stop the grid drawing
         return ""
@@ -1254,7 +1246,6 @@ def _cell_value_format(ctx, fig) -> str:
 
 def _metric_axis_label(metric: str, ctx) -> str:
     label = active_channel_label(ctx)
-    from review.data.metric_labels import METRIC_KEY_TO_LABEL as _MLB
     prop_label = _MLB.get(ctx.state.channel.active_metric, "Mean Intensity")
     if metric == METRIC_COUNT:
         return "Cell count"
@@ -1338,8 +1329,7 @@ def on_heatmap_click(ctx, event) -> None:
 
     # ``set_selected_wells`` is the single mutation point (prev-sel tracking +
     # redraw fan-out); it takes ctx, so thread the context.
-    from review.core.selection_controller import set_selected_wells
-    set_selected_wells(ctx, selected)
+    selection_controller.set_selected_wells(ctx, selected)
 
 
 # ── Row/col label drag-to-reorder ────────────────────────────────────────────
@@ -1442,7 +1432,6 @@ def _update_drag_label_colors(ctx) -> None:
     # muted ink every tick label takes (``plot_style._style_axis_typography``) — it was reset to black, unreadable
     # on the dark card — and the one being dragged the strongest ink, in bold. A single colour cannot read at
     # 4.5 : 1 on both grounds; the accent's pressed shade read 2.6 on the card (#1385 review row G9).
-    from review.core.plot_style import tokens_for
     _bg, title_fg, muted_fg, _grid, _spine = tokens_for(ax)
     for lbl in ax.get_xticklabels():
         lbl.set_color(muted_fg)
@@ -1538,6 +1527,7 @@ def on_heatmap_label_drag_release(ctx, event) -> None:
 
 
 def _apply_label_reorder(ctx, kind: str, src: int, dst: int) -> None:
+    # cycle: controller -> layout_view -> controller
     from review.features.heatmap.layout_view import (
         _ensure_sidebar_layout,
         _persist_and_redraw,

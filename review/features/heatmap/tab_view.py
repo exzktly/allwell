@@ -21,10 +21,12 @@ from PySide6.QtWidgets import (
 
 from review.core.inspector_panels import make_popover_button
 from review.core.ui_helpers import (
+    apply_plot_card_decorators,
     build_plot_save_menu,
     make_plot_area,
     make_style_button,
     plotting_band_slot,
+    wrap_with_empty_state,
 )
 from review.core.channel_state_controller import refresh_metric_combo_for_channel
 from review.features.export.service import (
@@ -34,6 +36,15 @@ from review.features.heatmap.labels_view import build_labels_row, label_text, re
 from review.features.heatmap.layout_view import build_heatmap_layout_editor
 from review.core.channel_state_controller import refresh_heatmap_aggregation_options
 from core.safe import swallowed
+from ui.controls.binding import Binder
+from ui.controls.build import adopt, ColumnRows, render_band, render_rows
+from widgets.lut_selector import LutSelector
+from review.core.inspector_pages import wire_lut_selector
+from review.core.statistics_panel import make_statistics_panel
+from review.core.band_fixed_actions import finish_band
+from widgets.plot_card import PlotCard
+from review.features.heatmap._saved_settings import apply_persisted_settings
+from review.core import selection_controller
 
 # Pixel geometry for this module's controls. Named rather than written
 # inline so the number is stated once and a reader can see what it sizes
@@ -91,8 +102,6 @@ def build_heatmap_tab(ctx, parent: QWidget) -> None:
     # which CSV column drives the heatmap — the per-tab Property combo that used to live here was confusing — so only
     # the Aggregation stays local. The Timepoint is a band control like every other Review page's: the shared focus
     # timepoint, which this page and Distribution agree on.
-    from ui.controls.binding import Binder
-    from ui.controls.build import ColumnRows, render_band, render_rows
 
     specs = controls.SPECS
     binder = reg.register("_heatmap_binder", Binder(controls.HeatmapStore(ctx)))
@@ -113,9 +122,6 @@ def build_heatmap_tab(ctx, parent: QWidget) -> None:
 
     # The colour-map picker is the spec ``controls.SPECS['cmap']``: a ``LutSelector`` (gradient strip, searchable list,
     # reverse toggle and its own reset), built here and bound by ``adopt`` through its ``bindingAdapter()``.
-    from widgets.lut_selector import LutSelector
-    from ui.controls.build import adopt
-    from review.core.inspector_pages import wire_lut_selector
     cmap_spec = next(s for s in specs if s.id == "cmap")
     disp_l.addWidget(QLabel(cmap_spec.label, disp))
     cmap_cb = LutSelector(disp)
@@ -131,7 +137,6 @@ def build_heatmap_tab(ctx, parent: QWidget) -> None:
     # what is computed, not how it is drawn (``review/core/statistics_panel.py``). The page's own two controls
     # (Aggregation, then Rep-set avg) sit above the shared toggles. All specs, so the page is built for the inspector
     # each time the row opens and deleted when it leaves.
-    from review.core.statistics_panel import make_statistics_panel
 
     stats_btn = make_statistics_panel(
         ctx, band, binder,
@@ -166,15 +171,11 @@ def build_heatmap_tab(ctx, parent: QWidget) -> None:
 
     # does not use is a disabled button, never a gap.
 
-    from review.core.band_fixed_actions import finish_band
-
     finish_band(band)
 
 
     # ── Figure (in a v2 PlotCard — card chrome + MplToolbar) ────────────────
-    from widgets.plot_card import PlotCard
     card = PlotCard(parent, figsize=(8.0, 6.0), constrained=False, header=False)
-    from review.core.ui_helpers import apply_plot_card_decorators
     apply_plot_card_decorators(ctx, card, "Heat Map")
     # No card header. It was built, given a plot-type switcher duplicating the
     # tab bar directly above it, and then hidden — chrome that cost a widget
@@ -214,7 +215,6 @@ def build_heatmap_tab(ctx, parent: QWidget) -> None:
     # it that way would hide a fully populated saved heat map the moment the
     # user cleared the plate. What it can genuinely have nothing to show for is
     # an empty layout — see ``heatmap_empty_reason``.
-    from review.core.ui_helpers import wrap_with_empty_state
     layout.addWidget(wrap_with_empty_state(
         ctx.window, card, icon="layout-grid",
         reason=heatmap_empty_reason,
@@ -235,7 +235,6 @@ def build_heatmap_tab(ctx, parent: QWidget) -> None:
 
     # Push any settings loaded from heatmap_layouts.json into the widgets.
     try:
-        from review.features.heatmap._saved_settings import apply_persisted_settings
         apply_persisted_settings(ctx)
     except Exception:
         swallowed()  # was: pass (silent except)
@@ -261,8 +260,7 @@ def build_heatmap_tab(ctx, parent: QWidget) -> None:
     # global colormap range cache populated with NaNs, which produced
     # empty cells until the user wiggled the channel).
     ctx.runtime.heatmap.global_range_cache = None
-    from review.core.selection_controller import invalidate_stats_cache
-    invalidate_stats_cache(ctx)
+    selection_controller.invalidate_stats_cache(ctx)
     _redraw(ctx)
 
 
@@ -279,6 +277,7 @@ def refresh_heatmap_timepoints(ctx, *, redraw: bool = True) -> None:
     if not ctx.widgets.has("_heatmap_binder"):
         return
     try:
+        # the feature can be removed
         from review.features.scatter.controller import get_all_timepoints
         tps = list(get_all_timepoints(ctx))
     except Exception:

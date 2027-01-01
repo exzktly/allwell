@@ -21,8 +21,8 @@ import numpy as np
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
-    QAbstractItemView, QApplication, QDialog, QHeaderView, QLabel, QScrollArea,
-    QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QAbstractItemView, QApplication, QDialog, QFileDialog, QHeaderView, QLabel, QLineEdit,
+    QScrollArea, QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from ui.controls import spec as k
@@ -32,6 +32,7 @@ from ui.controls.spec import ControlSpec, Placement
 from ui import buttons as ui_buttons
 from ui.dialog_store import DialogState
 from ui.theme import Colors, Spacing
+from widgets.overflow_row import OverflowRow
 
 #: Mark kind -> colour token. Found and dark sites are told apart at a glance; the origin and the square are the
 #: two marks addressing hangs on.
@@ -247,14 +248,11 @@ def build_nanowell_section(ctx, controls: QWidget, layout, row, *, archive_dir, 
     callbacks are the controller's (``playground_nanowell_archive_dir`` / ``_from_archive`` / ``_from_frame``),
     handed in by the tab builder so this module does not import the controller that imports it.
     """
-    from PySide6.QtWidgets import QFileDialog, QLineEdit
-
     note = QLabel("Find the nanowell array in one well and get the settings to type into Analyze → Nanowells.",
                   controls)
     note.setProperty("textRole", "help")
     note.setWordWrap(True)
     layout.addWidget(note)
-    from widgets.overflow_row import OverflowRow
 
     buttons = OverflowRow(controls)            # one line at any width, what does not fit in a ⋯ menu
     buttons.setContentsMargins(0, _BUTTON_ROW_PAD_V, 0, _BUTTON_ROW_PAD_V)

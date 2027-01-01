@@ -31,6 +31,8 @@ from review.features.nanowell.collect import FIELD_EXCLUDED, MEASURABLE, OUT_OF_
 from review.features.nanowell.distribution_compute import reason_label
 from review.features.nanowell.series_compute import exclusion_reason, metric_kinds
 from review.features.nanowell.image_compute import tile_boxes
+from util.nanowell_address import coordinate_text
+from util.nanowell_anchors import origin_phrase
 
 #: The states with a nanowell seen at its place, whatever its number: a timepoint with none of them has no
 #: addresses, and the figure says why.
@@ -108,8 +110,6 @@ def _empty_sites() -> ArraySites:
 
 
 def _labels(qs, rs) -> list[str]:
-    from util.nanowell_address import coordinate_text
-
     return [coordinate_text(q, r) or "" for q, r in zip(qs, rs)]
 
 
@@ -282,8 +282,6 @@ RECORD_LINES = 24
 def record_lines(grid_blocks: dict, timepoint: str) -> list[tuple[str, str]]:
     """The grid record of *timepoint* in full, then one line for every other timepoint: ``(text, kind)``, kind
     ``head`` for the timepoint drawn, ``flag`` for a line that warns, ``plain`` otherwise."""
-    from util.nanowell_anchors import origin_phrase
-
     block = grid_blocks.get(timepoint) or {}
     head = [f"{timepoint}: {block.get('status', 'no record')}"
             + (f" — origin from {origin_phrase(block.get('origin_method'))}"

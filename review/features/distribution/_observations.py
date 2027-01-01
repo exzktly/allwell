@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from domain.tp_match import tp_close
 
+from review.data.observations import observation_groups
+from review.domain import observation
 from review.domain.observation import NANOWELLS
 from review.features.distribution._pooled import pool_replicates
 
@@ -20,9 +22,8 @@ LEAF = "Distribution"
 def nanowell_groups(ctx, tp_filter) -> tuple[list, str, str] | None:
     """``(groups, axis label, footer)`` under Nanowells, ``None`` when the tab draws cells. *groups* are the
     renderer's ``(label, colour, values)``."""
+    # heavy: would load PySide6, matplotlib, matplotlib.backends
     from review.core.observation_band import chosen_metric, effective_observations, nanowell_table_for
-    from review.data.observations import observation_groups
-    from review.domain.observation import footer_line
 
     if effective_observations(ctx, LEAF) != NANOWELLS:
         return None
@@ -51,12 +52,13 @@ def nanowell_groups(ctx, tp_filter) -> tuple[list, str, str] | None:
         why = table.why_missing(key).loc[sub]
         undefined = values.loc[sub].isna()
         excluded = {str(k): int(v) for k, v in why[undefined].replace("", "no value").value_counts().items()}
-    footer = footer_line(NANOWELLS, used, int(scope.sum()), excluded) + " · each point is one nanowell"
+    footer = observation.footer_line(NANOWELLS, used, int(scope.sum()), excluded) + " · each point is one nanowell"
     return groups, (metric.label if metric else key), "\n".join([footer, *table.notes])
 
 
 def label_and_footer(fig, label: str, footer: str) -> None:
     """Name the metric on every value axis and write the footer, after the tab's renderer has drawn."""
+    # heavy: would load PySide6, matplotlib, matplotlib.backends
     from review.core.observation_band import FOOTER_GID, write_footer
     from review.core.plot_style import tokens_for
 

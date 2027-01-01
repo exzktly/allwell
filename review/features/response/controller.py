@@ -14,7 +14,9 @@ import logging
 
 import shiboken6
 
-from review.core.channel_state_controller import col_for_scatter_axis
+from review.core.channel_state_controller import (
+    active_channel_label, channel_key_for_label, col_for_scatter_axis, plot_channel_options,
+)
 from review.core.csv_export import write_csv_rows
 from review.core.threshold_note import cut_applies
 from review.domain.baseline_reliability import unreliable_cell
@@ -30,6 +32,19 @@ from review.features.response.response_compute import (
     FIT_LABELS, FIT_MODELS, FIT_NONE, ec50_shifts, ec50_text, shift_text,
     spans_enough_decades,
 )
+from review.core import inspector_pages, inspector_panels, plot_style
+from review.data.metric_labels import (
+    METRIC_KEY_TO_LABEL, METRIC_LABEL_TO_KEY, spread_label, threshold_qualifier,
+)
+from review.core.timepoint_sync import plottable_timepoints
+from review.core.ui_helpers import multiselect_button_text
+from review.domain.plot_members import crossed_response_sets, response_split_variables
+from review.core.observation_band import stamp_cells_footer
+from review.core.group_by_controller import group_by_shortfall
+from review.domain.time_rescale import (
+    figure_timepoints_label as _tp_label, rescale_for as _rescale_for,
+)
+from review.core.plot_style import DEFAULT_LOG_BASE, figure_pref_is_set, log_base_value
 
 _logger = logging.getLogger("review")
 
@@ -188,8 +203,6 @@ def refresh_series_control(ctx) -> None:
         _face(button, series_button_text(ctx))
     curves = _widget(ctx, "_response_curves_btn")      # the Data row that reads X and the series
     if curves is not None:
-        from review.core import inspector_panels
-
         inspector_panels.refresh(curves)
 
 
@@ -200,8 +213,6 @@ def open_series_selector(ctx) -> None:
     split by is the number of variables it has, and a control that offers two
     of them is the single-select combo this replaced wearing a wider coat.
     """
-    from review.core.inspector_pages import open_multi_select
-
     button = _widget(ctx, "_response_series_btn")
     if button is None:
         return
@@ -212,7 +223,7 @@ def open_series_selector(ctx) -> None:
     def _apply(chosen: list) -> None:
         apply_series_choice(ctx, chosen)
 
-    open_multi_select(ctx, button, key="response/series", title="Series", items=items,
+    inspector_pages.open_multi_select(ctx, button, key="response/series", title="Series", items=items,
                       checked=list(selected_series_ids(ctx)), on_change=_apply,
                       empty_text="No other variable to split by.")
 
@@ -242,8 +253,6 @@ def response_channel_label(ctx) -> str:
     kept: it names a column no frame has, and the combo would show the fallback
     while the figure asked for the pin.
     """
-    from review.core.channel_state_controller import active_channel_label
-
     slice_ = ctx.state.feature_slice("response")
     own = str(slice_.channel or "") if slice_ else ""
     if own and own in _offered_channel_labels(ctx):
@@ -255,8 +264,6 @@ def response_channel_label(ctx) -> str:
 
 def _offered_channel_labels(ctx) -> set[str]:
     """The labels the Channel list offers (every plot tab's: ``channel_state_controller.plot_channel_options``)."""
-    from review.core.channel_state_controller import plot_channel_options
-
     return {o.value for o in plot_channel_options(ctx) if o.enabled}
 
 
@@ -268,8 +275,6 @@ def response_channel(ctx) -> str:
 
 def response_metric_label(ctx) -> str:
     """The Property label this tab draws, falling back to the shared metric."""
-    from review.data.metric_labels import METRIC_KEY_TO_LABEL
-
     slice_ = ctx.state.feature_slice("response")
     own = str(slice_.metric_label or "") if slice_ else ""
     if own:
@@ -318,8 +323,6 @@ def response_metric_key(ctx) -> str:
     ``METRIC_LABEL_TO_KEY.get`` beside the first is how the two come to disagree
     about what the tab is drawing.
     """
-    from review.data.metric_labels import METRIC_LABEL_TO_KEY
-
     label = response_metric_label(ctx)
     if label in SYNTHETIC_METRIC_LABEL_TO_KEY:
         return SYNTHETIC_METRIC_LABEL_TO_KEY[label]
@@ -335,8 +338,6 @@ def response_channel_key(ctx) -> str:
     for real channels only on ``resolve_value_series``'s case-fold fallback —
     a shim its own comment describes as legacy — and not at all for ratios.
     """
-    from review.core.channel_state_controller import channel_key_for_label
-
     label = response_channel_label(ctx)
     return channel_key_for_label(ctx, label) if label else ""
 
@@ -416,7 +417,6 @@ def available_timepoints(ctx) -> list[float]:
     repaint, to recompute something the dataset already caches.
     """
     with swallow("read the dataset's timepoints for the response curve"):
-        from review.core.timepoint_sync import plottable_timepoints
         return [float(t) for t in plottable_timepoints(ctx)]
     return []
 
@@ -497,8 +497,6 @@ def open_timepoint_selector(ctx) -> None:
     offers both — a picker that is the same control minus two actions reads as
     the one that is broken.
     """
-    from review.core.inspector_pages import open_multi_select
-
     button = _widget(ctx, "_response_tp_button")
     if button is None:
         return
@@ -508,7 +506,7 @@ def open_timepoint_selector(ctx) -> None:
     def _apply(chosen: list) -> None:
         apply_timepoint_choice(ctx, chosen)
 
-    open_multi_select(ctx, button, key="response/timepoints", title="Timepoints", items=order,
+    inspector_pages.open_multi_select(ctx, button, key="response/timepoints", title="Timepoints", items=order,
                       checked=[tp for tp in order if _tp_state(ctx).get(tp)], on_change=_apply,
                       empty_text="No timepoints in this dataset.")
 
@@ -530,8 +528,6 @@ def update_timepoint_button(ctx) -> None:
 
 def timepoint_button_text(ctx) -> str:
     """What the Timepoints button says: ``Timepoints: 2 of 5`` (``ui_helpers.multiselect_button_text``)."""
-    from review.core.ui_helpers import multiselect_button_text
-
     return multiselect_button_text("Timepoints", _tp_state(ctx))
 
 
@@ -552,7 +548,6 @@ def response_data(ctx):
     # Series combo alone here is what made the plate-wide grouping do nothing
     # on this tab but empty it — the members were pooled across the axis and
     # every one of them rolled up to "wells disagree".
-    from review.domain.plot_members import response_split_variables
 
     return collect_response(
         ctx, variable_id, timepoints_for(ctx), response_split_variables(ctx),
@@ -605,10 +600,8 @@ def redraw_response(ctx) -> None:
                   fits=fits,
                   shifts=response_shifts(ctx, data, fits))
 
-    from review.core.observation_band import stamp_cells_footer
-    from review.core.plot_style import apply_export_style_to_current
     stamp_cells_footer(ctx, ax.figure)        # a nanowell plate's cells: say they are pooled from its nanowells
-    apply_export_style_to_current(ctx, ax.figure, canvas)
+    plot_style.apply_export_style_to_current(ctx, ax.figure, canvas)
     canvas.draw_idle()
 
 
@@ -938,8 +931,6 @@ def response_measurement_title(data, *, channel: str, metric_label: str,
     vocabulary, and a batch figure titled differently from the tab figure of the
     same plate is how a reader comes to believe they are two measurements.
     """
-    from review.data.metric_labels import spread_label, threshold_qualifier
-
     channel = (channel or "").upper()
     if draws_fraction or metric_label in SYNTHETIC_METRIC_LABEL_TO_KEY:
         # The fraction and the events count are both defined against the ON
@@ -983,12 +974,6 @@ def _figure_title(ctx, data) -> str:
     wells were left out of it. §7's rule is that the shortfall must reach the
     *artifact*.
     """
-    from review.core.group_by_controller import group_by_shortfall
-    from review.domain.time_rescale import (
-        figure_timepoints_label as _tp_label,
-        rescale_for as _rescale_for,
-    )
-
     drawn = timepoints_for(ctx)
     parts = [_measurement_title(ctx, data)]
     # The corrected hours, and the correction stated once. This figure draws a
@@ -1020,8 +1005,6 @@ def _uncrossed_grouping(ctx) -> str:
     grouping matched any wells, and here it did — it is the *crossing* that
     found none.
     """
-    from review.domain.plot_members import crossed_response_sets
-
     variable_id = str(ctx.state.plot.group_by_variable or "")
     if not variable_id or not selected_variable_id(ctx):
         return ""
@@ -1039,8 +1022,6 @@ def _uncrossed_grouping(ctx) -> str:
 
 def _log_x_was_asked_for(ctx, fig) -> bool:
     """Whether the user has an ``x_log`` answer of their own for this figure."""
-    from review.core.plot_style import figure_pref_is_set
-
     with swallow("read whether this figure's x_log preference is set"):
         return figure_pref_is_set(ctx, fig, "x_log")
     return False
@@ -1061,11 +1042,9 @@ def resolved_log_x(ctx, fig, data) -> bool:
     the data on every redraw would be a control that does not stay where it is
     put.
     """
-    from review.core.plot_style import figure_pref_is_set, figure_prefs
-
     with swallow("read this figure's x_log preference"):
         if figure_pref_is_set(ctx, fig, "x_log"):
-            return bool(figure_prefs(ctx, fig).get("x_log"))
+            return bool(plot_style.figure_prefs(ctx, fig).get("x_log"))
     return spans_enough_decades(
         [p.x for c in data.curves for p in c.points if p.x > 0])
 
@@ -1080,10 +1059,6 @@ def resolved_log_base(ctx, fig) -> float:
     because setting the scale itself is what records the base on the axis for
     the restyle that follows.
     """
-    from review.core.plot_style import (
-        DEFAULT_LOG_BASE, figure_prefs, log_base_value,
-    )
-
     with swallow("read this figure's x log base"):
-        return log_base_value(figure_prefs(ctx, fig).get("x_log_base", "10"))
+        return log_base_value(plot_style.figure_prefs(ctx, fig).get("x_log_base", "10"))
     return DEFAULT_LOG_BASE

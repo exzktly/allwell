@@ -11,6 +11,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+from review.data.metric_labels import value_column_label
 from review.features.tracking import caption_compute, lineage_compute, renderer
 from review.features.tracking._lineage_reads import current_entry, lineage_entries
 
@@ -38,6 +39,7 @@ class LineagePlan:
 
 def _typed_limits(ctx) -> tuple[float | None, float | None]:
     """The color limits Properties holds for this figure (``c_lim_min`` and ``c_lim_max``); half-typed text is none."""
+    # heavy: would load PySide6
     from review.core.plot_style import figure_prefs
 
     fig = ctx.widgets.get_or_none("_tr_fig")
@@ -58,8 +60,6 @@ def _typed_limits(ctx) -> tuple[float | None, float | None]:
 def plan_lineage(ctx, st) -> LineagePlan | None:
     """The plan for the open Lineage view, or ``None`` when no lineage is listed (nothing is collected, or no well has
     a track with an included cell)."""
-    from review.data.metric_labels import value_column_label
-
     entries = lineage_entries(ctx)
     entry, of_focus = current_entry(ctx)
     if entry is None:

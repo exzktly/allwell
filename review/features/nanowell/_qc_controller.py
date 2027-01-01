@@ -18,6 +18,11 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
+from PySide6.QtGui import QCursor
+from PySide6.QtWidgets import QToolTip
+
+from core import worker_bridge
+from review.core import plot_style, selection_controller
 from review.features.nanowell import _anchor_queue as aq
 from review.features.nanowell import controller as _controller
 from review.features.nanowell import resolve_compute as rc
@@ -25,6 +30,7 @@ from review.features.nanowell import full_montage_compute as fmc
 from review.features.nanowell import qc_compute as qc
 from review.features.nanowell._qc_render import draw_qc
 from review.features.nanowell.collect import in_dir_for
+from util.nanowell_anchors import anchors_path as path_in
 
 log = logging.getLogger(__name__)
 
@@ -40,8 +46,6 @@ def _nwc():
 def anchors_path(st, data_dir) -> Path | None:
     """The anchors file, whether or not the page has read any well's tables yet. Without the page's data this looks
     for the ``in/`` folder on disk, so it is called on the worker (:func:`ensure_read`), never on the GUI thread."""
-    from util.nanowell_anchors import anchors_path as path_in
-
     if st.data is not None:
         return fmc.anchors_file(st.data)
 
@@ -74,8 +78,6 @@ def ensure_read(ctx, *, force: bool = False) -> None:
     of the GUI thread inside ``pathlib.stat`` here. So the check runs on a worker, one at a time: a request while one
     is in flight is remembered (``qc_recheck``) and runs once it lands, so a file changed during a check is still
     found at the next refresh. A dataset switch is noticed without any file access, by the signature's folder."""
-    from core.worker_bridge import run_off_thread
-
     st = _state(ctx)
     data_dir = ctx.state.dataset.data_dir
     if st is None or not data_dir:
@@ -127,7 +129,7 @@ def ensure_read(ctx, *, force: bool = False) -> None:
         if st.qc_reading is token:
             st.qc_reading, st.qc_bridge = None, None
 
-    st.qc_bridge = run_off_thread(job, on_done=done, on_failed=failed)
+    st.qc_bridge = worker_bridge.run_off_thread(job, on_done=done, on_failed=failed)
 
 
 def _after_read(ctx) -> None:
@@ -140,15 +142,13 @@ def _after_read(ctx) -> None:
 
 def draw(ctx, st, fig, canvas) -> None:
     """Draw the QC view (``controller.redraw``'s branch, taken before any check of the selection)."""
-    from review.core.plot_style import apply_export_style_to_current
-
     st.hits, st.drawn = None, None
     data_dir = ctx.state.dataset.data_dir
     plate = matrix(ctx)
     st.qc_drawn = draw_qc(fig, plate, which=st.qc_wells, error=st.qc_error,
                           walk=rc.walk_states(plate, st.anchor_queue_states), out_dir=Path(data_dir) if data_dir else None,
                           message=st.qc_message, highlight=st.qc_highlight, excluded=st.excluded_wells)
-    apply_export_style_to_current(ctx, fig, canvas)
+    plot_style.apply_export_style_to_current(ctx, fig, canvas)
     if st.qc_drawn is not None and st.qc_drawn.relabel is not None:
         st.qc_drawn.relabel()
     canvas.draw_idle()
@@ -163,9 +163,6 @@ def _cell(st, event) -> qc.QcCell | None:
 
 def on_motion(ctx, event) -> None:
     """The full sentence for the cell under the pointer, as a tooltip; none off the cells."""
-    from PySide6.QtGui import QCursor
-    from PySide6.QtWidgets import QToolTip
-
     st = _state(ctx)
     cell = _cell(st, event) if st is not None else None
     if cell is None:
@@ -196,15 +193,13 @@ def open_identity(ctx, well: str, timepoint: str) -> bool:
     """Show *well* at *timepoint* on the Identity view (its reference compared with the timepoint). The well is
     added to the plate selection, never replacing it, so the page reads its tables; ``""`` lets the view choose the
     timepoint it opens on (the well's first not confirmed)."""
-    from review.core.selection_controller import set_selected_wells
-
     st = _state(ctx)
     if st is None or not well:
         return False
     nwc = _nwc()
     selected = set(ctx.state.selection.selected_wells)
     if well not in selected:
-        set_selected_wells(ctx, selected | {well})
+        selection_controller.set_selected_wells(ctx, selected | {well})
     st.view, st.well, st.timepoint = "identity", well, timepoint or ""
     st.identity_zoom, st.identity_zoom_for = {}, None
     nwc._save_soon(ctx)

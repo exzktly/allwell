@@ -28,6 +28,7 @@ from review.features.smfish.controller import (
     read_volume_frame,
     scan_well_zip,
 )
+from pipeline import zstack
 
 
 logger = logging.getLogger("smfish_tab")
@@ -85,15 +86,14 @@ def _process_well(
             mk_raw = read_member_bytes(zip_path=mk_ref.zip_path, member=mk_ref.zip_member, logger=logger)
             if sm_raw is None or mk_raw is None:
                 continue
-            from pipeline.zstack import read_plane
 
-            log_img = read_plane(sm_raw, 0).astype(np.float32)
+            log_img = zstack.read_plane(sm_raw, 0).astype(np.float32)
             # Deliberately NOT routed through ``review.data.mask_source.edit_frame_mask``: these counts are written into the
             # run's own per-well CSV by ``_write_counts_to_csvs``, and an edit is an overlay that must leave the run's files
             # untouched (tracker D5: deleting the corrections file returns the original). An edited cell's count is made
             # elsewhere, in its edited outline, and held beside the corrections: the Tracking feature's mask-edit projector
             # counts with the same ``spot_counts`` and the same threshold this run saves (tracker row M9).
-            labels = read_plane(mk_raw, 0)
+            labels = zstack.read_plane(mk_raw, 0)
         by_label = spot_counts(log_img, labels, threshold)
         by_spots = spot_counts_3d(log_img, labels, threshold) if volume and spots3d is not None else {}
         if by_label:

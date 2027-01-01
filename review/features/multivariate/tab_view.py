@@ -33,6 +33,8 @@ from review.features.multivariate.feature_picker_view import features_summary
 from ui.controls.binding import Binder
 from ui.controls.build import ColumnRows, render_band, render_rows
 from widgets.control_band import ControlBand
+from widgets.plot_card import PlotCard
+from review.core.app_shell_view import register_page_tabs
 
 _FIG_W, _FIG_H, _DPI = 7.6, 6.6, 100
 
@@ -50,8 +52,6 @@ _KSPIN_MIN_W = 64
 
 
 def build_multivariate_tab(ctx, parent: QWidget) -> None:
-    from widgets.plot_card import PlotCard
-
     st = ctx.state.feature_slice("multivariate")
     # A8 burn-down: widget handles go through the WidgetRegistry
     # (``ctx.widgets``), which stamps ``app._mv_*`` so legacy readers resolve.
@@ -179,8 +179,6 @@ def build_multivariate_tab(ctx, parent: QWidget) -> None:
 
 def _build_mode_tabs(ctx, mode: str):
     """The page's four modes as its tabs (``_mv_mode_bar``), styled and mounted as every page's view tabs are."""
-    from review.core.app_shell_view import register_page_tabs
-
     bar = QTabBar()
     bar.setObjectName("PlottingSubTabs")
     bar.setExpanding(False)

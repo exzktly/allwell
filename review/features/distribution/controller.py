@@ -7,7 +7,7 @@ ratio-aware (handled transparently by ``data_loading.resolve_value_series``).
 
 from __future__ import annotations
 
-from review.domain.column_histogram import note_counts
+from review.domain.column_histogram import histograms_from_counts, note_counts
 from review.core.fold_change_scopes import plots_held
 
 import math
@@ -26,8 +26,24 @@ from review.domain.cutoffs import get_all_fluor_gates, on_cutoff_for_column
 from review.core.observation_band import stamp_cells_footer
 from review.features.distribution import _observations as _nw_dist
 from review.features.distribution._key_room import keep_room_for_key
-from review.core.plot_style import forget_renderer_marks, mark_position_axes, own_xtick_angle
-from ui import theme
+from review.core.plot_style import (
+    follows_theme, forget_renderer_marks, mark_position_axes, own_xtick_angle,
+    reconfigure_stacked_axes, tokens_for,
+)
+from ui import theme, theme as _theme
+from widgets.plot_card import apply_axes_style, plot_tokens
+from review.domain import cutoffs, plot_members
+from review.domain.metric_registry import CUTOFF_COUNT, cutoff_kind_for_column, CUTOFF_NONE
+from review.domain.gating_state import DEFAULT_THRESH_COUNT_ON
+from review.core.timepoint_sync import current_focus_tp, set_focus_tp
+from review.domain.numeric import nearest_index
+from review.domain.size_classes import class_ratio_not_per_cell, is_class_ratio_column
+from review.core import background_read
+from review.data import data_loading
+from review.domain.selections_model import replicate_display_label, well_display_label
+from review.domain.time_rescale import (
+    figure_timepoint_label as _tp_label, rescale_for as _rescale_for,
+)
 
 
 # Reached when the selection *is* non-empty and still produced no values — a
@@ -183,7 +199,6 @@ def _empty_msg(ax, message: str = "") -> None:
     # Themed muted token, not a hard-coded "gray": this message has to stay
     # legible in Screen and Publication mode alike, and every other on-axes
     # message in Review already reads its colour from the theme.
-    from review.core.plot_style import follows_theme, tokens_for
     _bg, _title_fg, _muted_fg, _grid, _spine = tokens_for(ax)
     follows_theme(ax.text(
         0.5, 0.5, message or NO_DATA_MSG,
@@ -216,7 +231,6 @@ def _apply_card_style(ctx, ax) -> None:
     load the dark Screen-mode tokens never reached the axes (the user saw
     matplotlib's default white background instead).
     """
-    from widgets.plot_card import apply_axes_style
     card = ctx.widgets.get_or_none("_distribution_card")
     mode = getattr(card, "_plot_theme", "screen") if card is not None else "screen"
     apply_axes_style(ax, mode)
@@ -285,17 +299,12 @@ def _has_on_cutoff(ctx) -> bool:
       a dead left margin and an orange marker hanging in negative-spot space,
       which is exactly the artifact this test exists to prevent for shapes.
     """
-    from review.domain.cutoffs import on_cutoff_for_column
-    from review.domain.metric_registry import (
-        CUTOFF_COUNT, CUTOFF_NONE, cutoff_kind_for_column,
-    )
     val_col = ctx.state.channel.active_val_col
     kind = cutoff_kind_for_column(val_col)
     if kind == CUTOFF_NONE:
         return False
     if kind == CUTOFF_COUNT:
-        from review.domain.gating_state import DEFAULT_THRESH_COUNT_ON
-        cutoff = on_cutoff_for_column(
+        cutoff = cutoffs.on_cutoff_for_column(
             ctx, val_col, channel=ctx.state.channel.active_channel)
         return cutoff > DEFAULT_THRESH_COUNT_ON
     return True
@@ -312,8 +321,6 @@ def _setup_axes(ctx, n_axes: int):
     aliased back onto ``app._distribution_ax`` for back-compat with
     older code paths that pluck the single axis directly.
     """
-    from review.core.plot_style import reconfigure_stacked_axes
-
     def _build(fig):
         if n_axes == 1:
             axes = [fig.add_subplot(1, 1, 1)]
@@ -342,9 +349,6 @@ def shown_timepoint(ctx) -> float | None:
     """The timepoint the page draws: the loaded timepoint nearest the shared focus timepoint (N5), or the first when
     none is set — what its Timepoint control shows (``controls.DistributionStore``), the export writes and the cell
     export scopes. ``None`` with no timepoint loaded. Offered from ``tp_options`` (``refresh_timepoints``)."""
-    from review.core.timepoint_sync import current_focus_tp
-    from review.domain.numeric import nearest_index
-
     tps = list(ctx.state.distribution.tp_options or ())
     if not tps:
         return None
@@ -356,8 +360,6 @@ def set_timepoint(ctx, tp) -> None:
     """The page's Timepoint chosen: publish it as the shared focus timepoint (N5). In Split View the other pane redraws
     live from the signal; otherwise the value is set silently, this page redraws, and the other tabs pick it up on
     their next show."""
-    from review.core.timepoint_sync import set_focus_tp
-
     if ctx.runtime.split.active:
         set_focus_tp(ctx, tp)
     else:
@@ -423,7 +425,6 @@ def redraw_distribution(ctx) -> None:
 
     tp_filter = tp_h if math.isfinite(tp_h) else None
     nanowell = _nw_dist.nanowell_groups(ctx, tp_filter)
-    from review.domain.size_classes import is_class_ratio_column, class_ratio_not_per_cell
 
     if nanowell is None and is_class_ratio_column(val_col):
         # A size-class ratio has no value per cell to draw a distribution of: say so, rather than drawing its 1s
@@ -454,7 +455,6 @@ def redraw_distribution(ctx) -> None:
     # share or a slow drive takes long enough to freeze the window: that read
     # goes to a worker and the plot says what it is waiting for. A selection
     # held in memory draws here, synchronously, as it always did.
-    from review.core import background_read
     to_read = background_read.wells_not_held(ctx, _member_wells(ctx))
     if to_read and background_read.start(ctx, READ_KEY, compute, on_done=draw, discard=_release,
                                          on_failed=lambda message: _say_read_failed(ctx, canvas, message),
@@ -471,9 +471,7 @@ READ_KEY = "distribution"
 
 def _member_wells(ctx) -> list[str]:
     """Every well the cells figure draws from: each plotted member's wells."""
-    from review.data.data_loading import plot_group_well_lists
-
-    return [w for _name, wells, _rset in plot_group_well_lists(ctx, False, pool=pool_replicates(ctx)) for w in wells]
+    return [w for _name, wells, _rset in data_loading.plot_group_well_lists(ctx, False, pool=pool_replicates(ctx)) for w in wells]
 
 
 def _collect_cells(ctx, val_col, fluor_gates, ratios, tp_filter) -> tuple:
@@ -577,15 +575,10 @@ def _display_label_for(ctx, name: str) -> str:
 
     A8 teardown: pure ctx — the display-label leaves all take ``ctx`` now.
     """
-    from review.domain.plot_members import plot_replicate_sets
-    from review.domain.selections_model import (
-        replicate_display_label,
-        well_display_label,
-    )
     try:
         if name in (ctx.state.dataset.well_paths or {}):
             return well_display_label(ctx, name)
-        for rset in plot_replicate_sets(ctx):
+        for rset in plot_members.plot_replicate_sets(ctx):
             if getattr(rset, "name", None) == name:
                 return replicate_display_label(ctx, rset)
     except Exception:
@@ -601,11 +594,9 @@ def _retint_axes_text(ctx) -> None:
     fig = ctx.widgets.get_or_none("_distribution_fig")
     if fig is None:
         return
-    from widgets.plot_card import plot_tokens
     card = ctx.widgets.get_or_none("_distribution_card")
     mode = getattr(card, "_plot_theme", "screen") if card is not None else "screen"
     _bg, fg, _muted, _grid, _spine = plot_tokens(mode)
-    from ui import theme as _theme
     sec = fg if mode == "publication" else _theme.Colors.text_secondary
     for ax in fig.axes:
         try:
@@ -712,8 +703,6 @@ def _render_column_histograms(ax, groups, bins: int, log_y: bool, exact, rng) ->
     laid out: one set of bin edges for every group (the tab's own, ``_shared_bin_edges``, log-spaced under Y log),
     every group's bars summing to 1, and one width scale, so widths compare across groups. A sampled group is counted
     over every value (*exact*), as the tab's other histograms are; its median tick is every value's."""
-    from review.domain.column_histogram import histograms_from_counts
-
     finite = [np.asarray(vals, dtype=float)[np.isfinite(np.asarray(vals, dtype=float))] for _, _, vals in groups]
     edges = _column_edges(finite, bins, log_y, rng)
     log = bool(log_y) and edges.size > 1 and edges[0] > 0     # ``_shared_bin_edges`` spaces logarithmically then
@@ -757,8 +746,6 @@ def _render_column_histograms(ax, groups, bins: int, log_y: bool, exact, rng) ->
     ax.set_ylabel("Value")
     note = hist.note("group")
     if note:
-        from review.core.plot_style import follows_theme, tokens_for
-
         text = ax.text(0.99, 0.98, note, transform=ax.transAxes, ha="right", va="top", fontsize=theme.PlotType.caption,
                        color=tokens_for(ax)[2], gid=HISTOGRAM_NOTE_GID)
         text.set_in_layout(False)
@@ -977,7 +964,6 @@ def _note_sampled(ctx, groups, exact) -> None:
     fig = ctx.widgets.get_or_none("_distribution_fig")
     if not text or fig is None or not fig.axes:
         return
-    from review.core.plot_style import follows_theme, tokens_for
     ax = fig.axes[-1]
     note = follows_theme(ax.text(0.01, 0.01, text, transform=ax.transAxes, ha="left", va="bottom",
                                  fontsize=theme.PlotType.caption, color=tokens_for(ax)[2], zorder=6, clip_on=False,
@@ -994,7 +980,6 @@ def _note_non_positive(ctx, groups, exact, log_x: bool) -> None:
     fig = ctx.widgets.get_or_none("_distribution_fig")
     if not text or fig is None or not fig.axes:
         return
-    from review.core.plot_style import follows_theme, tokens_for
     ax = fig.axes[-1]
     # Above the sampled-figure note when the figure carries both.
     y = 0.06 if sampled_note(groups, exact) else 0.01
@@ -1024,11 +1009,6 @@ def _title_for(ctx, tp_h: float, n_cells: int, n_groups: int) -> str:
     nothing on either figure to say which. The marker rides along, so a
     corrected title cannot be read as hours the run recorded.
     """
-    from review.domain.time_rescale import (
-        figure_timepoint_label as _tp_label,
-        rescale_for as _rescale_for,
-    )
-
     label = active_channel_label(ctx)
     if math.isfinite(tp_h):
         tp_str = _tp_label(tp_h, _rescale_for(ctx.state.plot))

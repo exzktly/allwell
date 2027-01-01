@@ -15,14 +15,17 @@ import math
 from collections.abc import Iterable
 from pathlib import Path
 
+from PySide6.QtCore import QCoreApplication
+from PySide6.QtWidgets import QStackedWidget
 import numpy as np
+import pandas as pd
 import shiboken6
 
 from pipeline import track_tables as tt
 from review.core.csv_export import write_csv_rows
 from review.core.figure_toolbar import toolbar_owns
-from review.core.ui_helpers import EmptyReason
-from review.data import track_join, track_store
+from review.core.ui_helpers import EmptyReason, refresh_empty_state_pages
+from review.data import data_loading, track_join, track_store
 from review.data.volume_mask import is_volume
 from review.domain.mask_edits import MaskEditReport
 from review.domain.track_edits import EditReport, apply_edits
@@ -42,6 +45,18 @@ from review.features.tracking._motility_page import plan_motility
 from review.features.tracking._page_reads import TrackingReads, chosen
 from review.features.tracking._figure_phone import narrow_figure
 from review.features.tracking.state import VIEWS, Drawn, TrackingState
+from core.safe import swallow
+from review.core.plot_style import mark_style_view
+from review.core import cell_focus, inspector_service, plot_orchestrator, plot_style
+from review.data.metric_labels import value_column_label
+from domain.image_identity import (
+    cell_row_mask, normalize_fov, normalize_tp, resolve_identity_column,
+)
+from core import worker_bridge
+from review.core.cell_focus import focused_cell as app_cell, same_frame
+from review.core.focus_state import FocusedCell
+from core.weak_slot import connect_for_window_life, weak_ctx_slot
+from util.well_token import canonical_well_label
 
 log = logging.getLogger(__name__)
 
@@ -62,8 +77,6 @@ def _page_built(ctx) -> bool:
 def _page_deleted(ctx) -> bool:
     """Whether the page was built and has since been deleted (the window closed, or a test's widgets reaped): a
     worker's result can arrive after that, and refreshing the band then reaches into deleted Qt widgets."""
-    import shiboken6
-
     canvas = ctx.widgets.get_or_none("_tr_canvas")
     return canvas is not None and not shiboken6.isValid(canvas)
 
@@ -132,9 +145,6 @@ def tracking_empty_reason(ctx) -> EmptyReason | None:
 
 
 def _refresh_empty(ctx) -> None:
-    from core.safe import swallow
-    from review.core.ui_helpers import refresh_empty_state_pages
-
     with swallow("refresh the Tracking page's empty state"):
         refresh_empty_state_pages(ctx.window)
 
@@ -217,14 +227,12 @@ def tr_redraw(ctx) -> None:
         return
     _refresh_empty(ctx)
     _refresh_notice(ctx)
-    from review.core.plot_style import mark_style_view
 
     # Which Properties controls the view offers (``_style_facets.py``): stamped before any path below, an empty page's
     # and the Table view's included, so an open panel follows the view chosen.
     mark_style_view(ctx, ctx.widgets.get_or_none("_tr_fig"), st.view)
     _draw_view(ctx)
     _call(ctx, "_tr_lineage_sync")
-    from review.core import inspector_service
 
     inspector_service.sync_hint(ctx)         # whether there is anything to click may have changed
 
@@ -291,9 +299,6 @@ def _draw_traces(ctx, st) -> None:
     """Collect-free: the Traces view from ``state.data``, through :func:`traces_compute.collect_traces` and
     :func:`renderer.draw_traces`, ending with the style pass. Only the page's wells that have been read are drawn, so a
     well no longer chosen is gone at once and one just chosen is added when its tracks land."""
-    from review.core.plot_style import apply_export_style_to_current
-    from review.data.metric_labels import value_column_label
-
     fig, canvas = (ctx.widgets.get_or_none(k) for k in ("_tr_fig", "_tr_canvas"))
     if fig is None or canvas is None or st.data is None:
         return _say_nothing(ctx, st)
@@ -333,7 +338,7 @@ def _draw_traces(ctx, st) -> None:
                                    labels=labels, options=options, focus=st.focus, cursor_x=_cursor_x(st),
                                    height_in=height_in, narrow=narrow)
     st.drawn = Drawn("traces", groups, data, labels.caption, cover, labels.y)
-    apply_export_style_to_current(ctx, fig, canvas)
+    plot_style.apply_export_style_to_current(ctx, fig, canvas)
     canvas.draw_idle()
     totals = traces_compute.selection_totals(st.data, groups)
     st.summary = caption_compute.traces_status(
@@ -377,12 +382,7 @@ def track_of(ctx, well: str, fov: str, timepoint: str, nucleus_id) -> int | None
     """The ``track_id`` of the cell ``(fov, timepoint, nucleus_id)`` of *well*, from the well's rows, or ``None`` when the
     cell is in no track, is not a row, or the well has no usable tracks (service ``tracking.track_of``). The cell is looked up
     as every one-cell lookup does (``domain.image_identity.cell_row_mask``: the field normalised)."""
-    import pandas as pd
-
-    from domain.image_identity import cell_row_mask, resolve_identity_column
-    from review.data.data_loading import get_rows
-
-    rows = get_rows(ctx, well)
+    rows = data_loading.get_rows(ctx, well)
     if rows is None or not len(rows) or "track_id" not in rows.columns:
         return None
     keep = cell_row_mask(rows, fov, timepoint, nucleus_id)
@@ -464,8 +464,6 @@ def _fit_height(ctx, inches: float | None) -> None:
 def _draw_lineage(ctx, st) -> None:
     """The Lineage view from ``state.data``: the lineage chosen, or the focused track's, or every one of its field, through
     :func:`_lineage_page.plan_lineage` and :func:`renderer.draw_lineage`, ending with the style pass."""
-    from review.core.plot_style import apply_export_style_to_current
-
     fig, canvas = (ctx.widgets.get_or_none(k) for k in ("_tr_fig", "_tr_canvas"))
     plan = None
     if fig is not None and canvas is not None and st.data is not None and tracking_empty_reason(ctx) is None:
@@ -479,7 +477,7 @@ def _draw_lineage(ctx, st) -> None:
         colour=plan.colour, focus=plan.focus, height_in=plan.height_in,
         roots=None if plan.field is None else frozenset(e.root for e in plan.field))
     st.drawn = Drawn("lineage", [], plan, plan.labels.caption)
-    apply_export_style_to_current(ctx, fig, canvas)
+    plot_style.apply_export_style_to_current(ctx, fig, canvas)
     canvas.draw_idle()
     st.summary = plan.status
     refresh_status(ctx)
@@ -499,8 +497,6 @@ def _page_groups(ctx, st) -> list:
 def _draw_divisions(ctx, st) -> None:
     """Collect-free: the Divisions view from ``state.data``, through :func:`divisions_compute.collect_divisions` and
     :func:`renderer.draw_divisions`, ending with the style pass, and the status line from the divisions counted."""
-    from review.core.plot_style import apply_export_style_to_current
-
     fig, canvas = (ctx.widgets.get_or_none(k) for k in ("_tr_fig", "_tr_canvas"))
     if fig is None or canvas is None or st.data is None:
         return _say_nothing(ctx, st)
@@ -532,7 +528,7 @@ def _draw_divisions(ctx, st) -> None:
     st.hits = renderer.draw_divisions(fig, data, groups, colours={g.name: g.colour for g in page_groups},
                                       labels=labels, height_in=height_in, narrow=narrow)
     st.drawn = Drawn("divisions", groups, data, labels.caption, cover)
-    apply_export_style_to_current(ctx, fig, canvas)
+    plot_style.apply_export_style_to_current(ctx, fig, canvas)
     canvas.draw_idle()
     st.summary = caption_compute.divisions_status(cover, divisions=data.divisions)
     refresh_status(ctx)
@@ -558,8 +554,6 @@ def _draw_motility(ctx, st) -> None:
     """Collect-free: the Motility view from ``state.data``, through :func:`_motility_page.plan_motility` and
     :func:`renderer.draw_motility`, ending with the style pass. The figure is as tall as its panels need (a figure of
     several rows of path panels scrolls); a view with nothing to draw leaves no tall card behind."""
-    from review.core.plot_style import apply_export_style_to_current
-
     fig, canvas = (ctx.widgets.get_or_none(k) for k in ("_tr_fig", "_tr_canvas"))
     if fig is None or canvas is None or st.data is None:
         return _say_nothing(ctx, st)
@@ -575,7 +569,7 @@ def _draw_motility(ctx, st) -> None:
                                      labels=plan.labels, focus=st.focus, height_in=plan.height_in,
                                      narrow=narrow)
     st.drawn = Drawn("motility", plan.groups, plan.data, plan.labels.caption, cover)
-    apply_export_style_to_current(ctx, fig, canvas)
+    plot_style.apply_export_style_to_current(ctx, fig, canvas)
     canvas.draw_idle()
     st.summary = plan.status
     refresh_status(ctx)
@@ -588,7 +582,6 @@ def _landed(ctx) -> None:
     st = _state(ctx)
     if st is None:
         return
-    from review.core import inspector_service
 
     owed, st.reveal_owed = st.reveal_owed, False
     if owed and inspector_service.serves(ctx, ctx.widgets.get_or_none("_tr_page")):
@@ -640,9 +633,7 @@ def tr_recompute(ctx, *, activating: bool = False) -> None:
         st.bridge = None
         _landed(ctx)
 
-    from core.worker_bridge import run_off_thread
-
-    st.bridge = run_off_thread(job, on_done=done, on_failed=failed)
+    st.bridge = worker_bridge.run_off_thread(job, on_done=done, on_failed=failed)
 
 
 # --- The hooks -------------------------------------------------------------------------------------------------
@@ -672,8 +663,6 @@ def _focus_read(st) -> bool:
 def _catch_up_viewer(ctx, st) -> None:
     """Show the viewer on the focus when it was moved without it (the page off screen, a well not yet collected), when its
     well is no longer read, or when the page has nothing to get back. Not a pick: nothing is opened or brought forward."""
-    from review.core import inspector_service
-
     viewer = _viewer(ctx)
     if (viewer is None or viewer.focused_track() != st.focus or viewer.current_timepoint() != st.frame
             or not _focus_read(st)
@@ -755,8 +744,6 @@ def set_view(ctx, view: str) -> None:
 def show_view(ctx, view: str) -> None:
     """Switch the page's stacked widget to the table for the Table view, to the field for the Cells view, and to the
     figure's card, in its scroll area, for every other."""
-    from PySide6.QtWidgets import QStackedWidget
-
     card, table = ctx.widgets.get_or_none("_tr_card_scroll"), ctx.widgets.get_or_none("_tr_table")
     if card is None or table is None or _page_deleted(ctx):
         return
@@ -782,8 +769,6 @@ def _first_timepoint(st, well: str, track_id: int) -> str | None:
 
 def _viewer(ctx):
     """The track viewer when it has been built and still exists, else ``None``."""
-    import shiboken6
-
     viewer = ctx.widgets.get_or_none("_tr_viewer")
     return viewer if viewer is not None and shiboken6.isValid(viewer) else None
 
@@ -799,7 +784,6 @@ def _drop_focus(ctx) -> None:
     viewer = _viewer(ctx)
     if viewer is None:
         return
-    from review.core import inspector_service
 
     viewer.clear()
     inspector_service.forget_detail(ctx, viewer)
@@ -839,10 +823,6 @@ def _write_app_focus(ctx) -> None:
     """Make the focused track's cell at the page's frame the app's focused cell, so the Segmentation page, the Scatter
     Plot and the cell inspector mark the cell the page follows. Nothing is written at a frame the track has no cell (the
     app's focus is a cell, and there is none to name)."""
-    from review.core.cell_focus import focused_cell as app_cell
-    from review.core.cell_focus import same_frame, set_focused_cell
-    from review.core.focus_state import FocusedCell
-
     cell = focused_cell(ctx)
     if cell is None or cell[3] is None or ctx.state.focus is None:
         return
@@ -850,7 +830,7 @@ def _write_app_focus(ctx) -> None:
     held = app_cell(ctx)
     if held is not None and held.nucleus_id == nucleus and same_frame(held, well, fov, timepoint):
         return                                       # already the app's focus: emit nothing, and so start no echo
-    set_focused_cell(ctx, FocusedCell(well=well, fov=fov, tp=timepoint, nucleus_id=nucleus))
+    cell_focus.set_focused_cell(ctx, FocusedCell(well=well, fov=fov, tp=timepoint, nucleus_id=nucleus))
 
 
 def on_app_focus(ctx, cell) -> None:
@@ -879,8 +859,6 @@ def on_app_focus(ctx, cell) -> None:
 def _frame_token(st, well: str, track_id: int, timepoint: str) -> str:
     """*timepoint* spelled as the collected rows of track *track_id* spell it (the app's focus normalises a timepoint, and
     ``state.frame`` is compared with the rows' own token); *timepoint* as given when the well was not collected."""
-    from domain.image_identity import normalize_tp
-
     data = st.data.get(well) if st.data else None
     cells = getattr(data, "cells", None)
     if cells is None or not len(cells):
@@ -899,7 +877,6 @@ def follow_app_focus(ctx) -> None:
     bus = ctx.bus
     if bus is None or ctx.widgets.get_or_none(APP_FOCUS_HOOK) is not None:
         return
-    from core.weak_slot import connect_for_window_life, weak_ctx_slot
 
     connect_for_window_life(ctx, bus.focused_cell_changed,
                             weak_ctx_slot(ctx, lambda live, focus, *_a: on_app_focus(live, getattr(focus, "cell", None))))
@@ -994,7 +971,6 @@ def show_viewer(ctx, *, picked: bool = False) -> None:
     st = _state(ctx)
     if st is None or st.focus is None:
         return
-    from review.core import inspector_service
 
     viewer = _viewer(ctx)
     if viewer is None:
@@ -1052,7 +1028,6 @@ def _track_of_cell(st, well: str, cell: tuple) -> int | None:
     cells = getattr(data, "cells", None)
     if cells is None or not len(cells):
         return None
-    from domain.image_identity import normalize_fov
 
     fov, timepoint, nucleus = cell
     fovs = cells["fov"].astype(str).map(normalize_fov)          # the table's field is "1", an address's is "001"
@@ -1166,8 +1141,6 @@ def _report_of(ctx, well: str) -> EditReport:
 def _archive_of(out_dir: Path, well: str) -> Path | None:
     """The well's ``<WELL>_out.zip`` under any spelling of its label (the store's rule), or ``None``. The listing
     compares each stem as a whole, so a pattern built from the label cannot take ``A10``'s for ``A1``."""
-    from util.well_token import canonical_well_label
-
     suffix = "_out.zip"
     try:
         names = sorted(entry.name for entry in out_dir.iterdir() if entry.name.endswith(suffix))
@@ -1259,10 +1232,6 @@ def _reach_every_page(ctx, well: str) -> None:
     after the dataset changed or the window closed does nothing. With no Qt application there is no window's thread to
     keep free, and the same steps run inline.
     """
-    from PySide6.QtCore import QCoreApplication
-
-    from core.worker_bridge import run_off_thread
-
     st = _state(ctx)
     if st is None or QCoreApplication.instance() is None:
         _mask_projector.prepare(ctx, well)
@@ -1285,7 +1254,7 @@ def _reach_every_page(ctx, well: str) -> None:
         log.error("Tracking: the edits of %s could not be re-measured: %s", well, message)
         finish()
 
-    bridge = run_off_thread(lambda: _mask_projector.prepare(ctx, well), on_done=lambda _plan: finish(), on_failed=failed)
+    bridge = worker_bridge.run_off_thread(lambda: _mask_projector.prepare(ctx, well), on_done=lambda _plan: finish(), on_failed=failed)
     holder.append(bridge)
     st.mask_bridges.append(bridge)
 
@@ -1305,8 +1274,6 @@ def _land(ctx, well: str) -> None:
     collects again from that frame, and only then are the plots, the image pages' status text and the Cell Browser's count
     drawn, so none reads the frame before it is replaced. A step that fails is logged and the rest still run.
     """
-    from core.safe import swallow
-
     window = ctx.window
     if window is not None and not shiboken6.isValid(window):
         return
@@ -1323,10 +1290,9 @@ def _land(ctx, well: str) -> None:
         tr_refresh_well(ctx, well)
     if window is None:
         return
-    from review.core.plot_orchestrator import redraw_every_scope
 
     with swallow(f"redrawing the plots after the mask edits of {well}", level=logging.WARNING):
-        redraw_every_scope(ctx)
+        plot_orchestrator.redraw_every_scope(ctx)
     with swallow(f"refreshing Segmentation's status after the mask edits of {well}", level=logging.WARNING):
         ctx.features.call("review_image.refresh", ctx)
     with swallow(f"refreshing the Cell Browser's count after the mask edits of {well}", level=logging.WARNING):
@@ -1382,7 +1348,6 @@ def _checksum_reader(sums: dict | None):
     """
     if sums is None:
         return lambda _fov, _timepoint: None
-    from domain.image_identity import normalize_fov
 
     by_normal = {(normalize_fov(fov), timepoint): text for (fov, timepoint), text in sums.items()}
 

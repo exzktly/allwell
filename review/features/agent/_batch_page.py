@@ -33,6 +33,7 @@ from ._cutoffs import own_cutoff, starting_cutoff
 from ._draw_state import held_view, make_neutral
 from ._draw_values import METRIC
 from ._draw_groups import put_groups
+from ._stats_page import channel_entries
 
 _offered_modes = lazy("review.features.batch_export.tab_view", "_offered_modes")
 _build_panel = lazy("review.features.batch_export.tab_view", "_build_mode_panel")
@@ -371,8 +372,6 @@ def _fill_in(page: BatchPage) -> None:
 
 def _channel_labels(ctx) -> dict[str, str]:
     """``{name in a request: entry in the page's Channel lists}``: the channels, and the dataset's ratios."""
-    from ._stats_page import channel_entries
-
     channel = ctx.state.channel
     ratios = {r.key() for r in channel.ratio_metrics or ()}
     return {**{c: c for c in channel.fluor_channels}, **{k: v for k, v in channel_entries(ctx).items() if k in ratios}}

@@ -11,15 +11,15 @@ from __future__ import annotations
 # Names used only in annotations. Under ``from __future__ import
 # annotations`` these are never evaluated, so importing them for real would
 # add startup cost and, for several of these, an import cycle.
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from review.core.ui_helpers import EmptyReason
 
 import logging
+import csv
 
 from core.safe import swallowed
-from review.domain import spatial_compute as spc
+from review.core import csv_export, selection_controller
+from review.core.ui_helpers import EmptyReason, refresh_empty_state_pages
+from review.domain import plot_members, spatial_compute as spc
+from review.domain.plot_members import variable_grouping_in_force
 from review.features.spatial import distances_compute as sp_dist
 from review.features.spatial import state as sp_state
 from review.features.spatial.collect import (
@@ -58,7 +58,6 @@ def _sync_empty_state(ctx) -> None:
     draw: at Summary level the reason correctly returns ``None`` while the stack
     stayed on page 0.
     """
-    from review.core.ui_helpers import refresh_empty_state_pages
     try:
         refresh_empty_state_pages(ctx.window)
     except Exception:
@@ -253,15 +252,13 @@ def _rep_active_wells(ctx) -> list:
     source the plotting tabs draw from and the plate highlights — so it also
     follows a variable grouping's visible values rather than the groups'
     ``hidden`` flags, which no plot reads in that mode."""
-    from review.domain.plot_members import plot_replicate_sets
     well_paths = ctx.state.dataset.well_paths
-    return sorted({w for r in plot_replicate_sets(ctx) for w in r.wells
+    return sorted({w for r in plot_members.plot_replicate_sets(ctx) for w in r.wells
                    if w in well_paths})
 
 
 def _in_rep_mode(ctx) -> bool:
     """Whether the plate is in group mode — groups exist, or a variable groups."""
-    from review.domain.plot_members import variable_grouping_in_force
     return bool(ctx.state.selection.selections) or variable_grouping_in_force(ctx)
 
 
@@ -279,13 +276,10 @@ def spatial_empty_reason(ctx) -> EmptyReason | None:
     screen saying it was picked for the user. That is a silent substitution, so
     those levels show the placeholder instead.
     """
-    from review.core.selection_controller import has_plottable_selection
-    from review.core.ui_helpers import EmptyReason
-
     st = _state(ctx)
     if st is None or st.level == sp_state.LEVEL_SUMMARY:
         return None
-    if has_plottable_selection(ctx):
+    if selection_controller.has_plottable_selection(ctx):
         return None
     return EmptyReason(
         "No wells selected.",
@@ -515,15 +509,12 @@ def sp_export_summary_csv(ctx) -> None:
 
 def _write_summary_csv(ctx, rows) -> None:
     """Open a Save-As dialog and write ``rows`` (list of dicts) to CSV."""
-    import csv
-    from review.core.csv_export import ask_save_csv
-
     # The dialog is ``core.csv_export``'s: it roots itself at the open dataset,
     # parents itself to the window (an unparented QFileDialog on macOS opens as
     # a detached window rather than an app sheet, and can fall behind the main
     # window with no way back), and offers one filter. Only the *writer* stays
     # here, because these rows are dicts and the schema is their field names.
-    path = ask_save_csv(ctx, "Export Spatial Summary CSV",
+    path = csv_export.ask_save_csv(ctx, "Export Spatial Summary CSV",
                         "spatial_summary.csv")
     if not path:
         return

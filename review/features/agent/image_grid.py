@@ -21,7 +21,7 @@ from review.domain.selections_model import well_display_label
 from review.domain.time_rescale import describe as rescale_words
 from review.domain.time_rescale import is_active, rescale_for, scaled
 from review.domain.z_view import STAGE_LOOK_ONLY_TIP
-from review.data import volume_mask
+from review.data import dataset_dims, volume_mask
 
 from widgets.rc_lock import rc_overrides
 
@@ -205,9 +205,7 @@ def _corrected(page: ip.AskedTable, names: ip.Names) -> dict | None:
 
 
 def _z(page: ip.AskedTable) -> str | None:
-    from review.data.dataset_dims import dataset_has_stacks
-
-    if not dataset_has_stacks(page):
+    if not dataset_dims.dataset_has_stacks(page):
         return None
     cell = next(c for row in page.cells for c in row if all(c.values()))
     return _z_words(page, {**cell, "chan": (ip.overlaid(page, cell) or [cell["chan"]])[0]}) or None

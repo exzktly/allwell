@@ -369,6 +369,7 @@ class ChannelSpec:
         ``corrected`` keeps the bare token so previously saved views still
         resolve; the other three ride ``"<CHAN> (raw|mask|binary)"``.
         """
+        # heavy: would load numpy
         from review.data.nanowell_images import is_nanowell_frame
 
         if is_nanowell_frame(self.channel):
@@ -484,6 +485,7 @@ def plane_token(kind: str, plane_index: int | None = None) -> str:
 def plane_view(token) -> ZView:
     """The :class:`~review.domain.z_view.ZView` a ``fixed_vals["plane"]`` token means. A token that names nothing known
     (an older layout, a hand-edited file) is the measured image, which is what the table showed before it had one."""
+    # heavy: would load numpy, tifffile
     from review.domain.z_view import ZView
 
     text = str(token or "").strip()

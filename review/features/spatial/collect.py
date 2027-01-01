@@ -13,15 +13,12 @@ from __future__ import annotations
 # annotations`` these are never evaluated, so importing them for real would
 # add startup cost and, for several of these, an import cycle.
 from review.core.cell_picking import identity_arrays
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    import pandas as pd
 
 import logging
 from typing import Any
 
 import numpy as np
+import pandas as pd
 
 from pipeline.shape_features import BY_KEY, is_shape_column
 from review.data.data_loading import df_included_mask, get_rows, resolve_value_series, resolved_timepoints
@@ -30,6 +27,7 @@ from review.domain import spatial_compute as spc
 from review.domain.metric_registry import METRICS
 from review.features.spatial.distances_compute import Calibration
 from domain.tp_match import tp_close_mask
+from review.domain.size_classes import is_class_ratio_column
 
 _logger = logging.getLogger(__name__)
 
@@ -69,8 +67,6 @@ def positions(df, calibration: Calibration | None = None) -> tuple[list[np.ndarr
     nanowell well frame). It follows the **columns** the positions were read from, not the unit: µm alone does not
     say which, since a 3-D position is in µm and still per field.
     """
-    import pandas as pd
-
     def _numbers(name):
         return pd.to_numeric(df[name], errors="coerce").to_numpy()
 
@@ -265,8 +261,6 @@ def available_metric_columns(ctx) -> list[str]:
             col = f"{ch}_{m.key}"
             if col in present and col not in out:
                 out.append(col)
-
-    from review.domain.size_classes import is_class_ratio_column
 
     for name in df.columns:
         # A size-class ratio is one number per set of cells, not a cell's value to map in space.

@@ -27,6 +27,7 @@ from review.domain.plot_members import member_wells, plot_replicate_sets, respon
 from review.domain.stats_compute import group_replicate_stats
 
 from ._draw_words import channel_and_metric, normalization, spread, times, unit, value_is
+from review.core.timepoint_sync import plottable_timepoints
 
 _bar_items = lazy("review.features.barplot.collect", "collect_bar_items_for_app")
 _bar_timepoints = lazy("review.features.barplot.collect", "resolve_bar_timepoints")
@@ -177,8 +178,6 @@ _CELL_BARS = {"violin": "each group's cells as a violin", "swarm": "each group's
 
 
 def lines(ctx) -> Shown:
-    from review.core.timepoint_sync import plottable_timepoints
-
     reps = _Replicates(ctx, "Line Graphs")
     series, _band = _line_series(ctx, threshold=reps.cutoff, use_sem=bool(ctx.state.plot.use_sem), include_cdf=False)
     drawn = {s.key: s for s in series}

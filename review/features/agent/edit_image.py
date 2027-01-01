@@ -144,8 +144,10 @@ def _read(ctx, p: ImagePanel) -> _Read:
 
 
 def _field(ctx, p: ImagePanel) -> _Read:
+    # heavy: would load tifffile
     from review.data.dataset_dims import dataset_scale
 
+    # heavy: would load pandas, tifffile
     from . import field_image as fi
 
     asked = FieldImage(p.well, p.fov, p.timepoint_h, p.channel, stage=p.stage, plane=p.plane)
@@ -256,6 +258,7 @@ def _ink(name: str) -> tuple[int, int, int]:
 def _font(px: int):
     from PIL import ImageFont
 
+    # start-up: importing it has side effects
     from startup.app_fonts import fonts_dir
 
     return ImageFont.truetype(str(fonts_dir() / "Inter-SemiBold.ttf"), max(9, px))

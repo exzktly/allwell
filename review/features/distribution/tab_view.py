@@ -14,17 +14,25 @@ from PySide6.QtWidgets import (
 )
 
 from review.core.ui_helpers import (
-    build_plot_save_menu, make_plot_area, make_style_button, plotting_band_slot)
+    apply_plot_card_decorators, build_plot_save_menu, make_plot_area, make_style_button,
+    no_selection_reason, plotting_band_slot, wrap_with_empty_state,
+)
 from review.features.export.service import (
     export_cell_data_from, export_distribution_data)
 from review.features.distribution.cell_scope_compute import cell_scope
 from review.features.distribution import controls
 from review.features.distribution.controller import LEFT_MARGIN, refresh_timepoints
+from widgets.plot_card import PlotCard
+from review.core.inspector_panels import (
+    make_popover_button, make_spec_panel, refresh as _refresh_row,
+)
+from ui.controls.binding import Binder
+from ui.controls.build import ColumnRows, render_band, render_form, render_rows
+from widgets.form_grid import FormGrid
+from review.core.band_fixed_actions import finish_band
 
 
 def build_distribution_tab(ctx, parent: QWidget) -> None:
-    from widgets.plot_card import PlotCard
-
     # A8 burn-down: widget handles go through the WidgetRegistry (``ctx.widgets``),
     # which also stamps ``app._<name>`` so legacy ``app._distribution_*`` readers
     # keep resolving. Non-widget state (bins / log flags) and behaviour calls
@@ -53,10 +61,6 @@ def build_distribution_tab(ctx, parent: QWidget) -> None:
 
     # The controls written as specs (``controls.SPECS``), rendered into their homes here and kept on the state by one
     # binder (``controller.refresh_controls``).
-    from review.core.inspector_panels import make_popover_button, make_spec_panel, refresh as _refresh_row
-    from ui.controls.binding import Binder
-    from ui.controls.build import ColumnRows, render_band, render_form, render_rows
-    from widgets.form_grid import FormGrid
 
     specs = controls.SPECS
     binder = reg.register("_distribution_binder", Binder(controls.DistributionStore(ctx)))
@@ -111,11 +115,9 @@ def build_distribution_tab(ctx, parent: QWidget) -> None:
     ctrl.add_action(make_style_button(ctx, ctrl, "distribution"))
     # The row ends in the tab group Data · Appearance · Detail · Share on every page; a slot this page
     # does not use is a disabled button, never a gap.
-    from review.core.band_fixed_actions import finish_band
     finish_band(ctrl)
 
     card = PlotCard(parent, figsize=(7.2, 5.4), constrained=False, header=False)
-    from review.core.ui_helpers import apply_plot_card_decorators
     apply_plot_card_decorators(ctx, card, "Distribution")
     card.setFigureTitle("")
     reg.register("_distribution_card", card)
@@ -135,7 +137,6 @@ def build_distribution_tab(ctx, parent: QWidget) -> None:
     # widget-side theme styling that setPlotTheme already applied. Let
     # PlotCard.setPlotTheme's own apply_axes_style walk handle spines / grid /
     # ticks / title / labels for the existing axes.
-    from review.core.ui_helpers import no_selection_reason, wrap_with_empty_state
     layout.addWidget(wrap_with_empty_state(
         ctx.window, card, icon="line-chart",
         reason=no_selection_reason(),

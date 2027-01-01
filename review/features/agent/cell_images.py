@@ -36,6 +36,8 @@ from ._field_picture import png_base64
 from .describe import _gates, _notices, _quality_filters
 from .field_image import _rgb, _reasons
 from .image_grid import _is_raw
+from review.core import cell_sets
+from review.domain.cell_set import CellSet
 
 _BROWSER = "review.features.image_browser.cell_browser"
 _collect, _Criterion, _SortKey, _properties, _sort_fields, _all_channels = lazy_names(
@@ -219,8 +221,6 @@ class _Properties:
 
 
 def _saved(ctx, name: str) -> tuple[list[CellAddress], list[str]]:
-    from review.core import cell_sets
-
     held = cell_sets.sets(ctx)
     need(name, [s.name for s in held], "saved list of cells")
     asked = cell_sets.find(ctx, name)
@@ -296,8 +296,6 @@ def _counted(page, cells: list) -> list:
 
 def _named(page, wanted: list[CellAddress], order: list, all_there: bool) -> list:
     """The rows of *wanted*, in its order unless another was asked for. One that is not measured is refused if *all_there*."""
-    from review.domain.cell_set import CellSet
-
     keys, tokens = {}, {}
     for cell in wanted:
         at = (cell.well, cell.timepoint_h)

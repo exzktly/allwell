@@ -75,6 +75,7 @@ def _state(ctx):
 
 def chip_texts(ctx) -> dict[str, str]:
     """What each chip that applies now reads, by :data:`CHIPS` key, in order; absent keys do not apply."""
+    # heavy: would load matplotlib, matplotlib.backends, scipy
     from review.features.nanowell import _anchor_queue as aq
     from review.features.nanowell import _window_controller as wnc
 

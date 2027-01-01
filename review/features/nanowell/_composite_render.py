@@ -16,13 +16,16 @@ import math
 from collections import Counter
 
 import numpy as np
-from matplotlib.patches import Rectangle, RegularPolygon
+from matplotlib.patches import Patch, Rectangle, RegularPolygon
+from matplotlib import patheffects
+from matplotlib.collections import LineCollection
 
 from review.core.figure_fit import mark_cell_value
 from review.features.nanowell.cell_outline_compute import FOOTPRINT_CAPTION
 from review.features.nanowell.renderer import CELL_DOT_PT2, _ink, _inks, crop_scale
 from ui import theme
 from ui.dash_mask import LOOK_ONLY_LINESTYLE
+from ui.theme import WELL_COLORS_TUPLE
 
 #: Half of a tile's side, in pitch units: tiles are 0.92 across, so a gap shows between neighbours.
 TILE = 0.46
@@ -45,10 +48,6 @@ _KEY_COLUMNS, _KEY_ROW = 8, 0.04
 def _draw_key(fig, key, title: str, ink) -> float:
     """The stripes' key under the title — a swatch and a label per colour drawn — and the top the panels keep below
     it."""
-    import math
-
-    from matplotlib.patches import Patch
-
     if not key:
         return 0.852
     columns = min(len(key), _KEY_COLUMNS)
@@ -104,8 +103,6 @@ def corner_text(value) -> str:
 def _draw_corners(ax, comp, values: dict) -> None:
     """*values* (``site -> number``) written in each tile's top-left corner, white on a dark rim so it reads on a bright
     crop and a dark one alike; a tile without a value says ``—`` rather than nothing."""
-    from matplotlib import patheffects
-
     rim = [patheffects.withStroke(linewidth=1.6, foreground="black")]
     for tile in comp.tiles:
         mark_cell_value(ax.text(tile.x - TILE + 0.05, tile.y - TILE + 0.05, corner_text(values.get(tile.source)),
@@ -118,9 +115,8 @@ def _draw_panel(ax, comp, crops: dict, timepoint: str, scale, missing: Counter, 
     """One composite at *timepoint* on *ax*: its tiles (or the hatched placeholder, counted into *missing*), each
     tile's counted cells when *cells* is a tally (``None``: Cells off), each tile's stripe in its well's colour of
     *inks* (``well -> colour``; none drawn for a well it lacks), the wells' names and the dashed frame."""
+    # heavy: would load PySide6
     from ui.nanowell_sites import CELL_COLOUR, CELL_EDGE_COLOUR
-
-    from matplotlib.collections import LineCollection
 
     _bg, ink, faint = _inks(ax)
     dots, outlines = [], []
@@ -200,8 +196,6 @@ def render_composite(fig, comp, crops: dict, timepoints, *, n_total: int, displa
     *crops* is ``(well, q, r) -> {timepoint: Crop}`` for the nanowells cut so far; *n_total* is how many nanowells the
     window holds (the composite is one page of them), *note* the sentence the caption leads with. Every tile of every
     panel is on one brightness scale, so a change over time reads as a change in the picture."""
-    from ui.theme import WELL_COLORS_TUPLE
-
     if inks is None:
         inks = {well: WELL_COLORS_TUPLE[i % len(WELL_COLORS_TUPLE)] for i, (well, _x, _y) in enumerate(comp.patches)}
         key = tuple((well, inks[well]) for well, _x, _y in comp.patches)

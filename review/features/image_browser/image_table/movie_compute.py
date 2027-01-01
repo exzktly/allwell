@@ -34,6 +34,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+import tempfile
 
 from core.safe import swallow, swallowed
 from util.timepoint import label as timepoint_label
@@ -391,8 +392,6 @@ class MovieWriter:
                 raise RuntimeError(self._ffmpeg_error() or "ffmpeg stopped early") from exc
         elif self.fmt == "tif":
             if self._spool is None:
-                import tempfile
-
                 self._spool = tempfile.TemporaryFile(prefix="allwell-movie-")
             self._spool.write(f.tobytes())
         else:

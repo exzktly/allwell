@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from domain.image_identity import normalize_fov, normalize_tp
 from review.features.cell_inspector import collect
 from review.features.cell_inspector import inspector_compute as ic
 
@@ -39,8 +40,6 @@ NEIGHBOUR_FACES = 600
 
 
 def _index_in(frames, cell) -> int | None:
-    from domain.image_identity import normalize_fov, normalize_tp
-
     here = [i for i, (f, t, n) in enumerate(frames)
             if n == cell.nucleus_id and normalize_fov(f) == normalize_fov(cell.fov) and normalize_tp(t) == normalize_tp(cell.tp)]
     return here[0] if here else None

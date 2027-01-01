@@ -19,9 +19,17 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from domain.image_identity import (
+    FOV_COLUMN_NAMES, normalize_fov, NUCLEUS_ID_COLUMN_NAMES, resolve_identity_column,
+)
+from domain.text_columns import text_column
 from pipeline import track_tables as tt
 from pipeline.tracking_launch import untracked_fields
-from review.data import track_join, track_store
+from review.data import data_loading, track_join, track_store
+from review.data.data_loading import df_included_mask, plot_group_color
+from review.domain import plot_members, track_time
+from review.domain.acquisition_time import label_hours, read_acquisition_record, recorded_hours
+from review.domain.group_names import named_groups
 from review.features.tracking import units_compute
 from review.features.tracking.time_compute import well_hours
 
@@ -109,15 +117,11 @@ def selection_groups(ctx) -> list[Group]:
     well in no set on its own, named by ``review.domain.group_names.named_groups`` and coloured as the other plots colour
     them (``plot_group_color``).
     """
-    from review.domain.group_names import named_groups
-    from review.data.data_loading import plot_group_color, plot_group_well_lists
-    from review.domain.plot_members import plot_replicate_sets
-
-    have = {w for _name, wells, _rset in plot_group_well_lists(ctx, fallback_to_all=False) for w in wells}
+    have = {w for _name, wells, _rset in data_loading.plot_group_well_lists(ctx, fallback_to_all=False) for w in wells}
     if not have:
         return []
     sets = []
-    for rset in plot_replicate_sets(ctx) or []:
+    for rset in plot_members.plot_replicate_sets(ctx) or []:
         members = [w for w in rset.wells if w in have]
         if members:
             sets.append((rset, members))
@@ -141,11 +145,6 @@ def page_wells(ctx) -> list[str]:
 def _links_by_key(rows: pd.DataFrame, links: pd.DataFrame) -> np.ndarray:
     """For each row of *rows*, the position of its cell in *links* (``-1`` for none), the field normalised on both
     sides as the cache projector does (``review.data.track_join``)."""
-    from domain.image_identity import (
-        FOV_COLUMN_NAMES, NUCLEUS_ID_COLUMN_NAMES, normalize_fov, resolve_identity_column,
-    )
-    from domain.text_columns import text_column
-
     tp_column = resolve_identity_column(rows, "timepoint") or "timepoint"
     id_column = resolve_identity_column(rows, *NUCLEUS_ID_COLUMN_NAMES)
     fov_column = resolve_identity_column(rows, *FOV_COLUMN_NAMES)
@@ -178,11 +177,6 @@ def _well_cells(rows: pd.DataFrame, tracks: track_store.WellTracks, timepoints: 
                 column: str) -> pd.DataFrame:
     """One row per cell of *rows* that has a track, with the columns :class:`WellData` documents (and ``spans_movie``,
     which :func:`_track_table` folds into the per-track table)."""
-    from domain.image_identity import FOV_COLUMN_NAMES, resolve_identity_column
-    from domain.text_columns import text_column
-
-    from review.data.data_loading import df_included_mask
-
     rows = rows.reset_index(drop=True)
     has_track = rows["track_id"].notna().to_numpy() if "track_id" in rows.columns else np.zeros(len(rows), bool)
     included = np.asarray(df_included_mask(rows, include_gate=True), dtype=bool)
@@ -258,15 +252,11 @@ def _track_table(tracks: track_store.WellTracks, cells: pd.DataFrame, timepoints
 
 
 def _well_data(ctx, well: str, tracks, status: WellStatus, column: str, acquisition, why: str) -> WellData:
-    from review.data.data_loading import get_rows
-    from review.domain.acquisition_time import label_hours, recorded_hours
-    from review.domain.track_time import frame_interval
-
     record = tracks.record or {}
     timepoints = tuple(str(t) for t in record.get("timepoints") or ())
     provenance = record.get("provenance") if isinstance(record.get("provenance"), dict) else {}
     recorded, labels = recorded_hours(acquisition, timepoints)[0], label_hours(timepoints)
-    interval = frame_interval(timepoints, recorded=recorded, labels=labels,
+    interval = track_time.frame_interval(timepoints, recorded=recorded, labels=labels,
                               typed_min=provenance.get("frame_interval_min"))
     hours = well_hours(timepoints, recorded=recorded, labels=labels, interval=interval)
     pixel, pixel_why = units_compute.pixel_size_um(acquisition, timepoints, record_why=why)
@@ -278,7 +268,7 @@ def _well_data(ctx, well: str, tracks, status: WellStatus, column: str, acquisit
     parameters = record.get("parameters") if isinstance(record.get("parameters"), dict) else {}
     axes = parameters.get("drift_axes") or tt.DRIFT_AXES        # a record from before the key was written: XY, as every run does
     reason = parameters.get("distances_3d_reason")
-    cells = _well_cells(get_rows(ctx, well), tracks, timepoints, column)
+    cells = _well_cells(data_loading.get_rows(ctx, well), tracks, timepoints, column)
     return WellData(
         status=status,
         timepoints=timepoints,
@@ -303,8 +293,6 @@ def collect_wells(ctx, wells, column: str) -> dict[str, WellData]:
     Called off the GUI thread. The acquisition record is read once for the collection. A well that is not usable has
     its status and nothing else.
     """
-    from review.domain.acquisition_time import read_acquisition_record
-
     acquisition, why = read_acquisition_record(ctx.state.dataset.data_dir)
     out: dict[str, WellData] = {}
     for well in wells:

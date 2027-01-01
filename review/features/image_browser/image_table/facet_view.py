@@ -26,6 +26,9 @@ from review.features.image_browser.image_table.image_compose import OVERLAY_CHAN
 
 import logging
 from util.timepoint import label as timepoint_label
+from review.features.image_browser.image_table.grid_layout import _axis_dim_values
+from review.data.nanowell_images import display_token, is_nanowell_frame
+from review.domain.selections_model import well_display_label
 
 _logger = logging.getLogger(__name__)
 
@@ -101,19 +104,14 @@ def _fmt(ctx, dim: str, val: str) -> str:
             # Overlay collapses the channel axis to one blended entry — label it
             # with the merged channel set (e.g. "GFP+DAPI overlay") instead of the
             # sentinel token.
-            from review.features.image_browser.image_table.grid_layout import (
-                _axis_dim_values,
-            )
             chans = _axis_dim_values(ctx, "channel", collapse_overlay=False)
             joined = "+".join(str(c).upper() for c in chans)
             return f"{joined} overlay" if joined else "overlay"
-        from review.data.nanowell_images import display_token
 
         return display_token(val)
     if dim == "well":
         # Show the well's custom label (Home → Well Labels) instead
         # of its A01-style position when one is defined — matching every plot tab.
-        from review.domain.selections_model import well_display_label
         return well_display_label(ctx, str(val))
     return str(val)
 
@@ -313,7 +311,6 @@ def plan_facets(ctx, cells) -> FacetPlan | None:
     plate = bool({"well_row", "well_col"} & (set(row_dims) | set(col_dims)))
     # A grid of nothing but nanowell frames shows whole wells, so a field held
     # fixed names nothing the reader sees.
-    from review.data.nanowell_images import is_nanowell_frame
 
     whole_wells = all(is_nanowell_frame(cell.get("chan")) for row in cells for cell in row if cell.get("chan"))
     fixed = []

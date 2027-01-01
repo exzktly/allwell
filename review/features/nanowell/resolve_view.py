@@ -18,7 +18,7 @@ from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QVBoxLay
 
 from review.features.nanowell import _anchor_queue as aq
 from review.features.nanowell import controller as nwc
-from ui import buttons
+from ui import buttons, theme
 
 #: The card's class button, by ``resolve_compute.Guide.button``: its text and tooltip.
 BUTTONS = {
@@ -44,8 +44,6 @@ def _class_action(ctx, kind: str) -> None:
 def build_resolve_guide(ctx, parent) -> SimpleNamespace:
     """The card, hidden until a walk runs; the page builds it in no layout, and the status line lends it to the
     inspector as the Resolve page."""
-    from ui import theme
-
     frame = QFrame(parent)
     frame.setObjectName("NanowellResolveGuide")
     frame.setAttribute(Qt.WA_StyledBackground, True)

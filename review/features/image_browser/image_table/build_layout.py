@@ -33,6 +33,7 @@ from review.features.image_browser.image_table.grid_layout import (
     compose_plate_well,
     plate_well_index,
 )
+from review.core.ui_helpers import clear_layout
 
 _AXIS_LABEL = {"channel": "Channels", "well": "Wells",
                "timepoint": "Timepoints", "fov": "FOVs",
@@ -63,6 +64,7 @@ def _ctrl():
     The grid-widget rebuild + per-row LUT rebuild are Qt/controller-side; importing
     them at module load would cycle (controller imports this module for re-export),
     so we resolve them at call time (controller is fully loaded by then)."""
+    # cycle: build_layout -> controller -> build_layout
     from review.features.image_browser.image_table import controller as C
     return C
 
@@ -421,7 +423,6 @@ def _reset_layout_state(ctx) -> None:
 def _clear_rendered_grid(ctx) -> None:
     """Tear down the rendered image widgets + re-show the empty-state placeholder,
     with no status message. Shared by "Clear images" and the dataset-load reset."""
-    from review.core.ui_helpers import clear_layout
     rt = ctx.runtime.image_table
     grid = rt.render_grid
     if grid is not None:

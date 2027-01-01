@@ -18,6 +18,7 @@ import re
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from matplotlib.figure import Figure
 import pandas as pd
 
 from agent.protocol import NanowellCondition, NanowellRules, Refused, need
@@ -39,6 +40,7 @@ from . import subset_compute as ss
 from . import statistics_compute as sc
 from .collect import is_volume, load_nanowell_data, nanowell_dir, nanowell_wells
 from .series_compute import baseline_at, baseline_timepoint
+from ui.theme import CPub
 
 #: What every answer to an agent checks and states alike. The Agent feature is removable, so it is reached when called.
 _check_dpi, _check_groups = lazy_names("review.features.agent._draw_params", "check_dpi", "_check_groups")
@@ -638,9 +640,6 @@ def draw_arguments(plate: Plate, channel: str | None, timepoint: str | None) -> 
 def page_figure(width: float, height: float):
     """An empty figure in the app's publication colors, which a picture on a page needs."""
     from matplotlib.backends.backend_agg import FigureCanvasAgg
-    from matplotlib.figure import Figure
-
-    from ui.theme import CPub
 
     fig = Figure(figsize=(width, height), facecolor=CPub.bg)
     FigureCanvasAgg(fig)

@@ -22,16 +22,14 @@ from __future__ import annotations
 # annotations`` these are never evaluated, so importing them for real would
 # add startup cost and, for several of these, an import cycle.
 from review.features.smfish._lut_slider import build_lut_slider, sync_lut_slider
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from review.core.ui_helpers import EmptyReason
 
 import json
 import logging
+import weakref
+import threading as _threading
 
 import numpy as np
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QCoreApplication, QObject, Signal
 from PySide6.QtWidgets import (
     QDialog, QLabel, QMessageBox, QVBoxLayout, QWidget,
 )
@@ -44,7 +42,7 @@ from review.data.image_resolver import resolve_ref_by_fov_tp
 from review.data.frame_load import field_chip
 from review.domain.z_view import is_look_only, ragged_text
 from review.features.smfish import zbar_view
-from review.core.z_bar_view import shift_held
+from review.core.z_bar_view import NEEDS_IN_FOLDER, shift_held
 from review.features.smfish.controller import (
     SmfishImgRef as _ImgRef,  # noqa: F401 - re-exported for callers
     make_classifier,
@@ -65,6 +63,15 @@ from review.data.data_loading import load_and_project
 from core.safe import swallowed
 from ui import buttons
 from ui.controls.build import ColumnRows, render_band, render_form, render_rows
+from review.core import selection_controller
+from review.core.ui_helpers import EmptyReason, wrap_with_empty_state
+from review.core.inspector_panels import make_popover_button
+from widgets.form_grid import FormGrid
+from review.core.band_fixed_actions import finish_band
+from review.persistence import smfish as _smfish_persist
+from pipeline.zstack import plane_number
+from core import worker_bridge
+from review.data import mask_source
 
 logger = logging.getLogger("smfish_tab")
 
@@ -138,9 +145,6 @@ def _smfish_empty_reason(ctx) -> EmptyReason | None:
     smFISH images but no counts yet would report "no smFISH data" — which is
     this tab's primary use case, since generating those counts is what it does.
     """
-    from review.core.selection_controller import has_plottable_selection
-    from review.core.ui_helpers import EmptyReason
-
     info = ctx.state.dataset.pipeline_info or {}
     if not info:
         title, _, hint = _NO_SIDECAR_MESSAGE.partition("\n")
@@ -148,7 +152,7 @@ def _smfish_empty_reason(ctx) -> EmptyReason | None:
     if not (info.get("smfish_tokens") or []):
         title, _, hint = _NO_SMFISH_MESSAGE.partition("\n")
         return EmptyReason(title, hint)
-    if has_plottable_selection(ctx):
+    if selection_controller.has_plottable_selection(ctx):
         return None
     return EmptyReason(
         "No well selected.",
@@ -229,8 +233,6 @@ def build_smfish_tab(ctx, parent: QWidget) -> None:
 
     # How the frame is drawn — its LUT range, the overlays, the frame's CDF — is on the inspector's Display page
     # (ARCHITECTURE.md §8, *The page skeleton*): the band keeps what is shown (channel, field, timepoint, threshold) on one row.
-    from review.core.inspector_panels import make_popover_button
-    from widgets.form_grid import FormGrid
 
     display_btn, display_panel, display_lay = make_popover_button("Display", ctrl, ctx=ctx, root=True)
     display_btn.setToolTip("How the frame is drawn: its LUT range, the overlays and the frame's CDF")
@@ -259,7 +261,6 @@ def build_smfish_tab(ctx, parent: QWidget) -> None:
     display_lay.addWidget(cdf_btn)
     ctrl.add_action(display_btn)
     # The band ends in the tab group, Data | Appearance | Detail | Share, like every page's.
-    from review.core.band_fixed_actions import finish_band
     finish_band(ctrl)
 
     # Status row. Starts blank: an empty selection is the shared placeholder's
@@ -283,6 +284,7 @@ def build_smfish_tab(ctx, parent: QWidget) -> None:
     # sentence painted here would only ever be read through that placeholder.
     _smfish_paint_empty(ctx, "")
 
+    # heavy: would load matplotlib, matplotlib.backends
     from widgets.mpl_toolbar import MplToolbar
     toolbar = reg.register("_smfish_toolbar", MplToolbar(canvas_img, parent))
 
@@ -308,7 +310,6 @@ def build_smfish_tab(ctx, parent: QWidget) -> None:
     # on-canvas messages below stay where they are — no smFISH channel in the
     # run, an image that failed to load — because those are per-plot causes the
     # placeholder cannot know about.
-    from review.core.ui_helpers import wrap_with_empty_state
     # ``_smfish_empty_reason`` puts the worst news first: a run with no smFISH
     # channel can never populate this tab, so saying that outranks asking for a
     # well. Below that it gates on the selection — smFISH is
@@ -345,8 +346,6 @@ def build_smfish_tab(ctx, parent: QWidget) -> None:
 def _z_view_listener(ctx, host: QWidget):
     """The shared Z view changed (a step on this bar, or another viewer's): reload the frame when the page is on screen. A
     page that is not shown reloads when it is next opened (``smfish_sync_from_app``). Holds the page's widget weakly."""
-    import weakref
-
     import shiboken6
 
     ref = weakref.ref(host)
@@ -461,7 +460,6 @@ def smfish_sync_from_app(ctx) -> None:
     # the FOV / TP combos finish populating; otherwise the first
     # _smfish_redraw uses the stale hardcoded "1500" default.
     try:
-        from review.persistence import smfish as _smfish_persist
         _smfish_persist.apply_saved_to_spinbox(ctx)
     except Exception:
         logging.getLogger("review").exception(
@@ -475,7 +473,6 @@ def _smfish_on_channel_changed(ctx) -> None:
     new channel (so the spinbox matches the spot counts already in
     the CSVs), then run the standard FOV/TP refresh."""
     try:
-        from review.persistence import smfish as _smfish_persist
         _smfish_persist.apply_saved_to_spinbox(ctx)
     except Exception:
         logging.getLogger("review").exception(
@@ -787,8 +784,6 @@ def _smfish_load_selected_images(ctx, *, refit: bool = True) -> None:
 def _smfish_z_of_field(ctx, well: str, tp_raw: str, fov_raw: str):
     """``(view, z)``: the shared Z view and what the shown field's Z handling comes to (``None`` when the ``z`` block cannot
     be read, in which case the page draws the measured image as before). The bar is put in the state the field allows."""
-    from review.core.z_bar_view import NEEDS_IN_FOLDER
-
     view = ctx.state.image_view.z_view
     try:
         z = z_field(ctx, well, _selected(ctx, "channel").strip().lower(), tp_raw, fov_raw)
@@ -825,9 +820,6 @@ def _smfish_load_input_view(ctx, mk_ref, well: str, fov_raw: str, tp_raw: str, v
     """Draw the smFISH channel's raw input at *view*, with the mask's outlines dashed. The run's spot counts belong to the
     measured LoG image, so nothing is counted here (the tools are greyed with the reason). A frame that cannot be read at
     the view says why in the image's place and never shows another plane."""
-    from review.core.z_bar_view import NEEDS_IN_FOLDER
-    from pipeline.zstack import plane_number
-
     channel = _selected(ctx, "channel").strip().lower()
     notes: dict = {}
     sm = ctx.runtime.smfish
@@ -1119,7 +1111,6 @@ def _smfish_apply_to_all(ctx) -> None:
             )
         else:
             try:
-                from review.persistence import smfish as _smfish_persist
                 _smfish_persist.save_threshold(ctx, channel, thr)
             except Exception:
                 logging.getLogger("review").exception(
@@ -1147,7 +1138,6 @@ def _smfish_apply_to_all(ctx) -> None:
     # Cancel event used by load_controller / app shutdown to abort
     # the in-flight smFISH run before it overwrites CSVs from a
     # different dataset.
-    import threading as _threading
     if ctx.runtime.smfish.cancel_event is None:
         ctx.runtime.smfish.cancel_event = _threading.Event()
     else:
@@ -1204,11 +1194,6 @@ def _count_edited_cells_then(ctx, then) -> None:
     cache refresh that would otherwise do it where it is called. A dataset with no saved correction, or a build without
     the Tracking feature, has no such well: *then* runs at once, as it always did. A failed preparation is logged and
     *then* still runs (the refresh counts them where it runs)."""
-    from PySide6.QtCore import QCoreApplication
-
-    from core.worker_bridge import run_off_thread
-    from review.data import mask_source
-
     wells = mask_source.edited_wells(ctx, list(ctx.state.dataset.well_paths))
     if not wells:
         then()
@@ -1233,7 +1218,7 @@ def _count_edited_cells_then(ctx, then) -> None:
             "smFISH: the spot counts of the edited cells could not be made for the new threshold: %s", message)
         _land()
 
-    bridge = run_off_thread(lambda: mask_source.prepare_edits(ctx, wells), on_done=lambda _n: _land(),
+    bridge = worker_bridge.run_off_thread(lambda: mask_source.prepare_edits(ctx, wells), on_done=lambda _n: _land(),
                             on_failed=_failed)
     holder.append(bridge)
     held.append(bridge)
@@ -1261,9 +1246,9 @@ def _smfish_refresh_app_cache(ctx) -> None:
     # stats cache keys do not include CSV content, so without an
     # explicit invalidation every line / bar / scatter aggregate keeps
     # returning the pre-apply numbers.
-    from review.core.selection_controller import invalidate_stats_cache
+    # heavy: would load matplotlib, matplotlib.backends
     from review.core.plot_orchestrator import redraw_app
-    invalidate_stats_cache(ctx)
+    selection_controller.invalidate_stats_cache(ctx)
     redraw_app(ctx)
     # Refresh the Review CSV table so the smfish_count column on the
     # active well reflects the new counts. The plot redraw above does

@@ -15,6 +15,7 @@ nothing of All-Well's, so it runs by path with no ``sys.path`` set-up.
 from __future__ import annotations
 
 import json
+import re
 import sys
 
 MARK = "ALLWELL_GL_PROBE "
@@ -22,8 +23,6 @@ _GL_VENDOR, _GL_RENDERER, _GL_VERSION = 0x1F00, 0x1F01, 0x1F02
 
 
 def _version_ok(text: str) -> bool:
-    import re
-
     if re.match(r"\s*OpenGL\s+ES\b", text or "", re.IGNORECASE):
         return False
     m = re.match(r"\s*(\d+)\.(\d+)", text or "")

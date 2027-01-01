@@ -46,6 +46,10 @@ from review.data.data_loading import (
 )
 from review.domain.gating_state import active_fluor_gates
 from domain.tp_match import tp_close_mask
+from review.data import data_loading
+from review.domain.cutoffs import get_all_fluor_gates
+from review.domain import cutoffs
+from review.data.observations import join_nanowell_columns
 
 #: Verdict columns the app computes and the CSV on disk never carries. Absent is
 #: not unknown: ``data/cache_projectors.project_verdict_column`` *drops* one of
@@ -155,12 +159,10 @@ def plotted_wells(ctx, *, fallback_to_all: bool = False) -> tuple[tuple[str, str
     drift from the figure about which wells are on screen — the failure that
     would otherwise be a plausible file of the wrong wells.
     """
-    from review.data.data_loading import plot_group_well_lists
-
     # The lists ``iter_plot_group_wells`` walks, without its read of each well:
     # naming the wells needs no rows, and that read loaded every evicted well.
     return tuple((group, well)
-                 for group, wells, _rset in plot_group_well_lists(ctx, fallback_to_all)
+                 for group, wells, _rset in data_loading.plot_group_well_lists(ctx, fallback_to_all)
                  for well in wells)
 
 
@@ -173,11 +175,10 @@ def scope_from_ctx(ctx, *, plot: str, val_col: str | None = None,
     how an export stops describing the plot beside it. A tab overrides only what
     it genuinely does differently.
     """
-    from review.domain.cutoffs import get_all_fluor_gates, on_cutoff_for_column
     col = val_col or ctx.state.channel.active_val_col
     if threshold is None:
         try:
-            threshold = float(on_cutoff_for_column(ctx, col))
+            threshold = float(cutoffs.on_cutoff_for_column(ctx, col))
         except (TypeError, ValueError):
             threshold = float("-inf")
     kwargs.setdefault("wells", plotted_wells(ctx))
@@ -297,7 +298,6 @@ def build_chunk(df: pd.DataFrame, scope: CellScope, *,
     writer thread safe.
     """
     if scope.nanowell_columns:
-        from review.data.observations import join_nanowell_columns
         df = join_nanowell_columns(df, scope.nanowell_rows, scope.nanowell_columns,
                                    well=well_label)
     mask = population_mask(df, scope)

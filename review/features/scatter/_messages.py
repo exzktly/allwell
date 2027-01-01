@@ -16,6 +16,10 @@ empty into the sentence the user reads, on the figure and on the status line.
 from __future__ import annotations
 
 from core.safe import swallow
+from review.domain.gating_state import bank_quantity, count_bank_for_metric, FRAC_BANK
+from review.domain.metric_registry import (
+    count_metric_of_column, CUTOFF_COUNT, cutoff_kind_for_column,
+)
 
 
 def agg_empty_message(ctx, cut_sink: dict | None) -> str:
@@ -32,9 +36,8 @@ def agg_empty_message(ctx, cut_sink: dict | None) -> str:
     the axis, the channel, the cutoff, and how many cells it kept, and point at
     the control that changes it.
     """
+    # heavy: would load numpy, tifffile
     from review.data.dataset_dims import dataset_is_volume
-    from review.domain.gating_state import FRAC_BANK, bank_quantity, count_bank_for_metric
-    from review.domain.metric_registry import CUTOFF_COUNT, count_metric_of_column, cutoff_kind_for_column
 
     axis = next((a for a in ("X", "Y") if a in (cut_sink or {})), None)
     if axis is None:

@@ -315,6 +315,7 @@ def refreshed(tab: str, title: str, params: dict, thresholds: dict, summary: str
     """The title and caption a stored record is shown with. A plot saved without a name is stored under its tab's name,
     and a caption All-Well wrote begins with the tab: both are read again from the parameters, so a plot saved by an
     earlier version is described as one saved now. A person's title and a caption written for one figure are kept."""
+    # heavy: would load numpy, pandas, tifffile
     from .collect import build_summary
 
     if title in ("", tab):

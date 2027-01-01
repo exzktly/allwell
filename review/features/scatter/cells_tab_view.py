@@ -6,18 +6,18 @@ from review.core.multi_pickers import plain_picker
 from core.weak_slot import weak_ctx_slot
 from review.core.ui_helpers import multiselect_button_text
 
+from PySide6.QtCore import Qt as _Qt
 from PySide6.QtWidgets import (
-    QComboBox, QVBoxLayout,
-    QWidget,
+    QComboBox, QFrame as _QFrame, QScrollArea as _QScrollArea, QVBoxLayout, QWidget,
 )
 
 from review.core.inspector_panels import make_popover_button
 from review.features.scatter import controls as scatter_controls
 from review.features.scatter._axes_page import AxesPage
 from review.core.ui_helpers import (
-    make_plot_area,
-    build_plot_save_menu, make_style_button,
-    plotting_band_slot)
+    make_plot_area, build_plot_save_menu, make_style_button, plotting_band_slot,
+    apply_plot_card_decorators, no_selection_reason, wrap_with_empty_state,
+)
 from review.features.scatter._cell_rings import paint_focus_ring
 from review.features.scatter.controller import redraw_scatter_orchestrate
 from review.features.scatter.tp_selector_view import open_timepoint_selector
@@ -31,6 +31,10 @@ from review.features.scatter.callbacks import on_scatter_motion
 from review.features.scatter.gating import (
     on_gate_edit_motion, on_gate_edit_press, on_gate_edit_release,
 )
+from widgets.plot_card import PlotCard
+from ui.controls.build import ColumnRows, render_band, render_rows
+from review.core import inspector_panels
+from review.core.band_fixed_actions import finish_band
 
 
 #: The per-cell page's four axis specs, in the order its Axes page lists them.
@@ -38,8 +42,6 @@ _CELLS_AXIS_IDS = ("ch_x", "metric_x", "ch_y", "metric_y", "nw_x", "nw_y", "nw_s
 
 
 def build_scatter_cells_tab(ctx, parent: QWidget) -> None:
-    from widgets.plot_card import PlotCard
-
     layout = parent.layout()
     if layout is None:
         layout = QVBoxLayout(parent)
@@ -63,8 +65,6 @@ def build_scatter_cells_tab(ctx, parent: QWidget) -> None:
     # independent column. They are specs (``controls.SPECS``) kept on ``ScatterState`` by the page's binder, and the page
     # holds nothing else, so it is built for the inspector when its row is pressed (``AxesPage``): its combos exist only
     # while it is on show, and everything reads the state instead.
-    from ui.controls.build import render_rows
-    from review.core import inspector_panels
 
     axes = AxesPage(ctx, ctrl, binder, [s for s in scatter_controls.SPECS if s.id in _CELLS_AXIS_IDS], "cells")
     reg.register("_scatter_axes_btn", axes.button)
@@ -101,7 +101,6 @@ def build_scatter_cells_tab(ctx, parent: QWidget) -> None:
 
     # Layout and Color by time are specs (``controls.SPECS``), rendered as rows of the Display page and kept on the
     # state by the page's binder.
-    from ui.controls.build import ColumnRows, render_band
     drawn = render_rows(ColumnRows(_disp_panel, _disp_lay),
                         [s for s in scatter_controls.SPECS if s.place.home == "appearance"], binder, registry=reg)
     reg.register("_scatter_layout_var", drawn["layout"].widget)   # legacy alias → same widget
@@ -145,11 +144,9 @@ def build_scatter_cells_tab(ctx, parent: QWidget) -> None:
     ctrl.add_action(make_style_button(ctx, ctrl, "scatter_cells"))
     # The row ends in the tab group Data · Appearance · Detail · Share on every page; a slot this page
     # does not use is a disabled button, never a gap.
-    from review.core.band_fixed_actions import finish_band
     finish_band(ctrl)
 
     card = PlotCard(parent, figsize=(8, 6), constrained=False, header=False)
-    from review.core.ui_helpers import apply_plot_card_decorators
     apply_plot_card_decorators(ctx, card, "Scatter Plot")
     card.setFigureTitle("")
     reg.register("_scatter_card", card)
@@ -163,13 +160,10 @@ def build_scatter_cells_tab(ctx, parent: QWidget) -> None:
     # No error-band controls here: the per-cell scatter draws individual points,
     # so SEM/SD has no meaning (it belongs only on the aggregate scatter).
     card.plotThemeChanged.connect(lambda _m: redraw_scatter_orchestrate(ctx))
-    from review.core.ui_helpers import no_selection_reason, wrap_with_empty_state
     # Wrap the card in a vertical scroll area: in "Separate axes" mode the card
     # is given a per-panel minimum height (see _setup_scatter_axes) so stacked
     # panels keep a readable size and scroll instead of squishing. Overlay mode
     # leaves the card minimum at 0, so it just fills the viewport (no scroll).
-    from PySide6.QtCore import Qt as _Qt
-    from PySide6.QtWidgets import QFrame as _QFrame, QScrollArea as _QScrollArea
     _scroll = _QScrollArea(parent)
     _scroll.setWidgetResizable(True)
     _scroll.setFrameShape(_QFrame.NoFrame)

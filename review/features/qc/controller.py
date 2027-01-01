@@ -10,21 +10,25 @@ so re-gating QC can never clobber hand-curated include/exclude edits.
 
 from __future__ import annotations
 
+from dataclasses import replace
 import logging
 
 
 from .params import QCParams, compute_qc_pass
 from core.safe import swallow, swallowed
-from review.data.cache_projectors import project_verdict_column
-from review.domain.qc_params import get_qc_params
+from review.core.notifications import report_released_wells, report_verdict_failures
+from review.core.population_band import refresh as refresh_population
+from review.data.cache_projectors import iter_cache_projectors, project_verdict_column
+from review.data.population_gate import apply_population_to_cache
+from review.domain.qc_params import (
+    CIRCULARITY_COL, get_qc_params, REGION_AREA_COL, SIZE_COLS, SOLIDITY_COL,
+)
 
 _logger = logging.getLogger("review")
 
 
 def qc_input_columns(ctx, label: str | None = None) -> tuple[str, ...]:
     """The columns :func:`apply_qc_to_cache`'s verdict reads (``narrow_rows``)."""
-    from review.domain.qc_params import CIRCULARITY_COL, REGION_AREA_COL, SIZE_COLS, SOLIDITY_COL
-
     if not get_qc_params(ctx).is_active:
         return ()
     return (*SIZE_COLS, SOLIDITY_COL, REGION_AREA_COL, CIRCULARITY_COL)
@@ -102,7 +106,6 @@ def reproject_verdicts(ctx, *, progress=None) -> list[str]:
     Returns the wells whose QC verdict could not be computed, for
     :func:`finish_qc_recompute` to report.
     """
-    from review.data.cache_projectors import iter_cache_projectors
     projectors = iter_cache_projectors()
     total = 1 + len(projectors)
     failed = apply_qc_to_cache(ctx, None)
@@ -128,7 +131,7 @@ def reproject_verdicts(ctx, *, progress=None) -> list[str]:
 
 def finish_qc_recompute(ctx, failed: list[str]) -> None:
     """The GUI half of :func:`recompute_qc_all`, after the frames are rewritten."""
-    from review.core.notifications import report_released_wells, report_verdict_failures
+    # heavy: would load PySide6
     from review.core.selection_controller import invalidate_stats_cache
     # Reported here, at the re-projection, rather than at the per-well load:
     # this is the pass that runs when the user moves a threshold, and it is the
@@ -165,6 +168,7 @@ def _after_qc_params_applied(ctx) -> None:
     except Exception:
         swallowed()  # was: pass (silent except)
     try:
+        # heavy: would load PySide6, matplotlib, matplotlib.backends
         from review.core.plot_orchestrator import redraw_app
         redraw_app(ctx)
     except Exception:
@@ -177,12 +181,11 @@ def _after_qc_params_applied(ctx) -> None:
     # The Plotting band's Population picker lists the size classes' labels and is offered only while the rule is
     # complete, so any QC edit — a renamed class, a range made incomplete — refreshes it.
     with swallow("Plotting band: follow the size classes"):
-        from review.core.population_band import refresh as refresh_population
-
         refresh_population(ctx)
     # Each class's share and the classes' ratio are channels (``size_classes.class_columns``): a named, renamed or
     # cleared class, or a one-class Population, moves the list.
     with swallow("Channel lists: follow the size classes"):
+        # heavy: would load tifffile
         from review.core.channel_state_controller import sync_class_channels
 
         sync_class_channels(ctx)
@@ -193,8 +196,6 @@ def only_size_classes_differ(params: QCParams, current: QCParams) -> bool:
     analysis is restricted to no class under either: while it is (``QCParams.population_rule``), moving a class's
     range moves cells in or out of every aggregate (``Population_Pass``), so the edit must take the full
     re-projection rather than the light path."""
-    from dataclasses import replace
-
     if params.population_rule() is not None or current.population_rule() is not None:
         return False
     return params != current and replace(params, size_classes=current.size_classes) == current
@@ -209,8 +210,6 @@ def set_population(ctx, population: int | None) -> None:
     ``Population_Pass`` (``review.data.population_gate``) — then the save and the redraw of every plot. The
     Segmentation view, the Cell Gating panel and the band are refreshed once the pass is done, from the rows it
     rewrote; the band itself follows from the redraw (``_after_qc_params_applied``)."""
-    from dataclasses import replace
-
     current = get_qc_params(ctx)
     if current.population == population:
         return
@@ -256,9 +255,8 @@ def set_size_classes(ctx, params: QCParams) -> None:
     # The class columns (each class's share and the classes' ratio, ``size_classes.class_columns``) are per-cell
     # values the plots read: rewritten on the held rows under the new rule (no verdict moves — no class is chosen on
     # this path), and the aggregates built on the old values dropped, before anything is drawn again.
-    from review.core.notifications import report_released_wells
+    # heavy: would load PySide6
     from review.core.selection_controller import invalidate_stats_cache
-    from review.data.population_gate import apply_population_to_cache
 
     # Every held well or none (``apply_population_to_cache``): a rewrite that runs out of memory drops the held
     # wells, which are read back under the new rule, rather than leaving some under each.
@@ -306,6 +304,7 @@ def set_qc_params_with_progress(ctx, params: QCParams, *, on_done=None) -> None:
     collapse to the last (``key``), which reads the thresholds in force when it
     starts and so already carries both.
     """
+    # heavy: would load PySide6
     from review.core import progress_jobs
 
     ctx.state.qc.params = params

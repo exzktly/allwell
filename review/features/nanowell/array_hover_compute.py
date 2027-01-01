@@ -23,6 +23,7 @@ import numpy as np
 from review.domain.nanowell_rim_focus import MEASURABLE, OUT_OF_FOCUS, REFERENCE_PERCENTILE, MIN_SITES
 from review.features.nanowell._array_key import state_word
 from review.features.nanowell.size_class_compute import breakdown_items, breakdown_why
+from util.nanowell_address import coordinate_text
 from util.timepoint import hours_label
 
 #: The fold-change and rate columns the card writes, as (column, words); a channel's are added per channel.
@@ -58,8 +59,6 @@ def _num(value, unit: str = "") -> str:
 
 
 def _address(q, r) -> str:
-    from util.nanowell_address import coordinate_text
-
     return coordinate_text(q, r) or "no address"
 
 

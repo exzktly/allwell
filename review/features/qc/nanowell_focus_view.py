@@ -21,6 +21,9 @@ from widgets.capped_label import CappedLabel
 from widgets.spin_box import SpinBox
 from ui import text_roles
 from ui import theme
+from domain.nanowell_sidecar import is_partly_ordinary
+from core.safe import swallow
+from core import worker_bridge
 
 TOOLTIP = (
     "Drop the cells of a nanowell at any timepoint where its own rim was out of focus — its tile was soft while "
@@ -45,7 +48,6 @@ def shows_per_cell_focus(ctx) -> bool:
     without nanowell tables, and a merged plate whose sidecar says it is partly ordinary."""
     if not is_nanowell_dataset(ctx):
         return True
-    from domain.nanowell_sidecar import is_partly_ordinary
 
     info = ctx.state.dataset.pipeline_info or {}
     block = info.get("nanowell") if isinstance(info, dict) else None
@@ -144,9 +146,6 @@ def _count_off_thread(ctx, label) -> None:
     ``run_off_thread`` requires a reference for as long as the call runs."""
     import shiboken6
 
-    from core.safe import swallow
-    from core.worker_bridge import run_off_thread
-
     request = getattr(label, "_aw_count_request", 0) + 1
     label._aw_count_request = request
     _show(label, COUNTING, False)
@@ -164,4 +163,4 @@ def _count_off_thread(ctx, label) -> None:
             with swallow("Cell Gating: show that the nanowell focus count failed"):
                 _show(label, f"The nanowell focus check could not be counted: {message}", True)
 
-    label._aw_count_bridge = run_off_thread(lambda: nanowell_focus_status(ctx), on_done=done, on_failed=failed)
+    label._aw_count_bridge = worker_bridge.run_off_thread(lambda: nanowell_focus_status(ctx), on_done=done, on_failed=failed)

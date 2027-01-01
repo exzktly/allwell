@@ -23,6 +23,10 @@ from __future__ import annotations
 import numpy as np
 
 from core.worker_bridge import WorkerBridge, run_off_thread
+from pipeline import flatfield
+from pipeline.background import estimate_background_field
+from pipeline.flatfield import normalize_flatfield
+from services import frame_preview
 
 # Re-exported so this module stays the Playground's single worker entry point.
 _ReferenceBridge = WorkerBridge
@@ -43,8 +47,7 @@ def build_reference_fields(ctx, well: str, chan_lower: str, *,
     which is where nearly all of the wall-clock goes. It is a plain callable, so
     this stays a pure compute function with no idea a progress bar exists.
     """
-    from pipeline.background import estimate_background_field
-    from pipeline.flatfield import estimate_basic_flatfield, normalize_flatfield
+    # heavy: would load tifffile
     from review.data.frame_load import load_well_channel, reference_array
 
     # The data layer's loader, not the Image Table's wrapper around it. The
@@ -89,7 +92,7 @@ def build_reference_fields(ctx, well: str, chan_lower: str, *,
         bg_field = estimate_background_field(blank_frames)
     if flatfield_mode == "basic":
         own_frames = frames_by_blank[False]
-        ff_field = estimate_basic_flatfield(own_frames) if own_frames else None
+        ff_field = flatfield.estimate_basic_flatfield(own_frames) if own_frames else None
     elif flatfield_mode == "empty_well" and bg_field is not None:
         # Combined empty-well: the flat-field is B/mean(B).
         ff_field = normalize_flatfield(bg_field)
@@ -129,8 +132,7 @@ def stardist_labels_for_frame(arr, *, prob_thresh=None, nms_thresh=None,
     session's model and runs the pipeline's own ``segment_nuclei``. Kept as a
     name here because this is the Playground's worker seam.
     """
-    from services.frame_preview import segment_frame
-    return segment_frame(arr, prob_thresh=prob_thresh, nms_thresh=nms_thresh,
+    return frame_preview.segment_frame(arr, prob_thresh=prob_thresh, nms_thresh=nms_thresh,
                          tile_px=tile_px, on_stage=on_stage)
 
 
@@ -167,8 +169,7 @@ def threshold_sweep_for_frame(arr, thresholds, *, nms_thresh=None,
     module is the Playground's worker seam, and a test monkeypatching the sweep
     patches it here rather than reaching into ``services``.
     """
-    from services.frame_preview import sweep_frame
-    return sweep_frame(arr, thresholds, nms_thresh=nms_thresh,
+    return frame_preview.sweep_frame(arr, thresholds, nms_thresh=nms_thresh,
                        on_progress=on_progress, should_stop=should_stop)
 
 

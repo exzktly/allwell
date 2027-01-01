@@ -17,9 +17,14 @@ own percentile scale, as it did before there was a control.
 
 from __future__ import annotations
 
+import numpy as np
+
+from review.core import inspector_service
 from review.features.nanowell import controller as nwc
 from ui.controls import spec as k
+from ui.controls.build import adopt
 from ui.controls.spec import ControlSpec
+from widgets.range_page import RangePage
 
 #: The row's title, and its page's.
 RANGE_TITLE = "Display range"
@@ -68,10 +73,6 @@ def open_display_range(ctx, anchor) -> None:
     The page is built for each opening (a ``RangePage`` adopted on the page's binder) and deleted when it leaves."""
     import shiboken6
 
-    from review.core import inspector_service
-    from ui.controls.build import adopt
-    from widgets.range_page import RangePage
-
     # The same button again leaves the page.
     shown = ctx.widgets.get_or_none(RANGE_PAGE)
     if (shown is not None and shiboken6.isValid(shown) and inspector_service.is_showing(ctx, shown)
@@ -99,8 +100,6 @@ def open_display_range(ctx, anchor) -> None:
 def crops_extent(st) -> tuple[float | None, float | None]:
     """The least and greatest finite pixel of every crop read so far of the page's picture channel, or
     ``(None, None)`` before any: what the Display range page's slider spans (design tracker P3)."""
-    import numpy as np
-
     channel = nwc.page_image_channel(st)
     lows, highs = [], []
     for by_timepoint in list(st.crops.values()):

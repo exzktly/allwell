@@ -27,6 +27,8 @@ from . import _film_load, link_state_compute
 from ._agent_draw import rules_in_force
 from ._agent_table import life
 from .viewer_view import FRAME_MIN_PX, LOAD_BATCH, SOURCES, TrackViewer
+from .z_note_compute import track_z
+from util.timepoint import parse_hours
 
 MAX_PANELS = 24
 MAX_PANEL_SIDE = 480
@@ -107,7 +109,6 @@ def _choose_z(page: ap.AskedPage, params: TrackImages) -> None:
     if params.projection is not None:
         page.state.image_view.set_z_view(ZView(params.projection))
         return
-    from .z_note_compute import track_z
 
     opened = track_z(page)
     numbers = list(opened.numbers or range(1, opened.depth + 1))
@@ -163,7 +164,6 @@ def _positions(film: _Film, hours: list[float]) -> list[int]:
         return sorted({round(i * (n - 1) / max(1, most - 1)) for i in range(most)})
     if len(hours) > MAX_PANELS:
         raise Refused(f"At most {MAX_PANELS} timepoints fit in one picture, not {len(hours)}.")
-    from util.timepoint import parse_hours
 
     named = {av.number(parse_hours(t)): i for i, t in enumerate(film._timepoints)}
     return [named[need(av.number(h), list(named), "timepoint of this track, in hours,")] for h in hours]

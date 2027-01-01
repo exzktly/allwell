@@ -15,6 +15,8 @@ from types import SimpleNamespace
 
 from PySide6.QtWidgets import QLabel
 
+from review.core import inspector_panels
+from review.core.inspector_panels import make_spec_panel
 from review.features.nanowell import _qc_controller as qcc
 from review.features.nanowell import controller as nwc
 from review.features.nanowell import qc_compute as qc
@@ -70,8 +72,6 @@ PROBLEM = ControlSpec(
 def build_qc_controls(ctx, section) -> SimpleNamespace:
     """The QC view's *Problem* row, which the page places with the walk's settings: a page of the inspector holding the
     one choice (:data:`PROBLEM`), built when the row is pressed and deleted when it leaves."""
-    from review.core.inspector_panels import make_spec_panel
-
     binder = ctx.widgets.get("_nw_binder")
 
     def build(panel, layout) -> None:
@@ -101,7 +101,6 @@ def refresh_qc_controls(ctx, st, on_view: bool, c: SimpleNamespace) -> None:
     QC view."""
     if not on_view:
         return
-    from review.core import inspector_panels
 
     states = rc.walk_states(qcc.matrix(ctx), st.anchor_queue_states)
     inspector_panels.refresh(c.walk_btn)

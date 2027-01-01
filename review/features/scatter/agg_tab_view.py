@@ -13,14 +13,19 @@ from PySide6.QtWidgets import (
 from review.features.scatter import controls as scatter_controls
 from review.features.scatter._axes_page import AxesPage
 from review.core.ui_helpers import (
-    build_plot_save_menu, make_plot_area,
-    make_style_button, plotting_band_slot)
+    apply_plot_card_decorators, build_plot_save_menu, make_plot_area, make_style_button,
+    no_selection_reason, plotting_band_slot, wrap_with_empty_state,
+)
 from review.features.scatter.controller import redraw_scatter_agg_orchestrate
 from review.features.scatter.tp_selector_view import open_timepoint_selector
 from review.features.scatter.controller import update_tp_selection_display
 from review.features.export.service import (
     export_cell_data_from, export_scatter_agg_data)
 from review.features.scatter.cell_scope_compute import agg_cell_scope
+from widgets.plot_card import PlotCard
+from review.core import inspector_panels
+from review.core.statistics_panel import make_statistics_panel
+from review.core.band_fixed_actions import finish_band
 
 
 #: The aggregate page's four axis specs, in the order its Axes page lists them.
@@ -29,8 +34,6 @@ _AGG_AXIS_IDS = ("agg_ch_x", "agg_metric_x", "agg_ch_y", "agg_metric_y", "agg_nw
 
 
 def build_scatter_agg_tab(ctx, parent: QWidget) -> None:
-    from widgets.plot_card import PlotCard
-
     # A8 burn-down: widget handles go through the WidgetRegistry (``ctx.widgets``),
     # which also stamps ``app._<name>`` so legacy ``app._scatter_agg_*`` readers
     # keep resolving. Non-widget state (tp selections) and behaviour calls still
@@ -51,7 +54,6 @@ def build_scatter_agg_tab(ctx, parent: QWidget) -> None:
     # kept on ``ScatterState`` (``agg_ch_x`` …) by the page's binder. The canonical (channel, metric) pair drives column
     # resolution and aggregation downstream, and the stat strings the aggregation and the exporter read are composed from
     # it (``controller.scatter_agg_stats``).
-    from review.core import inspector_panels
 
     binder = scatter_controls.binder_for(ctx)
     axes = AxesPage(ctx, ctrl, binder, [s for s in scatter_controls.SPECS if s.id in _AGG_AXIS_IDS], "aggregate")
@@ -77,7 +79,6 @@ def build_scatter_agg_tab(ctx, parent: QWidget) -> None:
     # The aggregate points' error bars (SEM/SD) are a Data choice — they change the numbers drawn — so they are
     # the Statistics row (``review/core/statistics_panel.py``), as on the Bar and Line tabs. Nothing is left for
     # Display on this view, so its Display slot is the disabled placeholder.
-    from review.core.statistics_panel import make_statistics_panel
     ctrl.add_action(make_statistics_panel(ctx, ctrl, binder, with_fov=False))
 
     # Export / copy / save collapse into one "Export ▾" menu (mirrors the
@@ -95,11 +96,9 @@ def build_scatter_agg_tab(ctx, parent: QWidget) -> None:
     ctrl.add_action(make_style_button(ctx, ctrl, "scatter_agg"))
     # The row ends in the tab group Data · Appearance · Detail · Share on every page; a slot this page
     # does not use is a disabled button, never a gap.
-    from review.core.band_fixed_actions import finish_band
     finish_band(ctrl)
 
     card = PlotCard(parent, figsize=(8, 6), constrained=False, header=False)
-    from review.core.ui_helpers import apply_plot_card_decorators
     apply_plot_card_decorators(ctx, card, "Scatter Plot")
     card.setFigureTitle("")
     reg.register("_scatter_agg_card", card)
@@ -112,7 +111,6 @@ def build_scatter_agg_tab(ctx, parent: QWidget) -> None:
     reg.register("_scatter_agg_canvas", card.canvas)
     # Error band now lives in the "Display ▾" popover on the control row above.
     card.plotThemeChanged.connect(lambda _m: redraw_scatter_agg_orchestrate(ctx))
-    from review.core.ui_helpers import no_selection_reason, wrap_with_empty_state
     layout.addWidget(wrap_with_empty_state(
         ctx.window, card, icon="scatter-chart",
         reason=no_selection_reason(),

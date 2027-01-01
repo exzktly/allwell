@@ -9,6 +9,7 @@ directly — no unwrap and no lambda reach-throughs.
 
 from __future__ import annotations
 
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QFrame, QScrollArea, QWidget
 
 from review.core.band_fixed_actions import finish_band
@@ -28,6 +29,7 @@ from ui.controls.binding import Binder
 from ui.controls.build import ColumnRows, render_band, render_rows
 from widgets.control_band import ControlBand
 from widgets.icons import make_icon
+from widgets.plot_card import PlotCard
 
 _FIG_W, _FIG_H = 7.6, 6.6
 
@@ -37,8 +39,6 @@ _REGRID_MS = 250
 
 
 def build_spatial_tab(ctx, parent: QWidget) -> None:
-    from widgets.plot_card import PlotCard
-
     reg = ctx.widgets
 
     # The tab body builds inside the plot area (left of the Properties dock).
@@ -123,7 +123,6 @@ def build_spatial_tab(ctx, parent: QWidget) -> None:
     apply_plot_card_decorators(ctx, card, "Spatial")
     # Rendered again once a resize has settled, when the grid of wells no longer suits the figure's new shape (a phone
     # turned, its sheet opened): the grid is chosen as the page renders (``renderer.grid_is_stale``).
-    from PySide6.QtCore import QTimer
 
     regrid = QTimer(card)
     regrid.setSingleShot(True)

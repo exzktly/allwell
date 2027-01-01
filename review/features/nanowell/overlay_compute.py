@@ -23,6 +23,8 @@ from pathlib import Path
 
 import numpy as np
 
+from pipeline.nanowell_task import timepoint_hours
+from review.data import data_loading
 from review.features.nanowell.collect import NanowellSchemeError, load_nanowell_data
 
 
@@ -42,8 +44,6 @@ class NanowellOverlay:
 
 
 def _hours(label) -> float:
-    from pipeline.nanowell_task import timepoint_hours
-
     return timepoint_hours(label)
 
 
@@ -59,8 +59,6 @@ def _same_timepoint(label, tp) -> bool:
 
 def nanowell_overlay(ctx, well: str, fov: str, tp) -> NanowellOverlay | None:
     """The overlay of *well*'s tile *fov* at timepoint *tp*, or ``None`` when the dataset has no nanowell tables."""
-    from review.data.data_loading import get_rows
-
     st = ctx.state.feature_slice("nanowell")
     data_dir = ctx.state.dataset.data_dir
     if st is None or not data_dir:
@@ -84,7 +82,7 @@ def nanowell_overlay(ctx, well: str, fov: str, tp) -> NanowellOverlay | None:
         why = ("the grid record does not place this tile" if tile is None else "no pixel size is recorded")
         return NanowellOverlay(np.empty((0, 2)), [], f"Nanowell overlay unavailable: {why}.")
     left, top = float(tile["left_um"]), float(tile["top_um"])
-    cells = get_rows(ctx, well)
+    cells = data_loading.get_rows(ctx, well)
     points, ids = np.empty((0, 2)), None
     if cells is not None and {"well_x_um", "well_y_um", "timepoint", "fov"} <= set(cells.columns):
         mine = cells[(cells["fov"].map(normalize_fov) == named) & cells["timepoint"].map(lambda t: _same_timepoint(t, tp))]

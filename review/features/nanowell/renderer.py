@@ -23,7 +23,19 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+import textwrap
+from types import SimpleNamespace
 
+from matplotlib import patheffects
+from matplotlib.collections import EllipseCollection, LineCollection
+from matplotlib.colors import to_rgba
+from matplotlib.font_manager import FontProperties
+from matplotlib.lines import Line2D
+from matplotlib.patches import Circle, Rectangle
+from matplotlib.text import Text
+from matplotlib.textpath import TextToPath
+from matplotlib.ticker import MaxNLocator, PercentFormatter, ScalarFormatter
+from matplotlib.transforms import offset_copy
 import numpy as np
 
 from review.features.nanowell._array_key import (KEY_COLUMNS, draw_key, key_entries, no_value_marks, reason_tag,
@@ -47,6 +59,9 @@ from review.features.nanowell.summary_compute import names_its_hours, well_stati
 from ui import theme
 from ui.dash_mask import LOOK_ONLY_LINESTYLE
 from util.timepoint import hours_label
+from ui.theme import Colors, CPub, WELL_COLORS_TUPLE
+from review.domain.column_histogram import column_histograms
+from review.domain.selections_model import color_for_well
 
 #: A dot's diameter, in points.
 DOT_PT = 3.4
@@ -84,8 +99,6 @@ class HitMap:
 
 def _mark_colours(muted: str) -> dict:
     """The ink of each identity mark's band and word: the theme's warning and danger, and the secondary ink."""
-    from ui.theme import Colors
-
     return {"inconclusive": Colors.warn, "partial": Colors.warn, "contradicted": Colors.danger, "not_checked": muted}
 
 
@@ -95,6 +108,7 @@ def _inks(ax) -> tuple[str, str, str]:
     Every text and line drawn with these is tagged :func:`follows_theme`, so a capture — which flips the card
     to publication without a redraw — repaints them.
     """
+    # heavy: would load PySide6
     from review.core.plot_style import tokens_for
 
     bg, fg, muted, _grid, _spine = tokens_for(ax)
@@ -106,6 +120,7 @@ def _theme_axes(ax) -> None:
 
     An axes added after the card was themed is matplotlib's white otherwise, and on the dark screen card the light
     occupancy shades and the light legend text drawn for that ground vanished into it."""
+    # heavy: would load PySide6
     from widgets.plot_card import apply_axes_style
 
     apply_axes_style(ax, "publication" if _is_publication(ax) else "screen")
@@ -113,8 +128,6 @@ def _theme_axes(ax) -> None:
 
 def _y_locator(integer: bool):
     """Ticks for a y axis: whole numbers only for a count, where 2.5 cells is no value a reader can have."""
-    from matplotlib.ticker import MaxNLocator
-
     return MaxNLocator(nbins=5, integer=integer, min_n_ticks=2)
 
 
@@ -126,6 +139,7 @@ def site_name(site) -> str:
 
 
 def _ink(artist, *, muted: bool = False):
+    # heavy: would load PySide6
     from widgets.plot_card import follows_theme
 
     return follows_theme(artist, muted=muted)
@@ -133,8 +147,6 @@ def _ink(artist, *, muted: bool = False):
 
 def _occupancy_colours(occupancy) -> tuple:
     """``(screen, publication)`` pairs of ``(faces, edges)`` for dots of these occupancy classes (U7)."""
-    from ui.theme import Colors, CPub
-
     out = []
     for ramp in (Colors.occupancy_ramp, CPub.occupancy_ramp):
         edges = [ramp[_OCCUPANCY_INDEX[o]] if o in _OCCUPANCY_INDEX else Colors.occupancy_unknown for o in occupancy]
@@ -144,15 +156,11 @@ def _occupancy_colours(occupancy) -> tuple:
 
 
 def _is_publication(ax) -> bool:
-    from ui.theme import CPub
-
     return str(_inks(ax)[0]).lower() == CPub.bg.lower()
 
 
 def selection_colours() -> list[str]:
     """The ring colour of the 1st…6th selected nanowell, in a fixed order (decision U7)."""
-    from ui.theme import Colors, WELL_COLORS_TUPLE
-
     return [Colors.heatmap_selection] + list(WELL_COLORS_TUPLE[:5])
 
 
@@ -194,8 +202,6 @@ def _prepare_axes(ax, scale: float) -> None:
 def _no_offset(ax) -> None:
     """Plain tick numbers on y: matplotlib's offset ("1e−6+1" over the axis) overprinted the counts above a panel and
     hid the values a reader came for."""
-    from matplotlib.ticker import ScalarFormatter
-
     formatter = ScalarFormatter(useOffset=False)
     formatter.set_scientific(False)
     ax.yaxis.set_major_formatter(formatter)
@@ -204,8 +210,6 @@ def _no_offset(ax) -> None:
 def _below(ax, points: float):
     """A transform for text by *ax*'s x axis: x in data, y in axes fractions moved *points* down (up when negative),
     so text keeps its distance from the axis whatever size the panel is drawn at."""
-    from matplotlib.transforms import offset_copy
-
     return offset_copy(ax.get_xaxis_transform(), fig=ax.figure, x=0, y=-points, units="points")
 
 
@@ -321,8 +325,6 @@ def _adjust(fig, **params) -> None:
 
 def _fit_text(text: str, width_pt: float, size_pt: float, *, em: float = _GLYPH_EM) -> str:
     """*text* broken into lines that fit *width_pt* at *size_pt*; every word kept."""
-    import textwrap
-
     chars = max(8, int(width_pt / (em * size_pt)))
     return "\n".join(textwrap.wrap(text, chars)) or text
 
@@ -411,8 +413,6 @@ def _wrapped_to_figure(fig, lines: list, *, left: float = 0.07, size_pt: float =
     figure ("Timepoints: 0 h t00 · 1 h t01 · …"), so every footer is broken to what the figure holds. Each piece
     becomes a line of its own, so the footer's spacing and the room it reserves follow. The width is the figure's own,
     in points, so no view needs to be told it is on a phone: a figure wide enough for a line leaves it whole."""
-    import textwrap
-
     width_pt = _figure_pt(fig)[0] * (1 - left - 0.02)
     chars = max(20, int(width_pt / (_GLYPH_EM * size_pt)))
     out, first = [], 1
@@ -465,8 +465,6 @@ def _wrap_label(label: str, rows: int) -> str:
 
     Every word is kept. Cutting the label after two lines dropped its end, which is where the channel and whether
     the background was subtracted are written, so two different metrics could read the same on the axis."""
-    import textwrap
-
     if rows < 2 or len(label) <= 26:
         return label
     width = max(26, -(-len(label) // 3))
@@ -502,6 +500,7 @@ def _draw_panel(fig, ax, model, panel, hits, rings, inks, *, ylim=None, spacing:
              muted=True)
     ax.set_xticks([t[0] for t in panel.ticks])
     ax.set_xticklabels([t[1] for t in panel.ticks])
+    # heavy: would load PySide6
     from review.core.plot_style import mark_position_axes
 
     mark_position_axes(ax, y=False)                     # one slot per well or timepoint, not a value: no X log
@@ -635,6 +634,7 @@ def _draw_swarm(ax, model, swarm, half, dot_w, dot_h, hits, rings, ink):
 
     *dot_w* and *dot_h* are the pitch the dots are laid out at — a dot's size times the Point spacing — not the size
     they are drawn at, which is always ``DOT_PT``."""
+    # heavy: would load PySide6
     from widgets.plot_card import theme_paired_colours
 
     layout = swarm_layout(swarm.values, half_width=half, dot_w=dot_w, dot_h=dot_h, integer=model.integer)
@@ -735,8 +735,6 @@ def _figure_histograms(model, panels, bins: int, log: bool) -> tuple:
     """``(ColumnHistograms, {id(swarm): index}, half)`` over every swarm the figure draws: one set of bins and one
     width scale for the whole figure, and the narrowest panel's slot half-width, so a bar of the same probability is
     the same width in every panel."""
-    from review.domain.column_histogram import column_histograms
-
     swarms = [s for p in panels for s in p.swarms]
     hist = column_histograms([s.values for s in swarms], bins, integer=bool(model.integer), log=log)
     half = min((_slot_half(model, p) for p in panels if p.swarms), default=0.35)
@@ -892,8 +890,6 @@ def _value_key(fig, decoration) -> None:
     """*Colour by*'s key at the figure's top right, where the occupancy key otherwise sits: one dot per value
     drawn, in the variable's order, titled with the variable's name. Only the values drawn — the reader counts the
     key (``variable_series.legend_entries``)."""
-    from matplotlib.lines import Line2D
-
     if not decoration.legend:
         return
     handles = [Line2D([], [], linestyle="none", marker="o", markersize=DOT_PT * 1.3, markerfacecolor=colour,
@@ -942,9 +938,6 @@ def _width_pt(text: str, size_pt: float) -> float:
     outlines (``TextToPath``), which needs no renderer, so a montage can be laid out before it is drawn. An estimate
     from an average glyph either named "10 h · ranked" too wide for a desk's column or let it run into the next one
     on a phone."""
-    from matplotlib.font_manager import FontProperties
-    from matplotlib.textpath import TextToPath
-
     if not text:
         return 0.0
     return max(TextToPath().get_text_width_height_descent(line, FontProperties(size=size_pt), ismath=False)[0]
@@ -1031,6 +1024,7 @@ def _occupancy_key(fig, title: str, *, baseline: str = "", starting=(None, None)
 
     *at* is the key's ``(bottom, height)`` as shares of the figure's height (:func:`_head_room`): above the panels'
     titles whatever the figure's height. Without one the key sits where a tall figure puts it."""
+    # heavy: would load PySide6
     from widgets.plot_card import theme_paired_colours
 
     heading = _key_heading(title, baseline, starting)
@@ -1151,7 +1145,7 @@ def _draw_crop_cells(ax, crop, tally: dict, size: float | None = None) -> None:
     as the Cells layer draws it, coloured the same way. A neighbour's cells in the crop's margin are not drawn.
     *tally* adds up what was drawn, how many as outlines, and which crops had no cell table or no outlines, for the
     caption."""
-    from matplotlib.collections import LineCollection
+    # heavy: would load PySide6
     from ui.nanowell_sites import CELL_EDGE_COLOUR
 
     if crop is None or crop.image is None:
@@ -1200,7 +1194,7 @@ def _cell_inks(crop, tally: dict) -> list:
     """Each of *crop*'s cells' colour: its size class's (``theme.size_class_inks``) when the crop carries classes
     (``Crop.size_class``, from Cell Gating's rule), else — and for a cell in neither class — the Cells colour. Counts
     each class into *tally* (``"classes"``: label → cells, ``"unclassed"``) for the caption."""
-    from ui import theme
+    # heavy: would load PySide6
     from ui.nanowell_sites import CELL_COLOUR
 
     n = len(crop.cells)
@@ -1229,7 +1223,6 @@ def _classes_clause(tally: dict) -> str:
     labels = tally.get("class_labels")
     if not labels:
         return ""
-    from ui import theme
 
     counts = tally.get("classes", {})
     parts = [f"{label} in {name} ({counts.get(label, 0):,})"
@@ -2217,10 +2210,6 @@ def _draw_image(ax, drawn, image) -> None:
 
 def _draw_tiles(ax, tiles, muted) -> None:
     """Each tile's placement coloured by how the run placed it, labelled with its residual."""
-    from matplotlib.patches import Rectangle
-
-    from ui.theme import Colors
-
     unsized = 0
     for tile in tiles:
         colour = getattr(Colors, _SOURCE_TOKENS.get(tile.source, "danger"))
@@ -2245,8 +2234,6 @@ def _draw_tiles(ax, tiles, muted) -> None:
 
 def _ellipses(ax, sites, mask, **kw):
     """The nanowells of *mask* as one collection at their radii."""
-    from matplotlib.collections import EllipseCollection
-
     width = 2 * sites.radius[mask]
     coll = EllipseCollection(width, width, np.zeros(int(mask.sum())), units="xy",
                              offsets=np.column_stack([sites.x[mask], sites.y[mask]]), offset_transform=ax.transData,
@@ -2258,8 +2245,7 @@ def _ellipses(ax, sites, mask, **kw):
 def _draw_nanowells(fig, ax, drawn, scene, layers, *, label: str, selected) -> None:
     """The nanowells filled by the metric or outlined by state, a fused one dashed, the central one boxed, the
     selection ringed; and where a click finds them."""
-    from matplotlib.patches import Rectangle
-
+    # heavy: would load PySide6
     from ui.nanowell_sites import FUSED_COLOUR, outline_width_px
 
     sites = scene.sites
@@ -2297,8 +2283,7 @@ DIM_ALPHA = 0.65
 def _dim_nanowells(ax, sites, dimmed) -> None:
     """A veil of the figure's ground over each nanowell in *dimmed*, in the ground of either theme (a capture flips
     the theme without a redraw, so the veil is a paired colour like the occupancy dots)."""
-    from matplotlib.colors import to_rgba
-
+    # heavy: would load PySide6
     from widgets.plot_card import plot_tokens, theme_paired_colours
 
     if not dimmed or not len(sites.x):
@@ -2318,8 +2303,6 @@ def _fill_by_metric(fig, ax, sites, fused, outline: float, label: str, *, why: d
     """Filled by the metric with a colour bar; one without a value a grey outline styled by its state, or — measured
     with no value — by why it has none (*why*, ``_array_key.no_value_marks``), so each reason the key names is a
     mark of its own on the array."""
-    from ui.theme import Colors
-
     _bg, ink, muted = _inks(ax)
     has = np.isfinite(sites.values)
     if has.any():
@@ -2360,6 +2343,7 @@ def _outline_by_state(ax, sites, fused, outline: float) -> None:
     """Each nanowell outlined in its state's colour, with its state's mark (``_STATE_STYLE``) — so two states that
     share the muted colour (absent, not located, unaddressed, identity contradicted, field excluded, rim out of
     focus) are still told apart."""
+    # heavy: would load PySide6
     from ui.nanowell_sites import state_colour
 
     states = np.array([str(s) for s in sites.state], dtype=object)
@@ -2370,6 +2354,7 @@ def _outline_by_state(ax, sites, fused, outline: float) -> None:
 def _draw_cells(ax, x, y) -> None:
     """A dot at each counted cell's centre, a fixed size on screen whatever the zoom, over the nanowells and under
     their addresses."""
+    # heavy: would load PySide6
     from ui.nanowell_sites import CELL_COLOUR, CELL_EDGE_COLOUR
 
     ax.scatter(x, y, s=CELL_DOT_PT2, c=CELL_COLOUR, edgecolors=CELL_EDGE_COLOUR, linewidths=0.4, zorder=5.5,
@@ -2400,11 +2385,11 @@ def _draw_labels(fig, ax, drawn, sites, *, addresses: bool, values: bool, why: d
                  filled=None) -> list[str]:
     """Each nanowell's label (its address, its value, or both) in view inside a nanowell drawn large enough to
     hold it; a footer line when none is, or when too many are to write."""
+    # heavy: would load PySide6
     from ui.nanowell_sites import LABEL_COLOUR, MIN_LABEL_DIAMETER_PX
 
     x0, y0, x1, y1 = drawn.region
     diameter = 2 * sites.radius * drawn.size_px[0] / max(x1 - x0, 1e-9)
-    from matplotlib import patheffects
 
     labels = np.array(site_label_texts(sites, addresses=addresses, values=values, why=why), dtype=object)
     # A halo of the ground under a label in a nanowell drawn without a fill: over its hatch (the out-of-focus dots, the
@@ -2468,8 +2453,6 @@ def _spaced(x, y, w, h, *, pad: float = 0.0):
 
 
 def _draw_anchor(ax, drawn, anchor) -> None:
-    from ui.theme import Colors
-
     x, y = anchor
     arm = ANCHOR_ARM_PX * (drawn.region[2] - drawn.region[0]) / drawn.size_px[0]
     for xs, ys in (([x - arm, x + arm], [y, y]), ([x, x], [y - arm, y + arm])):
@@ -2478,8 +2461,6 @@ def _draw_anchor(ax, drawn, anchor) -> None:
 
 def _draw_record(fig, record, left: float, ink, muted) -> None:
     """The grid record beside the axes; a line that warns keeps the warning colour, the rest follow the theme."""
-    from ui.theme import Colors
-
     for i, (text, kind) in enumerate(record):
         item = fig.text(left, 0.92 - i * _RECORD_LINE, text, fontsize=theme.PlotType.caption, wrap=True, gid="nw-array-record",
                         color=Colors.warn if kind == "flag" else ink if kind == "head" else muted)
@@ -2519,7 +2500,6 @@ def stamp_subset(fig, text: str) -> None:
     slide leaves Details behind, and a figure of a subset that does not say so reads as one of every nanowell."""
     if not text:
         return
-    from types import SimpleNamespace
 
     _bg, _fg, muted = _inks(SimpleNamespace(figure=fig))     # the tokens are the figure's, read through any axes
     # Fitted as it is drawn beside the occupancy key's title, which is fitted to the room the label leaves it
@@ -2559,7 +2539,6 @@ def _fitted_text_class():
     use so the module does not import matplotlib's text machinery when it is imported."""
     if _FITTED_TEXT:
         return _FITTED_TEXT[0]
-    from matplotlib.text import Text
 
     class FittedText(Text):
         """Text broken at spaces to the figure's width each time it is drawn, every word kept: the figure's width is
@@ -2637,8 +2616,6 @@ def _greedy_lines(text: str, width, room: float) -> list[str]:
 
 
 def _ring(x, y, radius, colour):
-    from matplotlib.patches import Circle
-
     return Circle((x, y), radius, fill=False, edgecolor=colour, linewidth=1.8, zorder=6)
 
 
@@ -2661,8 +2638,7 @@ def render_trajectories(fig, panels, *, label: str, time_source: str | None = No
     The panels share one y scale, labelled on the left column, and one time axis: recorded hours as numbers, the
     axis labelled once per column under the bottom row — the timepoint names at their true hours ran into each
     other wherever two were imaged close together — and the occupancy key at the top right."""
-    from matplotlib.collections import LineCollection
-
+    # heavy: would load PySide6
     from widgets.plot_card import theme_paired_colours
 
     fig.clear()
@@ -2781,8 +2757,6 @@ def _unjoined_points(ax, panel, oks) -> None:
 
 def _trajectory_ticks(ax, panel) -> None:
     """A Trajectories panel's x ticks: whole hours when the panel is drawn in hours, else one per timepoint, named."""
-    from matplotlib.ticker import MaxNLocator
-
     if panel.in_hours:
         ax.xaxis.set_major_locator(MaxNLocator(nbins=6, integer=True, min_n_ticks=3))
     else:
@@ -2834,10 +2808,6 @@ def render_position(fig, series, *, label: str, timepoint: str, note: str = "") 
 
     The two panels share the ring axis, so a ring's bars stand under its points, and the wells' key sits outside the
     plot on the right, on the card's ground."""
-    from matplotlib.ticker import MaxNLocator, PercentFormatter
-
-    from review.domain.selections_model import color_for_well
-
     fig.clear()
     grid = fig.add_gridspec(2, 1, height_ratios=(3, 1), hspace=0.12)
     ax = fig.add_subplot(grid[0])

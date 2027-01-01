@@ -12,13 +12,15 @@ from __future__ import annotations
 
 from typing import Any
 
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QLabel, QWidget
 
 from review.core.inspector_panels import make_spec_panel
 from review.features.image_browser.image_table import grid_ops
 from review.features.image_browser.image_table.grid_layout import _all_dim_options
 from review.features.image_browser.image_table.grid_ops import cell_at, set_cell_value
 from ui.controls import spec as k
+from ui.controls.binding import Binder
+from ui.controls.build import ColumnRows, render_rows
 from ui.controls.spec import ControlSpec, Option
 
 CELL_TITLE = "Cell"
@@ -128,11 +130,6 @@ SPECS: tuple[ControlSpec, ...] = (ROW, COLUMN, *VALUES)
 def build_cell_row(ctx, parent: QWidget) -> QWidget:
     """The action strip's **Cell** row; pressing it builds the page (``_cell_controls``: which cell, and its four values)
     for the inspector, and the page is deleted when it leaves."""
-    from PySide6.QtWidgets import QLabel
-
-    from ui.controls.binding import Binder
-    from ui.controls.build import ColumnRows, render_rows
-
     selection = ctx.widgets.register("_image_table_cell_selection", CellSelection())
     binder = ctx.widgets.register("_image_table_cell_binder", Binder(CellStore(ctx, selection)))
 

@@ -13,15 +13,20 @@ from PySide6.QtWidgets import (
 )
 
 from review.core.ui_helpers import (
-    build_plot_save_menu, install_canvas_wheel_scroll,
-    make_plot_area, make_style_button,
-    plotting_band_slot)
+    apply_plot_card_decorators, build_plot_save_menu, install_canvas_wheel_scroll, make_plot_area,
+    make_style_button, no_selection_reason, plotting_band_slot, wrap_with_empty_state,
+)
 from functools import partial
 from review.core.plot_orchestrator import redraw_app
 from review.features.export.service import (
     export_cell_data_from, export_plot_data)
 from review.features.lineplot.cell_scope_compute import cell_scope
 from review.features.lineplot.controller import on_fig_click
+from widgets.plot_card import PlotCard
+from review.data.metric_labels import listable_metric_labels
+from review.core.fold_change_controls_view import make_fold_change_panel
+from review.core.statistics_panel import make_statistics_panel
+from review.core.band_fixed_actions import finish_band
 
 # The Line Graphs figure: four stacked subplots (mean / fraction / N(above) / CDF).
 _FIG_W, _FIG_H, _DPI = 7.2, 14.0, 100
@@ -29,8 +34,6 @@ _FIG_W, _FIG_H, _DPI = 7.2, 14.0, 100
 
 
 def build_line_graphs_tab(ctx, parent: QWidget) -> None:
-    from widgets.plot_card import PlotCard
-
     layout = parent.layout()
     if layout is None:
         layout = QVBoxLayout(parent)
@@ -66,7 +69,6 @@ def build_line_graphs_tab(ctx, parent: QWidget) -> None:
     # (``_plotting_metric_cb``). This hidden per-tab combo stays as a
     # back-compat shim for code that still reads ``_metric_var`` /
     # ``_metric_cb``; the global combo wins when present.
-    from review.data.metric_labels import listable_metric_labels
     metric_frame = reg.register("_metric_selector_frame", QWidget(line_ctrl))
     mfl = QHBoxLayout(metric_frame)
     mfl.setContentsMargins(0, 0, 0, 0)
@@ -81,7 +83,6 @@ def build_line_graphs_tab(ctx, parent: QWidget) -> None:
 
     # Fold-change normalization collapses into a popover button (C1) so it no
     # longer needs its own row.
-    from review.core.fold_change_controls_view import make_fold_change_panel
     line_ctrl.add_action(make_fold_change_panel(
         ctx, line_ctrl, scope="line",
         tooltip="Fold-change normalization (vs a control well/set or a baseline timepoint)"))
@@ -89,7 +90,6 @@ def build_line_graphs_tab(ctx, parent: QWidget) -> None:
     # The error band's statistic (SEM/SD) and its replicate unit (Spread: FOV) change the numbers the band is
     # drawn from, so they are the Data tab's Statistics row (``review/core/statistics_panel.py``). The page has
     # no display options of its own: its Display slot is the disabled placeholder.
-    from review.core.statistics_panel import make_statistics_panel
     line_ctrl.add_action(make_statistics_panel(ctx, line_ctrl))
 
     export_btn, export_menu, _export_data_act = build_plot_save_menu(
@@ -104,13 +104,11 @@ def build_line_graphs_tab(ctx, parent: QWidget) -> None:
     line_ctrl.add_action(make_style_button(ctx, line_ctrl, "line"))
     # The row ends in the tab group Data · Appearance · Detail · Share on every page; a slot this page
     # does not use is a disabled button, never a gap.
-    from review.core.band_fixed_actions import finish_band
     finish_band(line_ctrl)
 
     # ── the figure, in a v2 PlotCard (card chrome + MplToolbar) ──────────────
     card = PlotCard(parent, figsize=(_FIG_W, _FIG_H), constrained=False,
                     header=False)
-    from review.core.ui_helpers import apply_plot_card_decorators
     apply_plot_card_decorators(ctx, card, "Line Graphs")
     # No card header. It was built, given a plot-type switcher duplicating the
     # tab bar directly above it, and then hidden.
@@ -154,7 +152,6 @@ def build_line_graphs_tab(ctx, parent: QWidget) -> None:
     # page and the last copy was clipped by the status bar. The hint names the
     # panels because they are the only thing that tells you what the page will
     # produce, and a single centred line otherwise deletes that promise.
-    from review.core.ui_helpers import no_selection_reason, wrap_with_empty_state
     layout.addWidget(wrap_with_empty_state(
         ctx.window, scroll,
         reason=no_selection_reason(

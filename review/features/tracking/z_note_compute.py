@@ -23,6 +23,7 @@ from dataclasses import dataclass
 
 import shiboken6
 
+from review.data.dataset_dims import source_numbering
 from review.data.frame_load import acquisition_plane, dataset_depth, field_chip
 from review.data.volume_mask import is_volume, open_on_plane
 from review.domain.z_view import ZView
@@ -66,7 +67,6 @@ def track_z(ctx) -> TrackZ:
     volume has none of). Reads no file; call it on the GUI thread, since the opening sets the shared view."""
     if not is_volume(ctx):
         return TRACKING_Z
-    from review.data.dataset_dims import source_numbering
 
     z_block = (ctx.state.dataset.pipeline_info or {}).get("z") or {}
     depth = dataset_depth(ctx, z_block)

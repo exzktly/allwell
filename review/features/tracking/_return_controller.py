@@ -21,9 +21,18 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
+from core import worker_bridge
+from pipeline.zstack import plane_number
+from review.data import track_join
+from review.domain.z_view import split_refusal
 from review.features.tracking import _frame_masks, bundle_compute, controller, roundtrip_compute
+from review.persistence._io import WritesSuspended
 from review.persistence.mask_edits import read_mask_edits
-from review.persistence.track_edits import EditsFormatTooNew, EditsUnreadable
+from review.persistence.track_edits import EditsFormatTooNew, EditsUnreadable, read_edits
+from util import safe_delete
+from util.safe_delete import DeleteRefused
+from util.z_words import plane_list
+from widgets.notice import FAILURE, INFORMATION, Notice
 
 log = logging.getLogger(__name__)
 
@@ -45,8 +54,6 @@ def current_edit_ids(ctx, well: str, fov: str, tracks=None) -> roundtrip_compute
     name the applied ones; the bundle's own mask ids are the ones ``effective_frame`` applied, by the same rule).
     *tracks* is the well's store entry when the caller holds it. Raises ``EditsFormatTooNew``, ``EditsUnreadable`` or
     ``OSError`` for a mask file that cannot be read."""
-    from review.data import track_join
-
     tracks = tracks if tracks is not None else track_join.load_for(ctx, well)
     mask_ops = read_mask_edits(Path(ctx.state.dataset.data_dir), well)
     applied_tracks = set(tracks.edit_report.applied) if tracks.edit_report is not None else set()
@@ -80,8 +87,6 @@ class ReturnOffer:
 
     def _notice(self):
         """The return notice, built the first time it is needed and placed under the band."""
-        from widgets.notice import INFORMATION, Notice
-
         rt = self.rt
         notice = rt.ctx.widgets.get_or_none("_tr_return_notice")
         if notice is not None and _alive(notice):
@@ -116,8 +121,6 @@ class ReturnOffer:
 
     def offer(self) -> None:
         """Read the bundle and the return off the GUI thread, compare them, and show the summary."""
-        from core.worker_bridge import run_off_thread
-
         rt = self.rt
         self._token += 1
         token, bundle, well = self._token, rt.bundle, rt.well
@@ -129,8 +132,6 @@ class ReturnOffer:
             mask_ops = read_mask_edits(Path(rt.ctx.state.dataset.data_dir), well)
             now_ids = current_edit_ids(rt.ctx, well, rt.fov or "")
         except (EditsFormatTooNew, EditsUnreadable, OSError) as exc:
-            from widgets.notice import FAILURE
-
             self._show(UNREADABLE_LEAD, f"The mask corrections of {well} cannot be read ({str(exc).rstrip('.')}), so "
                        "the return cannot be compared with them.", severity=FAILURE, can_apply=False)
             return
@@ -141,7 +142,6 @@ class ReturnOffer:
         def landed(offer: roundtrip_compute.Offer) -> None:
             if not current():
                 return
-            from widgets.notice import FAILURE, INFORMATION
 
             self.offer_made = offer
             if offer.comparison is None:
@@ -153,12 +153,10 @@ class ReturnOffer:
 
         def failed(message: str) -> None:
             if current():
-                from widgets.notice import FAILURE
-
                 log.warning("The return in %s could not be compared: %s", bundle, message)
                 self._show(UNREADABLE_LEAD, message, severity=FAILURE, can_apply=False)
 
-        rt._submit(run_off_thread, lambda: roundtrip_compute.load_and_compare(
+        rt._submit(worker_bridge.run_off_thread, lambda: roundtrip_compute.load_and_compare(
             bundle, returned, well=well, mask_ops=mask_ops, current_ids=now_ids),
                    landed, failed)
 
@@ -173,8 +171,6 @@ class ReturnOffer:
         """Check the return against the field's operations as they are now (the check of the offer, made again because
         edits can be made while the notice is up). When it is refused, say so, replace the offer by the refusal and
         return ``True``; a return that cannot be checked because the mask file cannot be read is refused too."""
-        from widgets.notice import FAILURE
-
         rt = self.rt
         if offer.sent_ids is None:
             return False
@@ -202,8 +198,6 @@ class ReturnOffer:
         a cell they create; when they were written and the track operations then fail, the return is consumed all the
         same, since writing it again would paint the cells twice.
         """
-        from review.persistence._io import WritesSuspended
-
         rt, offer = self.rt, self.offer_made
         if rt.state != "returned" or offer is None or offer.comparison is None:
             return
@@ -321,9 +315,6 @@ class ReturnOffer:
         """The sentence for one refused cell. A split (the 3-D editor's own refusal, whose advice is for a hand erase) is worded
         for a return, naming the pieces the cell would be in, as original plane numbers by the shared list rule. Any other
         refusal keeps the preview's text."""
-        from review.domain.z_view import split_refusal
-        from util.z_words import plane_list
-
         if reason == split_refusal(label):
             planes = cls._pieces(ctx, well, ops, timepoint, label, cache)
             return (f"cell {label} at {timepoint} would be split apart ({plane_list(planes)}); "
@@ -340,8 +331,6 @@ class ReturnOffer:
         across a gap: the editor judges the paint before the deletes, so it is refused while the cell is on its old planes and
         its new one together), the planes it has now and the ones it paints, which are what the editor refused. The sets are
         kept in acquisition indices, which is what the operations name, and turned to plane numbers at the end."""
-        from pipeline.zstack import plane_number
-
         mine = [op for op in ops if cls._cell_of(op) == (timepoint, label)]
         have: set[int] = set()
         pages: tuple[int, ...] = ()
@@ -384,10 +373,6 @@ class ReturnOffer:
 
     def _written(self, well: str, ops: list[dict]) -> int:
         """How many of *ops* the edits file holds now (by id); 0 when it cannot be read."""
-        from pathlib import Path
-
-        from review.persistence.track_edits import EditsFormatTooNew, EditsUnreadable, read_edits
-
         data_dir = self.rt.ctx.state.dataset.data_dir
         if not data_dir:
             return 0
@@ -411,8 +396,6 @@ class ReturnOffer:
         (on Windows the launcher's log may still be open) is never found again as a waiting return, by the next offer, a
         press of the send action or a restart. The sentence stays on the status line beside the next offer, if any.
         """
-        from util.safe_delete import DeleteRefused, safe_rmtree
-
         rt = self.rt
         bundle, root = rt.bundle, rt._root()
         rt._epoch += 1                       # a read still running for this return is dropped when it lands
@@ -421,7 +404,7 @@ class ReturnOffer:
             sentence += f" The return in {Path(bundle)} could not be marked as done and may be offered again."
         if bundle is not None and root is not None:
             try:
-                safe_rmtree(bundle, inside=root)
+                safe_delete.safe_rmtree(bundle, inside=root)
             except (OSError, DeleteRefused) as exc:
                 log.warning("The folder %s could not be removed: %s", bundle, exc)
                 sentence += f" The working folder {Path(bundle)} could not be removed."

@@ -29,10 +29,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
+import re
 
+from pipeline import nanowell_identity
+from pipeline.nanowell_identity import _WHY, exclusions, sidecar_path, verdicts
+from review.data.nanowell_focus_gate import nanowell_dir
 from review.features.nanowell import anchor_queue_compute as aqc
 from review.features.nanowell.collect import timepoint_hours
 from review.features.nanowell.identity_compute import HOW_TO_RUN
+from util.nanowell_anchors import AnchorsFileError, read_anchors
 from util.timepoint import hours_label
 
 NOT_ADDRESSED, ANCHOR_WAITING, NOT_LOCATED = "not_addressed", "anchor_waiting", "not_located"
@@ -158,8 +163,6 @@ def signature(data_dir, anchors_path) -> tuple:
     A run, a re-run, the identity check and a new anchor each change it. Only ``stat`` calls, but about three a well,
     which on a slow or synced disk took the GUI thread 30 to 100 s: it is taken on a worker
     (``_qc_controller.ensure_read``), never on the GUI thread."""
-    from review.data.nanowell_focus_gate import nanowell_dir
-
     folder = nanowell_dir(data_dir)
     files = []
     if folder is not None and Path(folder).is_dir():
@@ -173,10 +176,6 @@ def signature(data_dir, anchors_path) -> tuple:
 def read_plate(data_dir, anchors_path) -> PlateRecords:
     """Read every well's grid record, identity verdicts and exclusions, and the anchors file. For a worker: the
     identity check's verdicts hash each well's sites table to tell a current result from a stale one."""
-    from pipeline.nanowell_identity import exclusions, sidecar_path, verdicts
-    from review.data.nanowell_focus_gate import nanowell_dir
-    from util.nanowell_anchors import AnchorsFileError, read_anchors
-
     folder = nanowell_dir(data_dir)
     grids = aqc.grid_statuses(folder)
     out_dir = Path(folder).parent if folder is not None else None
@@ -201,9 +200,7 @@ def _compared(out_dir, well: str) -> dict:
     """``timepoint -> nanowells compared`` from the well's sidecar, read without hashing again: :func:`read_plate`'s
     ``verdicts`` has just decided whether it is current, and a stale one gives every timepoint *not checked*, so its
     counts are never read."""
-    from pipeline.nanowell_identity import read_sidecar
-
-    payload = read_sidecar(out_dir, well, verify=False) or {}
+    payload = nanowell_identity.read_sidecar(out_dir, well, verify=False) or {}
     out = {}
     for tp, entry in (payload.get("timepoints") or {}).items():
         n = entry.get("compared") if isinstance(entry, dict) else None
@@ -279,8 +276,6 @@ def _addresses_agree(reason: str) -> bool:
 
 
 def _natural(label: str) -> tuple:
-    import re
-
     return tuple(int(t) if t.isdigit() else t for t in re.split(r"(\d+)", str(label)))
 
 
@@ -415,8 +410,6 @@ NOT_THE_SQUARE = {
 def why_code(reason: str) -> str:
     """The identity summary's short code for *reason* (``pipeline.nanowell_identity._WHY``), ``"other"`` when it
     names none."""
-    from pipeline.nanowell_identity import _WHY
-
     return next((code for phrase, code in _WHY if phrase in (reason or "")), "other")
 
 

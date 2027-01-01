@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import io
 from dataclasses import dataclass, field, replace
+import textwrap
 
 import numpy as np
 
@@ -61,6 +62,7 @@ def _text(fig, x: float, y: float, s: str, *, color: str | None = None, fontsize
 
 def _xy_rgb(data: ic.CellData) -> np.ndarray:
     """The centre plane of the crop in grey, with the cell's boundary in the outline ink (the Scatter popup's drawing)."""
+    # heavy: would load tifffile
     from review.data.cell_crop import grey_with_outline, outline
 
     page = min(max(data.centre_page, 0), data.intensity.shape[0] - 1)
@@ -70,6 +72,7 @@ def _xy_rgb(data: ic.CellData) -> np.ndarray:
 
 def triplet_inputs(data: ic.CellData, phone: bool):
     """``SideInputs`` of the crop, cut through the cell's own centre."""
+    # heavy: would load PySide6, matplotlib, matplotlib.backends
     from review.core.side_views_figure import SideInputs
 
     nid = data.nucleus_id
@@ -172,9 +175,8 @@ def _draw_areas(fig, areas: ic.PlaneAreas, centre_number: int | None) -> None:
 def _sentences(inp: InspectorInputs) -> list[str]:
     """The numbers row's sentences under the values: that the run has no row for the cell (when it has none), where the XY cut is (the viewer's choice, so not a run value), the
     brightness rule (the Scatter popup's words), the field edge, the track stepper's line and any extra."""
+    # heavy: would load tifffile
     from review.data.cell_crop import window_sentence
-
-    import textwrap
 
     data = inp.data
     brightness = [window_sentence(data.window_rule, data.channel, over_planes=True)] if data.window_rule else []
@@ -203,6 +205,7 @@ def draw_inspector(fig, inp: InspectorInputs) -> dict:
 
     The rows' heights are fixed in inches and the numbers row is as tall as its lines, so a figure drawn at least
     ``height_in`` tall holds every line; the card pins its canvas to that height."""
+    # heavy: would load PySide6, matplotlib, matplotlib.backends
     from review.core.side_views_figure import draw_side_views
 
     fig.clear()

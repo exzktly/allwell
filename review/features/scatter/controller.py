@@ -60,6 +60,7 @@ from review.features.scatter import _axes, _observations
 from ui import theme
 from review.domain.time_rescale import rescale_for
 from review.features.scatter._hours import hours, note
+from review.domain.plate_layout import WELL_COLORS
 
 
 #: Written onto an otherwise-empty figure so an *exported* copy states its
@@ -460,7 +461,6 @@ def _redraw_cells(ctx) -> None:
     col_x = _observations.cell_axis_column(ctx, ch_x_entry) or col_for_scatter_axis(ctx, ch_x_entry, metric_x)
     col_y = _observations.cell_axis_column(ctx, ch_y_entry) or col_for_scatter_axis(ctx, ch_y_entry, metric_y)
 
-    from review.domain.plate_layout import WELL_COLORS
     redraw_scatter(
         ctx,
         col_x,
@@ -526,7 +526,6 @@ def redraw_scatter_agg_orchestrate(ctx) -> None:
     except (ValueError, AttributeError):
         return
 
-    from review.domain.plate_layout import WELL_COLORS
     redraw_scatter_agg(
         ctx,
         stat_x,

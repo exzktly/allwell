@@ -24,6 +24,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from review.domain.acquisition_time import read_acquisition_record
+from util.acquisition_record import (
+    dataset_pixel_size_um, recorded_pixel_size_um, scales_differ, um_per_plane_index,
+)
 # the sentences and the rule that picks them are shared with the tracking step, which records them for a well
 from util.distances_3d_reason import NO_PIXEL_SIZE, NO_SCALE, NO_Z_STEP, reason_3d  # noqa: F401
 
@@ -79,8 +83,6 @@ def dataset_distances(ctx) -> DatasetDistances:
     block = (dataset.pipeline_info or {}).get("z")
     if not isinstance(block, dict) or block.get("handling") != "volume":
         return NOT_A_VOLUME
-    from review.domain.acquisition_time import read_acquisition_record
-    from util.acquisition_record import dataset_pixel_size_um, recorded_pixel_size_um, scales_differ, um_per_plane_index
 
     data_dir = dataset.data_dir
     record = read_acquisition_record(data_dir)[0] if data_dir is not None else None

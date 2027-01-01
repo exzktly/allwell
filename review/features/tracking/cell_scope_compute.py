@@ -7,7 +7,7 @@ filters (the shortest track and the rest): the scope's note says so.
 
 from __future__ import annotations
 
-from review.data import track_join
+from review.data import data_loading, track_join
 from review.features.export.cell_scope_compute import CellScope, scope_from_ctx
 from review.features.tracking import collect
 
@@ -20,8 +20,6 @@ def cell_scope(ctx) -> CellScope | None:
     Wells are the ``(group name, well)`` pairs of ``plot_group_well_lists`` (the list's raw group name, as
     ``review.features.export.cell_scope_compute.plotted_wells`` writes it), each kept only when its tracks are usable.
     """
-    from review.data.data_loading import plot_group_well_lists
-
     st = ctx.state.feature_slice("tracking")
     held = (st.data or {}) if st is not None else {}
 
@@ -34,7 +32,7 @@ def cell_scope(ctx) -> CellScope | None:
 
     wells = tuple(
         (name, well)
-        for name, members, _rset in plot_group_well_lists(ctx, fallback_to_all=False)
+        for name, members, _rset in data_loading.plot_group_well_lists(ctx, fallback_to_all=False)
         for well in members
         if usable(well)
     )

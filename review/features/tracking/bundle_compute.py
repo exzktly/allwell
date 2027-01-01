@@ -49,7 +49,9 @@ import pandas as pd
 
 from pipeline import track_tables as tt
 from pipeline import tracking
+from pipeline.zstack_record import recorded_plane_kept
 from review.data import effective_mask, track_store
+from util.acquisition_record import effective_z_step
 from util.json_write import write_json_atomic
 
 #: The newest ``format_version`` of ``bundle.json``, which only a whole-volume field's bundle has; the launcher refuses a
@@ -308,8 +310,8 @@ def _volume_keys(stacks: tracking.FieldStacks, record: Mapping) -> dict:
     (``util.acquisition_record.effective_z_step``, the one rule for that gap). ``None`` unless the record states both numbers: the
     editor then works in voxels, as it did before it was told a scale.
     """
+    # heavy: would load tifffile
     from pipeline.zstack import plane_words
-    from util.acquisition_record import effective_z_step
 
     depth = int(stacks.labels.shape[1])
     planes = tuple(range(depth)) if stacks.z_plane_indices is None else tuple(int(i) for i in stacks.z_plane_indices)
@@ -385,7 +387,6 @@ def write_bundle(
         # image would show the editor a frame the linker never saw. A record with no ``z`` reads as no handling.
         z_spec, phase = tracking.z_spec_from_record(record)
         if z_spec is not None:                  # the record's indices are the acquisition's; a member that does not say which planes it holds is mapped by the dataset's list
-            from pipeline.zstack_record import recorded_plane_kept
 
             z_spec = z_spec.with_kept(recorded_plane_kept(Path(in_zip).parent))
         stacks = tracking.read_field_stacks(Path(in_zip), Path(out_zip), frames, fov, z_spec=z_spec, phase=phase)

@@ -6,14 +6,13 @@ from __future__ import annotations
 from matplotlib.patches import Rectangle
 
 from review.features.nanowell.renderer import DOT_PT
+from ui.theme import Colors
 
 BAND_GID, RING_GID, DRAG_GID = "nw-window-band", "nw-window-ring", "nw-window-drag"
 
 
 def draw_window(hits, window, result) -> None:
     """Draw *window* (``DistributionWindow``) with its *result* (``WindowResult``) on the axes *hits* records."""
-    from ui.theme import Colors
-
     members = set(result.sites())
     carried = set(window.carried)
     by_panel = dict(hits.panels)
@@ -37,7 +36,5 @@ def draw_window(hits, window, result) -> None:
 
 def draw_drag(ax, x0, y0, x1, y1):
     """The rectangle a drag is drawing, in data units; returned so the release can remove it."""
-    from ui.theme import Colors
-
     return ax.add_patch(Rectangle((min(x0, x1), min(y0, y1)), abs(x1 - x0), abs(y1 - y0), fill=False,
                                   edgecolor=Colors.accent, linewidth=1.0, linestyle="--", zorder=6, gid=DRAG_GID))

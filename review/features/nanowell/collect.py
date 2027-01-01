@@ -47,6 +47,10 @@ from util.acquisition_record import dataset_z
 from review.domain.nanowell_rim_focus import OUT_OF_FOCUS  # noqa: F401 — re-exported for the page's modules
 # Where a dataset's nanowell tables are: one answer, shared with the app-wide focus layer that reads them too.
 from review.data.nanowell_focus_gate import NANOWELL_DIR, nanowell_dir  # noqa: F401
+from review.domain.viewer_state import resolve_pipeline_info_path
+from pipeline.nanowell_identity import exclusions, verdicts
+from review.domain.channel_roles import phase_channel
+from util.csv_gz import glob_csvs
 
 log = logging.getLogger("review")
 
@@ -193,8 +197,6 @@ class NanowellData:
 
 
 def _sidecar(data_dir: Path) -> dict:
-    from review.domain.viewer_state import resolve_pipeline_info_path
-
     path = resolve_pipeline_info_path(data_dir)
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
@@ -406,7 +408,6 @@ def read_well_part(folder: Path, well: str, cell_files, wells) -> WellPart:
     empty = _no_sites_problem(well, timepoints) if table.empty else ""
     tables: dict = {}
     brightness = _cell_brightness(_cell_files_of(well, cell_files, wells), well, tables)
-    from pipeline.nanowell_identity import exclusions, verdicts
 
     return WellPart(well, table=table, grid=timepoints, problem=empty,
                     background=well_mode(table.columns, grid.get("settings")),
@@ -438,8 +439,6 @@ def _phase_token(sidecar: dict) -> str:
     The pipeline writes site intensities for every channel it loads, the phase channel included; a phase
     image's "brightness" is not fluorescence, so it is not offered as a fluorescence channel.
     """
-    from review.domain.channel_roles import phase_channel
-
     return phase_channel(sidecar)
 
 
@@ -502,8 +501,6 @@ def site_volume_column(data_dir) -> str:
     """The volume column :func:`load_nanowell_data` would read the dataset's cells' volume from
     (:attr:`NanowellData.volume_column`), read from the cell tables' header rows alone; ``""`` for a dataset that is not a
     whole-volume run. A volume run whose tables name no volume column reads as ``volume_um3``, the default."""
-    from util.csv_gz import glob_csvs
-
     if not site_is_volume(data_dir):
         return ""
     folder = nanowell_dir(Path(data_dir))
@@ -568,8 +565,6 @@ def load_nanowell_data(data_dir, wells=None, parts: dict | None = None, on_well=
 
     Raises :class:`NanowellSchemeError` when the sidecar states a scheme this version does not understand.
     """
-    from util.csv_gz import glob_csvs
-
     data_dir = Path(data_dir)
     folder = nanowell_dir(data_dir)
     if folder is None:

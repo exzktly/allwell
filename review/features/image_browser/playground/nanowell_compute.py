@@ -25,10 +25,27 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 import math
 from pathlib import Path
+import zipfile
 
 import numpy as np
 
+from pipeline import nanowell_detect, nanowell_lattice, nanowell_run, nanowell_run as nr
+from pipeline.nanowell_detect import (
+    describe_fiducial, MIN_SQUARENESS, SQUARE_AXIS_TOLERANCE_DEG, square_search_points,
+    SQUARE_SIZE_FACTORS,
+)
+from pipeline.nanowell_infer import (
+    ARRAY_CIRCLE, DIAMETER_AGREEMENT, find_wells_by_contrast, infer_array, PITCH_AGREEMENT,
+)
+from pipeline.nanowell_lattice import index_points
+from pipeline.nanowell_task import timepoint_order
+from pipeline.nanowell_tiles import geometry_frame
 from pipeline.zstack import ZSpec
+from util.acquisition_record import AcquisitionRecordError, read_record_file
+from util.image_exts import is_run_input_member
+from util.nanowell_address import NanowellAddress
+from util.schema import DEFAULT_SCHEMA, DEFAULT_SEP, parse_schema
+from util.well_token import canonical_well_label
 
 #: The plate formats the pipeline knows, as (option value, label). Read from ``analyze.domain.nanowell_fields``
 #: would cross a pane boundary, so the known formats come from the pipeline's own table and the labels are the
@@ -108,11 +125,8 @@ def choose_format(pitch_um: float, diameter_um: float) -> tuple[str, str]:
     with an inferred geometry reports a disagreement beyond — so a known format is suggested only where a run
     would raise no disagreement against it. Custom carries the measured numbers and is always faithful.
     """
-    from pipeline.nanowell_infer import DIAMETER_AGREEMENT, PITCH_AGREEMENT
-    from pipeline.nanowell_run import PLATE_FORMATS
-
     near = None
-    for name, (pitch, diameter) in PLATE_FORMATS.items():
+    for name, (pitch, diameter) in nanowell_run.PLATE_FORMATS.items():
         diameter_ok = abs(diameter_um / diameter - 1.0) <= DIAMETER_AGREEMENT
         pitch_ok = abs(pitch_um / pitch - 1.0) <= PITCH_AGREEMENT
         if diameter_ok and pitch_ok:
@@ -159,11 +173,8 @@ def archive_contents(zip_path, *, fields=None, sep: str | None = None) -> dict:
     schema's slots are ignored, and a missing timepoint token is the empty timepoint, as in a run. A name with no
     channel or fov token places no tile and is skipped.
     """
-    import zipfile
-
+    # heavy: would load matplotlib, matplotlib.backends, scipy
     from process_microscopy import parse_filename
-    from util.image_exts import is_run_input_member
-    from util.schema import DEFAULT_SCHEMA, DEFAULT_SEP, parse_schema
 
     fields = list(fields) if fields else parse_schema(DEFAULT_SCHEMA)
     sep = sep or DEFAULT_SEP
@@ -188,8 +199,6 @@ def _member_frame(archive, name: str, z_spec=None):
     """One tile of *archive* as the frame a run locates on (:func:`pipeline.nanowell_tiles.geometry_frame`): its first
     page with no Z handling, its sharpest phase plane under one. A colour image whose planes differ is refused by the
     reader."""
-    from pipeline.nanowell_tiles import geometry_frame
-
     return geometry_frame(archive.read(name), z_spec, name=name)
 
 
@@ -219,13 +228,6 @@ def montage_from_archive(zip_path, *, timepoint: str | None = None, channel: str
     tiles that are stacks are located on their sharpest plane over every plane, which agrees with a Z run over the
     whole stack, and the montage says so (:data:`STACK_CAPTION`).
     """
-    import zipfile
-
-    from pipeline import nanowell_run as nr
-    from pipeline.nanowell_task import timepoint_order
-    from util.acquisition_record import AcquisitionRecordError, read_record_file
-    from util.well_token import canonical_well_label
-
     zip_path = Path(zip_path)
     well = canonical_well_label(zip_path.stem) or zip_path.stem
     out = ArchiveMontage(False, well=well)
@@ -305,14 +307,6 @@ def suggest_from_image(image, um_per_px: float, *, covered=None, source: str = "
     *covered* marks the pixels that hold image (a montage's coverage); *record_places_tiles* says an acquisition
     record placed the tiles, which is what leaves the tile-grid fields blank rather than unknown.
     """
-    from pipeline.nanowell_detect import (
-        MIN_SQUARENESS, SQUARE_SIZE_FACTORS, describe_fiducial, score_fiducial, square_search_points,
-    )
-    from pipeline.nanowell_infer import ARRAY_CIRCLE, find_wells_by_contrast, infer_array
-    from pipeline.nanowell_lattice import index_points, resolve_origin
-    from pipeline.nanowell_run import FIDUCIAL_MARGIN, FIDUCIAL_RATIO, fitted_diameter
-    from util.nanowell_address import NanowellAddress
-
     image = np.asarray(image, dtype=np.float32)
     out = NanowellSuggestion(False, source=source, image=image, um_per_px=um_per_px)
     if not (isinstance(um_per_px, (int, float)) and math.isfinite(um_per_px) and um_per_px > 0):
@@ -339,7 +333,7 @@ def suggest_from_image(image, um_per_px: float, *, covered=None, source: str = "
     pitch, diameter = float(fit.pitch), float(wells.diameter_um)
     # The diameter as a run measures it: the light blobs read nanowells up to a tenth small, so the sites' edges are
     # fitted on the image itself, and the blobs' reading stands only when none can be (review F20e).
-    fitted, fits, _ = fitted_diameter({"image": image}, {"image": (0.0, 0.0)}, um_per_px, wells.points_um, diameter,
+    fitted, fits, _ = nanowell_run.fitted_diameter({"image": image}, {"image": (0.0, 0.0)}, um_per_px, wells.points_um, diameter,
                                       pitch)
     how = (f"the median of {len(wells.points_um)} light blobs: {fits} nanowell(s) fitted, too few to measure "
            f"it" if fitted is None else
@@ -362,7 +356,7 @@ def suggest_from_image(image, um_per_px: float, *, covered=None, source: str = "
     # multiply the chances of a false square: those are read at the nanowells' size (review F20e).
     search = (wells.points_um if centre_um is None else
               square_search_points(fit, wells.points_um, centre_um, 2.2 * pitch))
-    candidate, scores = score_fiducial(image, um_per_px, diameter, search, centre_um=centre_um,
+    candidate, scores = nanowell_detect.score_fiducial(image, um_per_px, diameter, search, centre_um=centre_um,
                                        search_radius_um=2.2 * pitch if centre_um is not None else None,
                                        size_factors=SQUARE_SIZE_FACTORS if centre_um is not None else (1.0,),
                                        pitch_um=pitch)
@@ -370,8 +364,8 @@ def suggest_from_image(image, um_per_px: float, *, covered=None, source: str = "
     if square is not None:
         out.square_px = tuple(to_px(square.position_um))
     refusal = describe_fiducial(candidate, scores, near_centre=centre_um is not None)["reason"]
-    resolved = resolve_origin(fit, fiducial=candidate, array_centre=centre_um, fiducial_margin=FIDUCIAL_MARGIN,
-                              fiducial_ratio=FIDUCIAL_RATIO,
+    resolved = nanowell_lattice.resolve_origin(fit, fiducial=candidate, array_centre=centre_um, fiducial_margin=nanowell_run.FIDUCIAL_MARGIN,
+                              fiducial_ratio=nanowell_run.FIDUCIAL_RATIO,
                               fiducial_refusal=refusal)
     rings = None
     if resolved.status == "anchored":
@@ -458,9 +452,6 @@ def _rim_in_view(geometry, covered, um_per_px: float, diameter_um: float) -> boo
 def _field_rows(fit, geometry, square, pitch: float, diameter: float, record_places_tiles: bool,
                 rim_seen: bool = True) -> tuple[list[FieldSuggestion], str]:
     """The form's rows for what was measured, and the square-edge value suggested ("" for the default)."""
-    from pipeline.nanowell_detect import SQUARE_AXIS_TOLERANCE_DEG
-    from pipeline.nanowell_infer import ARRAY_CIRCLE
-
     plate_format, format_note = choose_format(pitch, diameter)
     circle_hex = fit.kind == "hex" and geometry.shape == ARRAY_CIRCLE
     geometry_choice = "hex_circle" if circle_hex else "infer"

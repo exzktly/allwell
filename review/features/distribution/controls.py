@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from review.domain import plot_members
 from review.features.distribution import controller as dc
 from review.features.distribution._pooled import pool_replicates
 from review.features.distribution.state import MAX_BINS, MIN_BINS
@@ -71,9 +72,7 @@ class DistributionStore:
         dc.redraw_distribution(ctx)
 
     def has_replicate_sets(self) -> bool:
-        from review.domain.plot_members import plot_replicate_sets
-
-        return any(not getattr(r, "solo", False) for r in plot_replicate_sets(self.ctx))
+        return any(not getattr(r, "solo", False) for r in plot_members.plot_replicate_sets(self.ctx))
 
 
 def _timepoint_options(s: DistributionStore) -> list[Option]:

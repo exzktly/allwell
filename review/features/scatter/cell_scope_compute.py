@@ -31,6 +31,10 @@ from review.features.scatter.controller import (
     col_for_scatter_axis, scatter_axis_channel, scatter_axis_metric_key,
 )
 from review.domain.gates import compute_gate_inclusion
+from domain.image_identity import cell_key_tuples_for_dataframe
+from review.core.cell_sets import highlighted_set, usable_cells
+from review.domain import cutoffs
+from review.data.observations import is_nanowell_cell_column, nanowell_observations
 
 
 def _axis_marker(col: str, gate: float):
@@ -65,11 +69,6 @@ def saved_cells_marker(ctx) -> tuple[str, MarkerFn] | None:
     since the set was saved: membership there was not computed, which is not
     the same as "not in the set". A marker, never a filter.
     """
-    import pandas as pd
-
-    from domain.image_identity import cell_key_tuples_for_dataframe
-    from review.core.cell_sets import highlighted_set, usable_cells
-
     cell_set = highlighted_set(ctx)
     if cell_set is None:
         return None
@@ -121,8 +120,6 @@ def cell_scope(ctx, *, entry_x: str | None = None, entry_y: str | None = None,
     defaults to what this tab's own controls say — so the tab's call is
     unchanged.
     """
-    from review.domain.cutoffs import get_fluor_gate
-
     if entry_x is None or entry_y is None:
         if ctx.widgets.get_or_none("_scatter_canvas") is None:      # the tab is not built
             return None
@@ -137,8 +134,8 @@ def cell_scope(ctx, *, entry_x: str | None = None, entry_y: str | None = None,
     if col_y is None:
         col_y = col_for_scatter_axis(ctx, entry_y,
                                      scatter_axis_metric_key(ctx, "y"))
-    gate_x = get_fluor_gate(ctx, entry_x.split(" ")[0])
-    gate_y = get_fluor_gate(ctx, entry_y.split(" ")[0])
+    gate_x = cutoffs.get_fluor_gate(ctx, entry_x.split(" ")[0])
+    gate_y = cutoffs.get_fluor_gate(ctx, entry_y.split(" ")[0])
     ratios = dict(ctx.state.channel.ratio_index or {})
     gates = gates_for_axes(ctx, col_x, col_y)
 
@@ -150,8 +147,6 @@ def cell_scope(ctx, *, entry_x: str | None = None, entry_y: str | None = None,
         with np.errstate(invalid="ignore"):
             return np.asarray(np.isfinite(x) & np.isfinite(y) & np.isfinite(area),
                               dtype=bool)
-
-    from review.data.observations import is_nanowell_cell_column, nanowell_observations
 
     wells = plotted_wells(ctx)
     nw_cols = tuple(dict.fromkeys(

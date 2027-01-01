@@ -9,6 +9,8 @@ from __future__ import annotations
 from review.core.cell_viewer_view import CellAddress, CellViewer
 from review.features.scatter._cell_rings import plot_marks_cells, plot_rings_focus
 from review.data.data_loading import get_rows
+from review.core.cell_focus import focused_nucleus_in
+from review.core import inspector_service
 
 
 def address_from_row(ctx, well: str, row_idx: int, nuclear_id: str) -> tuple[CellAddress | None, str]:
@@ -43,8 +45,6 @@ def address_from_row(ctx, well: str, row_idx: int, nuclear_id: str) -> tuple[Cel
 
 def _is_current(viewer: CellViewer) -> bool:
     """Whether the cell on show is the app's focused cell, the one the plot rings, on a plot that has cells to ring."""
-    from review.core.cell_focus import focused_nucleus_in
-
     ctx, a = viewer.ctx, viewer.address
     return a is not None and plot_marks_cells(ctx) and plot_rings_focus(ctx) and focused_nucleus_in(ctx, a.well, a.fov, a.tp) == a.nucleus_id
 
@@ -71,8 +71,6 @@ def open_scatter_cell_viewer(ctx, well_label: str, filename: str, nuclear_id: st
     *filename* is accepted for the callers' sake and not used: the cell is found
     by its well, field, timepoint and nucleus id, never by guessing a file.
     """
-    from review.core import inspector_service
-
     del filename
     viewer = ctx.runtime.scatter.cell_viewer
     if viewer is None:

@@ -21,6 +21,9 @@ no other edits and no startup error.
 
 from __future__ import annotations
 
+# local imports: every first-party import inside a function here is deferred so that a feature can be removed;
+# this module is the only one that reaches the features, and a profile may leave any of them out.
+
 import importlib
 import logging
 from dataclasses import replace
@@ -103,6 +106,7 @@ def _build_smfish(ctx, frame) -> None:
     if frame.layout() is None:
         QVBoxLayout(frame).setContentsMargins(0, 0, 0, 0)
     try:
+        # the feature can be removed
         from review.features.smfish.tab_view import build_smfish_tab
         build_smfish_tab(ctx, frame)
     except Exception:
@@ -110,6 +114,7 @@ def _build_smfish(ctx, frame) -> None:
 
 
 def _build_stats(ctx, frame) -> None:
+    # the feature can be removed
     from review.features.stats.tab_view import build_stats_tab
     # One builder. The comparison-group editor is part of this page rather than
     # a rail section, so ``build_stats_tab`` builds it along with the rest and
@@ -149,6 +154,7 @@ def _build_cell_gating(ctx, frame) -> None:
     frame is passed through ``ctx.runtime.cell_gating`` instead of an argument.
     Stamping it here keeps that route working whichever way the build is reached.
     """
+    # the feature can be removed
     from review.features.home.cell_gating.tab_view import build_cell_gating_subtab
     ctx.runtime.cell_gating.subtab_frame = frame
     build_cell_gating_subtab(ctx)
@@ -161,6 +167,7 @@ def _build_ratios(ctx, frame) -> None:
     to a layout, so on its own it would paint at the origin at its size hint and
     never resize with the tab.
     """
+    # the feature can be removed
     from review.features.home.ratios.tab_view import build_ratios_inline_panel
     layout = frame.layout()
     layout.addWidget(build_ratios_inline_panel(ctx, frame))
@@ -210,6 +217,7 @@ _sel_home = _lazy_hook(_HOME, "on_home_selection_changed")
 
 
 def _activate_segmentation(ctx) -> None:
+    # the feature can be removed
     from review.features.preview.controller import (
         sync_preview_well_for_image_tabs,
     )
@@ -224,6 +232,7 @@ def _activate_segmentation(ctx) -> None:
 
 
 def _activate_image_table(ctx) -> None:
+    # the feature can be removed
     from review.features.image_browser.image_table.builder_view import (
         builder_refresh,
     )
@@ -247,6 +256,7 @@ def _activate_image_table(ctx) -> None:
 
 
 def _activate_statistics(ctx) -> None:
+    # the feature can be removed
     from review.features.stats.controller import (
         refresh_stats_test_inputs, stats_sync_from_app, stats_update_tp_menu,
         stats_refresh_fov_indicator,
@@ -273,6 +283,7 @@ def _activate_statistics(ctx) -> None:
 
 
 def _activate_multivariate(ctx) -> None:
+    # the feature can be removed
     from review.features.multivariate.controller import mv_on_activate
     mv_on_activate(ctx)
 
@@ -283,6 +294,7 @@ _NANOWELL = "review.features.nanowell.controller"
 def _activate_nanowell(ctx) -> None:
     # Nanowells is a per-well page whose well comes from the rail plate; the
     # descriptor declares the main rail section, so the tab switch shows it.
+    # the feature can be removed
     from review.features.nanowell.controller import nw_on_activate
     nw_on_activate(ctx)
 
@@ -295,41 +307,48 @@ _channel_nanowell = _lazy_hook(_NANOWELL, "nw_on_channel_changed")
 def _nanowell_view_state_io():
     """The Nanowells page's (snapshot, apply) view-state pair (lazy): its whole configuration, so a Saved
     Plot restores the same metric, axis, baseline and selected nanowells."""
+    # the feature can be removed
     from review.features.nanowell.view_state_io import apply_nanowell, snapshot_nanowell
     return snapshot_nanowell, apply_nanowell
 
 
 def _svc_nanowell_open_anchor():
+    # the feature can be removed
     from review.features.nanowell.controller import open_for_anchor
     return open_for_anchor
 
 
 def _svc_nanowell_segmentation_overlay():
     # Segmentation's points-and-rims overlay for a nanowell tile (nanowell/overlay_compute.py).
+    # the feature can be removed
     from review.features.nanowell.overlay_compute import nanowell_overlay
     return nanowell_overlay
 
 
 def _svc_nanowell_table_frame():
     # The Image Table's nanowell frames: a channel's montage and a metric map (nanowell/table_frame_compute.py).
+    # the feature can be removed
     from review.features.nanowell.table_frame_compute import table_frame
     return table_frame
 
 
 def _svc_nanowell_observations():
     # The plot tools' nanowell observations (review/domain/observation.py); a build without this feature has none.
+    # the feature can be removed
     from review.features.nanowell.observation_compute import nanowell_observations
     return nanowell_observations
 
 
 def _svc_nanowell_saved_subsets():
     # The page's saved subsets, as the Saved Cells page lists them.
+    # the feature can be removed
     from review.features.nanowell._saved_subsets import saved_subset_rows
     return saved_subset_rows
 
 
 def _svc_nanowell_use_saved_subset():
     # Saved Cells' *Use on Nanowells page*: make a saved subset the page's Subset and show the page.
+    # the feature can be removed
     from review.features.nanowell._saved_subsets import use_saved_subset
     return use_saved_subset
 
@@ -338,6 +357,7 @@ def _svc_nanowell_plot_link(name: str):
     # The Scatter Plot's nanowell scatter reads and sets the page's Subset and Baseline, and shows a clicked
     # nanowell on the page (review/features/nanowell/_plot_links.py).
     def factory():
+        # the feature can be removed
         from review.features.nanowell import _plot_links
         return getattr(_plot_links, name)
     return factory
@@ -345,16 +365,19 @@ def _svc_nanowell_plot_link(name: str):
 
 def _svc_nanowell_metric_specs():
     # The same observations' metric names alone, read from the tables' header rows (review/domain/observation.py).
+    # the feature can be removed
     from review.features.nanowell.observation_compute import nanowell_metric_specs
     return nanowell_metric_specs
 
 
 def _svc_nanowell_follow_qc_params():
+    # the feature can be removed
     from review.features.nanowell.controller import nw_on_qc_params_changed
     return nw_on_qc_params_changed
 
 
 def _redraw_nanowell():
+    # the feature can be removed
     from review.features.nanowell.controller import redraw
     return redraw
 
@@ -372,6 +395,7 @@ _channel_tracking = _lazy_hook(_TRACKING, "tr_on_channel_changed")
 
 
 def _redraw_tracking():
+    # the feature can be removed
     from review.features.tracking.controller import tr_redraw
     return tr_redraw
 
@@ -379,6 +403,7 @@ def _redraw_tracking():
 def _tracking_view_state_io():
     """The Tracking page's (snapshot, apply) view-state pair (lazy): its whole configuration, so a Saved Plot
     restores the same view, measurement, filters and focused track."""
+    # the feature can be removed
     from review.features.tracking.view_state_io import apply_tracking, snapshot_tracking
     return snapshot_tracking, apply_tracking
 
@@ -386,12 +411,14 @@ def _tracking_view_state_io():
 def _svc_tracking(name: str):
     """A service of the Tracking page, resolved from its controller when first asked for."""
     def factory():
+        # the feature can be removed
         from review.features.tracking import controller
         return getattr(controller, name)
     return factory
 
 
 def _activate_spatial(ctx) -> None:
+    # the feature can be removed
     from review.features.spatial.controller import sp_on_activate
     sp_on_activate(ctx)
 
@@ -399,6 +426,7 @@ def _activate_spatial(ctx) -> None:
 def _activate_batch_export(ctx) -> None:
     state = ctx.runtime.batch_export.inline_state
     if state:
+        # the feature can be removed
         from review.features.batch_export.tab_view import _show_batch_mode
         _show_batch_mode(ctx, state.get("mode", "line"))
 
@@ -409,16 +437,19 @@ def _activate_review_csv(ctx) -> None:
     # call: when Image Browser has been removed the table just isn't hydrated
     # (removal contract — mirrors load_controller's guarded review_image import).
     try:
+        # the feature can be removed
         from review.features.image_browser.review_image.controller import (
             refresh_review_csv,
         )
         refresh_review_csv(ctx)
     except Exception:
+        # the feature can be removed
         from core.safe import swallowed
         swallowed("Review CSV: Image Browser removed; table not hydrated")
 
 
 def _activate_smfish(ctx) -> None:
+    # the feature can be removed
     from review.core.selection_controller import set_selected_wells
     from review.features.smfish.tab_view import smfish_sync_from_app
     sel = ctx.state.selection
@@ -447,6 +478,7 @@ def _activate_cell_browser(ctx) -> None:
 
 
 def _activate_playground(ctx) -> None:
+    # the feature can be removed
     from core.safe import swallowed
     from review.features.image_browser.playground.controller import (
         playground_activate,
@@ -462,10 +494,12 @@ def _activate_playground(ctx) -> None:
 
 
 def _activate_saved_plots(ctx) -> None:
+    # the feature can be removed
     from core.safe import swallowed
     # Gallery of previously saved plots — no plate selection needed; just
     # repaint from the (per-dataset) store on each visit.
     try:
+        # the feature can be removed
         from review.features.saved_plots.controller import (
             refresh_saved_plots_gallery,
         )
@@ -475,12 +509,14 @@ def _activate_saved_plots(ctx) -> None:
 
 
 def _activate_bar_plots(ctx) -> None:
+    # the feature can be removed
     from review.features.barplot.controller import redraw_bars, update_bar_tp_menu
     update_bar_tp_menu(ctx)
     redraw_bars(ctx)
 
 
 def _activate_scatter(ctx) -> None:
+    # the feature can be removed
     from review.features.scatter.controller import update_scatter_menus
     from review.features.scatter.tab_view import scatter_redraw_active
     update_scatter_menus(ctx)
@@ -488,6 +524,7 @@ def _activate_scatter(ctx) -> None:
 
 
 def _activate_heatmap(ctx) -> None:
+    # the feature can be removed
     from review.core.plot_orchestrator import redraw_app
     # The timepoint menu is a plate scan (remembered per well); filled when the
     # tab is shown rather than on every channel change while it is hidden.
@@ -501,6 +538,7 @@ def _activate_heatmap(ctx) -> None:
     # re-entering the tab switch, so clicking into the other pane bounced the
     # focus straight back and left both panes' well pickers on the rail.
     try:
+        # the feature can be removed
         from review.core.tab_controller import current_centre_tab
         from review.features.heatmap.layout_view import (
             open_layout_panel_if_empty, refresh_heatmap_layout_panel,
@@ -529,6 +567,7 @@ def _activate_distribution(ctx) -> None:
 def _activate_default_plot(ctx) -> None:
     # Line Graphs / Distribution — the generic redraw (the descriptor declares
     # the main rail section, which the tab switch shows).
+    # the feature can be removed
     from review.core.plot_orchestrator import redraw_app
     redraw_app(ctx)
 
@@ -548,11 +587,13 @@ def _activate_default_plot(ctx) -> None:
 
 def _build_segmentation_subtab(ctx, frame) -> None:
     # The review-image build is a god-method reached through core's one bridge.
+    # the feature can be removed
     from review.core.tab_controller import image_browser_subtab_app_bridge
     image_browser_subtab_app_bridge(ctx, segmentation_frame=frame)
 
 
 def _build_image_table_subtab(ctx, frame) -> None:
+    # the feature can be removed
     from review.features.image_browser.image_table.picker_view import build_image_table_picker
     from review.features.image_browser.image_table.tab_view import build_image_table_tab
     build_image_table_tab(ctx, frame)
@@ -560,6 +601,7 @@ def _build_image_table_subtab(ctx, frame) -> None:
 
 
 def _build_cell_browser_subtab(ctx, frame) -> None:
+    # the feature can be removed
     from review.features.image_browser.cell_browser.tab_view import (
         build_cell_browser_sidebar, build_cell_browser_tab,
     )
@@ -572,11 +614,13 @@ def _build_playground_subtab(ctx, frame) -> None:
     # ``widgets.page_body.build_page_body``, which owns the page's top edge (an
     # inset applied here is what used to push this sub-tab's content 12px below
     # every other page's).
+    # the feature can be removed
     from review.features.image_browser.playground.tab_view import build_playground_tab
     build_playground_tab(ctx, frame)
 
 
 def _svc_heatmap_refresh_layout_panel():
+    # the feature can be removed
     from review.features.heatmap.layout_view import (
         refresh_heatmap_layout_panel,
     )
@@ -584,6 +628,7 @@ def _svc_heatmap_refresh_layout_panel():
 
 
 def _svc_heatmap_well_dropped():
+    # the feature can be removed
     from review.features.heatmap.layout_view import _on_drop_event
     return _on_drop_event
 
@@ -591,21 +636,25 @@ def _svc_heatmap_well_dropped():
 
 
 def _svc_saved_plots_gallery():
+    # the feature can be removed
     from review.features.saved_plots._render import gallery
     return gallery
 
 
 def _svc_saved_plots_report_pdf():
+    # the feature can be removed
     from review.features.saved_plots._report import build_saved_plots_report
     return build_saved_plots_report
 
 
 def _svc_saved_plots_report_cover():
+    # the feature can be removed
     from review.features.saved_plots._cover import cover_for
     return cover_for
 
 
 def _svc_saved_plots_save_figure():
+    # the feature can be removed
     from review.features.saved_plots.controller import save_figure_to_gallery
 
     def save(ctx, *, tab: str, title: str, png: bytes, svg: bytes = b"", params: dict | None = None):
@@ -617,16 +666,19 @@ def _svc_saved_plots_save_figure():
 
 
 def _svc_saved_plots_render():
+    # the feature can be removed
     from review.features.saved_plots._render import render_saved_plot
     return render_saved_plot
 
 
 def _svc_image_browser_show_field():
+    # the feature can be removed
     from review.features.image_browser.review_image._navigate import show_field
     return show_field
 
 
 def _svc_image_browser_show_cell():
+    # the feature can be removed
     from review.features.image_browser.review_image._navigate import show_cell
     return show_cell
 
@@ -653,21 +705,25 @@ def _svc_view_3d(attr: str):
 
 
 def _svc_cell_browser_browse():
+    # the feature can be removed
     from review.features.image_browser.cell_browser._browse import browse
     return browse
 
 
 def _svc_cell_browser_refresh_count():
+    # the feature can be removed
     from review.features.image_browser.cell_browser.controller import _update_count
     return _update_count
 
 
 def _svc_cell_browser_redraw_outlines():
+    # the feature can be removed
     from review.features.image_browser.cell_browser.controller import redraw_outlines
     return redraw_outlines
 
 
 def _svc_image_table_refresh_outlines():
+    # the feature can be removed
     from review.features.image_browser.image_table._outlines import (
         image_table_refresh_outlines,
     )
@@ -676,6 +732,7 @@ def _svc_image_table_refresh_outlines():
 
 def _svc_cell_gating_show():
     def show(ctx) -> bool:
+        # the feature can be removed
         from review.features.home.controller import show_home_subtab
         notebook = getattr(ctx.window, "_notebook", None)
         if notebook is None:
@@ -687,6 +744,7 @@ def _svc_cell_gating_show():
 
 
 def _activate_saved_cells(ctx) -> None:
+    # the feature can be removed
     from review.features.saved_cells.controller import refresh
     refresh(ctx)
 
@@ -695,11 +753,13 @@ _build_saved_cells = _lazy_build("review.features.saved_cells.tab_view", "build_
 
 
 def _svc_preview_build_picker():
+    # the feature can be removed
     from review.features.preview.preview_view import build_preview_picker
     return build_preview_picker
 
 
 def _svc_cell_gating_load_cell_areas():
+    # the feature can be removed
     from review.features.home.cell_gating.controller import (
         cell_gating_load_cell_areas,
     )
@@ -707,6 +767,7 @@ def _svc_cell_gating_load_cell_areas():
 
 
 def _svc_cell_gating_load_threshold_count_on():
+    # the feature can be removed
     from review.features.home.cell_gating.controller import (
         cell_gating_load_threshold_count_on,
     )
@@ -714,6 +775,7 @@ def _svc_cell_gating_load_threshold_count_on():
 
 
 def _svc_cell_gating_load_threshold_spots3d_on():
+    # the feature can be removed
     from review.features.home.cell_gating.controller import (
         cell_gating_load_threshold_spots3d_on,
     )
@@ -721,6 +783,7 @@ def _svc_cell_gating_load_threshold_spots3d_on():
 
 
 def _svc_cell_gating_load_threshold_frac_on():
+    # the feature can be removed
     from review.features.home.cell_gating.controller import (
         cell_gating_load_threshold_frac_on,
     )
@@ -728,11 +791,13 @@ def _svc_cell_gating_load_threshold_frac_on():
 
 
 def _svc_cell_gating_build_subtab():
+    # the feature can be removed
     from review.features.home.cell_gating.tab_view import build_cell_gating_subtab
     return build_cell_gating_subtab
 
 
 def _svc_cell_gating_refresh_included_count():
+    # the feature can be removed
     from review.features.home.cell_gating.controller import (
         cell_gating_refresh_included_count,
     )
@@ -740,6 +805,7 @@ def _svc_cell_gating_refresh_included_count():
 
 
 def _svc_cell_gating_apply_persisted_state():
+    # the feature can be removed
     from review.features.home.cell_gating.controller import (
         cell_gating_apply_persisted_state,
     )
@@ -747,6 +813,7 @@ def _svc_cell_gating_apply_persisted_state():
 
 
 def _svc_cell_gating_start_worker():
+    # the feature can be removed
     from review.features.home.cell_gating.controller import (
         cell_gating_start_gating_worker,
     )
@@ -754,6 +821,7 @@ def _svc_cell_gating_start_worker():
 
 
 def _svc_review_image_refresh():
+    # the feature can be removed
     from review.features.image_browser.review_image.display_view import (
         refresh_review_image_ctx,
     )
@@ -761,6 +829,7 @@ def _svc_review_image_refresh():
 
 
 def _svc_review_image_update_preview():
+    # the feature can be removed
     from review.features.image_browser.review_image.display_view import (
         update_preview_ctx,
     )
@@ -768,6 +837,7 @@ def _svc_review_image_update_preview():
 
 
 def _svc_cell_gating_threshold_count_on_changed():
+    # the feature can be removed
     from review.features.home.cell_gating.controller import (
         cell_gating_on_threshold_count_on_change,
     )
@@ -775,6 +845,7 @@ def _svc_cell_gating_threshold_count_on_changed():
 
 
 def _svc_cell_gating_threshold_spots3d_on_changed():
+    # the feature can be removed
     from review.features.home.cell_gating.controller import (
         cell_gating_on_threshold_spots3d_on_change,
     )
@@ -782,6 +853,7 @@ def _svc_cell_gating_threshold_spots3d_on_changed():
 
 
 def _svc_cell_gating_threshold_frac_on_changed():
+    # the feature can be removed
     from review.features.home.cell_gating.controller import (
         cell_gating_on_threshold_frac_on_change,
     )
@@ -789,41 +861,49 @@ def _svc_cell_gating_threshold_frac_on_changed():
 
 
 def _svc_home_sync_sidebar():
+    # the feature can be removed
     from review.features.home.controller import sync_home_sidebar
     return sync_home_sidebar
 
 
 def _svc_home_refresh():
+    # the feature can be removed
     from review.features.home.controller import refresh_home
     return refresh_home
 
 
 def _svc_home_pay_cell_gating():
+    # the feature can be removed
     from review.features.home.controller import pay_cell_gating_if_shown
     return pay_cell_gating_if_shown
 
 
 def _svc_variables_refresh():
+    # the feature can be removed
     from review.features.home.variables.controller import refresh_variables
     return refresh_variables
 
 
 def _svc_labels_grid_refresh():
+    # the feature can be removed
     from review.features.home.labels.tab_view import label_grid_refresh
     return label_grid_refresh
 
 
 def _svc_groups_panel_refresh():
+    # the feature can be removed
     from review.features.home.groups.selections_view import rep_panel_refresh
     return rep_panel_refresh
 
 
 def _svc_groups_map_refresh():
+    # the feature can be removed
     from review.features.home.groups.controller import rep_refresh_map
     return rep_refresh_map
 
 
 def _redraw_bar_plots():
+    # the feature can be removed
     from review.features.barplot.controller import redraw_bars
     return redraw_bars
 
@@ -838,25 +918,30 @@ def _redraw_line_graphs():
     """
     def _line_graphs(ctx, **inputs):
         if not inputs:
+            # the feature can be removed
             from review.core.plot_orchestrator import redraw_app
             redraw_app(ctx)
             return
+        # the feature can be removed
         from review.features.lineplot.controller import redraw_line_plots
         redraw_line_plots(ctx, **inputs)
     return _line_graphs
 
 
 def _redraw_distribution():
+    # the feature can be removed
     from review.features.distribution.controller import redraw_distribution
     return redraw_distribution
 
 
 def _redraw_heatmap():
+    # the feature can be removed
     from review.features.heatmap.controller import redraw_heatmap
     return redraw_heatmap
 
 
 def _redraw_spatial():
+    # the feature can be removed
     from review.features.spatial.renderer import render_spatial
     return render_spatial
 
@@ -866,6 +951,7 @@ def _redraw_multivariate():
     does, so it is not reached by ``redraw_app``'s fan-out. Without a hook here
     the Properties sidebar's Reset-to-defaults had a Spatial branch and no
     Multivariate one, and repainted the wrong figure."""
+    # the feature can be removed
     from review.features.multivariate.renderer import render_multivariate
     return render_multivariate
 
@@ -874,6 +960,7 @@ def _heatmap_view_state_io():
     """Heat Map's (snapshot, apply) view-state pair (lazy). ``view_state`` fans
     this out via the registry so it never names Heat Map — a profiled-out Heat Map
     isn't in the registry, so its ``view_state_io.py`` is never imported."""
+    # the feature can be removed
     from review.features.heatmap.view_state_io import (
         apply_heatmap, snapshot_heatmap,
     )
@@ -881,6 +968,7 @@ def _heatmap_view_state_io():
 
 
 def _redraw_scatter():
+    # the feature can be removed
     from review.features.scatter.tab_view import scatter_redraw_active
     return scatter_redraw_active
 
@@ -899,6 +987,7 @@ def _redraw_response():
     want; the two are separate names now precisely because they are separate
     shapes.
     """
+    # the feature can be removed
     from review.features.response.controller import redraw_response
     return redraw_response
 
@@ -916,6 +1005,7 @@ def _loaded_image_table(ctx) -> None:
         ctx.window, "_image_table_refresh_picker"
     ):
         return
+    # the feature can be removed
     from review.features.image_browser.image_table.build_layout import (
         image_table_reset_on_dataset_load,
     )
@@ -941,10 +1031,12 @@ def _loaded_smfish(ctx) -> None:
     # Hydrate saved smFISH thresholds, then resync the tab's well→zip map /
     # channel list / extractor against the freshly loaded dataset.
     try:
+        # the feature can be removed
         from review.persistence import smfish as _smfish_persist
         _smfish_persist.load_from_pipeline_info(ctx)
     except Exception:
         _logger.exception("Eager smFISH threshold load from pipeline_info failed")
+    # the feature can be removed
     from review.features.smfish.tab_view import smfish_sync_from_app
     smfish_sync_from_app(ctx)
 
@@ -962,6 +1054,7 @@ def _loaded_image_browser(ctx) -> None:
         # button relabelled, or the control row would still advertise a scope
         # that no longer exists.
         ri.reset_delete_scope()
+        # the feature can be removed
         from review.features.preview.delete_scope_view import (
             refresh_delete_scope_button,
         )
@@ -970,6 +1063,7 @@ def _loaded_image_browser(ctx) -> None:
     # disarmed here — it is persisted with the crop region and hydrated from the
     # new dataset's persistence.json earlier in the load — but the button still
     # has to be relabelled, or it goes on advertising the previous plate's scope.
+    # the feature can be removed
     from review.features.crop.controller import refresh_crop_scope_button
     refresh_crop_scope_button(ctx)
     pv = ctx.state.feature_slice("preview")
@@ -986,6 +1080,7 @@ def _loaded_playground(ctx) -> None:
     pg = ctx.state.feature_slice("playground")
     if pg is not None:
         pg.clear_caches()
+        # the feature can be removed
         from review.features.image_browser.playground import controller
 
         controller.settle_default_radius(ctx)      # a new dataset may record another pixel size
@@ -1001,12 +1096,14 @@ def _loaded_playground(ctx) -> None:
 
 def _sel_bar_plots(ctx) -> None:
     app = ctx.window  # transitional bridge (A3)
+    # the feature can be removed
     from review.features.barplot.controller import redraw_bars
     app._update_bar_tp_menu()
     redraw_bars(ctx)
 
 
 def _sel_scatter(ctx) -> None:
+    # the feature can be removed
     from review.features.scatter.controller import update_scatter_menus
     from review.features.scatter.tab_view import scatter_redraw_active
     update_scatter_menus(ctx)
@@ -1020,6 +1117,7 @@ def _sel_review_csv(ctx) -> None:
 
 def _sel_multivariate(ctx) -> None:
     app = ctx.window  # transitional bridge (A3)
+    # the feature can be removed
     from review.features.multivariate.controller import mv_recompute
     if hasattr(app, "_mv_canvas"):
         mv_recompute(ctx)
@@ -1027,17 +1125,20 @@ def _sel_multivariate(ctx) -> None:
 
 def _sel_spatial(ctx) -> None:
     app = ctx.window  # transitional bridge (A3)
+    # the feature can be removed
     from review.features.spatial.controller import sp_on_selection_changed
     if hasattr(app, "_sp_canvas"):
         sp_on_selection_changed(ctx)
 
 
 def _sel_smfish(ctx) -> None:
+    # the feature can be removed
     from review.features.smfish.tab_view import smfish_sync_from_app
     smfish_sync_from_app(ctx)
 
 
 def _sel_playground(ctx) -> None:
+    # the feature can be removed
     from review.features.image_browser.playground.controller import (
         playground_sync_selected_well,
     )
@@ -1051,6 +1152,7 @@ def _sel_cell_browser(ctx) -> None:
     # selection change doesn't trigger a heavy re-composite unprompted.
     if not ctx.runtime.split.active:
         return
+    # the feature can be removed
     from review.features.image_browser.cell_browser.criteria_view import (
         apply_for_selection,
     )
@@ -1065,6 +1167,7 @@ def _sel_cell_browser(ctx) -> None:
 # ─────────────────────────────────────────────────────────────────────────────
 
 def _channel_bar(ctx) -> None:
+    # the feature can be removed
     from review.features.barplot.controller import update_bar_tp_menu
     if ctx.widgets.has("_bar_tp_cb"):
         update_bar_tp_menu(ctx)
@@ -1072,12 +1175,14 @@ def _channel_bar(ctx) -> None:
 
 def _channel_stats(ctx) -> None:
     if ctx.widgets.has("_stats_tp_cb"):
+        # the feature can be removed
         from review.features.stats.controller import stats_update_tp_menu
         stats_update_tp_menu(ctx)
 
 
 def _channel_distribution(ctx) -> None:
     """Refresh the timepoint menu only while the tab is on screen; it is refreshed on show."""
+    # the feature can be removed
     from review.core.fold_change_scopes import known_visible_scopes
     visible = known_visible_scopes(ctx)
     if visible is not None and "distribution" not in visible:
@@ -1088,6 +1193,7 @@ def _channel_distribution(ctx) -> None:
 def _refresh_distribution_timepoints(ctx) -> None:
     if ctx.widgets.has("_distribution_tp_cb"):
         try:
+            # the feature can be removed
             from review.features.distribution.tab_view import (
                 refresh_distribution_timepoints,
             )
@@ -1098,6 +1204,7 @@ def _refresh_distribution_timepoints(ctx) -> None:
 
 def _channel_heatmap(ctx) -> None:
     """Refresh the timepoint menu only while the tab is on screen; it is refreshed on show."""
+    # the feature can be removed
     from review.core.fold_change_scopes import known_visible_scopes
     visible = known_visible_scopes(ctx)
     if visible is not None and "heatmap" not in visible:
@@ -1108,6 +1215,7 @@ def _channel_heatmap(ctx) -> None:
 def _refresh_heatmap_timepoints(ctx, *, redraw: bool = True) -> None:
     if ctx.widgets.has("_heatmap_tp_cb"):
         try:
+            # the feature can be removed
             from review.features.heatmap.tab_view import (
                 refresh_heatmap_timepoints,
             )
@@ -1117,12 +1225,14 @@ def _refresh_heatmap_timepoints(ctx, *, redraw: bool = True) -> None:
 
 
 def _channel_multivariate(ctx) -> None:
+    # the feature can be removed
     from review.features.multivariate.controller import mv_on_channel_changed
     if ctx.widgets.has("_mv_canvas"):
         mv_on_channel_changed(ctx)
 
 
 def _channel_spatial(ctx) -> None:
+    # the feature can be removed
     from review.features.spatial.controller import sp_on_channel_changed
     if ctx.widgets.has("_sp_canvas"):
         sp_on_channel_changed(ctx)
@@ -1131,12 +1241,14 @@ def _channel_spatial(ctx) -> None:
 def _channel_scatter(ctx) -> None:
     if ctx.widgets.has("_scatter_canvas"):
         try:
+            # the feature can be removed
             from review.features.scatter.controller import (
                 redraw_scatter_agg_orchestrate,
                 redraw_scatter_orchestrate,
                 update_scatter_menus,
             )
             update_scatter_menus(ctx)
+            # the feature can be removed
             from review.core.fold_change_scopes import plots_held
             if plots_held(ctx):
                 # A load holds every plot (``core/plot_hold.py``) and draws the
@@ -1153,6 +1265,7 @@ def _channel_scatter(ctx) -> None:
 # ─────────────────────────────────────────────────────────────────────────────
 
 def _fold_change_scope_bar():
+    # the feature can be removed
     from review.core.fold_change_scopes import FoldChangeScope
     from review.features.barplot.controller import redraw_bars
     return FoldChangeScope(
@@ -1202,6 +1315,7 @@ def _sel_response(ctx) -> None:
 
 
 def _fold_change_scope_response():
+    # the feature can be removed
     from review.core.fold_change_scopes import FoldChangeScope
     from review.features.response.controller import redraw_response
     return FoldChangeScope(
@@ -1217,6 +1331,7 @@ def _saved_plots_card_decorator():
     """The Saved Plots plot-card decorator (lazy). Plot tabs apply this via
     ``ui_helpers.apply_plot_card_decorators`` so they never import saved_plots —
     a profiled-out Saved Plots simply isn't in the registry, so nothing runs."""
+    # the feature can be removed
     from review.features.saved_plots.controller import wire_save_to_gallery
     return wire_save_to_gallery
 
@@ -1228,6 +1343,7 @@ def _response_view_state_io():
     a saved plot without this block restored with no curve and no EC50 while
     looking like a complete restore.
     """
+    # the feature can be removed
     from review.features.response.view_state_io import (
         apply_response, snapshot_response,
     )
@@ -1237,6 +1353,7 @@ def _response_view_state_io():
 def _barplot_view_state_io():
     """Bar Plots' (snapshot, apply) view-state pair (lazy): taken from the page's state and written back into it,
     never read off its controls."""
+    # the feature can be removed
     from review.features.barplot.view_state_io import apply_bar, snapshot_bar
     return snapshot_bar, apply_bar
 
@@ -1244,6 +1361,7 @@ def _barplot_view_state_io():
 def _scatter_view_state_io():
     """Scatter Plot's (snapshot, apply) view-state pair (lazy): taken from the page's state and written back into it,
     never read off its controls."""
+    # the feature can be removed
     from review.features.scatter.view_state_io import apply_scatter, snapshot_scatter
     return snapshot_scatter, apply_scatter
 
@@ -1251,6 +1369,7 @@ def _scatter_view_state_io():
 def _distribution_view_state_io():
     """Distribution's (snapshot, apply) view-state pair (lazy): taken from the page's state and written back into it,
     never read off its controls."""
+    # the feature can be removed
     from review.features.distribution.view_state_io import apply_distribution, snapshot_distribution
     return snapshot_distribution, apply_distribution
 
@@ -1260,6 +1379,7 @@ def _image_table_view_state_io():
     fans this out via the registry so it never names Image Table — a profiled-out
     Image Table isn't in the registry, so its ``view_state_io.py`` is never
     imported and the tab's serialization simply doesn't run."""
+    # the feature can be removed
     from review.features.image_browser.image_table.view_state_io import (
         apply_image_table, snapshot_image_table,
     )
@@ -1813,6 +1933,7 @@ def build_feature_registry(profile=None) -> FeatureRegistry:
     kept when the profile admits it (a sub-leaf follows its ``parent``); the
     removability contract drops everything else for free.
     """
+    # the feature can be removed
     from core.profile import active_profile
     if profile is None:
         profile = active_profile()
@@ -1988,6 +2109,7 @@ def _register_cache_projectors(registry: FeatureRegistry) -> None:
     Idempotent: it clears first, so building several registries in one test
     session cannot stack duplicates.
     """
+    # the feature can be removed
     from review.data.cache_projectors import (
         clear_cache_projectors, register_cache_projector,
     )
@@ -2081,6 +2203,7 @@ def _register_mask_source(registry: FeatureRegistry) -> None:
     first, like the projectors, so repeated app construction in a process cannot leave a stale one behind. The hooks
     resolve their module on first call, as every hook here does.
     """
+    # the feature can be removed
     from review.data import mask_source
 
     mask_source.clear_mask_source()

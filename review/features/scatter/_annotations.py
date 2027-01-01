@@ -34,8 +34,11 @@ from __future__ import annotations
 
 import math
 
+from matplotlib.legend import Legend
+from matplotlib.lines import Line2D
+
 from review.core.plot_annotations import LABEL_SPAN_HEADROOM, annotate_point
-from review.core.plot_style import style_legend
+from review.core.plot_style import follows_theme, style_legend, tokens_for
 from review.domain.time_rescale import OFF
 from ui import theme
 from review.features.scatter._hours import hours
@@ -133,7 +136,6 @@ def note_value_labels_unavailable(settings: tuple[bool, str], ax) -> None:
     enabled, _fmt = settings
     if ax is None or not enabled:
         return
-    from review.core.plot_style import follows_theme, tokens_for
     note = follows_theme(ax.text(
         0.01, 0.98, PER_CELL_NOTE, transform=ax.transAxes,
         ha="left", va="top", fontsize=theme.PlotType.caption, color=tokens_for(ax)[2],
@@ -165,7 +167,6 @@ def note_sampled(scatter_data, ax) -> None:
     text = sampled_note(scatter_data)
     if ax is None or not text:
         return
-    from review.core.plot_style import follows_theme, tokens_for
     note = follows_theme(ax.text(
         0.01, 0.01, text, transform=ax.transAxes,
         ha="left", va="bottom", fontsize=theme.PlotType.caption, color=tokens_for(ax)[2],
@@ -188,9 +189,6 @@ def draw_scatter_agg_legends(ax_agg, scatter_data, marker_fg, rescale=OFF) -> No
     Single-entry keys are skipped (one group, or one timepoint) so a redundant
     one-row box never appears.
     """
-    from matplotlib.lines import Line2D
-    from matplotlib.legend import Legend
-
     wells: dict[str, str] = {}      # group_label -> marker
     tps: dict[float, object] = {}   # timepoint  -> colour
     for data in scatter_data.values():

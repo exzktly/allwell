@@ -42,11 +42,13 @@ directly — and the row then follows that widget, so a hidden control never lea
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QObject
-from PySide6.QtWidgets import QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QComboBox, QSizePolicy, QVBoxLayout, QWidget
 
+from review.core import inspector_panels
 from ui import text_roles, theme
 from ui.controls.build import ColumnRows
 from widgets.button_row import ButtonRow
+from widgets.list_row import LIST_ROW_PROPERTY, make_list_row
 
 #: The most controls a row holds on one line; a group of more wraps its controls inside the row's right part.
 ONE_LINE = 2
@@ -69,9 +71,6 @@ class _RowFollows(QObject):
 def _as_list_row(widget: QWidget) -> None:
     """A button that opens a page of the inspector, drawn as the design's list row (its title, its value, ›); the row
     round it draws the hairline. A tab's root button and any other control are left as they are."""
-    from review.core import inspector_panels
-    from widgets.list_row import LIST_ROW_PROPERTY, make_list_row
-
     panel = inspector_panels.panel_of(widget)
     if (panel is not None and not panel.root) or widget.property(LIST_ROW_PROPERTY):
         widget.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
@@ -164,8 +163,6 @@ def _cap_pop_ups(widget: QWidget) -> None:
     287 px under a wider fallback font and cut the row's caption *Compare* to 44 px of its 54. A ceiling rather than a
     pinned width, so a short pop-up keeps its own width and phone layout's scaling can still give way (CLAUDE.md
     §7.10 #3); a long entry elides in the closed box and is whole in its list."""
-    from PySide6.QtWidgets import QComboBox
-
     combos = [widget] if isinstance(widget, QComboBox) else widget.findChildren(QComboBox)
     for combo in combos:
         probe = QComboBox()

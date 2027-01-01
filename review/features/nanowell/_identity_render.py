@@ -29,8 +29,13 @@ import textwrap
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 
+from matplotlib import patheffects
+from matplotlib.collections import EllipseCollection
+from matplotlib.colors import Normalize
+from matplotlib.patches import Circle, Patch, Polygon
 import numpy as np
 
+from pipeline.nanowell_identity import CONTRADICTED, PARTIAL
 from review.features.nanowell import identity_focus_compute as fc
 from review.features.nanowell.identity_compute import DISTANCE_TOP_PITCHES, STATUS_CLASSES
 
@@ -38,6 +43,7 @@ from review.features.nanowell.renderer import (
     _FOOTER_BASE, _LINE, _PREF_PT, GRID_TYPE_SCALE, MAP_CMAP, _ink, _inks, render_message,
 )
 from ui import theme
+from ui.theme import Colors
 
 #: Where the axes stop at the top, under the title.
 _TOP = 0.9
@@ -134,8 +140,6 @@ def _own_style(line):
 
 
 def _discs(ax, x, y, radius: float, **kw):
-    from matplotlib.collections import EllipseCollection
-
     width = np.full(len(x), 2 * radius)
     coll = EllipseCollection(width, width, np.zeros(len(x)), units="xy", offsets=np.column_stack([x, y]),
                              offset_transform=ax.transData, **kw)
@@ -148,8 +152,6 @@ def _status_colours() -> dict:
     """Each status class's colour, from the theme: kept success, imprecise warn, a wrong name, a misregistered tile or
     a nanowell of a timepoint contradicted as a whole danger (the last two hatched), not compared the undefined
     ink."""
-    from ui.theme import Colors
-
     return {"kept": Colors.success, "imprecise": Colors.warn, "wrong_name": Colors.danger,
             "misregistered": Colors.danger, "timepoint_out": Colors.danger, "not_compared": Colors.plot_undefined_ink}
 
@@ -171,8 +173,6 @@ STATUS_KEY_WORDS = {"kept": "Lands on itself", "imprecise": "Imprecise", "wrong_
 
 def _draw_status(fig, ax, status) -> None:
     """Each nanowell filled by its status class, a misregistered tile's hatched, with a legend counting each class."""
-    from matplotlib.patches import Patch
-
     colours = _status_colours()
     _bg, ink, muted = _inks(ax)
     handles = []
@@ -198,8 +198,6 @@ def _draw_status(fig, ax, status) -> None:
 
 
 def _status_lines(pair, tolerance: float) -> list[str]:
-    from pipeline.nanowell_identity import CONTRADICTED, PARTIAL
-
     out = [f"Each nanowell at its position at {pair.reference} (µm, the reference's frame), colored by what the check "
            f"found at {pair.timepoint}: lands on itself (within {tolerance:g} spacing of where the registration puts "
            f"it), imprecise (nearest itself but further), wrong name (it lands on another nanowell, or another lands "
@@ -216,10 +214,6 @@ def _status_lines(pair, tolerance: float) -> list[str]:
 def _draw_tiles(ax, dmap, muted) -> tuple[list, list]:
     """The compared timepoint's tiles in the reference's frame: a tile a lattice step off in the danger colour, one
     placed imprecisely in the warning colour, each named with how far; the points they reach."""
-    from matplotlib.patches import Polygon
-
-    from ui.theme import Colors
-
     xs, ys = [], []
     for tile in dmap.tiles:
         if tile.moved_um is not None:
@@ -250,10 +244,6 @@ def render_distance(fig, pair, dmap, lines: list[str], status=None) -> IdentityD
     """Each compared address at its reference position, filled by its distance in pitches with the failing ones
     outlined — or, given *status* (``identity_compute.StatusMap``), by its status class with a legend counting each
     — and the compared timepoint's tiles mapped into the reference frame."""
-    from matplotlib.colors import Normalize
-
-    from ui.theme import Colors
-
     tolerance = float((pair.payload or {}).get("tolerance_pitches") or 0.25)
     if status is not None:
         lines = list(lines) + _status_lines(pair, tolerance)
@@ -304,15 +294,11 @@ BLINK_LABEL_COLOURS = (lambda: _theme().success, lambda: _theme().warn)
 
 
 def _theme():
-    from ui.theme import Colors
-
     return Colors
 
 
 def _halo() -> list:
     """A dark outline round a text, so it reads on a bright pixel as well as a dark one."""
-    from matplotlib import patheffects
-
     return [patheffects.withStroke(linewidth=2.6, foreground=_theme().canvas)]
 
 
@@ -329,7 +315,6 @@ def render_blink(fig, pair, frames, lines: list[str]) -> IdentityDrawn:
     ax = _image_axes(fig, [0.03, bottom, 0.94, _TOP - bottom])
     drawn = IdentityDrawn("blink", pair, {"map": ax}, blink=frames, zoomable=("map",))
     _bg, ink, _muted = _inks(ax)
-    from ui.theme import Colors
 
     sets = []
     halo = _halo()
@@ -387,10 +372,6 @@ def _montage_side(ax, montage, sites: dict, colour) -> list:
 def render_sides(fig, pair, ref_montage, other_montage, lines: list[str]) -> IdentityDrawn:
     """The two montages side by side, each in its own frame, with the sites of each timepoint dotted. Hovering lights
     an address on both and crosses where the registration predicts the reference's site lands (:func:`show_hover`)."""
-    from matplotlib.patches import Circle
-
-    from ui.theme import Colors
-
     lines = list(lines) + ["Side by side: hover near a nanowell on either image to light its address on both; the "
                            f"cross on {pair.timepoint} is where the registration predicts {pair.reference}'s nanowell "
                            "of that address lands."]
@@ -469,10 +450,6 @@ def draw_focus(fig, drawn: IdentityDrawn, marks, centres: dict) -> None:
     map and Blink, each side's own on *Side by side* — and a cross where the other timepoint's address of that name
     lands: on the Distance map and Blink the compared site mapped into the reference's frame, on *Side by side* the
     registration's prediction. The two coincide when the address names the same nanowell."""
-    from matplotlib.patches import Circle
-
-    from ui.theme import Colors
-
     drawn.focus, drawn.focus_centres = marks, dict(centres)
     if drawn.mode not in fc.FOCUS_MODES:
         # Diagnostics draws the central square, not the array, and lays its whole figure out from its size: a

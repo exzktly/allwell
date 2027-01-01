@@ -10,12 +10,16 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from datetime import datetime
+from pathlib import Path
+import copy
+
+from PySide6.QtWidgets import QFileDialog
 
 from review.core.lazy import lazy, lazy_names
 from review.core.observation_band import band_mode, effective_observations
 from core.safe import swallow, swallowed
 from review.domain.dataset_name import dataset_display_name
-from review.core import view_state_controller as view_state
+from review.core import selection_controller, view_state_controller as view_state
 from review.features.saved_plots._deck import build_saved_plots_deck
 from review.features.saved_plots._report import BuiltReport, build_saved_plots_report
 from review.features.saved_plots._describe import derived_title
@@ -25,6 +29,9 @@ from review.features.saved_plots.state import (
 )
 from review.persistence.cell_gating import usable_block
 from widgets.outcome import Outcome
+from review.core.cell_gating_controller import restore_gating_block, set_own_gates_aside
+from review.domain.selections_model import group_drift
+from review.domain.gating_state import build_gating_block
 
 _logger = logging.getLogger("review")
 
@@ -419,7 +426,6 @@ def _restore_thresholds(ctx, block) -> None:
     is cleared), applies the saved block, and kicks the gating worker so the
     Included population is recomputed → plots update. No-op-safe on any error / an
     empty block (older records saved with all-default gating)."""
-    from review.core.cell_gating_controller import restore_gating_block, set_own_gates_aside
     try:
         restore_gating_block(ctx, block)
         set_own_gates_aside(ctx)
@@ -481,14 +487,12 @@ def _adopt_record_groups(ctx, sels) -> None:
     try:
         import copy
 
-        from review.core.selection_controller import invalidate_stats_cache
-
         sel_state = ctx.state.selection
         sel_state.selections = copy.deepcopy(sels)
         sel_state.validate()  # re-mint ids / repair, and fix current_selection_id
         first = sel_state.selections[0] if sel_state.selections else None
         sel_state.current_selection_id = first.get("id") if first else None
-        invalidate_stats_cache(ctx)
+        selection_controller.invalidate_stats_cache(ctx)
         ctx.coordinator.refresh_sidebar_map()
     except Exception:
         _logger.debug("saved_plots: adopting the record's groups failed",
@@ -521,8 +525,6 @@ def _report_group_drift(ctx, rec, *, also: str = "") -> str:
     that this dataset lacks), said with the drift on the one status line, or
     alone when there is no drift — two calls would leave only the second. Returns the line it put there, ``""`` for none.
     """
-    from review.domain.selections_model import group_drift
-
     said = ""
     with swallow("report a restored plot's group drift"):
         missing, changed = group_drift(
@@ -818,9 +820,6 @@ def gallery_order(store) -> list:
 def _export_destination(ctx, *, caption: str, default_name: str,
                         file_filter: str) -> str:
     """Ask where to write an export. ``""`` when the user cancelled."""
-    from pathlib import Path
-    from PySide6.QtWidgets import QFileDialog
-
     data_dir = ctx.state.dataset.data_dir
     suggested = str(Path(data_dir) / default_name) if data_dir else default_name
     dest, _flt = QFileDialog.getSaveFileName(ctx.window, caption, suggested,
@@ -975,8 +974,6 @@ class _LiveState:
     """
 
     def __init__(self, ctx) -> None:
-        import copy
-
         plot = ctx.state.plot
         # With the choices a view leaves out and a record states (``collect.what_a_value_is``), as the window has them.
         self.view = {**view_state.snapshot(ctx), "pool_replicates": bool(plot.bar_pool_replicates),
@@ -985,7 +982,6 @@ class _LiveState:
         self.selections = copy.deepcopy(list(selection.selections or []))
         self.current_selection_id = selection.current_selection_id
         self.solo_wells = set(selection.active_solo_wells or ())
-        from review.domain.gating_state import build_gating_block
 
         gating = ctx.state.cell_gating
         self.gating = {**_capture_gating_block(ctx), **build_gating_block(dict(gating.fluor_gates), {})}
@@ -1000,8 +996,6 @@ class _LiveState:
 
     def restore(self, ctx) -> None:
         """Put every domain back, each independently of the others' failures."""
-        import copy
-
         with swallow("saved_plots: restore selections after regenerating"):
             selection = ctx.state.selection
             selection.selections = copy.deepcopy(self.selections)

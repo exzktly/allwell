@@ -36,6 +36,8 @@ from review.features.nanowell.renderer import MAX_PANELS, render_message, render
 from review.features.nanowell.state import POPOUT_LAYOUTS, POPOUT_SOURCES
 from review.features.nanowell.views_compute import numeric_values
 from review.features.nanowell.zoom_compute import notches, pan_limits, wheel_limits
+from ui.theme import WELL_COLORS_TUPLE
+from review.domain.variable_series import legend_entries, member_bands, member_inks
 
 def _nwc():
     return _controller
@@ -446,14 +448,10 @@ def composite_colouring(ctx, st, wells, every=()) -> tuple[dict, tuple, str]:
     each well's value of it in the ink that value has on every plot (``variable_series.member_inks`` — a well left
     unfilled, or a set whose wells disagree, gets the inks and names those have there), the key listing only the
     values drawn; *None*, nothing. A variable deleted since it was chosen colours by well and says so."""
-    from ui.theme import WELL_COLORS_TUPLE
-
     key = composite_colour_key(ctx, st)
     if key == NO_COLOUR:
         return {}, (), ""
     if key != BY_WELL:
-        from review.domain.variable_series import legend_entries, member_bands, member_inks
-
         members = {well: [well] for well in wells}
         inks = member_inks(ctx, "nanowell", key, members)
         if inks:

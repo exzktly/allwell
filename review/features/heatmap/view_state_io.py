@@ -25,6 +25,8 @@ from review.domain.heatmap_metrics import METRIC_MEAN, METRIC_OPTIONS
 from review.features.heatmap.controller import active_layout
 from review.features.heatmap.layout_view import refresh_heatmap_layout_panel
 from review.domain.heatmap_layout import HeatmapLayout
+from review.persistence.heatmap_layouts import _collect_settings
+from review.features.heatmap._saved_settings import apply_persisted_settings
 
 _logger = logging.getLogger("review")
 
@@ -36,8 +38,6 @@ _OF_THE_VIEW = ("aggregation", "active_layout_name", "layout")
 def snapshot_heatmap(ctx) -> dict:
     """The Heat Map's display settings, aggregation and grid for the view-state blob; empty while a restored block still
     waits for the page to be opened, because that block is then what the page will show."""
-    from review.persistence.heatmap_layouts import _collect_settings
-
     if _NAME in (ctx.runtime.view_state.pending or {}):
         return {}
     blk = dict(_collect_settings(ctx.window))
@@ -95,7 +95,6 @@ def apply_heatmap(ctx, state: dict) -> None:
     if settings:
         hm.persisted_settings = settings
     try:
-        from review.features.heatmap._saved_settings import apply_persisted_settings
         apply_persisted_settings(ctx)
         refresh_heatmap_layout_panel(ctx)
     except Exception:

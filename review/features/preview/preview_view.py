@@ -10,14 +10,15 @@ from __future__ import annotations
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 from review.core.lazy import lazy as _lazy
+from review.core.rail_plate import mount_rail_plate
+from widgets.plate_geometry import apply_plate_geometry, PLATE_ALIGNMENT
+from widgets.well_plate_selector import WellPlateSelector
 # Lazy so the preview picker imports without Image Browser present (keeps it deletable).
 update_preview = _lazy("review.features.image_browser.review_image.display_view", "update_preview")
 
 
 def build_preview_picker(win, parent: QWidget) -> None:
     """Compact single-well plate-map preview picker in the sidebar."""
-    from widgets.well_plate_selector import WellPlateSelector
-
     layout = parent.layout()
     if layout is None:
         layout = QVBoxLayout(parent)
@@ -34,8 +35,6 @@ def build_preview_picker(win, parent: QWidget) -> None:
     plate.setEnabledWells([])
     # The app-wide plate geometry (widgets/plate_geometry.py): same caps, same
     # cell scale and same centring as every other plate map in the app.
-    from review.core.rail_plate import mount_rail_plate
-    from widgets.plate_geometry import PLATE_ALIGNMENT, apply_plate_geometry
     apply_plate_geometry(plate, role="rail")
     mount_rail_plate(win._ctx, parent, plate, alignment=PLATE_ALIGNMENT,
                      fallback_layout=layout)

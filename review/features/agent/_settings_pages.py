@@ -18,6 +18,7 @@ from typing import Any
 from agent.settings import Settings, Source
 from review.core import decoration_specs, fold_change_specs, plotting_band, statistics_specs
 from review.core.channel_state_controller import on_cut_not_set
+from review.core.fold_change_controls_view import PER_SAMPLE
 from review.core.group_by_controller import DECORATED_TABS
 from review.core.lazy import lazy, lazy_names
 from review.core.ui_helpers import OWN_CHANNEL_LEAVES
@@ -163,8 +164,6 @@ def _other_points(aggregate: bool) -> Callable[[ControlSpec], str]:
 
 
 def _not_a_control(spec: ControlSpec, value: Any) -> str:
-    from review.core.fold_change_controls_view import PER_SAMPLE
-
     return f"set {CONTROL_OF}<group> for each group that has a control of its own." if value is PER_SAMPLE else ""
 
 

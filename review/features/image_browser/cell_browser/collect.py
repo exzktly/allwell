@@ -33,6 +33,11 @@ from review.domain.metric_registry import intensity_keys
 from domain.tp_match import tp_close_mask
 # The one gate predicate (below the features, so no reach into Scatter).
 from review.domain.gates import compute_gate_inclusion
+from review.data import narrow_rows
+from review.domain.ratio_models import is_ratio_key
+from review.domain.size_classes import shape_column_label
+from review.core.cell_sets import find, usable_cells
+from domain.image_identity import cell_key_tuples_for_dataframe
 
 
 def _scatter_selected_timepoints(ctx) -> list[float] | None:
@@ -141,11 +146,9 @@ def dataset_columns(ctx) -> set[str]:
     dataset whose caches are current this reads no rows; a well with no current cache (no pyarrow, or a CSV changed
     since its cache was written) is read whole, once, and its cache written. The caller asks only when a row's column
     is missing from the picker, which describes one well."""
-    from review.data.narrow_rows import well_column_names
-
     cols: set[str] = set()
     for lbl in list(ctx.state.dataset.well_paths.keys()):
-        cols |= well_column_names(ctx, lbl)
+        cols |= narrow_rows.well_column_names(ctx, lbl)
     return cols
 
 
@@ -200,8 +203,6 @@ def absent_criteria(ctx, criteria) -> list[str]:
     the first of the gallery's, so the gallery wells' column names (``narrow_rows.well_column_names``: held frames,
     else Parquet schemas) are read only for a criterion off the picker. Labels are the picker's
     (:func:`page_properties`), else :func:`property_label` when a selection changed since the last refresh."""
-    from review.domain.ratio_models import is_ratio_key
-
     asked = [c for c in criteria if (c.lo is not None or c.hi is not None) and not is_ratio_key(c.column)]
     if not asked:
         return []
@@ -213,9 +214,8 @@ def absent_criteria(ctx, criteria) -> list[str]:
     wells = cell_browser_source_wells(ctx)
     if not wells:
         return []
-    from review.data.narrow_rows import well_column_names
 
-    present = set().union(*(well_column_names(ctx, w) for w in wells))
+    present = set().union(*(narrow_rows.well_column_names(ctx, w) for w in wells))
     labels = dict(props)
     return [labels.get(c.column) or property_label(c.column) for c in asked if c.column not in present]
 
@@ -224,7 +224,6 @@ def property_label(col: str) -> str:
     """The picker's label for a measured column it does not list now (the probed well lacks it): the same naming
     :func:`enumerate_properties` gives each family."""
     if col.startswith("shape_"):
-        from review.domain.size_classes import shape_column_label
         return shape_column_label(col)
     parts = split_metric_col(col)
     return parts[2] if parts else col
@@ -592,7 +591,6 @@ def _saved_set_cells(ctx, name) -> frozenset | None:
     may be other cells now (``core/cell_sets.usable_cells``)."""
     if not name:
         return None
-    from review.core.cell_sets import find, usable_cells
     found = find(ctx, name)
     return usable_cells(ctx, found) if found is not None else frozenset()
 
@@ -614,7 +612,6 @@ def _source_mask(df, well, *, gate_mode, gates, ratios, nanowell_values, set_cel
     if set_cells is not None:
         # The set is the user's own list: no criteria and no inclusion layer (``collect_cells`` still drops a cell the
         # track editor erased, which has no mask left).
-        from domain.image_identity import cell_key_tuples_for_dataframe
         keys_of = cell_key_tuples_for_dataframe(df)
         if keys_of is None:
             return np.zeros(len(df), dtype=bool)

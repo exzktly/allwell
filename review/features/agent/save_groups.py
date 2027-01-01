@@ -30,7 +30,7 @@ from domain.selections_format import block_is_v2, make_selection, validate_repai
 from review.domain import sample_variables as sv
 from review.domain.viewer_state import resolve_pipeline_info_path
 from review.persistence import _doc, group_rename, line_order, member_names
-from review.core import sample_definitions_controller as groups_io
+from review.core import sample_definitions_controller as groups_io, selection_controller
 from review.persistence import sample_variables as variables_io
 from review.persistence.checked_update import ABSENT, ChangedUnderneath, replace_blocks
 
@@ -174,8 +174,6 @@ def _rename_in_settings(ctx, renames: dict[str, str]) -> list[str]:
 
 def _reload(ctx, renames: dict[str, str]) -> None:
     """Read the groups and variables back the way a load does, so the next figure is drawn with what was saved."""
-    from review.core.selection_controller import invalidate_stats_cache
-
     # While the groups still have the names the settings know them by. Nothing is saved from here: the file was changed above.
     group_rename.follow(ctx, renames)
     sel = ctx.state.selection
@@ -185,7 +183,7 @@ def _reload(ctx, renames: dict[str, str]) -> None:
     # The variables first: the saved order names their values.
     variables_io.load_from_data_dir(ctx)
     line_order.load_from_data_dir(ctx)
-    invalidate_stats_cache(ctx)
+    selection_controller.invalidate_stats_cache(ctx)
 
 
 # ── the change ─────────────────────────────────────────────────────────────

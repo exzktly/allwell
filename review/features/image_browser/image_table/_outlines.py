@@ -6,6 +6,7 @@ controller, so the generate path does not depend on it.
 
 from __future__ import annotations
 
+from review.core import tab_controller
 from review.features.image_browser.image_table.controller import image_table_generate
 
 
@@ -20,15 +21,13 @@ def image_table_refresh_outlines(ctx, well: str) -> None:
     (:func:`image_table_redraw_if_stale`), since a status line written from another page would describe a page that is
     not on screen.
     """
-    from review.core.tab_controller import current_centre_tab
-
     st = ctx.state.image_table
     if not st.last_render:
         return
     cells = ctx.runtime.image_table.cells or []
     if well not in {cell.get("well") for row in cells for cell in row}:
         return
-    if current_centre_tab(ctx) == "Image Table":
+    if tab_controller.current_centre_tab(ctx) == "Image Table":
         st.outlines_stale = False
         image_table_generate(ctx)
     else:

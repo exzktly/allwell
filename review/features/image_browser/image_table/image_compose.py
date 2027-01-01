@@ -20,13 +20,21 @@ if TYPE_CHECKING:
     from typing import Any
     from pathlib import Path
     from review.domain.ratio_models import RatioMetric
-    from review.domain.z_view import ZView
-    import numpy as np
 
-from review.core.ui_helpers import norm_timepoint
+from review.core.frame_render import fill_label_rgb
+from review.core.ui_helpers import (
+    lut_colormap_to_rgb, make_fluor_thumb, make_overlay_thumb, norm_timepoint,
+)
 
 import logging
 
+import numpy as np
+import numpy as _np
+
+from review.data import (
+    dataset_dims, frame_load, inclusion, volume_mask, volume_mask as data_volume_mask,
+)
+from review.data.dataset_dims import source_numbering
 # Resolving a channel token and loading the pixels it names is the data layer's
 # job (`data/frame_load.py`), shared with the Cell Browser and the Playground.
 # This module is the renderer above it. The private aliases keep the many call
@@ -47,8 +55,16 @@ from review.data.frame_load import (  # noqa: F401
     load_well_channel,
     nanowell_frame_of,
 )
-from review.data.mask_source import edit_frame_mask
-from review.data.nanowell_images import display_token, is_metric_map, is_nanowell_frame
+from review.data.frame_load import base_channel, field_label, mask_ref
+from review.data.inclusion import drop_excluded_labels
+from review.data.mask_source import edit_frame_mask, edit_notice_line, mask_signature
+from review.data.nanowell_images import (
+    BASELINE_RULES, baseline_text, display_token, is_metric_map, is_nanowell_frame, metric_baseline,
+    metric_label, montage_channel,
+)
+from review.data.observations import fold_change_scale, nanowell_metric_for_token
+from review.domain.selections_model import well_display_label
+from review.domain.z_view import is_look_only, ZView
 from review.features.image_browser.image_table._colour_key import ColourKey, metric_map_background_rgb  # noqa: F401
 from review.features.image_browser.image_table.state import plane_view
 from review.features.image_browser.review_image.controller import (
@@ -56,6 +72,7 @@ from review.features.image_browser.review_image.controller import (
     review_build_threshold_map,
     review_norm_fov,
 )
+from ui import theme
 from ui.dash_mask import look_only_dash_mask
 
 logger = logging.getLogger(__name__)
@@ -85,14 +102,11 @@ def pinned_z_view(ctx):
     read from the snapshot Generate took (:func:`pinned_plane_token`). On a dataset of 2-D images a stored plane pins
     nothing: it stays in the saved layout and the table shows what it always showed.
     """
-    from review.data.dataset_dims import dataset_has_stacks
-    from review.domain.z_view import ZView
-
     held = pinned_plane_token(ctx)
     if not held or held == "measured":
         return ZView.MEASURED
     view = plane_view(held)
-    return view if view.kind != "measured" and dataset_has_stacks(ctx) else ZView.MEASURED
+    return view if view.kind != "measured" and dataset_dims.dataset_has_stacks(ctx) else ZView.MEASURED
 
 
 def plane_clamp_clause(ctx) -> str:
@@ -106,10 +120,7 @@ def measured_mfi_suffix(ctx, suffix: str) -> str:
     """The hover readout's MFI suffix, led with ``measured:`` while the table is pinned to a plane or projection: the cell's
     value belongs to the image the run measured, not to the plane the pixel beside it was read from. On a whole volume a plane
     **is** the measured data (``is_look_only(view, volume=)``, the rule the dashed outline follows), so only a projection is led."""
-    from review.data.volume_mask import is_volume
-    from review.domain.z_view import is_look_only
-
-    if not suffix or not is_look_only(pinned_z_view(ctx), volume=is_volume(ctx)):
+    if not suffix or not is_look_only(pinned_z_view(ctx), volume=data_volume_mask.is_volume(ctx)):
         return suffix
     return f"  {MEASURED_PREFIX}{suffix.lstrip()}"
 
@@ -160,9 +171,7 @@ def _load_well_channel(ctx, cache, well, chan_lower, *, use_tophat: bool = False
 def _volume_pinned_view(ctx) -> ZView | None:
     """The :class:`~review.domain.z_view.ZView` a whole-volume dataset's grid is pinned to (a plane or a projection), ``None``
     for every other grid: a dataset of 2-D images, a table on ``As measured``, and no ``ctx``."""
-    from review.data.volume_mask import is_volume
-
-    if ctx is None or not is_volume(ctx):
+    if ctx is None or not data_volume_mask.is_volume(ctx):
         return None
     view = pinned_z_view(ctx)
     return None if view.kind == "measured" else view
@@ -178,13 +187,6 @@ def _volume_labels(ctx, cache, well, tp, fov, view, drop=frozenset(), chan=None)
     ``(None, None)`` for a field with no label image. The projection is kept for the one field last asked, so the label image and
     its outline, asked one after the other, decode the stack once. *chan* is the row's channel, whose member numbers the pages
     (:func:`_page_numbers`)."""
-    import numpy as np
-
-    from review.data import volume_mask
-    from review.data.frame_load import mask_ref
-    from review.data.inclusion import drop_excluded_labels
-    from review.data.mask_source import mask_signature
-
     ref = mask_ref(cache, well, tp, fov)
     if ref is None:
         return None, None
@@ -210,15 +212,12 @@ def _page_numbers(ctx, cache, well, tp, fov, chan=None) -> tuple[int, ...] | Non
     number by their own cut, :func:`~review.data.frame_load.member_depth`), so the mask is read at the plane the pixels shown are
     a page of; the first fluorescence channel's when no channel is given or the field has no member of it. ``None`` (the file's
     own order is the acquisition's) when the field has no such member."""
-    from review.data.dataset_dims import source_numbering
-    from review.data.frame_load import member_depth
-
     info = getattr(getattr(getattr(ctx, "state", None), "dataset", None), "pipeline_info", None) or {}
     tokens = [str(t).strip().lower() for t in info.get("fluor_tokens") or ()]
     if chan:
         tokens.insert(0, str(_base_channel(chan)).strip().lower())
     for token in tokens:
-        depth = member_depth(ctx, cache, well, token, fov, tp)
+        depth = frame_load.member_depth(ctx, cache, well, token, fov, tp)
         if depth:
             return source_numbering(ctx, depth)[0]
     return None
@@ -245,12 +244,9 @@ def _load_mask_array(ctx, cache, well, tp, fov, chan=None):
     projection's, not page 0 (:func:`_volume_labels`), so the outlines belong to the pixels the cell shows; *chan*, the row's
     channel, is the member whose page numbers a plane is read by (:func:`_page_numbers`).
     """
-    from review.data.inclusion import (
-        drop_excluded_labels, excluded_nids_for_frame,
-    )
     view = _volume_pinned_view(ctx)
     if view is not None:
-        return _volume_labels(ctx, cache, well, tp, fov, view, excluded_nids_for_frame(ctx, well, fov, tp), chan)[0]
+        return _volume_labels(ctx, cache, well, tp, fov, view, inclusion.excluded_nids_for_frame(ctx, well, fov, tp), chan)[0]
     arr = load_mask_array(ctx, cache, well, tp, fov)
     # The saved mask corrections, while the Tracking feature is in the build (``review.data.mask_source``): the
     # outline and the Binary views draw the cells as they stand now. ``ctx=None`` and no feature leave ``arr`` alone.
@@ -261,19 +257,17 @@ def _load_mask_array(ctx, cache, well, tp, fov, chan=None):
         # pass no ctx at all. Inclusion is the one part that needs one, so with
         # no ctx there is nothing to ask and the labels stand as loaded.
         return arr
-    return drop_excluded_labels(arr, excluded_nids_for_frame(ctx, well, fov, tp))
+    return drop_excluded_labels(arr, inclusion.excluded_nids_for_frame(ctx, well, fov, tp))
 
 
 def _load_mask_outline(ctx, cache, well, tp, fov, chan=None) -> np.ndarray | None:
     """The boolean ``YX`` outline a **projection** of a whole-volume dataset draws (each cell's own footprint, as Segmentation
     draws it), or ``None`` where the outline is the label image's own boundaries: a plane, a table on ``As measured``, and a
     dataset of 2-D images."""
-    from review.data.inclusion import excluded_nids_for_frame
-
     view = _volume_pinned_view(ctx)
     if view is None or view.kind == "plane":
         return None
-    return _volume_labels(ctx, cache, well, tp, fov, view, excluded_nids_for_frame(ctx, well, fov, tp), chan)[1]
+    return _volume_labels(ctx, cache, well, tp, fov, view, inclusion.excluded_nids_for_frame(ctx, well, fov, tp), chan)[1]
 
 
 LUT_COLORS: dict[str, tuple[float, float, float] | None] = {
@@ -404,8 +398,6 @@ def _export_binary_mask(ctx, cache, well, chan, tp, fov, binary_mode, crop_tool)
     ``_compose_image_table_rgb``'s ``label_colors``); a boolean array has thrown
     away the only thing that distinguishes one nucleus from its neighbour.
     """
-    import numpy as _np
-
     mask_arr = _load_mask_array(ctx, cache, well, tp, fov, chan)
     if mask_arr is None:
         return None
@@ -506,8 +498,6 @@ def _compose_image_table_rgb(
     caller falls back to whatever placeholder it shows for missing
     data.
     """
-    import numpy as _np
-
     if arr is None:
         return None
 
@@ -535,7 +525,6 @@ def _compose_image_table_rgb(
     # one large object. The white-or-colour decision is ``core.frame_render``'s,
     # shared with the Playground so a nucleus looks the same in both panes.
     if binary_mask is not None:
-        from review.core.frame_render import fill_label_rgb
         cm = _np.asarray(binary_mask, dtype=_np.int32)
         rgb = _np.zeros(cm.shape[:2] + (3,), dtype=_np.uint8)
         fill_label_rgb(rgb, cm, cm > 0, bool(label_colors))
@@ -543,7 +532,6 @@ def _compose_image_table_rgb(
 
     # 3. Greyscale fluorescence → apply LUT + colormap (shared single-source
     #    helper; also used by the Playground renderer).
-    from review.core.ui_helpers import lut_colormap_to_rgb
     af = a.astype(_np.float32)
     rgb = lut_colormap_to_rgb(af, lo, hi, cmap_name or "", log_scale=log_scale)
     blank = ~_np.isfinite(af)
@@ -576,8 +564,6 @@ def _compose_image_table_rgb(
     return rgb
 
 def _undefined_rgb() -> tuple[int, int, int]:
-    from ui import theme
-
     ink = str(theme.Colors.plot_undefined_ink).lstrip("#")
     return int(ink[0:2], 16), int(ink[2:4], 16), int(ink[4:6], 16)
 
@@ -825,8 +811,6 @@ def edit_notice_clause(ctx, cells) -> str:
     """The saved mask edits of the wells this grid shows, in the plots' words (``mask_source.edit_notice``), leading
     space included: the grid draws their edited outlines, so a grid that does not say so reads as the run's own.
     ``""`` when no well in the grid is edited."""
-    from review.data.mask_source import edit_notice_line
-
     wells = {cell.get("well") for row in cells for cell in row if cell.get("well")}
     notice = edit_notice_line(ctx, sorted(wells))
     return f" {notice}" if notice else ""
@@ -999,9 +983,6 @@ def _render_with_boundary_overlay(arr_2d, sz_w, sz_h, lo, hi, cmap_name, mask_ar
     wherever the boundary of *mask_arr* falls (same padded-diff approach used
     in the review image renderer). Returns a QPixmap or None on failure.
     """
-    from review.core.ui_helpers import (
-        lut_colormap_to_rgb, make_fluor_thumb, make_overlay_thumb,
-    )
     try:
         import numpy as _np
     except Exception:
@@ -1125,8 +1106,6 @@ def cell_display_rgb(ctx, cache, cell, r: int, crop_tool, arr) -> np.ndarray | N
                 well, chan, tp, fov, binary_mode,
             )
             return None
-    from review.data.volume_mask import is_volume
-    from review.domain.z_view import is_look_only
 
     return _compose_image_table_rgb(
         cropped, mask_arr,
@@ -1137,7 +1116,7 @@ def cell_display_rgb(ctx, cache, cell, r: int, crop_tool, arr) -> np.ndarray | N
         show_boundaries=show_boundaries,
         log_scale=_row_log_scale(ctx, r, chan_token),
         label_colors=_row_label_colors(ctx, r, chan_token),
-        look_only=is_look_only(pinned_z_view(ctx), volume=is_volume(ctx)),
+        look_only=is_look_only(pinned_z_view(ctx), volume=volume_mask.is_volume(ctx)),
         outline=outline,
     )
 
@@ -1169,8 +1148,6 @@ def colour_keys(ctx, cells) -> list:
     montage on the grid, in the order they first appear, each with the window its cells are actually drawn with.
 
     Not the phase montage: it is the run's 8-bit picture, with no quantity to read off a colour."""
-    from review.data.nanowell_images import metric_label, montage_channel
-    from review.data.observations import fold_change_scale, nanowell_metric_for_token
     order: dict[str, int] = {}
     wells: dict[str, set] = {}
     for r, row in enumerate(cells or []):
@@ -1220,8 +1197,6 @@ def _baseline_phrase(ctx, token) -> str:
     """What a fold-change map's values are relative to, in words: the timepoint or rule its token pins, or the
     Nanowells page's own Baseline, named with what that is now — a fold change with no stated reference is a ratio
     to something the reader has to guess."""
-    from review.data.nanowell_images import BASELINE_RULES, baseline_text, metric_baseline
-
     code = metric_baseline(token)
     if code is None:
         page = getattr(ctx.state.feature_slice("nanowell"), "baseline", None) or "earliest"
@@ -1244,7 +1219,6 @@ def _finer_metric_map(ctx, cell, crop_tool, arr) -> tuple | None:
     crop = getattr(crop_tool, "crop", None) if crop_tool is not None else None
     if crop is None or not is_metric_map(cell.get("chan")) or arr is None:
         return None
-    import numpy as _np
 
     h, w = _np.shape(arr)[:2]
     y0, x0, y1, x1 = (int(v) for v in crop)
@@ -1281,8 +1255,6 @@ def composite_additive_rgb(rgbs) -> np.ndarray | None:
     supplied. This is the standard fluorescence "merge": overlapping LUT-colored
     signals brighten toward white.
     """
-    import numpy as _np
-
     usable = [rgb for rgb in rgbs if rgb is not None]
     if not usable:
         return None
@@ -1415,6 +1387,7 @@ def _load_chrome_font(px: int) -> Any:
     except Exception:
         return None
     try:
+        # start-up: importing it has side effects
         from startup.app_fonts import fonts_dir
         d = fonts_dir()
         for fname in ("Inter-SemiBold.ttf", "Inter-Regular.ttf", "Inter.ttf"):
@@ -1531,8 +1504,6 @@ def bar_ink_rgb(rgb, rect, bar_color: str) -> tuple[int, int, int]:
     if str(bar_color or "").strip().lower() not in ("", "auto"):
         return _chrome_rgb(bar_color)
     try:
-        import numpy as _np
-
         a = _np.asarray(rgb)
         h, w = a.shape[:2]
         x0, y0, x1, y1 = rect
@@ -1582,8 +1553,6 @@ def draw_cell_chrome(rgb, *, bar_px: int = 0, bar_corner: str = "br",
     figure. Nothing here reports the refusal, because this function does not know
     which cell it is drawing; :func:`apply_cell_chrome` is the wrapper that does.
     """
-    import numpy as _np
-
     if rgb is None or (not bar_px and not label_text):
         return rgb
     a = _np.array(rgb, dtype=_np.uint8, copy=True)
@@ -1653,8 +1622,6 @@ def draw_cell_chrome(rgb, *, bar_px: int = 0, bar_corner: str = "br",
 
 def _bar_plate(a, rect, text: str, ink) -> np.ndarray:
     """*a* with a translucent plate, of the tone opposite the bar's ink, behind the bar and its length label."""
-    import numpy as _np
-
     try:
         from PIL import Image, ImageDraw
     except Exception:
@@ -1673,8 +1640,6 @@ def _bar_plate(a, rect, text: str, ink) -> np.ndarray:
 
 def _draw_bar_text(a, rect, text: str, ink) -> np.ndarray:
     """*a* with the bar's length written beside it in the bar's ink (on the plate :func:`_bar_plate` drew)."""
-    import numpy as _np
-
     try:
         from PIL import Image, ImageDraw
     except Exception:
@@ -1708,7 +1673,6 @@ def cell_identity_label(ctx, cell, overlay_chans=None) -> str:
 
     Single source for both the burned-in label and the tooltip / export title. An
     OVERLAY_CHAN cell names its merged channel set."""
-    from review.domain.selections_model import well_display_label
     well, chan, tp, fov = (cell.get("well"), cell.get("chan"),
                            cell.get("tp"), cell.get("fov"))
     if not (well and tp):
@@ -1737,8 +1701,6 @@ def cell_z_token(ctx, cell, view=None) -> str:
     note says so while the table is pinned to another plane).
     A cell that carries its own ``z_token`` is labelled with that, which is how a view other than the measured one
     reaches the label."""
-    from review.data.frame_load import base_channel, field_label, member_depth
-
     chan = cell.get("chan")
     if is_nanowell_frame(chan):
         return ""
@@ -1747,7 +1709,7 @@ def cell_z_token(ctx, cell, view=None) -> str:
     # The member's own page count, as Segmentation passes it, so a channel cut differently from the first well's numbers by its own
     # planes; a cell with no member here falls back to the dataset's depth.
     cache = ctx.state.image_table.image_cache
-    depth = member_depth(ctx, {} if cache is None else cache, well, lower, fov, tp)
+    depth = frame_load.member_depth(ctx, {} if cache is None else cache, well, lower, fov, tp)
     return field_label(ctx, view or pinned_z_view(ctx), well=well, fov=fov, tp=tp, channel=lower, depth=depth)
 
 

@@ -24,7 +24,7 @@ import shiboken6
 from PySide6.QtWidgets import QLabel
 
 from core.safe import swallow
-from review.core.side_views_load import weakly
+from review.core.side_views_load import StackReader, weakly
 from review.domain import side_views as sv
 from review.features.image_browser.review_image import _view_3d_entry
 from review.features.image_browser.review_image.collect import (
@@ -34,7 +34,22 @@ from review.features.image_browser.review_image.collect import (
 )
 from review.domain.z_view import ZRead  # noqa: F401  (the stack is read page by page through the decode door)
 from ui import buttons
-from widgets.canvas import set_hosted_visible
+from widgets.canvas import make_canvas, scroll_host, set_hosted_visible
+from review.domain.side_views import MODES
+from widgets import form_registry
+from ui.controls.build import render_band
+from widgets.labeled_combo import unlabelled
+from review.core.z_bar_view import ONE_PLANE
+from review.data.image_repository import ImageRepository
+from review.core.ui_helpers import norm_timepoint
+from review.data import (
+    dataset_dims, frame_load, image_resolver, volume_mask, volume_mask as data_volume_mask,
+)
+from review.data.frame_load import base_channel, read_for_field
+from review.domain.z_view import ZView
+from review.data.image_discovery import source_stamp
+from review.data.mask_source import mask_signature
+from review.core.cell_focus import focused_nucleus_in
 
 _logger = logging.getLogger("review")
 
@@ -69,12 +84,6 @@ def build(ctx, *, inner_layout, image_canvas, tools_row, band, parent, binder, s
     canvas goes in its place in *inner_layout* (just before it, so the Z bar stays directly under whichever is shown).
     *specs* are the page's band control specs (*Follow selected cell*), rendered into *band* and kept by *binder*."""
     from matplotlib.figure import Figure
-
-    from review.domain.side_views import MODES
-    from widgets import form_registry
-    from widgets.canvas import make_canvas, scroll_host
-    from ui.controls.build import render_band
-    from widgets.labeled_combo import unlabelled
 
     reg = ctx.widgets
     ri = ctx.state.review_image
@@ -216,8 +225,6 @@ def follow_changed(ctx, on: bool) -> None:
 def sync(ctx, zf) -> None:
     """Keep the button's state to what the shown field allows (called with each refresh's :class:`~display_view.ZFrame`): no button for
     a dataset of 2-D images, a disabled one with the Z bar's sentence for a field of one plane."""
-    from review.core.z_bar_view import ONE_PLANE
-
     ri = ctx.state.review_image
     ri.side_zf = zf
     _view_3d_entry.sync(ctx, zf)
@@ -290,8 +297,6 @@ def _fields(ctx) -> _Fields | None:
 def _fields_from(ctx, well: str, fov: str, tp: str, raw_ref, fluor_ref, mask_ref, depth: int, channel: str) -> _Fields:
     """The :class:`_Fields` of a frame whose raw member (*raw_ref*, of *depth* planes), Stage member (*fluor_ref*) and label member
     are resolved: the strips and the 3-D view read the Stage's own stack where it holds the same planes as the raw member."""
-    from review.data.image_repository import ImageRepository
-
     ri = ctx.state.review_image
     pages = ImageRepository.page_count(fluor_ref) if fluor_ref is not None else 0
     stage = fluor_ref is not None and pages == depth
@@ -307,15 +312,11 @@ def _fields_for_channel(ctx, well: str, fov: str, tp: str, channel: str) -> _Fie
     """:func:`_fields` for another image channel of the same frame (the 3-D view's own *Channel* choice): the channel's images are
     listed as the page lists them (``ImageRepository.images_for_well``), then resolved by the same Stage rule as
     ``review_resolve_image_refs``. ``None`` when the channel has no member of two or more planes for the frame."""
-    from review.core.ui_helpers import norm_timepoint
-    from review.data.image_repository import ImageRepository
-    from review.data.image_resolver import resolve_ref_by_fov_tp
-
     state = ctx.state
     fluor, _overlay, mask, tophat = state.images.images_for_well(well, str(channel).strip().lower())
 
     def find(refs):
-        return resolve_ref_by_fov_tp(refs, fov_raw=fov, tp_raw=tp, norm_timepoint=lambda t: norm_timepoint(ctx, t))
+        return image_resolver.resolve_ref_by_fov_tp(refs, fov_raw=fov, tp_raw=tp, norm_timepoint=lambda t: norm_timepoint(ctx, t))
 
     raw_ref = find(fluor)
     depth = ImageRepository.page_count(raw_ref) if raw_ref is not None else 0
@@ -344,11 +345,7 @@ def _measured_read(ctx, f: _Fields, channel: str) -> ZRead | None | bool:
     """The read of the frame the run measured this field on (``frame_load.read_for_field`` under ``ZView.MEASURED``), whose
     Gaussian estimate is the field a run other than a whole volume divided the field by; ``False`` when a best-focus field has no
     recorded plane (the measured view then shows no frame, so no strips are drawn to divide). ``None`` for a whole volume, whose field is the stack's own (Q209) and needs no frame named."""
-    from review.data.frame_load import base_channel, read_for_field
-    from review.data.volume_mask import is_volume
-    from review.domain.z_view import ZView
-
-    if is_volume(ctx):
+    if data_volume_mask.is_volume(ctx):
         return None
     return read_for_field(ctx, ZView.MEASURED, f.well, base_channel(channel.upper()).strip().lower(), f.tp, f.fov)
 
@@ -370,11 +367,7 @@ def _on_flat_ready(ctx) -> None:
 
 
 def _key(ctx, f: _Fields, flat_token) -> tuple:
-    from review.data.image_discovery import source_stamp
-    from review.data.mask_source import mask_signature
-    from review.data.volume_mask import is_volume
-
-    volume = is_volume(ctx) and f.mask_ref is not None
+    volume = data_volume_mask.is_volume(ctx) and f.mask_ref is not None
     return (getattr(f.stack_ref, "full_path_str", id(f.stack_ref)), source_stamp(f.stack_ref),
             (getattr(f.mask_ref, "full_path_str", id(f.mask_ref)), source_stamp(f.mask_ref), mask_signature(ctx, f.well)) if volume else None,
             f.well, f.fov, f.tp, flat_token)
@@ -387,10 +380,7 @@ def _assemble(ctx, f: _Fields, volume: bool, flat: tuple) -> tuple | None:
     (``volume_mask.placed_on_stack``: a run with a Z range or a stride measured fewer planes than the raw member holds); where they
     cannot be, ``labels`` is ``None`` and ``note`` says why (``""`` otherwise). ``ids`` is the sorted distinct ids of the label volume
     (``None`` with no labels), found here because a pass over every voxel is a freeze on the UI thread."""
-    from review.data import volume_mask
-    from review.data.frame_load import field_stack
-
-    stack = field_stack(f.stack_ref)
+    stack = frame_load.field_stack(f.stack_ref)
     if stack is None:
         return None
     stack = sv.flatfielded(stack, flat[1], flat[2])
@@ -404,8 +394,6 @@ def _assemble(ctx, f: _Fields, volume: bool, flat: tuple) -> tuple | None:
 def reader(ctx):
     """The page's one stack reader (``review.core.side_views_load.StackReader``, made on first use: the state module holds it as an
     object and imports nothing)."""
-    from review.core.side_views_load import StackReader
-
     ri = ctx.state.review_image
     if ri.side_reader is None:
         ri.side_reader = StackReader()
@@ -416,8 +404,6 @@ def _data(ctx, f: _Fields) -> tuple | str | None:
     """``(stack, labels, ids)`` for the shown field when they are read; a sentence (:data:`~review.domain.side_views.READING`, ``UNREADABLE``)
     saying why not while they are being read or cannot be. The shared reader starts a read once per key, at most one at a time, and
     remembers a failure, so the redraw a read ends with finds the result and starts nothing."""
-    from review.data import volume_mask
-
     flat = _flat_plan(ctx, f)
     if flat[3]:
         return sv.READING                               # the flat-field is being built (it redraws when it lands)
@@ -469,9 +455,6 @@ def stack_source(ctx, channel: str | None = None, frame: tuple | None = None) ->
     Any other channel or frame is resolved by the page's listing rule (:func:`_fields_for_channel`) and drawn in that channel's
     own saved brightness window (else ``(0, 0)``, which the 3-D view reads as the data's own range) and its own saved colour
     (``ImageViewState.get_tint``, else white): never the page channel's colour, which would paint mCherry in GFP's green."""
-    from review.core.cell_focus import focused_nucleus_in
-    from review.data import volume_mask
-
     active = str(ctx.state.channel.active_image_channel or "")
     chan = str(channel) if channel else active
     shown = _HOOKS["shown_field"](ctx)
@@ -543,8 +526,8 @@ def _plane(ctx, depth: int) -> int | None:
 
 def _inputs(ctx) -> tuple | None:
     """``(SideInputs, Region)`` for the shown frame, or ``None`` when the image is not drawn or the stack is not read (yet)."""
+    # heavy: would load matplotlib, matplotlib.backends
     from review.core.side_views_figure import SideInputs
-    from review.data.dataset_dims import dataset_scale, source_planes
 
     ri = ctx.state.review_image
     rt = ctx.runtime.review_image
@@ -552,7 +535,7 @@ def _inputs(ctx) -> tuple | None:
     if rgb is None or not ri.side_views:
         return None
     h, w = rgb.shape[:2]
-    message = sv.uneven_planes(source_planes(ctx)[0])
+    message = sv.uneven_planes(dataset_dims.source_planes(ctx)[0])
     fields = None if message else _fields(ctx)
     data = _data(ctx, fields) if fields is not None else None
     if isinstance(data, str):
@@ -567,7 +550,7 @@ def _inputs(ctx) -> tuple | None:
     _follow(ctx, sel, labels, getattr(rt.label, "_mask_arr", None))
     x, y = sv.clamp_point(ri.side_x if ri.side_x is not None else w // 2, ri.side_y if ri.side_y is not None else h // 2, w, h)
     region = sv.visible_region(w, h, ri.zoom, (x, y))
-    um_px, um_plane = dataset_scale(ctx)
+    um_px, um_plane = dataset_dims.dataset_scale(ctx)
     cuts = None
     depth = 1
     if stack is not None:
@@ -621,6 +604,7 @@ def _follow(ctx, sel, labels, mask2d) -> None:
 def redraw(ctx) -> dict | None:
     """Draw the side-views figure from the page's current image and state, and say it on the status line. Returns what the
     figure drew (``review.core.side_views_figure.draw_side_views``), ``None`` when side views are off or there is nothing to draw."""
+    # heavy: would load matplotlib, matplotlib.backends
     from review.core.side_views_canvas import hold_readable
     from review.core.side_views_figure import draw_side_views
 

@@ -29,6 +29,7 @@ from review.features.heatmap.layout_view import (
     _ensure_sidebar_layout, _persist_and_redraw, refresh_heatmap_layout_panel,
     sidebar_layout_or_none,
 )
+from ui.controls.build import render_rows
 
 #: The Display row's title, and its page's.
 LABELS_TITLE = "Labels"
@@ -165,8 +166,6 @@ class _FormRows:
 def _build_page(ctx, page: QWidget, lay: QVBoxLayout) -> None:
     """The page: the note, then a field per row and per column of the grid as it stands, rendered from
     :func:`label_specs` on the page's binder."""
-    from ui.controls.build import render_rows
-
     binder = ctx.widgets.get("_heatmap_binder")
     layout = _layout(ctx)
     note = QLabel(NOTE, page)

@@ -19,12 +19,22 @@ figure gets saved and the status line does not travel with it.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from itertools import product
 
 from core.safe import swallow
+from review.data.metric_labels import EVENTS_METRIC_KEY, FRACTION_METRIC_KEY
+from review.domain import cutoffs, fold_change as fc_module, plot_members as members, stats_compute
 from review.domain.baseline_reliability import NOTE as WEAK_NOTE, BaselineCheck
-from review.domain.sample_variables import NAME_JOIN
+from review.domain.cutoffs import get_all_fluor_gates
+from review.domain.fold_change_pairing import control_denominators, normalize_member_pts
+from review.domain.fold_change_series_cache import ControlSeriesCache
+from review.domain.numeric import is_number
+from review.domain.plot_members import response_members
+from review.domain.sample_variables import MIXED, NAME_JOIN, roll_up
 
+from review.domain.stats_compute import replicate_unit as _replicate_unit
+from review.domain.time_rescale import format_scaled
 # Module scope, not function-local: ``response_compute`` imports nothing from
 # here, so there is no cycle to work around — and a deferred feature import
 # that is not breaking a cycle is one the budget guard counts for nothing.
@@ -228,8 +238,6 @@ def y_metric_for_key(metric_key: str) -> str:
     which Property means which curve, and a caller outside this feature asks a
     question instead of importing string constants it would compare itself.
     """
-    from review.data.metric_labels import EVENTS_METRIC_KEY, FRACTION_METRIC_KEY
-
     return {FRACTION_METRIC_KEY: Y_FRACTION,
             EVENTS_METRIC_KEY: Y_EVENTS}.get(metric_key, Y_MEAN)
 
@@ -247,8 +255,6 @@ def omission_caption(data: ResponseData, *, rescale=None) -> str:
     the numbers are the filename's, byte-identical to what this wrote before,
     which is what the callers with no plot state to read want.
     """
-    from review.domain.time_rescale import format_scaled
-
     def _tp(value) -> str:
         return format_scaled(value, rescale) or f"{value:g}"
 
@@ -425,13 +431,6 @@ def collect_response(ctx, variable_id: str, timepoints,
     one this described, and a docstring is worth what the branch it describes is
     worth.
     """
-    from review.domain.cutoffs import on_cutoff_for_column
-    from review.domain.plot_members import response_members
-    from review.domain.stats_compute import (
-        compute_rep_per_fov_stats, compute_rep_stats,
-        replicate_unit as _replicate_unit,
-    )
-
     vset = ctx.state.selection.variables
     variable = vset.by_id(variable_id) if vset is not None else None
     if variable is None:
@@ -457,7 +456,7 @@ def collect_response(ctx, variable_id: str, timepoints,
     # on RFP and the band on GFP, every plotted fraction was "the share of
     # cells whose RFP intensity clears GFP's cutoff" — a plausible curve, a
     # wrong number, and nothing on the figure saying so.
-    threshold = on_cutoff_for_column(ctx, column)
+    threshold = cutoffs.on_cutoff_for_column(ctx, column)
     use_sem = bool(ctx.state.plot.use_sem)
     # The Display popover's "Spread: FOV" toggle, which this tab **built and
     # never read**: it always reduced across wells, so a member of one well had
@@ -466,7 +465,7 @@ def collect_response(ctx, variable_id: str, timepoints,
     # ``(mean, mean_err, frac, frac_err, ...)`` in their first four positions;
     # only what counts as a replicate differs.
     per_fov = bool(ctx.state.plot.use_fov_replicates)
-    stats_for = compute_rep_per_fov_stats if per_fov else compute_rep_stats
+    stats_for = stats_compute.compute_rep_per_fov_stats if per_fov else stats_compute.compute_rep_stats
     # The canonical spelling, from the one rule the plots reduce by, so the
     # CSV's ``spread_unit`` cell reads the same word here as it does in the
     # Heat Map and scatter-aggregate files and as ``replicate_unit``
@@ -620,15 +619,11 @@ def collect_response(ctx, variable_id: str, timepoints,
 
 def _panel_of(y_metric: str) -> int:
     """Which of the three fold-change panels (``fold_change.PANEL_*``) the y axis draws."""
-    from review.domain import fold_change as fc_module
-
     return {Y_FRACTION: fc_module.PANEL_FRAC, Y_EVENTS: fc_module.PANEL_EVENTS}.get(y_metric, fc_module.PANEL_MEAN)
 
 
 def _count_baseline_fallbacks(ctx, data: ResponseData, baselines: dict, drawn: list, ticked: list) -> None:
     """Put into the figure's words the timepoints the drawn members' baselines were taken at, where not the one named."""
-    from review.domain import fold_change as fc_module
-
     panel = _panel_of(data.y_metric)
     used = ((name, baselines.get(name, {}).get(panel)) for name in drawn)
     data.baseline_fallback = fc_module.baseline_fallbacks(ctx, used, first=min(ticked, default=None))
@@ -666,8 +661,6 @@ def _member_sample(ctx, stats_for, rset, target_t, threshold, use_sem, column,
     the mean and fraction; otherwise the wells, through
     ``compute_rep_n_above_stats`` on this tab's own column.
     """
-    from review.domain.stats_compute import compute_rep_n_above_stats
-
     mean, err, frac, frac_err, *per_fov_n = stats_for(
         ctx, rset, target_t, threshold, use_sem, val_col=column)
     point = (target_t, _num_or_nan(mean), _spread_or_zero(err),
@@ -679,7 +672,7 @@ def _member_sample(ctx, stats_for, rset, target_t, threshold, use_sem, column,
     if per_fov and len(per_fov_n) >= 2:
         n, n_err = per_fov_n[0], per_fov_n[1]
     else:
-        n, n_err = compute_rep_n_above_stats(
+        n, n_err = stats_compute.compute_rep_n_above_stats(
             ctx, rset, target_t, use_sem, threshold, val_col=column)
     point = (*point[:4], _num_or_nan(n), *point[5:], _spread_or_zero(n_err))
     return n, n_err, point
@@ -699,8 +692,6 @@ def _place_on_x(vset, variable, variable_id, members, well_paths,
     dose does not depend on when it was measured, and resolving it inside the
     timepoint loop would report the same omission once per curve.
     """
-    from review.domain.sample_variables import MIXED, roll_up
-
     placed: list[tuple] = []
     for rset in members:
         wells = [w for w in (getattr(rset, "wells", None) or [])
@@ -735,8 +726,6 @@ def _series_of(vset, variables, wells) -> tuple[str, str]:
     a split is only a grouping, and dropping a fully dosed member for want of a
     cell-line label would take real data off the figure over an annotation gap.
     """
-    from review.domain.sample_variables import MIXED, roll_up
-
     if not variables:
         return "", ""
     keys, labels = [], []
@@ -769,8 +758,6 @@ def _series_order(variables, seen: dict[str, str]) -> list[str]:
     reached — come last, in the order they were placed, which is ascending x.
     They are named rather than dropped for the reason :func:`_series_of` gives.
     """
-    from itertools import product
-
     if not variables:
         return [""]
     declared = [_SERIES_SEP.join(ids)
@@ -794,7 +781,6 @@ def _is_number(value) -> bool:
     float32, but this function now gates the drawn **fraction** as well as the
     mean, and a latent narrow predicate on a widened path is worth one line.
     """
-    from review.domain.numeric import is_number
     return is_number(value)
 
 
@@ -817,16 +803,6 @@ def _member_normaliser(ctx, data: ResponseData, targets, threshold, use_sem,
     — silently ignoring a toggle the user can see is on would be worse than
     drawing the flat line.
     """
-    from dataclasses import replace
-
-    from review.domain.cutoffs import get_all_fluor_gates
-    from review.domain import fold_change as fc_module
-    from review.domain.fold_change_pairing import (
-        control_denominators, normalize_member_pts,
-    )
-    from review.domain.fold_change_series_cache import ControlSeriesCache
-    from review.domain import plot_members as members
-
     fc = fc_module.fold_change_state(ctx)
     if fc.vs_t0_on and len(targets) < 2:
         data.t0_declined = (

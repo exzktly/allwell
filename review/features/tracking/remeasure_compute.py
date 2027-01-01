@@ -45,6 +45,7 @@ import process_microscopy as pm
 from pipeline.field_quality import FOCUS_COLUMN
 from pipeline.zstack_volume import VolumePlan, correct_volume, plan_volume
 from util.schema import DEFAULT_SCHEMA, parse_schema
+from pipeline.zstack_quantify import quantify_volume
 
 #: The keys of ``pipeline_info.json::execution_options`` the measurement reads. Every one is required: a run's recorded
 #: options either name the value or the value is unknown, and an unknown one is refused, never defaulted.
@@ -239,7 +240,6 @@ def _measure_records(labels, fluor_tophat, nir_corr, nuclear_path: Path, setting
             labels=labels, fluor_tophat=list(fluor_tophat), fluor_tokens=list(settings.fluor_tokens), nir_corr=nir_corr,
             nuclear_path=nuclear_path, schema=list(settings.schema), sep=settings.sep,
             shape_features=list(settings.shape_features), measure_focus=settings.measure_focus, focus_labels=None)
-    from pipeline.zstack_quantify import quantify_volume
 
     plan = settings.volume.plan
     return quantify_volume(

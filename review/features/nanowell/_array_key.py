@@ -19,6 +19,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ui.theme import Colors
+
 
 @dataclass(frozen=True)
 class KeyEntry:
@@ -153,8 +155,8 @@ def key_entries(sites, *, colour: str, styles: dict, why: dict | None = None, di
     writes its reason's tag inside itself. *dimmed* counts the nanowells outside the page's *Subset*, drawn under a
     veil of the ground.
     """
+    # heavy: would load PySide6
     from ui.nanowell_sites import FUSED_COLOUR, state_colour
-    from ui.theme import Colors
 
     states = np.array([str(s) for s in sites.state], dtype=object)
     fused = np.asarray(sites.fused, dtype=bool)
@@ -203,6 +205,7 @@ def draw_key(ax, entries: list[KeyEntry], *, linewidth: float, fontsize: float, 
     from matplotlib.legend_handler import HandlerPatch
     from matplotlib.patches import Circle, Patch
 
+    # heavy: would load PySide6, matplotlib, matplotlib.backends
     from widgets.plot_card import follows_theme
 
     if not entries:

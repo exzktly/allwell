@@ -17,13 +17,19 @@ from __future__ import annotations
 
 import numpy as np
 
+from pipeline.flatfield import apply_flatfield
 from pipeline.zstack import held_planes, plane_number
+from review.data import dataset_dims, frame_load
 from review.data.cell_crop import (
     _field_stack, _no_mask_sentence, field_objects, field_objects_key, not_in_mask_sentence, volume_site,
 )
+from review.data.frame_load import base_channel, resolve_member_ref
+from review.data.image_repository import ImageRepository
 from review.data.volume_mask import is_volume
+from review.domain import side_views as sv
 from review.features.image_browser.cell_browser import tiles_compute as tc
 from review.features.image_browser.cell_browser.collect import CellDescriptor
+from util.z_words import plane_list
 
 #: The page cache's key for the one field whose channel stacks are held: ``(field, {channel: (stack, planes) or None})``.
 _HELD = ("", "__strip_stacks__")
@@ -66,18 +72,14 @@ def channel_stack(ctx, cache: dict, well: str, channel: str, fov, tp, use_tophat
     own index: ``pipeline.zstack.held_planes``, which the label stack's planes are found by). The corrected stack is read when
     *use_tophat*, falling back to the raw member for a field that has none corrected (as ``load_frame_array`` does). ``None``
     when the field has no such member or it does not decode."""
-    from review.data.dataset_dims import source_planes
-    from review.data.frame_load import base_channel, field_stack, resolve_member_ref
-    from review.data.image_repository import ImageRepository
-
     chan = base_channel(str(channel).upper()).strip().lower()
     ref, _kind = resolve_member_ref(ctx, cache, well, chan, fov, tp, use_tophat=use_tophat, scan_misses=scan_misses)
     if ref is None:
         return None
-    stack = field_stack(ref)
+    stack = frame_load.field_stack(ref)
     if stack is None:
         return None
-    held = held_planes(ImageRepository.plane_indices(ref), source_planes(ctx)[0], len(stack))
+    held = held_planes(ImageRepository.plane_indices(ref), dataset_dims.source_planes(ctx)[0], len(stack))
     return stack, (held if held is not None else tuple(range(len(stack))))
 
 
@@ -116,8 +118,6 @@ def _flat_divisor(ctx, cache: dict, entry: tuple, plan: tuple) -> np.ndarray | N
     leaves such a plane); :data:`FLAT_DIVIDED` is set for a field that is divided out."""
     field, estimate = plan
     if field is None and estimate:
-        from review.domain import side_views as sv
-
         z_block = (ctx.state.dataset.pipeline_info or {}).get("z")
         try:
             field = sv.stack_gaussian_field(entry[0], tuple(entry[1]), z_block)
@@ -173,8 +173,6 @@ def _crop_volume(entry, planes: tuple[int, ...], pages: list[int], box, shape) -
         if acquisition in held:
             crop = stack[held.index(acquisition), r0:r1, c0:c1]
             if flat is not None:
-                from pipeline.flatfield import apply_flatfield
-
                 crop = apply_flatfield(crop, flat)
             out[k] = crop
     return out
@@ -195,8 +193,6 @@ def note_gaps(cache: dict, channels: list[str], stacks: list, planes: tuple[int,
 def gap_sentences(gaps: dict) -> list[str]:
     """``GFP has no image on planes 3, 7.`` for each channel of *gaps* (``{channel: plane numbers}``), channels in name order and
     named as the page's channel chips name them (upper case)."""
-    from util.z_words import plane_list
-
     return [f"{str(channel).upper()} has no image on {plane_list(numbers)}." for channel, numbers in sorted(gaps.items()) if numbers]
 
 
@@ -241,7 +237,6 @@ def compose_cell_strip(ctx, desc: CellDescriptor, channels: list[str], show_boun
     located = _locate(ctx, cache, desc, frame_notes)
     if located is None:
         return None
-    from review.data.dataset_dims import source_planes
 
     planes, occupied, box, shape, centre, labels = located
     nid = int(float(desc.nucleus_id))
@@ -255,7 +250,7 @@ def compose_cell_strip(ctx, desc: CellDescriptor, channels: list[str], show_boun
     rgbs = tc.planes_strip_rgb(volumes, channels, lut_by_channel or {}, tint_by_channel or {}, label_crops, nid, show_boundaries, extents)
     if rgbs is None:
         return None
-    total = source_planes(ctx)[1]
+    total = dataset_dims.source_planes(ctx)[1]
     squares = tuple(tc.StripSquare(rgb, plane_number(planes[page]), kind, page == centre, total)
                     for rgb, (page, kind) in zip(rgbs, kinds))
     return tc.StripTile(tc.strip_header(desc.well, desc.fov, nid, squares[0].number, squares[-1].number), squares)
@@ -272,8 +267,6 @@ def compose_cell_side(ctx, desc: CellDescriptor, channels: list[str], show_bound
     located = _locate(ctx, cache, desc, frame_notes)
     if located is None:
         return None
-    from review.data.dataset_dims import dataset_scale
-    from review.domain import side_views as sv
 
     planes, _occupied, box, shape, centre, labels = located
     nid = int(float(desc.nucleus_id))
@@ -282,6 +275,6 @@ def compose_cell_side(ctx, desc: CellDescriptor, channels: list[str], show_bound
     volumes = [_crop_volume(entry, planes, pages, box, shape) for entry in stacks]
     note_gaps(cache, channels, stacks, planes, pages)
     r0, c0, r1, c1 = box
-    um_px, um_plane = dataset_scale(ctx)
+    um_px, um_plane = dataset_dims.dataset_scale(ctx)
     return tc.side_view_rgb(volumes, channels, lut_by_channel or {}, tint_by_channel or {}, labels[:, r0:r1, c0:c1], nid, centre,
                             sv.plane_aspect(um_px, um_plane), um_plane, um_px, fit_px / max(r1 - r0, c1 - c0), show_boundaries, extents)

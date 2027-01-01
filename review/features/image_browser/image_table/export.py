@@ -19,8 +19,12 @@ if TYPE_CHECKING:
 
 from pathlib import Path  # used by save dialogs
 from typing import Any
+import io
 
-from PySide6.QtWidgets import QFileDialog, QMessageBox
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QGuiApplication, QImage
+from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox, QProgressDialog
+import numpy as _np
 
 from review.core.lazy import lazy
 from review.data.frame_load import missing_frame_note
@@ -56,6 +60,8 @@ from review.features.image_browser.image_table.grid_layout import (
 )
 from ui import theme
 from widgets.rc_lock import rc_overrides
+from review.domain.image_frames import FramedGrid, to_bytes
+from widgets import fig_clipboard
 
 
 # The PowerPoint writer, bound the way every other cross-feature call here is:
@@ -212,8 +218,6 @@ def _area_pool_rgb(rgb, max_side: int):
     (taking each block's brightest pixel) dilate sparse fluorescence and make the
     saved image visibly brighter and denser than the table it came from.
     """
-    import numpy as _np
-
     a = _np.asarray(rgb)
     if a.ndim != 3 or a.shape[2] < 3:
         return rgb
@@ -402,6 +406,7 @@ def _build_export_figure(ctx, *, cell_max_px: int | None = None, progress=None,
     # image_table_generate's prefetch pass uses) -- otherwise an export run
     # without a prior Generate decodes every cell sequentially below, on the
     # GUI thread, one at a time.
+    # cycle: export -> controller -> export
     from review.features.image_browser.image_table.controller import (
         _prefetch_cell_arrays,
     )
@@ -591,8 +596,6 @@ def image_table_export_pptx(ctx) -> None:
     The same plan the gallery stores, written straight to a deck rather than
     into the dataset folder, so the two routes cannot produce different slides.
     """
-    from review.domain.image_frames import FramedGrid
-
     collector = FrameCollector()
     fig, _save_kwargs = _build_export_figure(ctx, cell_max_px=FRAME_MAX_PX,
                                              frames=collector)
@@ -643,9 +646,6 @@ def _close_figure(fig) -> None:
 
 def image_table_copy_png(ctx) -> None:
     """Render the image table and place a PNG of it on the system clipboard."""
-    import io
-    from PySide6.QtGui import QGuiApplication, QImage
-
     fig, save_kwargs = _build_export_figure(ctx)
     if fig is None:
         return
@@ -673,15 +673,13 @@ def image_table_copy_svg(ctx) -> None:
     pastes true editable vector; elsewhere a Qt clipboard payload is used (see
     ``copy_figure_to_clipboard``).
     """
-    from widgets.fig_clipboard import copy_figure_to_clipboard
-
     fig, save_kwargs = _build_export_figure(ctx)
     if fig is None:
         return
     save_kwargs.pop("_dpi", None)
     save_kwargs.pop("format", None)
 
-    result = copy_figure_to_clipboard(
+    result = fig_clipboard.copy_figure_to_clipboard(
         fig, svg_kwargs=save_kwargs, pdf_kwargs=save_kwargs,
     )
     if not result.ok:
@@ -708,8 +706,6 @@ def _frame_plan_bytes(collector) -> bytes:
     used to have. Losing the enhancement must not lose the save, so this never
     raises into the save path.
     """
-    from review.domain.image_frames import to_bytes
-
     grid = getattr(collector, "grid", None)
     if grid is None or grid.is_empty:
         return b""
@@ -739,11 +735,6 @@ def image_table_save_to_gallery(ctx) -> None:
     each update, the same pattern ``load_controller._make_opening_dialog`` uses
     for the equally-blocking dataset-open path.
     """
-    import io
-
-    from PySide6.QtCore import Qt
-    from PySide6.QtWidgets import QApplication, QProgressDialog
-
     cells = ctx.runtime.image_table.cells or []
     total_cells = sum(len(row) for row in cells)
 
@@ -821,6 +812,7 @@ def image_table_save_to_gallery(ctx) -> None:
         cols = len(cells[0]) if rows and cells[0] else 0
         label = f"Image grid ({rows}×{cols})" if rows and cols else "Image grid"
 
+        # the feature can be removed
         from review.features.saved_plots.controller import save_plot_from_card
         outcome = save_plot_from_card(ctx, "Image Table", buf.getvalue(), label,
                                       frames_bytes=_frame_plan_bytes(collector))

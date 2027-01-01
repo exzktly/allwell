@@ -24,7 +24,12 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from pipeline.nanowell_identity import CONTRADICTED, INCONCLUSIVE, NOT_CHECKED, PARTIAL, TOLERANCE_PITCHES
+from pipeline.nanowell_identity import (
+    CENTRE_AGREEMENT_PITCHES as AGREES, CENTRE_CONTRADICTS_PITCHES as BEYOND, CONFIRMED,
+    CONTRADICTED, INCONCLUSIVE, mapper, MIN_MARGIN, MIN_PEAK, NOT_CHECKED, PARTIAL, PATCH_PITCHES,
+    REFERENCE, SQUARE_AGREEMENT_PITCHES as LIMIT, SquareMatch, Timepoint, timepoints_of,
+    TOLERANCE_PITCHES, verdict_in,
+)
 
 #: Wells named in a footer line at most; the rest are counted.
 MAX_NAMED = 6
@@ -99,8 +104,6 @@ _NOT_RUN = "the identity check has not been run on these tables"
 def worst_verdict(data, well: str) -> str | None:
     """The worst of *well*'s verdicts (``CONTRADICTED`` first, then ``INCONCLUSIVE``, ``NOT_CHECKED``, ``PARTIAL``),
     ``CONFIRMED`` when every timepoint is good, or ``None`` when the data holds no verdicts for it."""
-    from pipeline.nanowell_identity import CONFIRMED, PARTIAL
-
     found = {verdict for verdict, _why in ((getattr(data, "identity", None) or {}).get(well) or {}).values()}
     if not found:
         return None
@@ -114,8 +117,6 @@ def default_timepoint(data, well: str, timepoints) -> str:
     """The timepoint the Identity view opens on: the well's first contradicted one, else its first inconclusive,
     unchecked or partial one, else its first that is not the reference (a reference compared with itself shows
     nothing)."""
-    from pipeline.nanowell_identity import PARTIAL, REFERENCE
-
     verdicts = (getattr(data, "identity", None) or {}).get(well) or {}
     tps = list(timepoints)
     for wanted in (CONTRADICTED, INCONCLUSIVE, NOT_CHECKED, PARTIAL):
@@ -155,8 +156,6 @@ def registration(ref_square, square: dict | None):
     """``(forward, inverse)``: the similarity transform the sidecar's *square* match records, from the reference's
     common frame to the compared timepoint's (``nanowell_identity.mapper``) and back, each a function of points
     (rows); ``(None, None)`` when the match located nothing."""
-    from pipeline.nanowell_identity import SquareMatch, Timepoint, mapper
-
     if not isinstance(square, dict) or not square.get("found_um") or ref_square is None:
         return None, None
     try:
@@ -182,8 +181,6 @@ def registration(ref_square, square: dict | None):
 def identity_pair(data, well: str, timepoint: str, payload: dict | None) -> IdentityPair:
     """The comparison of *well*'s *timepoint* with its reference, read from the sidecar *payload*
     (``nanowell_identity.read_sidecar``; ``None`` when there is none current) and the loaded tables."""
-    from pipeline.nanowell_identity import timepoints_of, verdict_in
-
     if payload is None:
         _verdict, reason = ((getattr(data, "identity", None) or {}).get(well) or {}).get(timepoint, (NOT_CHECKED, ""))
         return IdentityPair(well, timepoint, None, NOT_CHECKED,
@@ -210,8 +207,6 @@ def identity_message(pair: IdentityPair, out_dir=None, names=None) -> str:
     """What the Identity view says instead of a comparison, or ``""`` when there is one to draw: the check not run
     on these tables (with where to run it), the timepoint being the reference itself, no reference. *names* maps a
     timepoint to how the page names it (``0 h``); a timepoint it does not hold is named as it is."""
-    from pipeline.nanowell_identity import REFERENCE
-
     def name(tp):
         return (names or {}).get(tp, tp)
 
@@ -471,8 +466,6 @@ def _classes(pair: IdentityPair) -> dict:
     wrong name), and every other address of the reference not compared. In a timepoint contradicted as a whole
     (the pair's verdict, the stage cross-check's override included) a nanowell that lands on itself is
     ``timepoint_out``, since it is left out with the timepoint."""
-    from pipeline.nanowell_identity import CONTRADICTED
-
     entry = pair.entry
     tolerance = float((pair.payload or {}).get("tolerance_pitches") or TOLERANCE_PITCHES)
     out: dict = {}
@@ -522,8 +515,6 @@ def status_map(pair: IdentityPair) -> StatusMap:
 def colour_by(choice: str, pair: IdentityPair) -> str:
     """What the Distance map colours by for the page's *choice* (``state.IDENTITY_COLOURS``): ``auto`` is the
     status unless the timepoint is confirmed."""
-    from pipeline.nanowell_identity import CONFIRMED
-
     if choice in ("status", "distance"):
         return choice
     return "distance" if pair.verdict == CONFIRMED else "status"
@@ -622,8 +613,6 @@ def _deg(value: float) -> str:
 
 
 def _square_check(square: dict, pair: IdentityPair) -> Check:
-    from pipeline.nanowell_identity import MIN_MARGIN, MIN_PEAK
-
     if not square:
         return Check("square", "fail", f"Central square not looked for: {pair.reason or 'no reason recorded'}.")
     if square.get("peak") is None:
@@ -661,8 +650,6 @@ def _motion_check(square: dict, diag: Diagnostics, pair: IdentityPair) -> Check:
 
 
 def _agreement_check(entry: dict, square: dict, pair: IdentityPair) -> Check:
-    from pipeline.nanowell_identity import SQUARE_AGREEMENT_PITCHES as LIMIT
-
     agreement = entry.get("square_agreement_pitches")
     name = f"Square the run picked at {pair.timepoint}"
     if agreement is not None:
@@ -679,8 +666,6 @@ def _agreement_check(entry: dict, square: dict, pair: IdentityPair) -> Check:
 
 
 def _outline_check(entry: dict, square: dict) -> Check:
-    from pipeline.nanowell_identity import CENTRE_AGREEMENT_PITCHES as AGREES, CENTRE_CONTRADICTS_PITCHES as BEYOND
-
     centre = entry.get("centre_agreement_pitches")
     if centre is None:
         why = ("the square was not found" if not square.get("ok") else
@@ -719,6 +704,7 @@ def _tiles_check(entry: dict, pair: IdentityPair) -> Check:
 
 
 def _addresses_check(entry: dict, square: dict, pair: IdentityPair) -> Check:
+    # name: LIMIT means something else in this module
     from pipeline.nanowell_identity import TOLERANCE_PITCHES as LIMIT
 
     if "compared" not in entry:
@@ -783,8 +769,6 @@ def diagnostic_crops(pair: IdentityPair, ref_montage, other_montage, *, max_side
     montage read at each point of that grid mapped forward through the registration, so it shows the match turned
     into the reference's orientation, centred on ``found_um``; without a registration it is the compared montage
     as it is, around the point where the square was expected. ``None`` without the reference's square or pitch."""
-    from pipeline.nanowell_identity import PATCH_PITCHES
-
     ref = pair.ref
     ref_entry = ((pair.payload or {}).get("timepoints") or {}).get(pair.reference) or {}
     centre = ref_entry.get("square_um") or getattr(ref, "square_um", None)

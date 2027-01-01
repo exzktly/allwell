@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from pipeline.nanowell_outlines import outlines_path, read_outlines
 from review.data.nanowell_focus_gate import NANOWELL_DIR
 
 if TYPE_CHECKING:
@@ -44,7 +45,6 @@ def well_outlines(data, well: str) -> Outlines | None:
     out_dir = getattr(data, "out_dir", None)
     if out_dir is None:
         return None
-    from pipeline.nanowell_outlines import outlines_path
 
     path = outlines_path(Path(out_dir) / NANOWELL_DIR, well)
     try:
@@ -56,8 +56,6 @@ def well_outlines(data, well: str) -> Outlines | None:
 
 @functools.lru_cache(maxsize=4)
 def _read(path: str, _mtime_ns: int, _size: int) -> Outlines | None:
-    from pipeline.nanowell_outlines import read_outlines
-
     return read_outlines(Path(path))
 
 

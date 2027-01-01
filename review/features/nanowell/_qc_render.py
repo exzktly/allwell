@@ -10,6 +10,11 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+import textwrap
+
+from matplotlib.collections import PolyCollection
+from matplotlib.colors import to_rgba
+from matplotlib.patches import Patch, Rectangle
 
 from review.core.figure_fit import mark_cell_value
 from review.features.nanowell import qc_compute as qc
@@ -17,6 +22,7 @@ from review.features.nanowell.summary_compute import timepoint_short
 from review.features.nanowell._identity_marks import HATCH as _LINE_HATCH
 from review.features.nanowell.renderer import _ink, _inks, _mark_colours, _theme_axes, render_message
 from ui import theme
+from ui.theme import Colors
 
 #: Each state's hatch: the line plots' for the identity verdicts, and one of its own for each grid state.
 HATCH = {qc.NOT_ADDRESSED: "", qc.ANCHOR_WAITING: "----", qc.NOT_LOCATED: "||||",
@@ -43,8 +49,6 @@ _LEFT, _RIGHT, _TOP, _BOTTOM = 0.12, 0.97, 0.80, 0.14
 
 def colours(muted: str) -> dict:
     """Each state's ink: the line plots' for the verdicts, and the theme's for the rest."""
-    from ui.theme import Colors
-
     out = dict(_mark_colours(muted))
     out.update({qc.NOT_ADDRESSED: Colors.warn, qc.ANCHOR_WAITING: Colors.accent, qc.NOT_LOCATED: muted,
                 qc.SOURCES_DISAGREE: Colors.warn,
@@ -158,8 +162,6 @@ _QC_GLYPH_EM = 0.6
 
 def _broken(fig, text: str, size_pt: float) -> list[str]:
     """*text* broken at spaces into lines that fit the figure's width from ``_LEFT``; every word kept."""
-    import textwrap
-
     width_pt = fig.get_figwidth() * 72.0 * (1.0 - _LEFT - 0.02)
     return textwrap.wrap(text, max(12, int(width_pt / (_QC_GLYPH_EM * size_pt)))) or [text]
 
@@ -186,9 +188,6 @@ def _title(fig, matrix, which, out_dir, message, ink, muted, walk=qc.WALK_DEFAUL
 
 
 def _cells(ax, matrix, wells, tps, tops, muted) -> None:
-    from matplotlib.collections import PolyCollection
-    from matplotlib.colors import to_rgba
-
     inks = colours(muted)
     boxes: dict = {}
     col = {tp: i for i, tp in enumerate(tps)}
@@ -233,10 +232,6 @@ def _glyphs(ax, matrix, wells, tps, tops, ground, muted) -> None:
 
 
 def _highlight(ax, highlight, wells, tps, tops) -> None:
-    from matplotlib.patches import Rectangle
-
-    from ui.theme import Colors
-
     row = dict(zip(wells, tops))
     col = {tp: i for i, tp in enumerate(tps)}
     for well, tp in highlight or ():
@@ -269,9 +264,6 @@ def _axes_labels(ax, wells, tps, tops, excluded, ink, muted, *, every: bool, tim
 
 
 def _legend(fig, matrix, muted) -> None:
-    from matplotlib.colors import to_rgba
-    from matplotlib.patches import Patch
-
     inks = colours(muted)
     handles = [Patch(facecolor=to_rgba(inks[s], _ALPHA.get(s, _TINT)), edgecolor=to_rgba(inks[s], 0.9),
                      hatch=HATCH[s] or None, label=f"{qc.WORDS[s]} {n:,}") for s, n in qc.legend_items(matrix)]

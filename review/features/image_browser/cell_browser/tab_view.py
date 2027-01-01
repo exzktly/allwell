@@ -9,13 +9,14 @@ fills incrementally as the worker composes thumbnails.
 from __future__ import annotations
 
 from widgets.range_page import RangePage
-from core.weak_slot import weak_ctx_slot
+from core.weak_slot import connect_for_window_life, weak_ctx_slot
 
 
 from widgets.color_mark import ColorButton
 from ui import theme
 import weakref
 
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QCheckBox, QFrame, QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget,
 )
@@ -33,12 +34,16 @@ from review.features.image_browser.cell_browser.state import CellBrowserState
 from review.features.image_browser.cell_browser.worker import CellImageLoader
 from ui import buttons
 from ui.controls.binding import Binder
-from ui.controls.build import ColumnRows, render_actions, render_band, render_rows
+from ui.controls.build import adopt, ColumnRows, render_actions, render_band, render_rows
 from review.features.image_browser.cell_browser import controls
 from review.features.image_browser.cell_browser import controls as cb_controls
 from review.features.image_browser.cell_browser.controls import (  # noqa: F401  (tests read them here)
     _apply_cell_browser_lut, _cb_effective_tint, _cb_fmt, _cb_num,
 )
+from review.core.inspector_panels import as_display_row, make_popover_button, make_spec_panel
+from review.core.ui_helpers import EmptyReason, wrap_with_empty_state
+from review.core.band_fixed_actions import finish_band
+from review.core.inspector_pages import open_colour
 
 # Pixel geometry for this module's controls. Named rather than written
 # inline so the number is stated once and a reader can see what it sizes
@@ -81,7 +86,6 @@ def build_cell_browser_tab(ctx, parent: QWidget) -> None:
     # per-channel display LUT (AppState.image_view, S4), so brightness tuned
     # here also applies in Review Image / Image Table; the rows are rebuilt to
     # track the dataset's channels in ``cell_browser_refresh``.
-    from review.core.inspector_panels import as_display_row, make_popover_button, make_spec_panel
     lut_btn = make_spec_panel("Brightness", ctrl, lambda panel, lay: _build_lut_page(ctx, panel, lay), ctx=ctx,
                             tab="appearance")
     lut_btn.setToolTip(
@@ -155,10 +159,8 @@ def build_cell_browser_tab(ctx, parent: QWidget) -> None:
     grid_host, grid = build_gallery(_refit)
     scroll.setWidget(grid_host)
     # The focused cell's tile is ringed, wherever the cell was selected (a plot, Segmentation, the 3-D view).
-    from core.weak_slot import connect_for_window_life
 
     connect_for_window_life(ctx, ctx.bus.focused_cell_changed, lambda *_a: ctl.ring_focused(ctx))
-    from review.core.ui_helpers import EmptyReason, wrap_with_empty_state
 
     def _nothing_generated(c) -> EmptyReason | None:
         # Not selection-gated — this gallery follows the plotting layer's active
@@ -197,7 +199,6 @@ def build_cell_browser_tab(ctx, parent: QWidget) -> None:
 
     # The row ends in the tab group Data · Appearance · Detail · Share on every page; this page has no
     # figure to style or to save, so those two are disabled buttons, not gaps.
-    from review.core.band_fixed_actions import finish_band
     finish_band(ctrl)
 
     cell_browser_refresh(ctx)
@@ -240,10 +241,6 @@ def cell_browser_refresh(ctx) -> None:
 def _cb_pick_color(ctx, channel: str, index: int, swatch_btn) -> None:
     """Show the colour page for *channel*; picking stages the per-channel tint
     (applied on the next Generate)."""
-    from PySide6.QtGui import QColor
-
-    from review.core.inspector_pages import open_colour
-
     iv = ctx.state.image_view
     if iv is None:
         return
@@ -264,8 +261,6 @@ def _build_lut_page(ctx, panel, lay) -> None:
 
     Each row edits the SHARED per-channel LUT; fields are seeded from it (blank when unset = auto). Staged only: the
     gallery re-composites on the next Generate."""
-    from ui.controls.build import adopt
-
     binder = ctx.widgets.get("_cell_browser_binder")
     iv = ctx.state.image_view
     rows = {}

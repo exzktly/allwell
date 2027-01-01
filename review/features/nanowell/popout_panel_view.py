@@ -23,6 +23,7 @@ from review.features.nanowell.window_view import build_popout_window_controls
 from ui import text_roles, theme
 from ui.controls.binding import bound_of
 from ui.controls.build import ColumnRows
+from widgets.icon_button import IconButton
 
 #: The panel's width at a desk: the inspector column's narrowest (``inspector_service.MIN_WIDTH``) to a little more.
 DESK_WIDTH = (280, 340)
@@ -40,8 +41,6 @@ class PopoutPanel(QFrame):
     closed = Signal()
 
     def __init__(self, parent: QWidget) -> None:
-        from widgets.icon_button import IconButton
-
         super().__init__(parent)
         self.setProperty("panel", True)
         self.setAttribute(Qt.WA_StyledBackground, True)

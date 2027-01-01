@@ -21,9 +21,12 @@ from __future__ import annotations
 
 import logging
 
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QMessageBox, QWidget
 from core.safe import swallow, swallowed
+from review.core import inspector_service
 from review.core.plot_style import apply_export_style_to_current
+from ui import theme
 
 
 _LOG = logging.getLogger(__name__)
@@ -124,6 +127,7 @@ def ensure_sidebar(win, fig, default_name: str, canvas=None):
     borrows it as its Appearance tab."""
     # Lazy import: the view module imports symbols defined above, so a
     # top-level import would create a circular dependency.
+    # cycle: style -> properties_view -> style
     from review.features.export.properties_view import ExportStyleSidebar
     from shiboken6 import isValid
 
@@ -198,7 +202,6 @@ def launch_export_editor(win, fig, default_name: str, *, plot_bg: str = "",
                           canvas=None) -> _ExportEditorSession | None:
     """Open the inspector's Appearance tab on *fig*'s style panel."""
     try:
-        from review.core import inspector_service
         sb = ensure_sidebar(win, fig, default_name, canvas)
         prepare_sidebar(win, sb, fig, canvas)
         ctx = getattr(win, "_ctx", None)
@@ -298,16 +301,13 @@ def _toggle_export_style_panel(win, plot_key: str, spec) -> None:
         return
     # The button is an open/close affordance: a panel the inspector is showing
     # closes.
-    from review.core import inspector_service
     existing = (getattr(win, "_export_style_sidebars", {}) or {}).get(id(fig))
     ctx = getattr(win, "_ctx", None)
     if existing is not None and ctx is not None and inspector_service.shows_root(ctx, "appearance", existing):
         inspector_service.close(ctx)
         return
-    from ui import theme
     session = launch_export_editor(win, fig, default_name, plot_bg=theme.CPub.bg, canvas=canvas)
     if session is not None:
-        from PySide6.QtCore import QTimer
         # After the layout has placed the panel: what the user sees is only known then.
         QTimer.singleShot(0, lambda: _report_placement(win, plot_key, session.sidebar))
 

@@ -44,7 +44,7 @@ from review.features.nanowell import subset_compute as ss
 from review.features.nanowell import subset_view as sbv
 from ui import theme
 from ui.controls import spec as k
-from ui.controls.build import adopt
+from ui.controls.build import adopt, render_rows
 from ui.controls.spec import ControlSpec, Option
 from widgets.styled_slider import StyledSlider
 
@@ -494,8 +494,6 @@ def render_setting(ctx, spec_id: str, name: str, *, inspector: bool = False):
     Returns the widget, which the caller places in its own layout: a setting's state is one, its widgets many, and the
     page's binder keeps every one on it. *inspector*: the caller puts it in an inspector row (the crops pop-out's
     panel), where an on/off setting is a switch."""
-    from ui.controls.build import render_rows
-
     spec = next(s for s in SECTION_SPECS if s.id == spec_id)
     bound = render_rows(_Capture(inspector), [spec], ctx.widgets.get("_nw_binder"))[spec_id]
     ctx.widgets.register(name, bound.widget)

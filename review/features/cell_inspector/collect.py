@@ -11,6 +11,9 @@ from __future__ import annotations
 
 import numpy as np
 
+from domain.image_identity import cell_row_mask
+from review.data.image_repository import ImageRepository
+from review.domain import side_views as sv
 from review.features.cell_inspector.inspector_compute import CellData
 
 #: Said on the card, the status line and the strips' corner when the page's flat field could not be built and the planes are drawn without it.
@@ -28,7 +31,7 @@ def gone(cell) -> str:
 def row_of(ctx, cell) -> dict:
     """The run's row for *cell* as ``{column: value}``, ``{}`` when the table has none (looked up as every one-cell lookup is,
     ``domain.image_identity.cell_row_mask``)."""
-    from domain.image_identity import cell_row_mask
+    # heavy: would load pandas
     from review.data.data_loading import get_rows
 
     rows = get_rows(ctx, cell.well)
@@ -59,12 +62,11 @@ def read_cell(ctx, cell, channel: str, *, stage: str = "raw", flat: tuple | None
     window on the GUI thread and passes it, so what it drew with is what it records."""
     from scipy import ndimage as ndi
 
+    # heavy: would load tifffile
     from pipeline.zstack import plane_number
     from review.data import frame_load, volume_mask
     from review.data.cell_crop import NotInMaskText, display_window, padded_box, popup_channels, volume_site
     from review.data.dataset_dims import dataset_scale, source_planes
-    from review.data.image_repository import ImageRepository
-    from review.domain import side_views as sv
 
     if not volume_mask.is_volume(ctx):
         return NOT_VOLUME
@@ -130,8 +132,6 @@ def _acquired_pages(raw, depth: int) -> int:
     """The acquisition's plane count on a dataset whose files hold every acquired plane: the raw member's pages. The label
     volume's *depth* counts only the planes a run with a Z range or a stride measured, so a span printed in acquisition plane
     numbers against it read "planes 8–10 of 6" (WEEKLY_REVIEW_DEC26_TRACKER.md S1). *depth* only when there is no raw member."""
-    from review.data.image_repository import ImageRepository
-
     pages = ImageRepository.page_count(raw) if raw is not None else 0
     return pages if pages and pages >= depth else depth
 
@@ -142,8 +142,6 @@ def _flat_field(ctx, stack: np.ndarray, planes, flat: tuple) -> tuple[np.ndarray
     *stack* by the run's rule, from the mean of the planes the run considers (``side_views.stack_gaussian_field``, the helper the
     side views and the Cell Browser share, Q209; *planes* are the acquisition planes of its pages). A run whose range names a
     plane the member does not hold has no field of its own here: the planes stay undivided and *failed* says so."""
-    from review.domain import side_views as sv
-
     field, estimate, failed = flat
     if field is None and estimate:
         z_block = (ctx.state.dataset.pipeline_info or {}).get("z")
@@ -163,6 +161,7 @@ def raw_ref(ctx, cell, channel: str, cache: dict | None = None):
     """The raw stack member of *cell*'s field in *channel* (an ``ImgRef``), or ``None`` when the dataset has none: what the
     flat-field Stage's one field of the stack is built from (Q209, :func:`flat_for`). Scans the well's files, so the card calls
     it on a worker."""
+    # heavy: would load tifffile
     from review.data import frame_load
 
     lower = str(channel).strip().lower()

@@ -9,10 +9,15 @@ from __future__ import annotations
 import numpy as np
 
 from review.core.z_bar_view import NO_MEASURED_IMAGE  # noqa: F401  (the one wording, shared with the Nanowells page)
-from review.data import volume_mask
+from review.data import dataset_dims, image_resolver, volume_mask
 from review.data.volume_mask import is_volume, plane_slice, shown_plane
 from review.features.image_browser.review_image.collect import review_resolve_image_refs
 from review.domain.z_view import edit_notice
+from review.data.zip_members import ZReadError
+from pipeline.zstack import plane_number
+from review.core.ui_helpers import norm_timepoint
+from review.data.dataset_dims import source_numbering
+from review.data.image_repository import ImageRepository
 
 
 def decode_mask(ctx, mask_ref, zf, fluor_raw, *, no_mask: bool, decode, why_undecodable, field: tuple) -> tuple:
@@ -28,10 +33,8 @@ def decode_mask(ctx, mask_ref, zf, fluor_raw, *, no_mask: bool, decode, why_unde
     if not is_volume(ctx):
         labels, why = decode(ctx, mask_ref, None)
         return labels, None, why
-    from review.data.dataset_dims import source_planes
-    from review.data.zip_members import ZReadError
 
-    kept = source_planes(ctx)[0]
+    kept = dataset_dims.source_planes(ctx)[0]
     if zf.read is not None and zf.read.kind == "plane":
         try:
             arr = plane_slice(mask_ref, shown_plane(zf.read), kept)
@@ -47,21 +50,15 @@ def decode_mask(ctx, mask_ref, zf, fluor_raw, *, no_mask: bool, decode, why_unde
 def armed_note(ctx, shown: tuple | None) -> str:
     """`` Editing plane 6 of 11. A cell here is one object through its planes.`` while a cell tool is armed on a plane of a
     whole-volume dataset, ``""`` anywhere else. *shown* is the page's ``(well, fov, tp)``."""
-    from pipeline.zstack import plane_number
-    from review.core.ui_helpers import norm_timepoint
-    from review.data.dataset_dims import source_numbering, source_planes
-    from review.data.image_repository import ImageRepository
-    from review.data.image_resolver import resolve_ref_by_fov_tp
-
     view = ctx.state.image_view.z_view
     if not is_volume(ctx) or view.kind != "plane":
         return ""
     info = ctx.state.dataset.pipeline_info or {}
-    total = source_planes(ctx)[1] or (info.get("z") or {}).get("planes_total")
+    total = dataset_dims.source_planes(ctx)[1] or (info.get("z") or {}).get("planes_total")
     number = plane_number(int(view.plane_index))
     if shown is not None:
         _well, fov_raw, tp_raw = shown
-        raw_ref = resolve_ref_by_fov_tp(ctx.state.preview.fluor, fov_raw=fov_raw, tp_raw=tp_raw,
+        raw_ref = image_resolver.resolve_ref_by_fov_tp(ctx.state.preview.fluor, fov_raw=fov_raw, tp_raw=tp_raw,
                                         norm_timepoint=lambda t: norm_timepoint(ctx, t))
         numbers = source_numbering(ctx, ImageRepository.page_count(raw_ref))[0] if raw_ref is not None else None
         if numbers is not None and 0 <= view.plane_index < len(numbers):

@@ -16,6 +16,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from review.core import cell_sets as cs
+from review.data.metric_labels import column_label
 from review.domain.gating_state import CUT_SYMBOL
 
 
@@ -105,6 +107,7 @@ def subset_rows(ctx) -> list[SubsetRow] | None:
 
     Read through the ``nanowell.saved_subsets`` service, so this page imports nothing of that removable feature.
     """
+    # heavy: would load numpy, pandas
     from review.data.observations import is_nanowell_dataset
 
     if not is_nanowell_dataset(ctx):
@@ -118,8 +121,6 @@ def subset_rows(ctx) -> list[SubsetRow] | None:
 
 def set_rows(ctx) -> list[SetRow]:
     """Every saved set, in the order it was saved."""
-    from review.core import cell_sets as cs
-
     state = ctx.state.cell_sets
     exclude = state.exclude
     highlight = state.highlight
@@ -143,8 +144,6 @@ def in_force_text(ctx) -> str:
     the one that is quietly leaving cells out. A highlight a restored saved plot
     asked for, whose set no longer exists, is named rather than dropped.
     """
-    from review.core import cell_sets as cs
-
     forced = cs.in_force(ctx)
     text = ("In force: " + "; ".join(f"“{name}” — {', '.join(places)}"
                                      for name, places in forced.items()) + "."
@@ -168,8 +167,6 @@ def gate_rows(ctx) -> list[GateRow]:
     ON population and the thresholding layer. Named here so the page cannot
     claim a gate is in force when its layer is set to something else.
     """
-    from review.data.metric_labels import column_label
-
     cg = ctx.state.cell_gating
     rows = []
     for g in cg.scatter_gates or []:
@@ -225,9 +222,11 @@ def gate_counts(ctx, gates=None) -> dict[str, tuple[int, int]]:
     neither loads whole frames nor evicts the wells other pages hold. Must run
     on the GUI thread: a gate on a nanowell axis reads the Nanowells memo.
     """
+    # heavy: would load numpy, pandas
     from review.data.data_loading import df_included_mask
     from review.data.narrow_rows import narrow_rows, value_inputs
     from review.data.observations import nanowell_gate_values
+    # heavy: would load numpy
     from review.domain.gates import compute_gate_inclusion
 
     gates = [g for g in (ctx.state.cell_gating.scatter_gates if gates is None else gates) or ()

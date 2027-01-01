@@ -303,6 +303,7 @@ merged: it is absent from the integration branch.
 | A39 | The flat-field preview estimates its field from another plane of a stack cut to some planes | B1b | open | Confirmed by the B1b review at `f12cc46a6` with `_estimate_flatfield` on a 5-page file holding planes 3, 5, 7, 9 and 11 of 12. |
 | A40 | After a failed load, an edit replaces the saved groups, gates and field selection in `pipeline_info.json`; malformed rows in a readable section are dropped at the next save | A18 | open | Confirmed by the A18 review at `8a3a770c0`: `X_GROUP` became `NEW_GROUP`; one bad ratio, selection and junk entry vanished with no copy or message. |
 | A41 | Opening a dataset within the save delay writes the new dataset's Z setting into the old one's saved quality cuts | A18 | open | Confirmed by the A18 review at `8a3a770c0` and on `adf2e7355`: a focus cut of 0.09 was stamped `middle` instead of `max` and deleted when the dataset was next opened. |
+| A42 | `tests/test_track_feature_removable.py` fails on `main`: its list of Tracking options is out of date, and sixteen of the tests that must survive the feature fail without it | - | open | Confirmed while merging pull request 1455: the same two tests and the same sixteen inner tests fail on `main` at `1abb6d21c` and on the merged code. |
 | B1a | `getattr` with a default on declared fields: `pipeline`, `process_microscopy.py`, `services`, `analyze` | A1, A5 | in progress | PARTIAL. `getattr_with_default`: 2450 to 2291 app-wide, 159 converted (`process_microscopy.py` 4, `pipeline` 32, `services` 106, `analyze` 17); `hasattr_calls` 249, unchanged. Left in these packages: 170 on `self` in `analyze` (C9), 21 in the files other batches hold (`remote_transport` 8, `remote_fetch` 4, `remote_fetch_nanowells` 3, `remote_hold` 3, `remote_plate_grids` 2, `remote_upload` 1), and 169, by reason: 41 object may be `None`, 38 third-party object, 29 union, optional protocol or introspection, 17 platform attribute, 16 `args` built by a producer that can lack the flag, 15 computed name, 8 attribute set only later or by an optional section, 4 stand-in runner of `RunWindow`, 1 identity-rules digest (`Timepoint._loader`: declaring it would change the digest `IDENTITY_VERSION` pins). A classical-threshold plate run through `process_microscopy.py` in two settings gives identical CSVs and archives, and the same JSON apart from times and paths; the argument list from three Analyze form states is identical. |
 | B1b | `getattr` with a default on declared fields: `review` outside `features` | A2 | in progress | PARTIAL. `getattr_with_default`: 2280 to 2078 app-wide, 202 converted (`review/core` 75, `review/data` 70, `review/domain` 42, `review/persistence` 15). 520 left in these packages: 88 are chains that start at the bare context, written for a caller that passes none or a partial one (commented); 16 read a runtime namespace a stand-in page may not carry; 1 is read by the flat-field preview's worker on a snapshot without the field (`dataset_dims.source_planes`); 11 name a field the class does not declare (feature slices); 130 are third-party objects and `_aw_` marks; 95 are on the window, application or a panel; 179 are on receivers whose class was not established. 38 more are in the files other batches hold (`load_controller.py`, `cell_gating.py`, `_doc.py`). A real window over the mini dataset draws the same figure data, warnings and dataset files (apart from the summary fingerprints' file times) at base and head. |
 | B1c | `getattr` with a default on declared fields: `review/features` |  | in progress | PARTIAL. `getattr_with_default`: 3041 to 2452 app-wide, 1396 to 807 in `review/features` (589 converted). The 807 left, by reason: 612 untyped receiver, 55 computed name, 49 `ctx` may be `None`, 47 field not declared on the class, 31 `data` may be `None`, 9 feature slice (absent when its feature is disabled), 3 facade may be `None`, 1 not on `AppState`; they carry no per-site comment. A reviewer's sample of 30 untyped sites suggests about 490 of the 612 could be typed in a later round. Test stand-ins carry the fields the real classes declare, and `tests/_real_state.py` refuses a name a class does not declare. |
@@ -383,7 +384,7 @@ they depend on, or a row in the same files, is still being built.
 | 2 | `a31` | A31 | `services/remote_process.py`; it starts when `b1a` has merged |
 | 2 | `a-report` | A32, A33 | `allwell.py`, `review/persistence/cell_gating.py`, `review/core/load_controller.py`; it starts when `a-curation` and `a30` have merged |
 | 2 | `a18` | A36, A18 | `review/core/load_controller.py`, `review/persistence/`; it starts from the head of `a-report` |
-| 2 | `a-report-2` | A41, A40, A39, A35, A37, A38, A34 | `allwell.py` (`_update_dataset_chip`), `review/core/load_controller.py`, `review/persistence/cell_gating.py`, `review/features/home/cell_gating/controller.py`, `review/features/image_browser/review_image/collect.py`, the Tracking editor; it starts when `a-report` has merged |
+| 2 | `a-report-2` | A41, A40, A39, A35, A37, A38, A34, A42 | `allwell.py` (`_update_dataset_chip`), `review/core/load_controller.py`, `review/persistence/cell_gating.py`, `review/features/home/cell_gating/controller.py`, `review/features/image_browser/review_image/collect.py`, the Tracking editor; it starts when `a-report` has merged |
 | 2 | `a21` | A21, C23 | `widgets/plot_card.py` (`_dispatch_saved_png`), `review/features/saved_plots/controller.py`, `review/features/tracking/editor_header_compute.py`, `editor_tools_view.py`; it starts when `c-tools` has merged |
 | 2 | `a22` | A22 | `agent/protocol.py`, `analyze/agent_run.py`, the *Run on* lines of `analyze/tab.py`, `scripts/allwell_remote.py`, `scripts/ssh_command_line_probe.py`, the scheduler's "job closed" line; it starts when `a-remote` has merged |
 | 2 | `c24` | C24 | Test files only: `tests/test_stop_signals_are_declared_object.py`, `tests/test_a_failed_copy_is_typed.py`, `tests/test_agent_tool_defaults.py`, `tests/test_progress_events.py`, `tests/test_run_wells.py`; it starts when `c-tools` has merged |
@@ -1471,6 +1472,22 @@ wells.
 
 **Done when** a test switches within the delay between runs of different Z handling and finds the cut and its stamp whole
 on reopening, and another opens a folder with no wells and then saves a cut.
+
+### A42 — tests that cannot run without the Tracking feature
+
+Run `ALLWELL_TEST_WORKERS=1 scripts/test.sh tests/test_track_feature_removable.py -m "" -k "present_build or feature_deleted_runs"`
+(about 12 minutes, in the background). Both tests fail on `main` at `1abb6d21c`:
+
+1. `test_the_present_build_joins_the_tracks_and_shows_the_track_of_a_cell` expects `["track", "track_interval_min",
+   "track_model", "track_no_drift"]`; the form now has `track_no_division_filter` too. Add it, after reading where the
+   form declares its Tracking options.
+2. `test_a_tree_with_the_feature_deleted_runs_…` runs the surviving tests in a copy of the tree with Tracking deleted.
+   Sixteen fail there: one in `test_agent_cell_images.py`, five in `test_scatter_cell_popup.py`, four in
+   `test_agent_samples.py`, three in `test_every_properties_figure_declares_its_facets.py`, one in
+   `test_inspector_tab_notes.py` and two in `test_agent_settings_cover_the_app.py`. For each, find out first whether the
+   application is wrong without Tracking (then correct it: a build without the feature is a supported build) or only the
+   test needs the feature (then skip that case with the reason the other files give, "the Tracking feature is not in this
+   build"). Report which of the two each one was. Never skip one that shows a fault of the application.
 
 ### B1a, B1b, B1c — `getattr` with a default on objects whose fields are declared
 

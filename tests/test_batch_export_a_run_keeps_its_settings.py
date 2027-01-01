@@ -1,4 +1,4 @@
-"""A batch export draws every group with the settings it was started with.
+"""A batch export draws every group with the settings it was started with; which cells are counted stays the window's.
 
 Real panels on real datasets, driven through the Run button over two groups, twice: once undisturbed, and once with
 every setting a figure is drawn from changed as soon as the first figure is written. Every figure's text and every file
@@ -9,6 +9,7 @@ write it made itself would not be the user's.
 """
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import threading
 
@@ -18,11 +19,19 @@ pytest.importorskip("PySide6")
 
 from matplotlib.text import Text  # noqa: E402
 
+from review.data import data_loading, narrow_rows  # noqa: E402
 from review.domain.batch_models import BarGroup, ReplicateSet  # noqa: E402
+from review.domain import thread_scoped  # noqa: E402
 from review.domain.control_ref import ControlRef  # noqa: E402
 from tests.test_batch_export_modes_run_off_the_gui_thread import _bar, _line, _response  # noqa: E402
 from tests.test_batch_export_scatter_cell_file_uses_the_run_s_axes import shell  # noqa: E402, F401
 from tests.test_nanowell_review_load import run_with_a_cell  # noqa: E402, F401  (module fixture)
+
+
+@pytest.fixture(autouse=True)
+def _on_a_worker_thread(monkeypatch):
+    """Runs go off the window's thread, as in the app; the rest of the suite runs them inline."""
+    monkeypatch.delenv("ALLWELL_EXPORT_INLINE", raising=False)
 
 
 def _texts(fig):
@@ -46,6 +55,9 @@ def _change_everything(ctx, panel):
     ctx.state.selection.selections = []
     if ctx.state.selection.variables is not None:
         ctx.state.selection.variables = type(ctx.state.selection.variables)()
+    response = ctx.state.feature_slice("response")
+    if response is not None:
+        response.x_variable_id, response.series_variable_ids = "line", ["dose"]
     options = getattr(panel, "_scat", None)   # only the Scatter modes have display options of their own
     if options is not None:
         for field in ("xlog", "ylog", "agg_xlog", "agg_ylog", "density", "color_tp", "gates", "split_tp"):
@@ -186,11 +198,223 @@ def test_a_scatter_export(qtbot, shell, tmp_path, monkeypatch, mode, split):  # 
     _same_as_undisturbed(qtbot, monkeypatch, tmp_path, shell, build)
 
 
+@pytest.mark.parametrize("series", [False, True], ids=["grouped", "grouped and split"])
+def test_a_response_export_under_a_group_by(qtbot, shell, tmp_path, monkeypatch, series):  # noqa: F811
+    """*Group by* crosses the Response tab's X variable, read off the tab: the one it held at the start of the run."""
+    from review.domain import sample_variables as sv
+
+    def build():
+        panel = _response(shell)
+        (dose,) = shell.state.selection.variables.variables
+        line = sv.Variable(id="line", name="Line", kind=sv.TEXT,
+                           values=(sv.VariableValue("l0", "HeLa", None), sv.VariableValue("l1", "U2OS", None)))
+        shell.state.selection.variables = sv.VariableSet(
+            variables=(dose, line),
+            assignments={**shell.state.selection.variables.assignments,
+                         "line": {"A01": "l0", "A02": "l0", "B01": "l1"}})
+        shell.state.plot.group_by_variable = "line"
+        tab = shell.state.feature_slice("response")
+        tab.x_variable_id, tab.series_variable_ids = "dose", ["line"] if series else []
+        panel._reconcile_variables()
+        panel._cell_rows_cb.setChecked(True)
+        return panel
+
+    _figures, files = _same_as_undisturbed(qtbot, monkeypatch, tmp_path, shell, build)
+    tables = [data for name, data in files.items() if name == "response_Two.csv"]
+    assert any(b"HeLa" in data for data in tables), tables
+
+
+# ── which cells are counted is the window's, all through a run ──────────────
+
+#: The change made while the run draws, by the name the run says it under.
+def _leave_out_saved_cells(ctx):
+    ctx.state.cell_sets.exclude = "bad"
+
+
+def _choose_other_fields(ctx):
+    ctx.state.cell_gating.fov_selection = {"99"}
+
+
+def _gate_harder(ctx):
+    ctx.state.cell_gating.applied_gating = _gating(1e9)
+
+
+def _gating(floor):
+    return {"fluor_gates": {"mcherry": floor}, "use_scatter": False, "gating_gates": [], "use_thresh": False,
+            "thresh_gates": [], "ratios": None}
+
+
+CHANGES = {"saved cells left out": _leave_out_saved_cells, "chosen fields": _choose_other_fields,
+           "gating": _gate_harder}
+_VERDICTS = ("Included", "FOV_Pass", "Saved_Cells_Pass")
+
+
+def _scatter(mode):
+    def build(ctx):
+        from review.features.batch_export import ScatterBatchExportPanel
+
+        return ScatterBatchExportPanel(ctx, None, scatter_mode=mode, use_sidebar_groups=False)
+
+    return build
+
+
+COUNTING = {"line": _line, "bar": _bar, "response": _response, "cells": _scatter("cells"),
+            "aggregate": _scatter("aggregate")}
+
+
+def _verdicts(ctx):
+    """Each well's verdict columns as the window holds them."""
+    frames = {well: data_loading.get_rows(ctx, well) for well in sorted(ctx.state.dataset.well_paths)}
+    return {well: {name: list(frame[name]) for name in _VERDICTS if name in frame.columns}
+            for well, frame in frames.items()}
+
+
+def _saved_set(ctx, name, rows):
+    from domain.image_identity import CellKey
+    from review.domain.cell_set import CellSet
+
+    cells = frozenset(CellKey.from_row({"fov": row.fov, "timepoint": row.timepoint, "nucleus_id": row.nucleus_id},
+                                       well="A01").as_tuple() for row in rows.itertuples())
+    saved = CellSet(name=name, cells=cells)
+    ctx.state.cell_sets.sets = [saved]
+    return saved
+
+
+def _a_saved_set(ctx):
+    rows = data_loading.get_rows(ctx, "A01")
+    assert _saved_set(ctx, "bad", rows).cells
+    ctx.state.cell_gating.applied_gating = _gating(0.0)
+    ctx.state.dataset.cache.clear()
+
+
+@pytest.mark.parametrize("what", list(CHANGES))
+@pytest.mark.parametrize("mode", list(COUNTING))
+def test_a_well_read_during_a_run_is_counted_as_the_window_counts_it(
+        qtbot, shell, tmp_path, monkeypatch, mode, what):  # noqa: F811
+    """The rows a run reads go into the cache the window draws from, so their verdicts are the ones in force now. The
+    run says the cells counted changed, in its closing message and in the manifest of what it wrote."""
+    import json
+
+    _a_saved_set(shell)
+    panel = COUNTING[mode](shell)
+    qtbot.addWidget(panel)
+    from review.features.batch_export._run import ExportRun
+
+    start = ExportRun.start
+
+    def change_then_start(run):
+        # The window's change, once the run has taken its settings and before it reads a well.
+        from review.core.selection_controller import invalidate_stats_cache
+
+        shell.state.dataset.cache.clear()
+        invalidate_stats_cache(shell)
+        CHANGES[what](shell)
+        start(run)
+
+    judged = []
+    project = data_loading.run_projectors
+
+    def judge(ctx, label):
+        judged.append(label)
+        project(ctx, label)
+
+    monkeypatch.setattr(ExportRun, "start", change_then_start)
+    monkeypatch.setattr(data_loading, "run_projectors", judge)
+    monkeypatch.setattr(narrow_rows, "run_projectors", judge)
+    # Groups of wells of their own, so that each has its own to read.
+    groups = [BarGroup("One", solo_wells=["B01"]), BarGroup("Two", solo_wells=["A01", "A02"])]
+    _run(qtbot, monkeypatch, panel, groups, tmp_path / "out", at_least=0)
+    assert judged, "the run read no well, so nothing was measured"
+    window = _verdicts(shell)
+    shell.state.dataset.cache.clear()
+    assert window == _verdicts(shell)
+    said = panel._prog_lbl.text()
+    assert said.endswith(f" · the cells counted changed while it ran ({what})"), said
+    manifest = tmp_path / "out" / "batch_export_manifest.json"
+    # A change that leaves every group without a cell writes nothing, so there is no record to say it in.
+    assert manifest.is_file() != said.startswith("Exported 0 group(s)"), said
+    if manifest.is_file():
+        assert json.loads(manifest.read_text())["cells_counted_changed_during_run"] == [what]
+
+
+def test_a_narrow_read_takes_the_columns_the_window_s_verdicts_need(shell):  # noqa: F811
+    """The read is narrowed to what the projectors declare, and they judge by the window's settings: a run holding a
+    gating of its own must not leave out a column the window's gating cuts on."""
+    shell.state.cell_gating.applied_gating = _gating(1.0)
+    with thread_scoped.scoped(shell.state.cell_gating, applied_gating=None):
+        assert "mcherry_mean_intensity" in narrow_rows.verdict_columns(shell, "A01")
+
+
+def test_every_limit_on_the_cells_counted_is_compared(shell):  # noqa: F811
+    from review.features.batch_export._run_settings import cells_counted, cells_counted_changes
+
+    _a_saved_set(shell)
+    at_start = cells_counted(shell)
+    assert cells_counted_changes(shell, at_start) == []
+    for change in CHANGES.values():
+        change(shell)
+    qc = shell.state.qc.params
+    shell.state.qc.params = dataclasses.replace(qc, enabled=not qc.enabled)
+    shell.state.dataset.field_exclusions = {("A01", "1", "0"): {"reason": "out of focus"}}
+    shell.state.dataset.crop_region = "another"
+    assert cells_counted_changes(shell, at_start) == [
+        "saved cells left out", "chosen fields", "gating", "QC limits", "excluded fields", "crop"]
+
+
+def test_qc_limits_first_read_during_a_run_are_not_a_change(shell):  # noqa: F811
+    from review.domain.qc_params import get_qc_params
+    from review.features.batch_export._run_settings import cells_counted, cells_counted_changes
+
+    shell.state.qc.params = None
+    at_start = cells_counted(shell)
+    get_qc_params(shell)
+    assert cells_counted_changes(shell, at_start) == []
+
+
+def test_an_undisturbed_run_says_nothing_of_the_cells_counted(qtbot, shell, tmp_path, monkeypatch):  # noqa: F811
+    import json
+
+    panel = _line(shell)
+    qtbot.addWidget(panel)
+    closing, status = _said(qtbot, panel, tmp_path / "out", monkeypatch)
+    assert "cells counted" not in closing + status
+    assert "cells_counted_changed_during_run" not in json.loads(
+        (tmp_path / "out" / "batch_export_manifest.json").read_text())
+
+
+def test_saved_cell_sets_are_held_without_copying_their_cells(shell):  # noqa: F811
+    from review.features.batch_export._run_settings import copy_run_settings, run_settings_shown
+
+    saved = _saved_set(shell, "big", data_loading.get_rows(shell, "A01"))
+    held = copy_run_settings(shell)
+    shell.state.cell_sets.sets.clear()
+    with run_settings_shown(held):
+        (seen,) = shell.state.cell_sets.sets
+    assert seen is saved
+
+
+def test_the_run_lets_go_of_its_settings(qtbot, shell, tmp_path, monkeypatch):  # noqa: F811
+    panel = _line(shell)
+    qtbot.addWidget(panel)
+    _run(qtbot, monkeypatch, panel, _two_groups(), tmp_path / "out")
+    assert [panel._run_settings_held, panel._run_control, panel._run_cells_at_start] == [None, None, None]
+
+
+def test_a_solo_well_s_own_control_is_looked_for(qtbot, shell, tmp_path, monkeypatch):  # noqa: F811
+    """B01 is in no set of either group, only a solo well of both."""
+    panel = _line(shell)
+    qtbot.addWidget(panel)
+    _with_control(shell, panel, None, mode="per_sample", control_map={"B01": ControlRef.for_well("H12")})
+    closing, _status = _said(qtbot, panel, tmp_path / "out", monkeypatch)
+    assert closing.endswith(" · control not found for 2 group(s)"), closing
+
+
 def _named_twice(wells):
     return lambda: [BarGroup(name, solo_wells=list(wells)) for name in ("One", "Two")]
 
 
-def test_a_nanowell_export(qtbot, run_with_a_cell, tmp_path, monkeypatch):  # noqa: F811
+def _nanowell(qtbot, run_with_a_cell):  # noqa: F811
+    """The context of a nanowell run, and what builds its panel."""
     from review.features.batch_export.nanowell_panel import NanowellBatchExportPanel
     from review.features.nanowell.subset_compute import Subset
     from tests._minimal_shell import load_dataset, minimal_shell
@@ -208,6 +432,11 @@ def test_a_nanowell_export(qtbot, run_with_a_cell, tmp_path, monkeypatch):  # no
         panel._threshold_edits["n"].editingFinished.emit()
         return panel
 
+    return ctx, build
+
+
+def test_a_nanowell_export(qtbot, run_with_a_cell, tmp_path, monkeypatch):  # noqa: F811
+    ctx, build = _nanowell(qtbot, run_with_a_cell)
     _same_as_undisturbed(qtbot, monkeypatch, tmp_path, ctx, build, _named_twice(["A01"]))
 
 
@@ -303,3 +532,91 @@ def test_a_run_with_an_error_says_the_missing_control_too(qtbot, shell, tmp_path
     qtbot.waitUntil(lambda: panel._export_run is None, timeout=60000)
     said = panel._prog_lbl.text()
     assert "error(s)" in said and "control not found for 2 group(s). See log." in said, said
+
+
+# ── what the worker reads off the window ────────────────────────────────────
+
+def _live_reads(monkeypatch, ctx) -> set[str]:
+    """Record every field of a state object that a thread other than the window's reads as the window has it: not
+    from the values held for a run, and not for a verdict (``thread_scoped.live_state``, live by design)."""
+    seen: set[str] = set()
+    judging = threading.local()
+    live_state = thread_scoped.live_state
+
+    @contextlib.contextmanager
+    def flagged():
+        before = getattr(judging, "on", False)
+        judging.on = True
+        try:
+            with live_state():
+                yield
+        finally:
+            judging.on = before
+
+    monkeypatch.setattr(thread_scoped, "live_state", flagged)
+    named = {name: obj for name, obj in vars(ctx.state).items() if dataclasses.is_dataclass(obj)}
+    for name, obj in named.items():
+        cls = type(obj)
+        real = cls.__getattribute__
+        watched = frozenset(f.name for f in dataclasses.fields(obj))
+
+        def read(self, attr, real=real, watched=watched, owner=obj, name=name):
+            if (self is owner and attr in watched and threading.current_thread() is not threading.main_thread()
+                    and not getattr(judging, "on", False) and not thread_scoped.lookup(self, attr)[0]):
+                seen.add(f"{name}.{attr}")
+            return real(self, attr)
+
+        monkeypatch.setattr(cls, "__getattribute__", read)
+    return seen
+
+
+#: What a run may read as the window has it, each with why.
+_MAY_STAY_LIVE = {
+    # The open dataset's own record. Opening another one cancels the run.
+    **dict.fromkeys(("dataset.acquisition_record", "dataset.data_dir", "dataset.fov_integrity", "dataset.fov_tp_extractor",
+                     "dataset.in_dir", "dataset.measured_timepoints_cache", "dataset.pipeline_info",
+                     "dataset.well_paths"), "the loaded dataset"),
+    "dataset.cache": "the rows the window and the run share",
+    "dataset.read_listener": "where the load's status line is told of a read",
+    "dataset.rows_version": "a counter of edits, which keys what is memoised",
+    "stats_cache.populations": "read once, to build the run's own store over it",
+    # Which cells are counted stays the window's, and the run says when it changed (``cells_counted``).
+    **dict.fromkeys(("qc.params", "dataset.crop_region", "dataset.field_exclusions"), "which cells are counted"),
+    # Filled by the run, or once for the dataset: no one's choice.
+    "bar.split_notice": "written by each figure's own collection just before it is drawn",
+    "nanowell.data": "the nanowell table read off disk",
+    "nanowell.loaded_for": "which dataset and baseline that table is of",
+    "review_image.source_planes": "which planes the dataset's files hold, asked once",
+}
+
+
+@pytest.mark.parametrize("mode", list(COUNTING))
+def test_a_run_reads_no_setting_off_the_window(qtbot, shell, tmp_path, monkeypatch, mode):  # noqa: F811
+    panel = _controlled(shell, COUNTING[mode](shell))
+    qtbot.addWidget(panel)
+    shell.state.dataset.cache.clear()
+    seen = _live_reads(monkeypatch, shell)
+    _run(qtbot, monkeypatch, panel, _two_groups(), tmp_path / "out", at_least=1)
+    assert seen <= set(_MAY_STAY_LIVE), sorted(seen - set(_MAY_STAY_LIVE))
+
+
+def test_a_nanowell_run_reads_no_setting_off_the_window(qtbot, run_with_a_cell, tmp_path, monkeypatch):  # noqa: F811
+    ctx, build = _nanowell(qtbot, run_with_a_cell)
+    panel = build()
+    qtbot.addWidget(panel)
+    seen = _live_reads(monkeypatch, ctx)
+    _run(qtbot, monkeypatch, panel, _named_twice(["A01"])(), tmp_path / "out")
+    assert seen <= set(_MAY_STAY_LIVE), sorted(seen - set(_MAY_STAY_LIVE))
+
+
+def test_a_side_views_run_reads_no_setting_off_the_window(qtbot, tmp_path, monkeypatch):
+    pytest.importorskip("tifffile")
+    from review.features.batch_export import tab_view
+    from tests.test_batch_export_side_views_mode import _open
+
+    _panel, ctx, _out = _open(qtbot, tmp_path / "ds")
+    panel = tab_view._build_mode_panel(ctx, "side_views", ctx.window)
+    qtbot.addWidget(panel)
+    seen = _live_reads(monkeypatch, ctx)
+    _run(qtbot, monkeypatch, panel, _named_twice(["A01"])(), tmp_path / "out")
+    assert seen <= set(_MAY_STAY_LIVE), sorted(seen - set(_MAY_STAY_LIVE))

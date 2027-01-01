@@ -12,13 +12,14 @@ meaningless on the raw intensities the Bar tab draws.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 
 from review.features.response.response_compute import FIT_NONE
+from review.domain.thread_scoped import ThreadScoped
 
 
 @dataclass
-class ResponseState:
+class ResponseState(ThreadScoped):
     """This tab's timepoint selection and its fit settings."""
 
     #: ``{timepoint_string: shown}``, the same shape ``BarPlotState`` uses.
@@ -102,3 +103,7 @@ class ResponseState:
     #: something the user chose, and the next redraw rebuilds it. It is state rather than a read of the control's
     #: list so that the control (a spec, ``controls.py``) offers what the figure drew without being asked to hold it.
     compare_offered: list[tuple[str, str]] = field(default_factory=list)
+
+
+#: Every field: an export run draws with the values it was started with.
+ResponseState.THREAD_SCOPED = frozenset(f.name for f in fields(ResponseState))

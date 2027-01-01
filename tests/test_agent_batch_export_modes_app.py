@@ -91,6 +91,9 @@ def test_saved_plots_get_every_figure_as_its_picture(gated, tmp_path, monkeypatc
     before, doc, count = _live(ctx), _on_disk(folder), len(store.records)
     said = _make(ctx, tmp_path / "o", [BAR, LINE], timepoints_h=[], saved_plots=True, deck=True)
     assert said["figures_made"] == 8 and said["all_made"]
+    # zeta's saved control names a set of the other group: said in a field of its own, its figures made all the same.
+    assert {(c["kind"], c["group"], tuple(c["control"])) for c in said["control_not_found"]} == {
+        (BAR, "zeta", ("alpha",)), (LINE, "zeta", ("alpha",))}
     # The saved view's own control, which an older version saved without its kind.
     assert {s["name"]: s["value"] for s in said["settings_in_force"]}["fc_control"] == "alpha"
     filed = [(pid, title) for run in said["runs"] for of in run["saved_plots"].values() for pid, title in of.items()]

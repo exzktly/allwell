@@ -252,7 +252,8 @@ class BatchExportPanel(BatchRunMixin, VariableSelectMixin, QWidget):
         #: The run's settings and Control row as it started, and the groups whose control it could not find.
         self._run_settings_held: list | None = None
         self._run_control = None
-        self._run_unresolved: dict[str, str] = {}
+        self._run_unresolved: dict[str, list[str]] = {}
+        self._run_cells_at_start, self._run_cells_changed = None, []
         #: The folder this run commits to, the dataset it was started on, and the sentences it reports on success.
         self._run_out_dir: Path | None = None
         self._run_dataset = None

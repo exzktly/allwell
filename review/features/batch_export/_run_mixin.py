@@ -33,7 +33,8 @@ from core.process import write_owner
 from review.features.batch_export._destinations import DestinationSpool  # noqa: F401 — the type of ``_spool``
 from review.domain import thread_scoped
 from review.data.population_store import RunPopulationStore
-from review.features.batch_export._run_settings import copy_run_settings, run_settings_shown
+from review.features.batch_export._run_settings import (
+    cells_counted, cells_counted_changes, copy_run_settings, run_settings_shown)
 from review.features.batch_export._run import EndedRun, ExportRun, RunOutcome
 from review.features.batch_export.service import commit_staged_export, discard_staging, new_staging_dir
 from ui import text_roles
@@ -165,7 +166,8 @@ class BatchRunMixin:
         # Everything else a figure is drawn from, read once here too: the shared state, and this panel's Control row.
         self._run_settings_held = copy_run_settings(self._ctx)
         self._run_control = self._control_setting()
-        self._run_unresolved: dict[str, str] = {}
+        self._run_unresolved: dict[str, list[str]] = {}
+        self._run_cells_at_start, self._run_cells_changed = cells_counted(self._ctx), []
         # Locked at once, before any worker exists: the Write to row, Export, and Cancel's own enabling follow it.
         _output.set_destination_row_enabled(self, False)
         self._prog_bar.setVisible(True)
@@ -205,7 +207,7 @@ class BatchRunMixin:
         store = self._ctx.state.stats_cache
         stores = nullcontext()
         if store is not None and thread_scoped.supports(store):
-            stores = thread_scoped.scoped(store, cache={}, populations=RunPopulationStore(store.populations))
+            stores = thread_scoped.scoped_store(store, cache={}, populations=RunPopulationStore(store.populations))
         return _both(run_settings_shown(self._run_settings_held), stores)
 
     def _begin_run(self, n_jobs: int) -> Path | None:
@@ -264,8 +266,11 @@ class BatchRunMixin:
         if spool.to_deck:
             self._run_ctl.report("Building PowerPoint deck\u2026")
         spool.write_deck(staging)
+        self._run_cells_changed = cells_counted_changes(self._ctx, self._run_cells_at_start)
         if _output.wants_disk_output(self):
-            commit_staged_export(staging, self._run_out_dir)
+            changed = self._run_cells_changed
+            commit_staged_export(staging, self._run_out_dir,
+                                 manifest_extra={"cells_counted_changed_during_run": changed} if changed else None)
             spool.note_stale_deck(self._run_out_dir)
         else:
             # A gallery-only run: the staging directory is empty by design, and committing it would create the
@@ -344,11 +349,15 @@ class BatchRunMixin:
             figures = list(getattr(self, "_run_figures", None) or [])
             self._run_figures = None
             self.ended = EndedRun(outcome, [*filter(None, [spool.shortfall() if spool is not None else ""]), *run_notes],
-                                  figures)
+                                  figures, dict(self._run_unresolved))
             self._run_dests = None
             self._run_style = None
             self._run_settings_held = None
             self._run_control = None
+            # Said of a run that wrote nothing too (every group with no data): the manifest's list is of a commit.
+            if self._run_cells_at_start is not None and not self._run_cells_changed:
+                self._run_cells_changed = cells_counted_changes(self._ctx, self._run_cells_at_start)
+            self._run_cells_at_start = None
             self._run_ctl = None
             self._export_run = None
             runtime = self._ctx.runtime.batch_export
@@ -397,7 +406,11 @@ class BatchRunMixin:
         dest_note = spool.summary()
         unresolved = len(self._run_unresolved)
         control_note = f" · control not found for {unresolved} group(s)" if unresolved else ""
-        dest_short = " · ".join(part for part in (spool.shortfall(), _summarise_notes([*run_notes, *self._run_unresolved.values()])) if part)
+        missing = [f"{name}: control not found ({', '.join(refs)})" for name, refs in self._run_unresolved.items()]
+        cells_note = ""
+        if self._run_cells_changed:
+            cells_note = f" · the cells counted changed while it ran ({', '.join(self._run_cells_changed)})"
+        dest_short = " · ".join(part for part in (spool.shortfall(), _summarise_notes([*run_notes, *missing])) if part)
         if errors:
             note = (f" · {len(skipped)} with no data" if skipped else "")
             self._prog_lbl.setText(f"Done with {len(errors)} error(s){note}{control_note}. See log.")
@@ -415,11 +428,11 @@ class BatchRunMixin:
         if skipped:
             done = n_jobs - len(skipped)
             self._prog_lbl.setText(
-                f"Exported {done} group(s){where.short} · {len(skipped)} with no data{control_note}")
+                f"Exported {done} group(s){where.short} · {len(skipped)} with no data{control_note}{cells_note}")
             text_roles.set_role(self._prog_lbl, text_roles.BODY)
             self._ctx.notify.set_status(
-                f"{self._status_text}{where.long} · {len(skipped)} group(s) had no data{tail}")
+                f"{self._status_text}{where.long} · {len(skipped)} group(s) had no data{tail}{cells_note}")
             return
-        self._prog_lbl.setText(f"{self._success_text}{where.short}{control_note}")
+        self._prog_lbl.setText(f"{self._success_text}{where.short}{control_note}{cells_note}")
         text_roles.set_role(self._prog_lbl, text_roles.BODY)
-        self._ctx.notify.set_status(f"{self._status_text}{where.long}{tail}")
+        self._ctx.notify.set_status(f"{self._status_text}{where.long}{tail}{cells_note}")

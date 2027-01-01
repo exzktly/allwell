@@ -146,6 +146,8 @@ class EndedRun:
     notes: list[str]
     #: ``(export group, title, file name or "")`` of each figure drawn, in order. They are kept only if the run committed.
     figures: list[tuple[str, str, str]]
+    #: ``{export group: the control names no loaded well answers to}``. The group's figure is made all the same.
+    unresolved: dict[str, list[str]]
 
 
 class _Bridge(QObject):

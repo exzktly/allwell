@@ -6365,7 +6365,9 @@ the worker process, both reading the PDF back with `tests/_pdf_pages.py`; `tests
   be asked for into the same destination. It is no job, because a job is a second process that would have to load the dataset.
 - **The answer is read from the folder.** Files are listed by figure. `not_made` has the page's reason for each figure it
   skipped, `groups_with_no_value` and `timepoints_with_no_value` what a figure that was made does not show, from its table, and
-  `all_made` is false when a figure is missing. What every run says alike is said once.
+  `all_made` is false when a figure is missing. What every run says alike is said once. `control_not_found` lists, per run and
+  group, the control names no loaded well answers to (`EndedRun.unresolved`); those figures are made, so `all_made` is not
+  changed by it.
 - **Nanowells** (`features/nanowell/_agent_batch.py`): the page's state holds the tables of the request's wells
   for the length of the run, and is otherwise the dataset's: its Subset, cuts and way to draw. The base rules are in force where
   they are that Subset, as on a dataset with no saved page, and not where the page draws every nanowell. The request's `rules`
@@ -7448,8 +7450,9 @@ a run is `_run_mixin.BatchRunMixin`, which `BatchExportPanel` inherits.
   the GUI thread (`_run_settings.copy_run_settings`: `PlotState` — SEM/SD,
   per-FOV replicates, fold change, time correction — the selections and sample
   variables, the channel state, Cell Gating's cutoffs, floors and scatter
-  gates, the saved cell sets, the Scatter page's toggles, the well labels, and
-  whether a gate was being drawn or dragged), and `_run_stores` shows that copy
+  gates, the saved cell sets (the sets themselves, which are frozen, are not
+  copied), the Scatter page's toggles, the Response tab's state (its X and
+  series variables among it), the well labels, and whether a gate was being drawn or dragged), and `_run_stores` shows that copy
   to the worker alone for the whole run (`_run_settings.run_settings_shown`).
   The collectors and renderers read `ctx.state` as ever and see the values the
   run started with, while the window reads and writes its own. Each of those
@@ -7457,13 +7460,24 @@ a run is `_run_mixin.BatchRunMixin`, which `BatchExportPanel` inherits.
   `well_labels`, `ScatterState` every field but its status notice), so a new
   setting is held by being declared. This panel's own Control row is held as
   `_run_control`, and the scatter's display options travel in
-  `ScatterAxes.figure_options`. The per-cell tables are not copied: a pass that
-  rewrites their verdict columns during a run is read as it stands, and a
-  dataset load cancels the run.
+  `ScatterAxes.figure_options`.
+* **Which cells are counted is the window's, all through a run.** The verdict
+  columns live on the frames in the row cache, which the window draws from, so
+  `data_loading.run_projectors` judges under `thread_scoped.live_state()`
+  whichever thread calls it, and `narrow_rows.verdict_columns` declares a
+  narrow read's columns the same way. `live_state` sets aside the run's held
+  values and keeps its own statistics stores (`scoped_store`). An exclusion,
+  chosen fields, gating, QC limits, excluded fields or crop applied during a run
+  therefore reaches the groups not yet drawn; `_run_settings.cells_counted`
+  takes them at the start, and what differs at the end is named in the closing
+  message and under `cells_counted_changed_during_run` in the export's
+  manifest. A run that writes nothing has no manifest, and a change undone
+  before the run ends is not seen. A dataset load cancels the run.
 * **A control that names no loaded well is said.** The line, bar and response
   jobs ask `_scopes.note_unresolved_control` inside the group's scope. Each
   such group is named on the status line beside the run's notes (`<group>: control not found
-  (<name>)`), and the run's closing message counts them.
+  (<name>)`), the run's closing message counts them, and `EndedRun.unresolved`
+  carries them to the agent's export.
 * **Nothing a job runs reads the Channel, Property or axis menus.** The line,
   bar and response modes read their row once (`_run.read_export_column` →
   `ExportColumn`) and hand it to the renderers, which take their titles, axis

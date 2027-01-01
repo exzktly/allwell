@@ -23,6 +23,7 @@ import pandas as pd
 if TYPE_CHECKING:
     import pyarrow as pa
 
+from review.domain import thread_scoped
 from review.data.cache_projectors import iter_cache_projectors
 from review.domain.fov_integrity import check_fov_labels
 from review.domain.gating_state import active_fluor_gates
@@ -783,7 +784,16 @@ def run_projectors(ctx, label: str) -> None:
     cache, and ``narrow_rows`` runs on a narrow frame held in a scratch context,
     so the two cannot drift in which layers they apply or how a failing one is
     contained.
+
+    The projectors judge by the shared state as the window has it, whichever thread calls: the frame goes where the
+    window reads it, so a well an export reads for itself may not carry the export's held exclusions, fields or
+    gates (``review.domain.thread_scoped.live_state``).
     """
+    with thread_scoped.live_state():
+        _run_each_projector(ctx, label)
+
+
+def _run_each_projector(ctx, label: str) -> None:
     for _project in iter_cache_projectors():
         # **Guarded per projector, matching ``qc.controller.recompute_qc_all``.**
         # The same registry list is walked from two places, and until now the

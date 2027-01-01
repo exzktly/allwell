@@ -11312,7 +11312,11 @@ fold-changed.
 The file is cut on the columns the run plots, whatever the source tab is set to, and the Channel, Property and X / Y
 axis menus are read when the export starts, and so is every other setting its figures are drawn with — Control, SEM
 or SD, per-FOV replicates, the cutoffs, the selections and labels, and the scatter's log axes, density and layout:
-changing them while it runs changes nothing in that run. If a group's control is not among the loaded wells, the
+changing them while it runs changes nothing in that run. Which cells are counted is the exception: **Exclude** for a
+set of saved cells, the chosen fields, the gating, the QC limits, excluded fields and the crop are the window's, so a
+change applied while the export runs does reach the groups not yet drawn. The closing message then says **the cells
+counted changed while it ran** and names what changed, and so does `batch_export_manifest.json`; run the export again
+for figures that all count the same cells. If a group's control is not among the loaded wells, the
 status line names the group and the control (**control not found**) and the closing message says how many groups it was.
 
 Off by default, and worth leaving off unless you want it: it is one row per

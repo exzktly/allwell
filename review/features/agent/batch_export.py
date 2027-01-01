@@ -100,7 +100,10 @@ def batch_export(ctx, params: BatchExport) -> dict:
         runs, not_made, left = batch.runs, batch.not_made, batch.left
     if not runs and not left:
         raise Refused(f"No figure could be made, and nothing was written. {_first(not_made)}.")
-    return jsonable(_answer(ctx, params, destination, wanted, cells, runs, not_made, left))
+    out = _answer(ctx, params, destination, wanted, cells, runs, not_made, left)
+    if batch.no_control:          # those figures are made, with that group's fold changes left empty
+        out["control_not_found"] = batch.no_control
+    return jsonable(out)
 
 
 def _counted(ctx, channel: str) -> dict:
@@ -322,6 +325,7 @@ class _Batch:
         self.runs: list[dict] = []
         self.not_made: list[dict] = []
         self.left: list[dict] = []
+        self.no_control: list[dict] = []
 
     def make(self, folders: list[Path]) -> None:
         for run, folder in zip(self.wanted, folders, strict=True):
@@ -363,6 +367,7 @@ class _Batch:
                 self._not_made(run, "The other figures of this kind and channel were not kept: All-Well keeps an export whole or "
                                     "not at all.")
             return
+        self.no_control += [{**_name(run), "group": group, "control": names} for group, names in ended.unresolved.items()]
         made = _made(page, folder, ended.figures, kept=self.params.destination is not None)
         if self.params.saved_plots:
             made["saved_plots"] = self._saved(page, made, ended.figures, captures)

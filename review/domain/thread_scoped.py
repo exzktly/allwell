@@ -47,11 +47,13 @@ ANY = _Any()
 class _Layer:
     """One ``with scoped(...)`` block: the object it covers and the values it shows this thread."""
 
-    __slots__ = ("obj", "values")
+    __slots__ = ("obj", "values", "own_store")
 
-    def __init__(self, obj, values: dict) -> None:
+    def __init__(self, obj, values: dict, own_store: bool = False) -> None:
         self.obj = obj
         self.values = values
+        #: A store of the thread's own rather than a view of the window's state (:func:`scoped_store`).
+        self.own_store = own_store
 
 
 def _stack() -> list[_Layer]:
@@ -101,6 +103,32 @@ def assign(obj, name: str, value) -> bool:
             layer.values[name] = value
             return True
     return False
+
+
+@contextmanager
+def scoped_store(obj, **values):
+    """:func:`scoped` for a store the thread fills for itself (a run's statistics stores), which :func:`live_state`
+    leaves in place."""
+    with scoped(obj, **values):
+        if supports(obj):
+            _stack()[-1].own_store = True
+        yield
+
+
+@contextmanager
+def live_state():
+    """For this thread, read the shared state as the window has it, setting aside every override but its own stores.
+
+    For work whose result is shared: a verdict column written onto a frame in the row cache is read by the window
+    too, so it may not be judged by the values an export holds for itself.
+    """
+    stack = _stack()
+    held = stack[:]
+    stack[:] = [layer for layer in held if layer.own_store]
+    try:
+        yield
+    finally:
+        stack[:] = held
 
 
 @contextmanager

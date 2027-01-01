@@ -828,7 +828,8 @@ class _RunStub(BatchRunMixin):
         self._axes = None
         self._ctx = SimpleNamespace(
             state=SimpleNamespace(dataset=DatasetState(data_dir=data_dir), stats_cache=None, plot=None, selection=None,
-                                  channel=None, cell_gating=None, cell_sets=None, scatter=None),
+                                  channel=None, cell_gating=None, cell_sets=None, scatter=None, qc=None,
+                                  feature_slice=lambda name: None),
             notify=SimpleNamespace(set_status=self.statuses.append),
             runtime=SimpleNamespace(batch_export=SimpleNamespace(
                 active_run=None, stop_run=None), scatter=None),

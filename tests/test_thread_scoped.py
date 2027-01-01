@@ -242,3 +242,18 @@ def test_a_run_store_reads_what_the_window_built_and_keeps_what_it_builds_to_its
     assert run.get("window") is None and run.get("built by the run") is run_pop
     run.clear()
     assert len(shared) == 0 and run.get("built by the run") is None
+
+
+def test_live_state_sets_the_thread_s_overrides_aside_and_keeps_its_own_stores():
+    class Box(thread_scoped.ThreadScoped):
+        THREAD_SCOPED = frozenset({"setting", "store"})
+
+        def __init__(self):
+            self.setting, self.store = "window", "window's"
+
+    box = Box()
+    with thread_scoped.scoped(box, setting="held"), thread_scoped.scoped_store(box, store="run's"):
+        with thread_scoped.live_state():
+            assert (box.setting, box.store) == ("window", "run's")
+        assert (box.setting, box.store) == ("held", "run's")
+    assert (box.setting, box.store) == ("window", "window's")

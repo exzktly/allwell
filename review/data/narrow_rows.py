@@ -48,6 +48,7 @@ from domain.image_identity import IDENTITY_COLUMN_NAMES
 from domain.text_columns import TEXT_COLUMNS
 from review.data import data_loading, parquet_cache
 from review.data.cache_projectors import iter_projector_declarations
+from review.domain import thread_scoped
 from review.data.data_loading import _announce_read, run_projectors, VERDICT_LAYERS
 from review.data.parquet_cache import cached_column_names
 from review.data.well_repository import WellRepository
@@ -88,7 +89,16 @@ def value_inputs(key: str, ratios: dict | None) -> set[str] | None:
 
 
 def verdict_columns(ctx, label: str) -> set[str] | None:
-    """The union of every projector's declared inputs for *label*, or ``None``."""
+    """The union of every projector's declared inputs for *label*, or ``None``.
+
+    Declared under the settings the projectors judge by, which are the window's whichever thread reads
+    (``data_loading.run_projectors``): a column left out on an export's held settings would be one a verdict lacks.
+    """
+    with thread_scoped.live_state():
+        return _declared_columns(ctx, label)
+
+
+def _declared_columns(ctx, label: str) -> set[str] | None:
     wanted: set[str] = set()
     for project, declare in iter_projector_declarations():
         if declare is None:

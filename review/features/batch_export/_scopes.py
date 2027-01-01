@@ -175,7 +175,7 @@ def note_unresolved_control(panel, grp) -> None:
         # Not ``_note_shortfall``: the figure is made, and an agent's run takes each note for one that was not.
         note = f"{grp.name}: control not found ({', '.join(missing)})"
         _logger.warning("Batch export: %s", note)
-        panel._run_unresolved[grp.name] = note
+        panel._run_unresolved[grp.name] = missing
 
 
 def fold_change_control_refs(self) -> list:

@@ -56,6 +56,11 @@ def weak_baseline(member, control, *, op_ctrl: str, op_t0: str, order: str) -> b
     return below_its_sem(*_fc._apply_axis(*member, *control, op_ctrl))
 
 
+def unreliable_cell(weak: bool) -> str:
+    """A ``*_unreliable`` cell: why the value beside it is marked on the figure, blank for one that is not."""
+    return REASON if weak else ""
+
+
 def weak_at(series, t: float, panel: int = 0) -> bool:
     """Whether a drawn curve's value at *t* is marked: not at the baseline itself, which is 1 by construction."""
     at = series.baseline_ts[panel]

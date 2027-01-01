@@ -9,7 +9,7 @@ from pathlib import Path
 
 from PySide6.QtWidgets import QMessageBox
 from review.data.metric_labels import spread_label
-from review.domain.baseline_reliability import REASON as WEAK_BASELINE, weak_at
+from review.domain.baseline_reliability import unreliable_cell, weak_at
 from review.domain.numeric import is_number
 from review.core.channel_state_controller import (
     get_all_fluor_gates,
@@ -532,11 +532,6 @@ def attach_bar_relative_columns(row: dict, item, band_lbl: str) -> None:
     row["interaction_n"] = ("/".join(str(n) for _c, n in test.n)
                             if test is not None and test.ok else "")
     row["interaction_undefined"] = str(getattr(test, "undefined", "") or "") if test else ""
-
-
-def unreliable_cell(weak: bool) -> str:
-    """A ``*_unreliable`` cell: why the value beside it is marked on the figure, blank for one that is not."""
-    return WEAK_BASELINE if weak else ""
 
 
 def attach_bar_fold_change_columns(

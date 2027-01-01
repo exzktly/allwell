@@ -43,7 +43,7 @@ from PySide6.QtWidgets import (
 
 from review.core.lazy import lazy as _lazy
 from review.core.threshold_note import cut_applies
-from review.domain.baseline_reliability import REASON as WEAK_BASELINE
+from review.domain.baseline_reliability import unreliable_cell
 from widgets.form_grid import FormGrid
 from review.features.batch_export import _modes
 from review.features.batch_export._page import form_row
@@ -608,7 +608,7 @@ class ResponseBatchExportPanel(BatchExportPanel):
         rows = [
             [grp.name, p.member, c.series_label, f"{c.timepoint:g}", f"{p.x:g}",
              p.label, f"{p.y:g}", _blank_if_undefined(p.err), str(p.n), unit, "",
-             WEAK_BASELINE if p.weak else ""]
+             unreliable_cell(p.weak)]
             for c in data.curves for p in c.points
         ]
         rows += [[grp.name, member, "", "", "", "", "", "", "", "", reason]

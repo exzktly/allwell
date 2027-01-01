@@ -91,7 +91,7 @@ _PROG_BAR_W = 180
 _TP_LB_MIN_H = 120
 # Sibling-feature ctx forms reached through core.lazy proxies — a call, not an
 # import statement, so no module-load cycle and no deferred-import-budget hit.
-from review.domain.baseline_reliability import weak_at
+from review.domain.baseline_reliability import unreliable_cell, weak_at
 from review.domain.numeric import is_number
 from review.persistence.member_names import MARK
 from ui import buttons
@@ -212,8 +212,6 @@ def _attach_fc_row(row: dict, npt: tuple, band_lbl: str,
     row["fold_change_mode"] = "+".join(parts) or "off"
     row["fold_change_control"] = control_label if vs_control else ""
     row["fold_change_outcome"] = str(outcome or "") if vs_control else ""
-    from review.features.export.service import unreliable_cell
-
     row["fold_change_unreliable"] = unreliable_cell(weak and has_mean)
 
 

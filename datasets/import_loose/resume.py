@@ -19,8 +19,11 @@ from pathlib import Path
 
 from datasets.core import convert_marker as marker
 from datasets.core.convert_marker import ResumeState
+from domain.unfinished_dataset import LOOSE as IN_PROGRESS_MARKER, ZIPPING, in_place_root, stopped_in_place
 
-IN_PROGRESS_MARKER = ".aw_import_loose_in_progress"
+#: Why a copy is not made of a folder that was being zipped where it stands.
+STOPPED_COPY = ("Zip Loose Folder was stopped while zipping this folder where it stands, so a copy would hold only the images "
+                "that are not yet in a well folder. Tick Group in place and run it again to finish.")
 
 
 def _settings(source: Path | str, schema: str, sep: str) -> dict:
@@ -67,16 +70,20 @@ def begin(dest: Path | str, whole: dict) -> None:
     marker.write_run_marker(dest, IN_PROGRESS_MARKER, whole)
 
 
-def begin_in_place(root: Path | str) -> None:
-    """Mark the dataset *root* as being zipped where it stands. The marker of a conversion into it is left as it is."""
-    if not marker.read_run_marker(root, IN_PROGRESS_MARKER):
-        marker.write_run_marker(root, IN_PROGRESS_MARKER, {})
+def begin_in_place(folder: Path | str) -> bool:
+    """Mark the dataset *folder* belongs to as having it zipped where it stands. Returns whether this call wrote the mark:
+    one that is there already, of an earlier run of this or of a conversion into the dataset, is left as it is."""
+    root, part = in_place_root(folder)
+    if (root / IN_PROGRESS_MARKER).exists():
+        return False
+    marker.write_run_marker(root, IN_PROGRESS_MARKER, {ZIPPING: part})
+    return True
 
 
-def finish_in_place(root: Path | str) -> None:
-    """Take away what :func:`begin_in_place` wrote."""
-    if marker.read_run_marker(root, IN_PROGRESS_MARKER) == {}:
-        marker.clear_run_marker(root, IN_PROGRESS_MARKER, "import-loose")
+def finish_in_place(folder: Path | str) -> None:
+    """Take away the mark :func:`begin_in_place` wrote for *folder*."""
+    if stopped_in_place(folder):
+        marker.clear_run_marker(in_place_root(folder)[0], IN_PROGRESS_MARKER, "import-loose")
 
 
 def finish(dest: Path | str) -> None:

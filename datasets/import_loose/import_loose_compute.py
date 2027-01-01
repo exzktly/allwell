@@ -18,7 +18,7 @@ from __future__ import annotations
 import os
 import re
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
 
@@ -26,6 +26,7 @@ import tifffile
 
 from pipeline.czi_set import natural_key
 from pipeline.zstack import open_stack, page_count
+from domain.unfinished_dataset import stopped_in_place
 from util.aw_safe import swallow
 from util.image_exts import is_run_input_member
 from util.schema import parse_schema
@@ -380,6 +381,8 @@ class ImportPreview:
     #: scope, measured with the same walk, so what the page promises and what
     #: the run does are the same list.
     existing_well_folders: tuple[str, ...] = field(default_factory=tuple)
+    #: An in-place run was stopped here, and this preview is of what running it again would take up.
+    stopped: bool = False
     #: When the schema names ``z``: the distinct numbers of planes the stacks will hold, sorted. Empty otherwise.
     z_planes: tuple[int, ...] = field(default_factory=tuple)
     #: When the schema names ``z``: how many stacks hold fewer planes than the others of their channel.
@@ -419,6 +422,10 @@ class ImportPreview:
         files claiming one plane, or channels whose planes are numbered differently."""
         return self.multipage_refusal or self.stack_conflict
 
+    def can_run(self) -> bool:
+        """Whether there is something for a run to do: images to zip, or an earlier in-place run to finish."""
+        return bool(self.wells) or (self.stopped and not self.examined)
+
     def summary(self) -> str:
         """One line describing what this folder will become — or, when that is
         nothing, *which* of the three reasons applies.
@@ -429,6 +436,11 @@ class ImportPreview:
         images in it. Both sent the user off to rebuild a schema that was never
         the problem.
         """
+        if self.stopped:
+            head = "Zip Loose Folder was stopped while zipping this folder. Run it again to finish."
+            if not self.examined:
+                return f"{head} Every image is already in an archive."
+            return f"{head} {replace(self, stopped=False).summary()}"
         if not self.examined:
             if self.nested_count:
                 return (
@@ -606,6 +618,20 @@ def _walk(
     )
 
 
+def _merged(results: list[_WalkResult]) -> _WalkResult:
+    """Several folders' walks as one, each well's files in the order :func:`_walk` gives them."""
+    by_well: dict[str, list[Path]] = {}
+    for one in results:
+        for well, files in one.by_well.items():
+            by_well.setdefault(well, []).extend(files)
+    return _WalkResult(
+        by_well={well: sorted(by_well[well], key=lambda p: natural_key(p.name)) for well in sorted(by_well, key=natural_key)},
+        fovs=set().union(*(r.fovs for r in results)), timepoints=set().union(*(r.timepoints for r in results)),
+        channels=set().union(*(r.channels for r in results)), examined=sum(r.examined for r in results),
+        unreadable_count=sum(r.unreadable_count for r in results),
+        unparsed_files=[f for r in results for f in r.unparsed_files])
+
+
 def existing_well_folders(search_dir: Path) -> tuple[str, ...]:
     """Canonical wells of the top-level ``<well>/`` subfolders that already hold
     TIFs — the extra scope an in-place run takes on beyond the loose files.
@@ -615,7 +641,12 @@ def existing_well_folders(search_dir: Path) -> tuple[str, ...]:
     least one ``.tif``/``.tiff`` directly inside it), so the number the page
     shows is the number the run acts on rather than a second, nearby estimate.
     """
-    wells: list[str] = []
+    return tuple(canonical_well_label(p.name) for p in _well_folders(search_dir))
+
+
+def _well_folders(search_dir: Path) -> list[Path]:
+    """The top-level ``<well>/`` subfolders that hold TIFs."""
+    folders: list[Path] = []
     try:
         with os.scandir(search_dir) as it:
             # The name is tested before the entry is asked whether it is a
@@ -625,7 +656,7 @@ def existing_well_folders(search_dir: Path) -> tuple[str, ...]:
                 (e for e in it if canonical_well_label(e.name)),
                 key=lambda e: e.name)
     except OSError:
-        return ()
+        return []
     for entry in candidates:
         try:
             if not entry.is_dir():
@@ -638,8 +669,8 @@ def existing_well_folders(search_dir: Path) -> tuple[str, ...]:
         except OSError:
             continue
         if has_tifs:
-            wells.append(canonical_well_label(entry.name))
-    return tuple(wells)
+            folders.append(Path(entry.path))
+    return folders
 
 
 #: Stop counting nested images once the answer is "plenty". The count exists to
@@ -679,7 +710,7 @@ def _probe_pages(files: list[Path]) -> list[tuple[str, int]]:
 
 def scan_folder(
     search_dir: Path | str, *, filename_schema: str, filename_sep: str,
-    recursive: bool = False, probe_pages: bool = False,
+    recursive: bool = False, probe_pages: bool = False, in_place: bool = False,
 ) -> ImportPreview:
     """Scan *search_dir* for loose TIFs and report how they'd split into
     wells/FOVs/timepoints/channels, without writing anything.
@@ -691,12 +722,19 @@ def scan_folder(
     Non-recursive by default, matching ``well_plate_zipper``'s own default (a
     single ``os.walk`` level) — the in-place mode this preview describes only
     ever groups the folder it's pointed at, not its subfolders.
+
+    With *in_place*, a folder that an earlier in-place run was stopped in (:attr:`ImportPreview.stopped`) is read with
+    its well folders, where that run had already moved images, so that running it again takes them up.
     """
     schema = parse_schema(filename_schema)
-    result = _walk(
-        Path(search_dir), schema=schema, sep=filename_sep, recursive=recursive,
-        check_readable=False,
-    )
+    stopped = in_place and stopped_in_place(search_dir)
+
+    def walk(folder: Path) -> _WalkResult:
+        return _walk(folder, schema=schema, sep=filename_sep, recursive=recursive, check_readable=False)
+
+    result = walk(Path(search_dir))
+    if stopped:
+        result = _merged([result, *(walk(folder) for folder in _well_folders(Path(search_dir)))])
     matched = sum(len(v) for v in result.by_well.values())
     # Only when the top level held nothing: look one level further and count, so
     # the page can say "they are in subfolders" instead of blaming the schema.
@@ -732,6 +770,7 @@ def scan_folder(
         nested_count=nested,
         schema_fields=tuple(schema),
         existing_well_folders=existing_well_folders(Path(search_dir)),
+        stopped=stopped,
         z_planes=z_planes,
         short_stacks=short,
         multipage_files=len(pages),

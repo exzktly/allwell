@@ -827,32 +827,44 @@ def _refuse_left_out(name: str, path: Path) -> None:
         raise EntryRefused(refused)
 
 
-#: ``{path: (stamp, {name: refusal}, why the file cannot be read)}``, for :func:`why_unusable`.
+#: What *Run on* holds while remotes.toml cannot be read and the person has chosen no place: not ``None``, which is
+#: this computer.
+UNCHOSEN = ""
+
+#: ``{path: (stamp, usable names, {name: refusal}, why the file cannot be read)}``, for :func:`why_unusable`.
 _UNUSABLE: dict[Path, tuple] = {}
 
 
 def why_unusable(name: str | None, path: Path | None = None) -> str:
-    """Why a run cannot use the saved server *name*: its entry is left out, or remotes.toml cannot be read. ``""`` for a
-    server that can be used, for a name the file does not hold, and for none. The file is read again only when its
+    """Why a run cannot use *name*, what *Run on* holds: a saved server whose entry is left out or that remotes.toml no
+    longer holds, a file that cannot be read, or :data:`UNCHOSEN` while it cannot. ``""`` for a server that can be used,
+    for :data:`UNCHOSEN` once the file can be read, and for ``None``, this computer. The file is read again only when its
     stamp changes, so a form may ask on a timer."""
-    if not name:
+    if name is None:
         return ""
     p = path or default_config_path()
     try:
         stat = p.stat()
+        stamp = (stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size)
     except OSError:
-        return ""
-    stamp = (stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size)
+        stamp = None
     held = _UNUSABLE.get(p)
     if held is None or held[0] != stamp:
         try:
-            load_remotes(p)                      # refuses a fault that makes the whole file unusable
-            held = (stamp, {left: left_out_refusal(left, p) for left in left_out_remotes(p)}, "")
+            usable = list(load_remotes(p))       # refuses a fault that makes the whole file unusable
+            held = (stamp, usable, {left: left_out_refusal(left, p) for left in left_out_remotes(p)}, "")
         except (ValueError, OSError) as exc:
-            held = (stamp, {}, str(exc))
+            held = (stamp, [], {}, str(exc))
         _UNUSABLE[p] = held
-    _stamp, refusals, unreadable = held
-    return f"Could not load remote {name!r}: {unreadable}" if unreadable else refusals.get(name, "")
+    _stamp, usable, refusals, unreadable = held
+    if name == UNCHOSEN:
+        return (f"remotes.toml cannot be read, so no place is chosen under Run on: {unreadable}. Repair the file, or "
+                "choose a place." if unreadable else "")
+    if unreadable:
+        return f"Could not load remote {name!r}: {unreadable}"
+    if name in usable:
+        return ""
+    return refusals.get(name) or f"'remote.{name}' is no longer in {p}. Choose another place under Run on."
 
 
 def opening_remote(names: list[str]) -> str | None:

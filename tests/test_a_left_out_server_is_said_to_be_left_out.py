@@ -17,7 +17,7 @@ from agent import preferences
 from agent import protocol as P
 from analyze import agent_run as R
 from services import remote_config
-from services.remote_config import left_out_refusal, why_unusable
+from services.remote_config import UNCHOSEN, left_out_refusal, why_unusable
 
 pytestmark = pytest.mark.usefixtures("offline_transport")
 
@@ -55,6 +55,10 @@ def remotes(tmp_path, monkeypatch):
     return write
 
 
+def no_longer(path, name) -> str:
+    return f"'remote.{name}' is no longer in {path}. Choose another place under Run on."
+
+
 def said(path, name="bad") -> str:
     return f"'remote.{name}' is in {path} but is left out: {WHY} Correct or delete that entry there."
 
@@ -65,7 +69,8 @@ def said(path, name="bad") -> str:
 def test_only_a_left_out_server_is_unusable(remotes, order):
     path = remotes(*order)
     assert why_unusable("bad") == said(path) == left_out_refusal("bad")
-    assert why_unusable("good") == why_unusable("never") == why_unusable(None) == ""
+    assert why_unusable("good") == why_unusable(None) == why_unusable(UNCHOSEN) == ""
+    assert why_unusable("never") == no_longer(path, "never")
     assert left_out_refusal("good") == left_out_refusal("never") == ""
 
 
@@ -79,7 +84,7 @@ def test_the_file_is_read_again_only_when_it_changes(remotes, monkeypatch):
     remotes(GOOD, '[remote.bad]\nssh_alias = "now-fine"\n')
     assert why_unusable("bad") == "" and len(reads) == 2
     path.unlink()
-    assert why_unusable("bad") == ""
+    assert why_unusable("bad") == no_longer(path, "bad")
 
 
 def test_a_file_that_cannot_be_read_stops_every_saved_server(remotes):
@@ -245,7 +250,62 @@ def test_a_saved_job_that_names_a_left_out_server_keeps_it_and_says_why(remotes,
     assert under_run(tab) == said(path)
     assert tab._remote_params_widget.isVisibleTo(tab)
     gone = tab.hydrate_job({"opts": {}, "remote_name": "never"})
-    assert gone == ["This job runs on “never”, which is no longer a configured remote — saving will move it to “bad”."]
+    assert gone == [f"This job runs on “never”, which cannot be used: {no_longer(path, 'never')}"]
+    assert tab._form_state.remote_name == "never" == tab._collect_run_spec().remote_name
+
+
+@pytest.mark.parametrize("left", [(GOOD,), ()])
+def test_a_deleted_server_keeps_its_place_through_a_reload_and_no_run_starts(remotes, made, tmp_path, left):
+    path = remotes(GOOD, '[remote.other]\nssh_alias = "elsewhere"\n')
+    tab = made()
+    tab._remote_cb.setCurrentIndex(tab._remote_cb.findData("other"))
+    remotes(*left)
+    tab._reload_remotes_combo()
+
+    assert tab._form_state.remote_name == "other" == tab._remote_cb.currentData()
+    assert under_run(tab) == no_longer(path, "other")
+    assert no_longer(path, "other") in [p.message for p in tab._run_problems(for_queue=True)]
+    started = []
+    tab._runner.start = lambda *a, **k: started.append(1)
+    assert tab.start_run(tab._collect_run_spec()) and not started
+
+    tab._remote_cb.setCurrentIndex(tab._remote_cb.findData(None))      # the person picks a place
+    assert under_run(tab) != no_longer(path, "other") and tab._form_state.remote_name is None
+
+
+def test_a_file_that_cannot_be_read_at_the_start_chooses_no_place(remotes, made):
+    path = remotes("[remote.good\n")
+    tab = made()
+
+    assert tab._form_state.remote_name == UNCHOSEN == tab._remote_cb.currentData()
+    assert tab._remote_cb.currentText() == "Not chosen" and not tab._remote_params_widget.isVisibleTo(tab)
+    assert under_run(tab).startswith(f"remotes.toml cannot be read, so no place is chosen under Run on: Cannot parse {path}")
+    assert under_run(tab).endswith("Repair the file, or choose a place.")
+    started = []
+    tab._runner.start = lambda *a, **k: started.append(1)
+    assert tab.start_run(tab._collect_run_spec()) and not started
+    tab._reload_remotes_combo()
+    assert tab._form_state.remote_name == UNCHOSEN
+
+    tab._remote_cb.setCurrentIndex(tab._remote_cb.findData(None))      # picking this computer is a choice
+    assert "cannot be read" not in under_run(tab) and tab._form_state.remote_name is None
+
+
+def test_a_repaired_file_gives_the_opening_choice(remotes, made):
+    remotes("[remote.good\n")
+    tab = made()
+    remotes(GOOD)
+
+    assert "cannot be read" not in under_run(tab)
+    assert tab._form_state.remote_name == "good" == tab._remote_cb.currentData()
+    assert tab._remote_cb.findData(UNCHOSEN) < 0
+
+
+def test_no_file_at_all_opens_on_this_computer_without_a_word(remotes, made):
+    tab = made()
+
+    assert tab._form_state.remote_name is None and tab._remote_cb.currentText() == "Local"
+    assert not [p for p in tab._run_problems(live=True) if p.title == "Run on Error"]
 
 
 # ── the MCP window, allwell-remote and the probe ────────────────────────────

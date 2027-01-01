@@ -13,6 +13,7 @@ from collections.abc import Callable
 from typing import Any
 
 from ui import theme
+from services.remote_config import UNCHOSEN
 from ui.controls import spec as k
 from ui.controls.spec import ControlSpec, Option
 
@@ -137,11 +138,13 @@ def row_choice(spec_id: str, label: str, bind: str, place, choices, *, tooltip="
 
 def remote_options(store) -> list[Option]:
     """*Run on*: Local first, then the configured remotes, as the form state holds them. A chosen one that is not among them
-    (it cannot be used now) is listed too, so the pop-up goes on showing the choice."""
+    (it cannot be used now) is listed too, so the pop-up goes on showing the choice, and "Not chosen" while there is
+    none."""
     names, chosen = list(store.read("analyze.remotes") or ()), store.read("analyze.remote_name")
+    unchosen = [Option(UNCHOSEN, "Not chosen")] if chosen == UNCHOSEN else []
     if chosen and chosen not in names:
         names.append(chosen)
-    return [Option(None, "Local"), *(Option(name, name) for name in names)]
+    return [*unchosen, Option(None, "Local"), *(Option(name, name) for name in names)]
 
 
 RUN_ON = ControlSpec(

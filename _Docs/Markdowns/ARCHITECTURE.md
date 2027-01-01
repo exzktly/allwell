@@ -12487,11 +12487,13 @@ lost by leaving them alone, because nothing reads either on a local run —
 **"Run on" keeps the target on screen.** *Run on* is a spec over the state's `remote_name` whose options are Local, the
 state's `remotes` and, when it is not among them, the chosen name. `_reload_remotes_combo` reloads that list from
 `remotes.toml` after every Manage-Remotes change (a *failed* bootstrap emits `remotes_changed` too) and keeps the choice,
-except for a name the file no longer holds, which goes to `Local` **in the state** as on screen.
+whatever has become of it: nothing but the person changes it to `Local`.
 
 **A server that cannot be used stays chosen and is not run on.** `services.remote_config.why_unusable(name)` answers
-why: the entry is left out (`left_out_refusal`, the one sentence every place uses), or the file cannot be read. It is
-`""` for a name the file does not hold. `_run_problems` asks it first, so the line under Run says it from the
+why: the entry is left out (`left_out_refusal`, the one sentence every place uses), the file no longer holds the name,
+or the file cannot be read. When the file cannot be read as the form is built, the state holds `UNCHOSEN` (`""`, which
+the pop-up shows as *Not chosen*): no run starts, and once the file can be read the next check applies the opening
+choice. It is `""` for `None`, this computer. `_run_problems` asks it first, so the line under Run says it from the
 continuous check, before Run is pressed; it reads the file again only when the file's stamp changes, so an edit made
 while the app is open is said within one check. `start_run` refuses such a run through `RunSpec.resolve_remote`, which
 covers the queue and Resume, and `hydrate_job` keeps a saved job's server. `opening_remote(names)` is what a form, the
@@ -26414,11 +26416,17 @@ rather than left to mix two readings under one set of names; when only the image
 asks on the UI thread, where a `stat` per image is too much, so it compares all but the digest (`state_by_name`): it says
 *Resuming an interrupted run* in the readout, or gives the refusal under the destination, which is judged again whenever
 the source, the schema or the separator changes. A finished run leaves no marker, and its folder is refused like any other
-dataset. The in-place mode writes the same file, holding no settings, on the dataset it is zipping
+dataset. The in-place mode writes the same file, holding only which folder it is zipping, on the dataset it is zipping
 (`resume.begin_in_place`, the folder above `in/` when that is what was chosen): running it again finishes the wells that
 are left and removes the file (`finish_in_place`, which leaves a new-destination run's marker alone). It stops between
-wells when cancelled, and a run that fails before it has changed the folder's listing removes the file again.
-`tests/test_import_loose_resume.py`, `tests/test_a_datasets_job_is_known_to_the_close.py`.
+wells when cancelled, and a run that fails before it has changed the folder's listing removes the file again, if it
+wrote it. By then images may all be in well folders, so a folder that carries the mark
+(`domain.unfinished_dataset.stopped_in_place`) is read with its well folders: by `scan_folder(in_place=True)`, which
+gives the page its gate and the worker its run, and by the stack check before the zipper moves anything.
+`plan_input_layout` sends such a folder to be finished in place, and `convert_to_new_destination` refuses it as a source
+(`resume.STOPPED_COPY`), since it reads loose files only. Well folders without the mark are answered as any others.
+`tests/test_import_loose_resume.py`, `tests/test_a_datasets_job_is_known_to_the_close.py`,
+`tests/test_zip_in_place_stopped_is_finished_from_the_app.py`.
 
 **A dataset that is unfinished is said to be so everywhere.** `domain/unfinished_dataset.py` looks for any
 `.aw_*_in_progress` file beside `in/`, which is what every tool in Datasets that writes a new dataset leaves while it runs,

@@ -225,7 +225,7 @@ class AnalyzeTab(AnalyzeBackgroundMapMixin, AnalyzeChannelRowsMixin, AnalyzeInpu
         ``verify_and_cleanup`` returns before touching anything for
         ``cleanup_mode="none"`` — so resetting them bought nothing.
         """
-        is_remote = self._form_state.remote_name is not None
+        is_remote = bool(self._form_state.remote_name)
         self._remote_params_widget.setVisible(is_remote)
         self._form_binder.refresh()
 
@@ -253,9 +253,9 @@ class AnalyzeTab(AnalyzeBackgroundMapMixin, AnalyzeChannelRowsMixin, AnalyzeInpu
         Called after every add / edit / delete in the Manage Remotes dialog —
         and after a *failed* bootstrap, which emits ``remotes_changed`` too.
 
-        The target on screen is what is kept: "Local", a remote that can be used,
-        and one whose entry cannot be used now (``why_unusable``; the line under
-        Run says why, and it does not start). A deleted remote lands on Local.
+        The target on screen is what is kept, whatever has become of it: a server that cannot be used, or that the file no
+        longer holds, stays, and the line under Run says why it does not start (``why_unusable``). Only
+        ``UNCHOSEN``, no place at all, takes the opening choice once the file can be read.
 
         **The default is a build-time decision and is not re-applied here**
         (``opening_remote``). ``None`` — the userData of the ``Local`` item — is
@@ -263,8 +263,10 @@ class AnalyzeTab(AnalyzeBackgroundMapMixin, AnalyzeChannelRowsMixin, AnalyzeInpu
         would move a local run onto an SSH host on any ``remotes_changed``.
         """
         try:
-            from services.remote_config import load_remotes, why_unusable
+            from services.remote_config import UNCHOSEN, load_remotes, opening_remote
             names = list(load_remotes())
+            if self._form_state.remote_name == UNCHOSEN:
+                self._form_state.remote_name = opening_remote(names)
         except (ValueError, OSError) as exc:
             names = []
             self._log_q.put((
@@ -273,8 +275,6 @@ class AnalyzeTab(AnalyzeBackgroundMapMixin, AnalyzeChannelRowsMixin, AnalyzeInpu
             ))
         state = self._form_state
         state.remotes = names
-        if state.remote_name not in names and not why_unusable(state.remote_name):
-            state.remote_name = None            # a deleted remote falls back to Local, in the state as on screen
         self._form_binder.refresh()             # the pop-up lists the new remotes and shows the chosen one
         self._refresh_remote_controls()
 

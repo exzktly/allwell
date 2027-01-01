@@ -2517,17 +2517,21 @@ report is left out.
 
 **Whatever you pick stays picked.** Adding, editing or deleting a host — or
 running a bootstrap, successful or not — rebuilds the dropdown from the file,
-and the rebuild keeps the target that is on screen. A remote you have selected
-that still exists stays selected; one you have just deleted drops back to
-`Local`.
+and the rebuild keeps the target that is on screen, including a host you have
+just deleted or renamed: pick another place under **Run on** yourself.
 
 **A server that cannot be used is never swapped for Local.** When the entry of
-the server chosen under **Run on** is left out of the servers (below), or
-`remotes.toml` can no longer be read, the choice stays as it is, the line under
+the server chosen under **Run on** is left out of the servers (below) or is no
+longer in the file, or `remotes.toml` can no longer be read, the choice stays as it is, the line under
 **Run** names the server and says what is wrong, and Run, **+ Queue**, a queued
 job and **Resume** do not start on it. This is said as soon as the file changes,
 also while the app is open. Correct the entry, or pick `Local` yourself. A saved
 job that names such a server opens with it chosen and says the same.
+
+If `remotes.toml` cannot be read when All-Well starts, **Run on** reads *Not
+chosen* and the line under **Run** says why. Nothing runs until you repair the
+file, which then opens on its first server as usual, or pick `Local` yourself.
+With no `remotes.toml` at all, **Run on** is `Local` and nothing is said.
 
 The "first configured remote" default above decides the *opening*
 state only, when the pane is built. It is never re-applied afterwards, so
@@ -13091,6 +13095,12 @@ goes through first.
    leaving alone. Once an in-place run succeeds, **Zip folder** goes dark — the
    folder holds archives now, not loose images, and a second run would replace
    the result with a failure.
+
+   **A Group in place run that was stopped is finished by running it again** on the
+   same folder: the page says *"Zip Loose Folder was stopped while zipping this
+   folder"* and takes up the images already moved into well folders. Analyze says
+   the same under its input field. Until it is finished, a run into a new folder
+   is refused from that folder, because the copy would miss those images.
 
    **Group in place also converts well folders that were already there.** The
    scan above it looks at loose TIFs only, but the in-place run zips — and

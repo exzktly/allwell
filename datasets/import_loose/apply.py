@@ -65,8 +65,10 @@ from datasets.core.containers import WellFraction
 from datasets.core.convert_marker import converted_wells
 from datasets.core.dataset_paths import DatasetPaths, destination_has_content
 from datasets.import_loose import resume
+from domain.unfinished_dataset import stopped_in_place
 from datasets.import_loose.import_loose_compute import (
     existing_well_folders,
+    scan_folder,
     group_files_by_well_counting,
     missing_planes,
     multipage_refusal,
@@ -262,6 +264,8 @@ def convert_to_new_destination(
     report = progress or _null_progress
     report_fraction = sub_progress or _null_sub_progress
 
+    if stopped_in_place(search_dir):
+        raise ValueError(resume.STOPPED_COPY)
     if not resume.interrupted(dest_root):
         _check_new_destination(dest_root)
 
@@ -703,9 +707,9 @@ def convert_in_place(
         # Before the zipper moves or copies anything: what cannot be stacked is refused while every file is where the
         # user left it. (Files already in well folders are checked again, with the folders, before any archive is
         # written.)
-        loose, _unreadable = group_files_by_well_counting(
-            search_dir, filename_schema=filename_schema, filename_sep=filename_sep)
-        _refuse_unstackable([p for _w, files in sorted(loose.items()) for p in sorted(files)], parsed_schema, filename_sep)
+        # A stopped run has moved some of each stack into its well folders already, so those are read with the rest.
+        found = scan_folder(search_dir, filename_schema=filename_schema, filename_sep=filename_sep, in_place=True)
+        _refuse_unstackable(sorted(found.files), parsed_schema, filename_sep)
     pre_existing = existing_well_folders(Path(search_dir))
     if pre_existing:
         emit(
@@ -717,15 +721,15 @@ def convert_in_place(
         report(well, "writing")
 
     # A run that stops part way leaves a folder of some archives and some files still loose, which the archives alone do
-    # not tell apart from a small plate. The dataset is the folder above one named ``in``.
+    # not tell apart from a small plate.
     searched = Path(search_dir)
-    root = searched.parent if searched.name.lower() == "in" else searched
+    resumed = stopped_in_place(searched)
 
     def held() -> list[str]:
         return sorted(e.name for e in searched.iterdir() if e.name != resume.IN_PROGRESS_MARKER)
 
     before = held()
-    resume.begin_in_place(root)
+    wrote_mark = resume.begin_in_place(searched)
     try:
         run_zipper(
             Path(search_dir), Path(search_dir),
@@ -741,10 +745,13 @@ def convert_in_place(
         )
         target = _move_archives_into_in(Path(search_dir), log_fn=emit)
         summary = f"Grouped loose TIFs in {search_dir} into {zipped} per-well zip(s) in {target}."
+        if resumed:   # most of the wells may be the stopped run's, so what is there is counted, not what this one zipped
+            there = sum(1 for p in target.glob("*.zip") if canonical_well_label(p.stem))
+            summary = f"Finished zipping {search_dir}: {there} per-well zip(s) in {target}."
         parsed = parse_schema(filename_schema)
         if "z" in parsed:
             summary += _stacking_summary(parsed, stats.get("short", 0), stats.get("base", 1))
-        if pre_existing:
+        if pre_existing and not resumed:
             # Folded into the summary, not left as a log line: the raw log is hidden
             # by default, so a run that also emptied folders the user never asked
             # about would say so only where nobody looks. The summary is what the
@@ -754,9 +761,9 @@ def convert_in_place(
                 f"already in the source ({', '.join(pre_existing)}), not from loose "
                 "TIFs."
             )
-        resume.finish_in_place(root)
+        resume.finish_in_place(searched)
         return summary
     except BaseException:
-        if held() == before:      # stopped before it changed anything: the folder is as whole as it was
-            resume.finish_in_place(root)
+        if wrote_mark and held() == before:      # stopped before it changed anything: the folder is as whole as it was
+            resume.finish_in_place(searched)
         raise

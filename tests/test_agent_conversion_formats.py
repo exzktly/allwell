@@ -854,3 +854,12 @@ def test_inspecting_points_loose_images_to_a_plan_that_works(tmp_path):
     way_on = agent_inspect.inspect_input(P.InspectInput(str(source)))["way_on"]
     assert way_on["tool"] == "plan_conversion"
     assert _asked(_plan(way_on["source"], tmp_path / "d")) == [["filename_schema", "filename_separator"]]
+
+
+def test_a_folder_zip_loose_folder_was_stopped_in_is_not_copied(tmp_path):
+    folder = _loose(tmp_path)
+    (folder / ".aw_import_loose_in_progress").write_text('{"zipping": ""}')
+
+    assert "stopped while zipping this folder" in _refusal(folder, tmp_path / "out",
+                                                           filename_schema="experiment:channel:well:fov:timepoint",
+                                                           filename_separator="-")

@@ -39,7 +39,7 @@ from pathlib import Path
 from PySide6.QtCore import QTimer
 
 from analyze.domain.fields import _nanowell_option_errors, _numeric_option_errors
-from services.remote_config import why_unusable
+from services.remote_config import UNCHOSEN, why_unusable
 
 #: How often the continuous check runs while the pane is on screen. Fast enough
 #: to follow typing, slow enough to cost nothing measurable.
@@ -84,6 +84,8 @@ class AnalyzeRunProblemsMixin:
         """Every reason the form cannot run now, in the order to fix them."""
         problems: list[RunProblem] = []
         # First, so that it is the one written out under Run. Its control is in the footer, hence no section.
+        if self._form_state.remote_name == UNCHOSEN and not why_unusable(UNCHOSEN):
+            self._reload_remotes_combo()            # repaired: the opening choice is made now
         if unusable := why_unusable(self._form_state.remote_name):
             problems.append(RunProblem("", "Run on Error", unusable))
         raw = self._form_state.input_dir.strip()

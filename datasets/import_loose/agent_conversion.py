@@ -44,6 +44,7 @@ from datasets.import_loose.import_loose_compute import (
 )
 from pipeline.czi_set import natural_key
 from ui.controls.spec import ControlSpec
+from domain.unfinished_dataset import stopped_in_place
 from util.schema import SCHEMA_FIELDS, parse_schema, unknown_words, validate_schema
 from util.schema_infer import infer_schema, sample_names
 
@@ -176,6 +177,8 @@ class LooseConversion(Conversion):
         errors = [*validate_schema(schema), *twice]
         if errors:
             raise Refused(" ".join(errors))
+        if stopped_in_place(self.source):
+            raise Refused(resume.STOPPED_COPY)
         self.preview = scan_folder(self.source, filename_schema=given, filename_sep=sep)
         self.by_well, _links = group_files_by_well_counting(self.source, filename_schema=given, filename_sep=sep)
         if not self.by_well:

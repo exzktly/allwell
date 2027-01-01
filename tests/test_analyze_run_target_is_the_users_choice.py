@@ -92,8 +92,8 @@ def test_a_failed_bootstrap_does_not_move_a_local_run_to_a_remote(tab, monkeypat
     assert tab._remote_cb.currentData() is None
 
 
-def test_deleting_the_selected_remote_falls_back_to_local(tab, monkeypatch):
-    """The behaviour ``open_manage_remotes``' docstring has always claimed."""
+def test_deleting_the_selected_remote_does_not_move_the_run_to_local(tab, monkeypatch):
+    """Nothing but the person changes *Run on*."""
     import services.remote_config as remote_config
 
     monkeypatch.setattr(remote_config, "load_remotes", lambda: _remotes("hpc", "box"))
@@ -102,9 +102,7 @@ def test_deleting_the_selected_remote_falls_back_to_local(tab, monkeypatch):
 
     monkeypatch.setattr(remote_config, "load_remotes", lambda: _remotes("hpc"))
     tab._reload_remotes_combo()
-    assert tab._remote_cb.currentData() is None, (
-        f"deleting the selected remote left 'Run on:' on "
-        f"{tab._remote_cb.currentText()!r} rather than Local")
+    assert tab._remote_cb.currentData() == "box" == tab._remote_cb.currentText()
 
 
 def test_a_chosen_remote_that_still_exists_is_kept(tab, monkeypatch):
@@ -156,9 +154,8 @@ def test_a_newly_added_remote_does_not_take_over_a_local_run(tab, monkeypatch):
         "adding the first remote moved the run onto it without being asked")
 
 
-def test_a_remote_deleted_from_the_config_is_gone_from_the_state_as_well_as_from_the_pop_up(tab, monkeypatch):
-    """The pop-up was rebuilt with its signals blocked, so the state kept naming the deleted remote while the pop-up
-    showed Local, and the next run went to a host the user could no longer see. The state is what a run reads."""
+def test_a_remote_deleted_from_the_config_stays_chosen_in_the_state_as_in_the_pop_up(tab, monkeypatch):
+    """The state is what a run reads, so it names what the pop-up shows."""
     import services.remote_config as remote_config
 
     monkeypatch.setattr(remote_config, "load_remotes", lambda: _remotes("hpc", "box"))
@@ -167,10 +164,9 @@ def test_a_remote_deleted_from_the_config_is_gone_from_the_state_as_well_as_from
     assert tab._form_state.remote_name == "box" and tab._collect_run_spec().remote_name == "box"
     monkeypatch.setattr(remote_config, "load_remotes", lambda: _remotes("hpc"))
     tab._reload_remotes_combo()
-    assert tab._remote_cb.currentData() is None and tab._remote_cb.currentText() == "Local"
-    assert tab._form_state.remote_name is None
-    assert tab._collect_run_spec().remote_name is None
-    assert [tab._remote_cb.itemText(i) for i in range(tab._remote_cb.count())] == ["Local", "hpc"]
+    assert tab._remote_cb.currentData() == "box" == tab._form_state.remote_name
+    assert tab._collect_run_spec().remote_name == "box"
+    assert [tab._remote_cb.itemText(i) for i in range(tab._remote_cb.count())] == ["Local", "hpc", "box"]
 
 
 def test_run_on_chosen_through_the_real_pop_up_reaches_the_run_spec(tab):

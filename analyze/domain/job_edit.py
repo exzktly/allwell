@@ -228,18 +228,10 @@ class AnalyzeJobEditMixin:
             idx = remote.findData(wanted)
             if idx >= 0:
                 remote.setCurrentIndex(idx)
-            elif why := why_unusable(wanted):
+            elif wanted:
                 self._form_state.remote_name = wanted       # the job keeps its server; the form does not start it
                 self._form_binder.refresh()
-                problems.append(f"This job runs on “{wanted}”, which cannot be used: {why}")
-            elif wanted:
-                # The remote was deleted from remotes.toml, or renamed. Falling
-                # through silently would leave whatever was selected and save
-                # the job onto a different machine than it named.
-                problems.append(
-                    f"This job runs on “{wanted}”, which is no longer a "
-                    f"configured remote — saving will move it to "
-                    f"“{remote.currentText()}”.")
+                problems.append(f"This job runs on “{wanted}”, which cannot be used: {why_unusable(wanted)}")
 
         cleanup = getattr(self, "_cleanup_remote_cb", None)
         if cleanup is not None:

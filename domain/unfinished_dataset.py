@@ -7,6 +7,7 @@ were copied looks like a small plate. Every place that takes a folder for a data
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 #: The file Subset leaves in a dataset whose archives it is cutting (``subset_compute.IN_PLACE_MARKER``).
@@ -15,11 +16,14 @@ IN_PLACE = ".aw_subset_in_place"
 ANY = ".aw_*_in_progress"
 #: What Sample Data keeps in the folder it is preparing a sample in.
 SAMPLE = ".aw_sample_in_progress"
+#: Zip Loose Folder's mark, and the key it records the folder under when it is zipping one where it stands.
+LOOSE = ".aw_import_loose_in_progress"
+ZIPPING = "zipping"
 #: The tools that make a dataset out of others, by the file each leaves, under the names of their pages (``datasets.tab``).
 COPIES = {".aw_concat_in_progress": "Concatenate Datasets", ".aw_subset_in_progress": "Subset / Split",
           ".aw_merge_in_progress": "Merge Plates"}
 _CONVERTERS = {".aw_czi_in_progress": "Convert CZI", ".aw_nd2_in_progress": "Convert ND2",
-               ".aw_ome_in_progress": "Convert OME-TIFF", ".aw_import_loose_in_progress": "Zip Loose Folder"}
+               ".aw_ome_in_progress": "Convert OME-TIFF", LOOSE: "Zip Loose Folder"}
 _WRITERS = {**COPIES, **_CONVERTERS}
 
 
@@ -28,6 +32,24 @@ def marker_of(root: Path | str) -> Path | None:
     root = Path(root)
     in_place = root / IN_PLACE
     return in_place if in_place.is_file() else next(iter(sorted(root.glob(ANY))), None)
+
+
+def in_place_root(folder: Path | str) -> tuple[Path, str]:
+    """The dataset that zipping *folder* where it stands changes, and what the mark records *folder* as: the dataset
+    above a folder named ``in``, else *folder* itself."""
+    folder = Path(folder)
+    return (folder.parent, "in") if folder.name.lower() == "in" else (folder, "")
+
+
+def stopped_in_place(folder: Path | str) -> bool:
+    """Whether Zip Loose Folder was zipping exactly *folder* where it stands and has not finished, which leaves images in
+    its well folders that running it again there takes up."""
+    root, part = in_place_root(folder)
+    try:
+        found = json.loads((root / LOOSE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(found, dict) and found.get(ZIPPING) == part
 
 
 def unfinished_note(root: Path | str, *, but_not: str = "") -> str:

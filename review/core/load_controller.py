@@ -354,6 +354,7 @@ def _reset_gating_state(ctx) -> None:
     cg.starting_cutoffs = True
     cg.notice_after_pass = None
     cg.load_notice = None
+    cg.load_pass_pending = False
     # The gate *values* leak the same way as the scatter-gate config: the
     # cell_gating loader merges them in additively and early-returns for a
     # dataset with no gating block, so a stale fluor gate / ThreshFracOn would
@@ -732,6 +733,8 @@ def _load_directory_held(ctx, d: Path, label=None) -> None:
         label = getattr(app, "_status_lbl", None)
         if label is not None and label.text() != loaded:
             app._app_state.dataset.reported_for = d
+            if ctx.state.cell_gating.load_pass_pending:
+                ctx.state.cell_gating.load_notice = label.text()
     except Exception:
         # The status line must not go on naming a phase that will never end.
         logging.getLogger("review").exception("Loading %s failed", d)
@@ -740,6 +743,8 @@ def _load_directory_held(ctx, d: Path, label=None) -> None:
         app._set_status(failed)
         app._app_state.dataset.reported_for = d
         _say_left(ctx, left, _after(failed, left))
+        if ctx.state.cell_gating.load_pass_pending:
+            ctx.state.cell_gating.load_notice = _after(failed, left)
         # The load may have reset the plot state before it failed; the controls have to show what it holds now.
         # Until this dataset's saved view is in, the replicate unit is still the closed dataset's, which is no
         # preference to carry to another; after that it is this dataset's own. Either way the saved view is kept: a
@@ -1244,14 +1249,17 @@ def _kick_off_gating_owing(ctx, gaps: list[_Gap], left: str) -> bool:
     """Start the load's gating pass, leaving it the message about *gaps*, and *left*, to post when it ends.
 
     The pass writes its own status lines over the load's. The message is left before the pass starts, because a short
-    one can end while the load is still going, and is taken back when no pass was started.
+    one can end while the load is still going, and is taken back when no pass was started. A pass still pending when
+    the load ends is given the load's last line instead (``_load_directory_held``), which holds anything else it said.
     """
     cg = ctx.state.cell_gating
     cg.load_notice = _after(_status_gap_text(gaps), _with_kept(ctx.state.dataset, left)) or None
+    cg.load_pass_pending = True
     before = getattr(getattr(getattr(ctx, "runtime", None), "cell_gating", None), "worker", None)
     started = _kick_off_gating_after_load(ctx)
     if getattr(getattr(getattr(ctx, "runtime", None), "cell_gating", None), "worker", None) is before:
         cg.load_notice = None
+        cg.load_pass_pending = False
     return started
 
 

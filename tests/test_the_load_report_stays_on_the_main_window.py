@@ -6,6 +6,7 @@ Slow lane — this constructs the whole ``AllWellApp``."""
 from __future__ import annotations
 
 import json
+import threading
 
 import pytest
 
@@ -37,7 +38,27 @@ def _damaged(folder):
     return folder
 
 
-def _settled(win, qapp, qtbot) -> str:
+@pytest.fixture
+def slow_pass(monkeypatch):
+    """A gating pass that ends after its load has returned, as a pass over a plate of any size does: every pass waits for
+    the returned event, which ``_settled`` sets."""
+    from review.features.home.cell_gating.controller import GatingWorker
+
+    release = threading.Event()
+    real = GatingWorker.run
+
+    def run(self):
+        assert release.wait(20), "the pass was never released"
+        real(self)
+
+    monkeypatch.setattr(GatingWorker, "run", run)
+    yield release
+    release.set()
+
+
+def _settled(win, qapp, qtbot, slow_pass=None) -> str:
+    if slow_pass is not None:
+        slow_pass.set()
     worker = win._review._ctx.runtime.cell_gating.worker
     if worker is not None:
         worker.wait()
@@ -90,7 +111,7 @@ def test_the_report_stays_when_the_window_hands_the_dataset_to_review(qapp, qtbo
     assert _settled(win, qapp, qtbot) == "Loaded: clean" + COUNTS
 
 
-def test_the_report_is_on_the_line_when_the_gating_pass_ends(qapp, qtbot, tmp_path):
+def test_the_report_is_on_the_line_when_the_gating_pass_ends(qapp, qtbot, tmp_path, slow_pass):
     win = _window(qapp, qtbot)
     bad = _damaged(build_mini_dataset(tmp_path / "gated"))
     info = json.loads((bad / "pipeline_info.json").read_text())
@@ -99,7 +120,7 @@ def test_the_report_is_on_the_line_when_the_gating_pass_ends(qapp, qtbot, tmp_pa
 
     win._review._load_path(bad)
     assert win._review._ctx.runtime.cell_gating.worker is not None, "no gating pass"
-    assert _settled(win, qapp, qtbot) == REPORT
+    assert _settled(win, qapp, qtbot, slow_pass) == REPORT
 
 
 def test_a_load_that_cannot_finish_keeps_both_sentences_and_shows_the_reset_controls(qapp, qtbot, tmp_path, monkeypatch):
@@ -168,27 +189,129 @@ def _unfinished(folder):
     (folder.parent / ".aw_concat_in_progress").touch()
 
 
-@pytest.mark.parametrize(("damage", "says"), [
-    (_incomplete, "1 well(s) are incomplete (A01)"),
-    (_pooled_fields, "1 well(s) have unusable FOV labels (A01)"),
-    (_unfinished, "Concatenate Datasets in Datasets was writing this dataset"),
-    (None, "persistence.json could not be read when it was opened"),
-], ids=["incomplete wells", "field labels", "unfinished dataset", "refused save"])
-def test_every_other_thing_a_load_says_stays_too(qapp, qtbot, tmp_path, monkeypatch, damage, says):
+def _gated(folder):
+    info = json.loads((folder / "pipeline_info.json").read_text())
+    info["cell_gating"] = {"fluor_gates": {"gfp": 5.0}}
+    (folder / "pipeline_info.json").write_text(json.dumps(info))
+
+
+INCOMPLETE = "1 well(s) are incomplete (A01) — 1 FOV-group(s) missing from their results — see the log."
+UNUSABLE = "1 well(s) have unusable FOV labels (A01) — per-field statistics are undefined for them."
+LEFT = ("first: persistence.json could not be read when it was opened and later could, so changes made there were "
+        "not saved. Open first again to use the file, then make them again.")
+
+
+@pytest.mark.parametrize("gated", [False, True], ids=["no pass", "a gating pass"])
+@pytest.mark.parametrize("note", ["incomplete wells", "field labels", "unfinished dataset", "refused save"])
+def test_every_other_thing_a_load_says_stays_too(qapp, qtbot, tmp_path, monkeypatch, slow_pass, note, gated):
+    from domain.unfinished_dataset import unfinished_note
     from review.persistence import _doc
 
     win = _window(qapp, qtbot)
     folder = build_mini_dataset(tmp_path / "plate" / "out")
-    if damage is None:
+    if note == "incomplete wells":
+        _incomplete(folder)
+        says = INCOMPLETE
+    elif note == "field labels":
+        _pooled_fields(folder)
+        says = UNUSABLE
+    elif note == "unfinished dataset":
+        _unfinished(folder)
+        says = unfinished_note(folder.parent)
+    else:
         win._review._load_path(build_mini_dataset(tmp_path / "first"))
         _settled(win, qapp, qtbot)
         monkeypatch.setattr(_doc, "notice_on_leaving", lambda *_a: _doc.LEFT_NOTICE.format(name="first"))
-    else:
-        damage(folder)
+        says = LEFT
+    if gated:
+        _gated(folder)
 
     win._review._load_path(folder)
 
-    assert says in _settled(win, qapp, qtbot)
+    assert (win._review._ctx.runtime.cell_gating.worker is not None) is gated
+    assert _settled(win, qapp, qtbot, slow_pass) == says
+
+
+@pytest.mark.parametrize("ends", ["after the load", "during the load", "never started"])
+def test_a_later_pass_does_not_say_the_loads_note_again(qapp, qtbot, tmp_path, monkeypatch, slow_pass, ends):
+    from review.core import load_controller
+
+    win = _window(qapp, qtbot)
+    ctx = win._review._ctx
+    folder = build_mini_dataset(tmp_path / "plate")
+    _incomplete(folder)
+    if ends != "never started":
+        _gated(folder)
+    if ends == "during the load":
+        real = load_controller._say_loaded
+
+        def _said_after_the_pass(*args):
+            _settled(win, qapp, qtbot, slow_pass)
+            return real(*args)
+
+        monkeypatch.setattr(load_controller, "_say_loaded", _said_after_the_pass)
+    win._review._load_path(folder)
+    assert _settled(win, qapp, qtbot, slow_pass) == INCOMPLETE
+
+    ctx.features.call("cell_gating.start_worker", ctx)
+    assert _settled(win, qapp, qtbot) == "Cell gating applied."
+
+
+def test_a_load_that_fails_while_the_last_datasets_pass_is_pending_leaves_nothing_for_a_later_one(
+        qapp, qtbot, tmp_path, monkeypatch, slow_pass):
+    from review.core import load_controller
+
+    win = _window(qapp, qtbot)
+    ctx = win._review._ctx
+    noted = build_mini_dataset(tmp_path / "noted")
+    _gated(noted)
+    second = build_mini_dataset(tmp_path / "second")
+    win._review._load_path(noted)
+
+    def _raise(*_a, **_k):
+        raise RuntimeError("before any pass")
+
+    monkeypatch.setattr(load_controller, "_persistence_doc_gaps", _raise)
+    with pytest.raises(RuntimeError):
+        win._review._load_path(second)
+    slow_pass.set()
+    _pump(qapp, qtbot)
+
+    ctx.features.call("cell_gating.start_worker", ctx)
+    assert _settled(win, qapp, qtbot) == "Cell gating applied."
+
+
+def test_the_next_datasets_pass_says_nothing_of_the_last(qapp, qtbot, tmp_path, slow_pass):
+    win = _window(qapp, qtbot)
+    noted = build_mini_dataset(tmp_path / "noted")
+    _incomplete(noted)
+    _gated(noted)
+    clean = build_mini_dataset(tmp_path / "clean")
+    _gated(clean)
+
+    # Left before its pass has reported.
+    win._review._load_path(noted)
+    win._review._load_path(clean)
+
+    assert _settled(win, qapp, qtbot, slow_pass) == "Cell gating applied."
+
+
+def test_a_load_that_fails_after_its_pass_started_keeps_its_sentence(qapp, qtbot, tmp_path, slow_pass, monkeypatch):
+    from review.core import load_controller
+
+    win = _window(qapp, qtbot)
+    folder = build_mini_dataset(tmp_path / "plate")
+    _gated(folder)
+
+    def _raise(*_a, **_k):
+        raise RuntimeError("after the pass started")
+
+    monkeypatch.setattr(load_controller, "_say_loaded", _raise)
+    with pytest.raises(RuntimeError):
+        win._review._load_path(folder)
+
+    assert win._review._ctx.runtime.cell_gating.worker is not None, "no gating pass"
+    assert _settled(win, qapp, qtbot, slow_pass) == f"Could not finish loading {folder} — see the log."
 
 
 def test_a_dataset_opened_through_a_link_keeps_its_report(qapp, qtbot, tmp_path):

@@ -14,6 +14,7 @@ from tests.fixtures.mini_dataset import build_mini_dataset
 pytestmark = pytest.mark.slow
 
 REPORT = "Loaded with 1 item(s) missing: cell overrides"
+COUNTS = " · 4 wells · 3 timepoints"
 
 
 def _pump(qapp, qtbot) -> None:
@@ -51,17 +52,17 @@ def test_the_report_stays_and_a_clean_load_names_the_dataset(qapp, qtbot, tmp_pa
 
     win._review._load_path(bad)
     assert _settled(win, qapp, qtbot) == REPORT
-    assert win.windowTitle() == "All-Well — bad"
+    assert win.windowTitle() == "All-Well — bad" + COUNTS
 
     win._review._load_path(clean)
-    assert _settled(win, qapp, qtbot) == "Loaded: clean"
+    assert _settled(win, qapp, qtbot) == "Loaded: clean" + COUNTS
 
     # The same folder, repaired and opened again, has nothing left to report.
     win._review._load_path(bad)
     assert _settled(win, qapp, qtbot) == REPORT
     (bad / "cell_overrides.json").unlink()
     win._review._load_path(bad)
-    assert _settled(win, qapp, qtbot) == "Loaded: bad"
+    assert _settled(win, qapp, qtbot) == "Loaded: bad" + COUNTS
 
 
 def test_the_report_of_an_in_out_dataset_opened_by_its_root_stays(qapp, qtbot, tmp_path):
@@ -83,10 +84,10 @@ def test_the_report_stays_when_the_window_hands_the_dataset_to_review(qapp, qtbo
     assert _settled(win, qapp, qtbot) == REPORT
 
     getattr(win, hand_over)(clean)
-    # Before the load has run, the line must not keep the other dataset's report.
-    assert win._status_lbl_app.text() != REPORT
+    # Until the load has run, the window names what is still loaded.
+    assert win.windowTitle() == "All-Well — bad" + COUNTS
     _pump(qapp, qtbot)
-    assert _settled(win, qapp, qtbot) == "Loaded: clean"
+    assert _settled(win, qapp, qtbot) == "Loaded: clean" + COUNTS
 
 
 def test_the_report_is_on_the_line_when_the_gating_pass_ends(qapp, qtbot, tmp_path):
@@ -147,11 +148,9 @@ def test_a_load_that_cannot_finish_keeps_both_sentences_and_shows_the_reset_cont
         "them again.")
     assert _shown() == ([False], {"SEM · per well ›"}), _shown()
     assert cued and cued[-1] == second
-    # A later chip update for that folder leaves the sentence; for another it names that one.
-    win._update_dataset_chip(second)
+    # A later chip update leaves the sentence.
+    win._update_dataset_chip()
     assert win._status_lbl_app.text().startswith("Could not finish loading ")
-    win._update_dataset_chip(first)
-    assert win._status_lbl_app.text() == "Loaded: first"
 
 
 def _incomplete(folder):
@@ -199,7 +198,7 @@ def test_a_dataset_opened_through_a_link_keeps_its_report(qapp, qtbot, tmp_path)
 
     win._review._load_path(tmp_path / "link")
     assert _settled(win, qapp, qtbot) == REPORT
-    win._update_dataset_chip(real)
+    win._update_dataset_chip()
     assert win._status_lbl_app.text() == REPORT
 
 

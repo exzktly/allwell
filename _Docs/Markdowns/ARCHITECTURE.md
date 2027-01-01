@@ -9316,12 +9316,15 @@ line and toast. Silence there looks exactly like a plate nobody has configured, 
 the natural next move — defining the ratios and groups again — either writes over the one copy
 of the work or goes into a file the app has already decided not to touch.
 
-**The main window keeps a load's report on its status line.** `AllWellApp._update_dataset_chip` names the dataset in
-the window title and writes `Loaded: <name>` on the status line, which is Review's own label. A load that
-leaves anything on that line other than its own `Loaded N well(s)` line — missing items, a refused save of the dataset
-left, a warning about its wells, `Could not finish loading …` — records its data folder in `DatasetState.reported_for`,
-and the window then leaves the line alone for that folder (`DatasetState.reports_on`, which takes a dataset root or its
-`out/`). `begin_load` clears it. The window's toast writes the status line as well, so a toast raised beside a line is
+**The main window names the dataset Review holds, and keeps a load's report on its status line.**
+`AllWellApp._update_dataset_chip` runs after every `_load_path`, one that raised included. It takes the name and the
+well and timepoint counts from `DatasetState` (never from the folder asked for) into the window title and, as
+`Loaded: <name> · N wells · M timepoints`, onto the status line, which is Review's own label; with no wells held the
+title is `All-Well` and the line `Ready.`. A load that leaves anything on that line other than its own
+`Loaded N well(s)` line — missing items, a refused save of the dataset left, a warning about its wells,
+`Could not finish loading …` — records its data folder in `DatasetState.reported_for`, and the window then leaves the
+line alone. `begin_load` clears it, with the timepoint and field lists of the dataset before.
+The window's toast writes the status line as well, so a toast raised beside a line is
 raised first (`load_controller._say_left`). A load that raises also refreshes the controls
 (`refresh_inclusion_controls`) and, when its saved view was not restored yet (`DatasetState.view_restored`), puts the
 replicate unit back to wells (`default_replicate_unit`).

@@ -1069,52 +1069,29 @@ class AllWellApp(QMainWindow):
         original = review._load_path
 
         def _patched(path, *a, **kw):
-            result = original(path, *a, **kw)
             try:
-                self._update_dataset_chip(path)
-            except Exception:
-                swallowed()  # was: pass (silent except)
-            return result
+                return original(path, *a, **kw)
+            finally:
+                # A load that failed has changed what Review holds too.
+                with swallow("name the loaded dataset on the window"):
+                    self._update_dataset_chip()
 
         review._load_path = _patched  # type: ignore[assignment]
 
-    def _update_dataset_chip(self, path) -> None:
-        """Name the loaded dataset and its well and timepoint counts in the window title (which the host OS renders
-        at the top of the window) and in the status bar. A status line holding what that dataset's load had to report
-        is left as it is."""
-        if path is None:
-            self.setWindowTitle("All-Well")
-            if hasattr(self, "_status_lbl_app"):
-                self._status_lbl_app.setText("Ready.")
-            return
-        try:
-            p = Path(path)
-            name = p.name or str(p)
-        except Exception:
-            name = str(path)
-            p = None
-        # Best-effort dataset stats from the Review widget's loaded state.
-        wells = 0
-        tps = 0
-        try:
-            wells = len(getattr(self._review, "_well_paths", {}) or {})
-            tps_attr = getattr(self._review, "_timepoints", None)
-            tps = len(tps_attr) if tps_attr is not None else 0
-        except Exception:
-            swallowed()  # was: pass (silent except)
-        tail_bits = []
-        if wells:
-            tail_bits.append(f"{wells} wells")
-        if tps:
-            tail_bits.append(f"{tps} timepoints")
-        tail = (" · " + " · ".join(tail_bits)) if tail_bits else ""
-        # OS window title — visible at the top of the window, which is
-        # exactly where the in-titlebar chip used to be redundant with.
-        self.setWindowTitle(f"All-Well — {name}{tail}")
-        state = getattr(self._review, "_app_state", None)
-        reported = state is not None and p is not None and state.dataset.reports_on(p)
-        if hasattr(self, "_status_lbl_app") and not reported:
-            self._status_lbl_app.setText(f"Loaded: {name}{tail}")
+    def _update_dataset_chip(self) -> None:
+        """Name the dataset Review holds, with its well and timepoint counts, in the window title (which the host OS
+        renders at the top of the window) and in the status bar; with no wells held, the title is the app's own name.
+        A status line holding what a load had to report is left as it is."""
+        dataset = self._review._app_state.dataset
+        name, tail = "", ""
+        if dataset.has_data:
+            name = dataset.display_name
+            for count, noun in ((len(dataset.well_paths), "well"), (len(dataset.all_timepoints_cache), "timepoint")):
+                if count:
+                    tail += f" · {count} {noun}{'' if count == 1 else 's'}"
+        self.setWindowTitle(f"All-Well — {name}{tail}" if name else "All-Well")
+        if hasattr(self, "_status_lbl_app") and dataset.reported_for is None:
+            self._status_lbl_app.setText(f"Loaded: {name}{tail}" if name else "Ready.")
 
     def _adopt_title_bar_controls(self) -> None:
         """Bind the title bar's controls to the shell's state and binder (``ui/shell_controls.py``).
@@ -1967,7 +1944,6 @@ class AllWellApp(QMainWindow):
             dataset_path = output_dir.parent
         self._nb.setCurrentIndex(0)
         self._load_in_review_later(dataset_path)
-        self._update_dataset_chip(dataset_path)
 
     def _load_in_review_later(self, dataset_path: Path, *, delay_ms: int = 50) -> None:
         """Load *dataset_path* into Review on a later event-loop turn, safely.
@@ -2019,7 +1995,6 @@ class AllWellApp(QMainWindow):
         if outcome == "held":
             return outcome
         self._load_in_review_later(dataset_path)
-        self._update_dataset_chip(dataset_path)
         if outcome == "switched":
             self._nb.setCurrentIndex(0)
         return outcome
@@ -2030,7 +2005,6 @@ class AllWellApp(QMainWindow):
             return
         self._nb.setCurrentIndex(0)
         self._load_in_review_later(dataset_path)
-        self._update_dataset_chip(dataset_path)
 
     def _reveal_analyze_pane(self) -> bool:
         """Switch to the Analyze pane and change nothing on it.

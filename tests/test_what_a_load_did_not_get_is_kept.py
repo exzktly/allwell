@@ -15,7 +15,7 @@ from review.domain.saved_shapes import usable_heat_map_settings  # noqa: E402
 from review.domain.viewer_state import SAVED_BLOCKS  # noqa: E402
 from review.features.multivariate.state import MultivariateState  # noqa: E402
 from review.features.nanowell.state import NanowellState  # noqa: E402
-from review.persistence import _doc, losses, sample_variables  # noqa: E402
+from review.persistence import _doc, keep_copy, losses, sample_variables  # noqa: E402
 from tests.test_a_damaged_curation_file_is_kept import _copies  # noqa: E402
 from tests.test_saved_blocks_and_rows_are_kept import (  # noqa: E402, F401
     COPY, DOC, GOOD_BLOCKS, INFO, _dataset, _edit_definitions, _edit_gates, _edit_variables, _gap_line, shell,
@@ -156,6 +156,19 @@ def test_a_bad_value_inside_a_record_is_named_and_the_file_kept(shell, tmp_path,
         assert (x / COPY).read_bytes() == content
 
 
+def test_a_view_value_that_cannot_be_read_is_not_applied(shell, tmp_path):
+    ctx, _window, _said = shell
+    plain = _dataset(tmp_path, "plain")
+    load_controller.load_directory(ctx, plain)
+    default = view_state_controller.snapshot(ctx)["use_sem"]
+    wrong = 0.0 if default else "yes"                # bool() of it is the other setting
+    x = _dataset(tmp_path, "x", doc={"view_state": {"use_sem": wrong}})
+
+    load_controller.load_directory(ctx, x)
+
+    assert view_state_controller.snapshot(ctx)["use_sem"] is default
+
+
 def test_a_reader_that_raises_while_counting_does_not_fail_the_load(shell, tmp_path, monkeypatch):
     ctx, _window, said = shell
     x = _dataset(tmp_path, "x", doc={"ratios": [1]})
@@ -195,12 +208,32 @@ def test_once_the_copy_is_made_the_file_this_session_wrote_is_not_parsed_again(s
     parsed = []
     real = _doc.parsed
     monkeypatch.setattr(_doc, "parsed", lambda *a: parsed.append(a) or real(*a))
+    marked = []
+    mark = keep_copy.section_mark
+    monkeypatch.setattr(keep_copy, "section_mark", lambda *a: marked.append(a) or mark(*a))
 
     for edit in (_edit_definitions, _edit_variables, _edit_gates, _edit_definitions):
         edit(ctx, window)
         ctx.persistence.flush_all()
 
-    assert parsed == [] and _copies(x) == [COPY]
+    assert parsed == [] and marked == [] and _copies(x) == [COPY]
+
+
+def test_a_block_written_while_another_is_still_owed_is_known_at_the_next_save(shell, tmp_path):
+    ctx, window, _said = shell
+    x = _dataset(tmp_path, "x", GOOD_BLOCKS)
+    info = json.loads((x / INFO).read_text())
+    (x / INFO).unlink()
+    load_controller.load_directory(ctx, x)
+    for block in ("sample_definitions", "variables"):
+        del info[block]
+    (x / INFO).write_text(json.dumps(info))             # what appeared holds the gates only
+
+    for _ in range(2):
+        _edit_definitions(ctx, window)
+        ctx.persistence.flush_all()
+
+    assert _copies(x) == []
 
 
 def test_every_saved_block_and_view_key_has_a_way_to_report_its_losses(shell):
@@ -226,7 +259,8 @@ def test_every_setting_of_a_page_reports_a_value_it_cannot_read(kind):
 def test_every_saved_view_and_heat_map_value_reports_what_it_cannot_read():
     for key in view_state_controller.VIEW_VALUES:
         lost: list = []
-        assert view_state_controller.usable_view({key: 1j}, lost).get(key) is None and lost == [key], key
+        kept = view_state_controller.usable_view({key: 1j}, lost)
+        assert lost == [key] and (key in kept) == (key == "focus_timepoint"), key
     for key in ("cmap", "scale_mode", "repset_avg", "log_scale", "show_error", "label_from_sample_map", "vmin",
                 "vmax", "tp_index", "tp_value"):
         lost = []

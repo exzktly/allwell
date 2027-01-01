@@ -94,14 +94,16 @@ def note_block(state, block: str, why: str = UNREAD) -> None:
     state.dataset.unread.setdefault(_BLOCK + block, Noted(why, SAVED_BLOCKS[block]))
 
 
-def note_block_read(state, block: str) -> None:
+def note_block_read(state, block: str, *, got: bool = False) -> None:
     """:func:`note_read` for a block of ``pipeline_info.json``."""
     ds = state.dataset
-    if pipeline_info_is_unreadable(Path(ds.data_dir)):
-        note_block(state, block)            # its loader got nothing of what may be there
-        return
-    if not resolve_pipeline_info_path(Path(ds.data_dir)).exists():
-        return
+    # *got* is a loader saying it holds the file's contents; any other is checked, at the price of a read.
+    if not got:
+        if pipeline_info_is_unreadable(Path(ds.data_dir)):
+            note_block(state, block)        # its loader got nothing of what may be there
+            return
+        if not resolve_pipeline_info_path(Path(ds.data_dir)).exists():
+            return
     ds.layers_read.add(_BLOCK + block)
     if _BLOCK + block in ds.unread and ds.unread[_BLOCK + block].why == NOT_LOADED:
         del ds.unread[_BLOCK + block]

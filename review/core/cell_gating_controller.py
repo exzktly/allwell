@@ -213,7 +213,7 @@ def load_from_pipeline_info(ctx) -> bool:
             block = gating_block_of(data)
             note_sidecar_block(ctx, block)
             if data is not None:
-                keep_copy.note_block_read(state, CELL_GATING_KEY)
+                keep_copy.note_block_read(state, CELL_GATING_KEY, got=True)
     if not block:
         # A tab built for an earlier dataset still shows that one's cutoffs, and a commit reads every field back.
         runtime = getattr(getattr(ctx, "runtime", None), "cell_gating", None)

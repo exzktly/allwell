@@ -9344,7 +9344,8 @@ handling of its own. A mark is recorded as the write is handed over (`atomic_wri
 a file that holds the marked text was written by this session whenever that happened. With nothing noted, nothing is
 compared.
 
-What is noted: a layer whose loader raises or answers anything but `True` (`_read_layer`), a section of the wrong type
+What is noted: a layer whose loader raises or answers anything but `True` (`_read_layer`), any persistence domain whose
+loader raises (`PersistenceRegistry.load`, `keep_copy.note_load_failed`), a section of the wrong type
 (`_doc.unread_sections`), a saved view that did not all come back, everything a stopped load had not reached
 (`note_unread_by_a_failed_load`), a `cell_overrides.json` or `cell_sets.json` that was not there (`note_read`), and the
 whole of a `persistence.json` that could not be read or was not there (`note_document`). `PersistenceRegistry.load`
@@ -9352,17 +9353,25 @@ records the loaders that ran (`DatasetState.layers_read`), so one run late after
 first shown, takes the note of its section away. Saved Plots are read from the file each time they are used and are not
 noted by a stopped load.
 
-**A bad row among good ones is noted too** (`persistence/losses.py`), so that the four curation layers' loaders are not
-the only ones that say what they dropped. The load's report calls `losses.in_document` and `losses.in_pipeline_info`
-before any loader runs: each section or block that has a row or value its reader would not keep gets one item such as
-`ratios: 1 of 3 records unreadable` and a note, also a section no page has read yet. Only what is wrong in itself counts,
-never a well or group the open dataset does not have, so a block this app wrote counts nothing. The rows of the
-Nanowells and Multivariate sections are judged by what the page's own state takes (`in_page_section`).
+**A bad row or value among good ones is noted too** (`persistence/losses.py`). The load's report calls
+`losses.in_document` and `losses.in_pipeline_info` before any loader runs: each section or block with something its
+reader leaves behind gets one item such as `ratios: 1 of 3 records unreadable` and a note, also a section no page has
+read yet. **The reader itself says what it leaves behind**: each parser takes a `lost` list
+(`selections_from_block`, `validate_repair_plot_groups`, `sample_variables.from_block`, `ratios_from_dict`,
+`layouts_from_dict`, the two pages' `apply_config`), and the values read inside feature packages share one check with
+their reader (`domain/saved_shapes.py` for the heat map's settings, Saved Plots and Batch Export groups;
+`view_state_controller.usable_view` for the saved view). So a form a reader converts on purpose is never counted, and
+only what is wrong in itself counts, never a well or group the open dataset does not have. A new block, section or saved
+view key needs its reader to report (`tests/test_what_a_load_did_not_get_is_kept.py`). Counting never fails a load.
 
 **The blocks of `pipeline_info.json` that hold saved work** (`cell_gating`, `sample_definitions`, `variables`) are noted
-and copied the same way, each on its own: after a load that stopped, for a bad row, for a block of the wrong type, and
-for all three when the file could not be read at all. Their writers ask `may_replace_block` first and record what they
-write (`wrote_block`); the copy is the whole file, `pipeline_info.unreadable-<n>.json`.
+and copied the same way, each on its own: after a load that stopped, after a loader that raised or could not read the
+file, for a bad row or value, for a block of the wrong type, and for all three when the file could not be read or was
+not there. Their writers ask `may_replace_block` first, which copies the whole file (`pipeline_info.unreadable-<n>.json`)
+when the block being written holds something not yet known, and record what they write: the whole file
+(`record_of`, when no noted block in it is still owed a copy) or else the block (`wrote_block`). A file this session
+wrote or has copied is not parsed again. A file its writers refuse, such as one with a byte-order mark, is not copied,
+since nothing is saved over it.
 
 The copy itself is made by `domain/kept_copy.keep_copy`, which `datasets/core/inclusion_carry.py` uses too: before it
 writes the inclusion sections over a destination `persistence.json` that is not a readable JSON object (it reads it as

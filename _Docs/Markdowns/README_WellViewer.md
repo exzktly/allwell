@@ -3761,10 +3761,6 @@ When a part can be read but some of what is in it cannot, the rest loads and the
 *cell overrides: 2 of 40 records unreadable*. This covers cell overrides, saved cell sets and their cells, field
 exclusions, triage decisions and QC thresholds. A QC threshold of the wrong kind, such as text where a number belongs,
 is left unset. The next save of that part writes only what was loaded; All-Well keeps a copy of the file first (below).
-In the other parts of `persistence.json` (ratios, saved selections, heat map layouts, line order, Batch Export groups,
-Saved Plots, the Nanowells and Multivariate settings and the saved view) only a part that is unreadable as a whole is
-noticed. One bad entry inside such a part can be left out with no message, and the next save of the part then drops it
-with no copy.
 A saved view from a version this one cannot read is named as *saved view*, and an entry of the wrong kind in
 `pipeline_info.json` by what it holds (gates and ON cutoffs, sample definitions or sample variables) or by its name in
 the file. The plots are drawn without what is named, so cells you had excluded may be counted again.
@@ -3776,7 +3772,9 @@ converted: `"5"` in quotes is not read as 5. The next change of gating writes on
 The same is said of one bad entry among good ones elsewhere, for example *ratios: 1 of 3 records unreadable*, *sample
 definitions: 1 of 4 records unreadable* or *saved view: 1 of 12 values unreadable*: ratios, saved selections, line order,
 heat map layouts, Batch Export groups, Saved Plots, Nanowells and Multivariate settings, the saved view, sample
-definitions and sample variables.
+definitions and sample variables. A setting or a form an older version of All-Well saved is read as that version
+meant it and is not counted. A part that stops All-Well while it is being read is named in the notice too, and copied in
+the same way, as is a `pipeline_info.json` that appears in a folder which had none when it was opened.
 
 Concatenate does the same for the dataset it writes into: a `persistence.json` there that it cannot read is copied as
 `persistence.unreadable-1.json` before the inclusion settings are written, and the run's summary says so.

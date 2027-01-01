@@ -496,7 +496,8 @@ def usable_view(view: dict, lost: list | None = None) -> dict:
             continue
         if value is not None and key in VIEW_VALUES and not VIEW_VALUES[key](value):
             lost.append(key)
-            if not (key == "export_axis_prefs" and isinstance(value, dict)):
+            # ``restore`` reports a focus it cannot take itself, so that one is left for it.
+            if key != "focus_timepoint" and not (key == "export_axis_prefs" and isinstance(value, dict)):
                 continue
         out[key] = value
     return out

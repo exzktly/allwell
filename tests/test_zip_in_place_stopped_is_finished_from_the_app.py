@@ -682,6 +682,99 @@ def test_an_image_with_a_second_picture_of_another_size_is_kept(tmp_path):
     _left(folder, PLANE, data, failed, "the stack already in A01.zip does not hold")
 
 
+OTHER = np.arange(16, dtype=np.uint16).reshape(4, 4) + 500
+ONE_PAGE_OME = ('<OME xmlns="http://www.openmicroscopy.org/Schemas/OME/2016-06"><Image ID="Image:0"><Pixels ID="Pixels:0" '
+                'DimensionOrder="XYCZT" Type="uint16" SizeX="4" SizeY="4" SizeC="1" SizeZ="1" SizeT="1"><Channel ID="Channel:0:0"/>'
+                '<TiffData IFD="0" PlaneCount="1"/></Pixels></Image></OME>')
+
+
+def _two_pictures(path: Path, how: str, plane: np.ndarray = SAME) -> bytes:
+    """A file that reads as the one *plane* and holds another picture: a page its description leaves out, or one filed under
+    the page. ``a smaller copy`` files a copy that is marked as one, which is no other picture."""
+    path.parent.mkdir(exist_ok=True)
+    with tifffile.TiffWriter(path, ome=False) as tif:
+        if how == "an untold page":
+            tif.write(plane, photometric="minisblack", description=ONE_PAGE_OME, metadata=None)
+            tif.write(OTHER, photometric="minisblack", metadata=None)
+        else:
+            tif.write(plane, photometric="minisblack", subifds=1, metadata=None)
+            tif.write(OTHER[::2, ::2], photometric="minisblack", metadata=None, subfiletype=how == "a smaller copy")
+    with tifffile.TiffFile(path) as tif:
+        assert len(tif.series) == 1 and tif.series[0].shape == plane.shape
+    return path.read_bytes()
+
+
+@pytest.mark.parametrize("how", ["an untold page", "a picture under the page"])
+def test_an_image_with_a_picture_its_header_does_not_tell_of_is_kept(tmp_path, how):
+    folder = tmp_path / "plate"
+    _z_planes(folder)
+    _run(folder, stop_at=("done", 2), schema=Z_SCHEMA)
+    data = _two_pictures(folder / "A01" / PLANE, how)
+    _ok, failed = _run(folder, schema=Z_SCHEMA)
+    _left(folder, PLANE, data, failed, "the stack already in A01.zip does not hold")
+
+    late = "exp_GFP_A01_F002_t001_z2.tif"                           # a plane of a new stack, which the run would write
+    (folder / "A01" / PLANE).unlink()
+    data = _two_pictures(folder / "A01" / late, how)
+    _image(folder / "A01" / late.replace("z2", "z3"), 3)
+    _ok, failed = _run(folder, schema=Z_SCHEMA)
+    assert f"{late} already holds 2 planes" in failed[0]
+    assert (folder / "A01" / late).read_bytes() == data
+
+
+@pytest.mark.parametrize("how", ["an untold page", "a picture under the page"])
+def test_a_first_run_does_not_stack_a_file_with_a_picture_its_header_does_not_tell_of(tmp_path, how):
+    folder = tmp_path / "plate"
+    _z_planes(folder)
+    _two_pictures(folder / PLANE, how)
+    before = _files(folder)
+    assert f"{PLANE} already holds 2 planes" in _page(folder, schema=Z_SCHEMA)._readout.text()
+    _ok, failed = _run(folder, schema=Z_SCHEMA)
+    assert f"{PLANE} already holds 2 planes" in failed[0] and _files(folder) == before
+
+
+def test_a_smaller_copy_under_the_page_is_no_other_picture(tmp_path):
+    folder = tmp_path / "plate"
+    _z_planes(folder)
+    _two_pictures(folder / PLANE, "a smaller copy")
+    ok, failed = _run(folder, schema=Z_SCHEMA)
+    assert ok and not failed and not list(folder.rglob("*.tif"))
+
+
+def test_planes_with_values_that_are_no_number_are_packed_and_known(tmp_path):
+    folder = tmp_path / "plate"
+    folder.mkdir()
+    planes = {z: np.array([[z, np.nan], [0.5, 1]], np.float32) for z in (1, 2, 3)}
+    for well in WELLS:
+        for z, plane in planes.items():
+            _pixels(folder / f"exp_GFP_{well}_F001_t001_z{z}.tif", plane)
+    _run(folder, stop_at=("done", 2), schema=Z_SCHEMA)
+    _pixels(folder / "A01" / PLANE, planes[2])
+    ok, failed = _run(folder, schema=Z_SCHEMA)
+    assert ok and not failed and not list(folder.rglob("*.tif"))
+
+
+def test_an_archive_replaced_while_it_is_written_again_deletes_nothing_it_lacks(tmp_path, monkeypatch):
+    from datasets.import_loose import leftovers
+
+    folder, made = _stopped_after_two(tmp_path)
+    held, new = "exp_GFP_A01_F001_t001.tif", "exp_GFP_A01_F002_t001.tif"
+    (folder / "A01").mkdir(exist_ok=True)
+    (folder / "A01" / held).write_bytes(made[held])
+    _image(folder / "A01" / new, 9)
+    grow = leftovers._grow
+
+    def replaced_first(archive, *rest):
+        with zipfile.ZipFile(archive, "w") as other:
+            other.writestr("exp_GFP_A01_F001_t002.tif", made["exp_GFP_A01_F001_t002.tif"])
+        grow(archive, *rest)
+
+    monkeypatch.setattr(leftovers, "_grow", replaced_first)
+    _ok, failed = _run(folder)
+    assert f"A01: A01.zip was written again but it does not hold {held}; its originals in A01/ were kept." in failed[0]
+    assert (folder / "A01" / held).read_bytes() == made[held] and (folder / "A01" / new).is_file() and stopped_in_place(folder)
+
+
 def test_the_planes_a_stack_records_are_the_ones_compared(tmp_path):
     """The stack holds planes 1 and 3, so its second page is plane 3 and it holds no plane 2."""
     folder = tmp_path / "plate"

@@ -54,7 +54,7 @@ from pathlib import Path
 import numpy as np
 
 from datasets.core.cancellation import CancelledText
-from pipeline.zstack import page_count, read_stack, write_stack
+from pipeline.zstack import read_stack, write_stack
 from util.aw_safe import swallow
 from util.schema import parse_schema
 from util.well_token import canonical_well_label
@@ -74,6 +74,7 @@ from datasets.import_loose.import_loose_compute import (
     images_of_folder,
     missing_planes,
     multipage_refusal,
+    pictures_in,
     plane_base,
     plane_groups,
     plane_indices,
@@ -176,10 +177,10 @@ _STACKS_THERE = ("The zips already in this folder hold Z stacks, and this schema
 
 
 def _pages_of(path: Path) -> int:
-    """How many pages *path* holds, from its header; 1 for a file that does not open as a TIFF (it is copied as it
-    is, as it always was)."""
+    """How many pictures *path* holds (:func:`pictures_in`); 1 for a file that does not open as a TIFF, which is copied as
+    it is."""
     with swallow(f"read the page count of {path.name}"):
-        return page_count(path)
+        return pictures_in(path)
     return 1
 
 
@@ -424,7 +425,7 @@ def _stacks_fall_short(zf: zipfile.ZipFile, sizes: dict[str, int], groups: dict[
                 plane = read_stack(source)
                 if plane.ndim == 3:
                     plane = plane[0]
-                if not np.array_equal(written[k], plane):
+                if not leftovers.same_values(written[k], plane):
                     return f"page {k + 1} of its {member} does not match {source.name}"
         except (OSError, ValueError) as exc:
             return f"its {member} could not be checked against its planes ({exc})"

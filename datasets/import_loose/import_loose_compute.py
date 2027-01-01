@@ -712,17 +712,31 @@ def _count_images_below(search_dir: Path, cap: int = _NESTED_PROBE_CAP) -> int:
     return found
 
 
-def _probe_pages(files: list[Path]) -> list[tuple[str, int]]:
-    """``(file name, pages)`` for each multi-page file among up to ``_MULTIPAGE_PROBE_CAP`` of *files*, spread evenly
-    through the list. Reads each file's header only (``pipeline.zstack.page_count`` decodes no pixel). A file that
-    does not open as a TIFF is not counted."""
+def pictures_in(path: Path) -> int:
+    """How many pictures *path* holds, from its headers: its planes, or, where the file has more than its description or its
+    first series tells of, its pages and the pictures filed under a page. A smaller copy that is marked as one is not counted.
+
+    A plane is joined to a stack, and its file then deleted, only when this is 1."""
+    def under(page) -> int:
+        return sum((not sub.is_reduced) + under(sub) for sub in page.pages or ())
+
+    with tifffile.TiffFile(path) as tif:
+        pages = list(tif.pages)
+        held = sum((i == 0 or not page.is_reduced) + under(page) for i, page in enumerate(pages))
+    return max(held, page_count(path))
+
+
+def _probe_pages(files: list[Path], count: Callable[[Path], int]) -> list[tuple[str, int]]:
+    """``(file name, pages)`` for each file among up to ``_MULTIPAGE_PROBE_CAP`` of *files*, spread evenly through the
+    list, that *count* finds several in. Reads each file's header only. A file that does not open as a TIFF is not
+    counted."""
     if not files:
         return []
     step = max(1, -(-len(files) // _MULTIPAGE_PROBE_CAP))
     found: list[tuple[str, int]] = []
     for path in files[::step][:_MULTIPAGE_PROBE_CAP]:
         with swallow(f"read the page count of {path.name}"):
-            pages = page_count(path)
+            pages = count(path)
             if pages > 1:
                 found.append((path.name, pages))
     return found
@@ -786,7 +800,8 @@ def scan_folder(
         conflict = stack_problem(every, schema, filename_sep)
         z_planes = tuple(sorted({len(files) for files in groups.values()}))
         short = len(missing_planes(groups, schema, filename_sep))
-    pages = (_probe_pages([p for _w, files in sorted(result.by_well.items()) for p in sorted(files)])
+    pages = (_probe_pages([p for _w, files in sorted(result.by_well.items()) for p in sorted(files)],
+                          pictures_in if "z" in schema else page_count)
              if probe_pages else [])
     refusal = ""
     if "z" in schema and pages:

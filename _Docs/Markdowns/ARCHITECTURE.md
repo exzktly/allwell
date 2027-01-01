@@ -26439,8 +26439,9 @@ In a marked folder, images beside an archive that exists already, in the well's 
 before the mark may go (`datasets/import_loose/leftovers.py::settle`): one it holds is deleted, one it does not hold is
 added in a new archive that takes the old one's place once it is verified, and one it holds differently, or any beside an
 archive that does not read back whole, stays. `may_go` alone decides that an image may be deleted, by reading the archive on
-disk: the same bytes, or for a plane one page with the shape, type and values of the plane the stack records under that
-index. A rewrite that the disk has no room for is not begun. Only images that the schema matches and gives the folder's own
+disk: the same bytes, or for a plane the file's only picture (`import_loose_compute.pictures_in`, which also counts pages that
+the file's description leaves out and pictures filed under a page), with the shape, type and values of the plane the stack records
+under that index. A rewrite that the disk has no room for is not begun. Only images that the schema matches and gives the folder's own
 well are taken (`images_of_folder`), because the zipper puts no others there; the page and the result say what is left. `settle` returns a sentence for each such well, and `convert_in_place` raises them as
 `NotFinished`, which keeps the mark, before the archives move into `in/`. The page's count
 (`datasets/import_loose/archived.py::sort_out`) tells the cases apart from the archives' lists alone, and only counts

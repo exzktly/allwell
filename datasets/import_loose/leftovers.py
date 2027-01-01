@@ -20,8 +20,8 @@ import numpy as np
 import tifffile
 
 from core.local_storage import format_bytes
-from datasets.import_loose.import_loose_compute import plane_groups, plane_indices, some
-from pipeline.zstack import page_count, read_plane_indices, read_stack, stack_header
+from datasets.import_loose.import_loose_compute import pictures_in, plane_groups, plane_indices, some
+from pipeline.zstack import read_plane_indices, read_stack, stack_header
 from util.aw_safe import swallow
 from util.zip_write import atomic_zip, replace_folder_with_archive
 
@@ -65,17 +65,21 @@ def _only_plane(path: Path) -> np.ndarray | None:
     """The image *path* when it is one plane and nothing else; ``None`` for one with more in it or that cannot be read."""
     with swallow(f"read {path.name}"):
         with tifffile.TiffFile(path) as tif:
-            if len(tif.series) != 1 or page_count(path) != 1:
+            if len(tif.series) != 1 or pictures_in(path) != 1:
                 return None
         plane = read_stack(path)
         return plane[0] if plane.ndim == 3 else plane
     return None
 
 
+def same_values(packed: np.ndarray, plane: np.ndarray) -> bool:
+    """Whether the two have one shape and every value, a value that is not a number being the same as another such."""
+    return np.array_equal(packed, plane, equal_nan=packed.dtype.kind in "fc" and plane.dtype.kind in "fc")
+
+
 def _same(packed: np.ndarray, plane: np.ndarray) -> bool:
     """Whether the two have one shape, type and every value."""
-    return (packed.dtype.newbyteorder("=") == plane.dtype.newbyteorder("=")
-            and np.array_equal(packed, plane))
+    return packed.dtype.newbyteorder("=") == plane.dtype.newbyteorder("=") and same_values(packed, plane)
 
 
 def may_go(archive: Path, images: dict[Path, tuple[str, int | None]], alone: Collection[str]) -> tuple[set[Path], str]:
@@ -171,11 +175,12 @@ def settle(well: str, archive: Path, files: list[Path], *, loose: bool, schema: 
             _grow(archive, new, {m: [images[p][1] for p in group] if stacking else None for m, group in new.items()}, write_member)
         except ValueError as exc:               # planes that make no stack, which is said of the image
             return Settled(problem=f"{well}: nothing was added to {archive.name}, and {where} was left as it was. {exc}")
-        packed, damaged = may_go(archive, {path: images[path] for path in added}, alone)
-        if len(packed) < len(added):
-            lacks = damaged or f"it does not hold {some([p.name for p in added if p not in packed])}"
+        wanted = [path for path in images if path in gone or path in added]     # the archive on disk is another one now
+        packed, damaged = may_go(archive, {path: images[path] for path in wanted}, alone)
+        if len(packed) < len(wanted):
+            lacks = damaged or f"it does not hold {some([p.name for p in wanted if p not in packed])}"
             return Settled(problem=f"{well}: {archive.name} was written again but {lacks}; its originals in {where} were kept.")
-        gone |= packed
+        gone = packed
     if loose:
         for path in gone:
             path.unlink()

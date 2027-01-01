@@ -35,6 +35,7 @@ from datasets.import_loose.import_loose_compute import (
     group_files_by_well_counting,
     missing_planes,
     multipage_refusal,
+    pictures_in,
     plane_groups,
     read_header,
     same_image_sentence,
@@ -264,8 +265,9 @@ class LooseConversion(Conversion):
         if "z" not in self.schema:
             return
         for path, image in self.images.items():
-            if image.pages > 1:
-                raise Refused(multipage_refusal(path.name, image.pages))
+            pictures = max(image.pages, pictures_in(path))
+            if pictures > 1:
+                raise Refused(multipage_refusal(path.name, pictures))
             if image.color:
                 raise Refused(f"{path.name} is a color image, and a plane of a stack holds one channel.")
         together: dict[str, list[Path]] = {}

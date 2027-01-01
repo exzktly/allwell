@@ -9145,14 +9145,17 @@ section of the wrong type, the load for a saved view that did not all come back,
 (`note_unread_by_a_failed_load`) for every file and every section of `_doc.SECTION_TYPES` and curation layer whose
 loader had not run. `PersistenceRegistry.load` records the loaders that ran (`DatasetState.layers_read`), so one run
 later, as a page's is when it is first shown, settles its section. Saved Plots are read from the file each time they are
-used and are not noted this way. `_clear_the_last_dataset` empties the ratios, heat-map layouts, Batch Export groups and
-the Multivariate and Nanowells settings, and the failure handler puts an unread heat map's settings at their defaults,
+used and are not noted this way. `_clear_the_last_dataset` begins with everything a save writes (gates, cell overrides,
+saved cells, QC thresholds, sample definitions, selections, plot settings, ratios, heat-map layouts, Batch Export groups and
+the Multivariate and Nanowells settings), before any step that could fail. The Multivariate and Nanowells pages read their
+section when they are first shown after a load (`config_loaded`, `config_for`, which the same function clears), and the failure handler puts an unread heat map's settings at their defaults,
 so no save writes the last dataset's into this one. `cell_overrides.json` and
 `cell_sets.json` are noted by file (`DatasetState.damaged_files`), and their savers ask `may_replace` first.
 `persistence.json` is noted by section with the value it held (`damaged_sections`): `_doc.set_section` asks
-`may_replace_sections`, which needs a copy only when the write would change a noted section, and one copy settles
-them all. While a section is noted the file is compared with what was noted: one repaired on disk since is carried into
-the write as repaired. A copy is `<name>.unreadable-<n>.json`, the names an unreadable `persistence.json` is moved to; it
+`may_replace_sections`, which needs a copy only when the write would change a noted section. A section stays noted until
+it is replaced. One copy holds them all, so the others are marked `Noted.copied` and need no second copy while the file
+has them as the copy does. While a section is noted the file is compared with what was noted: one repaired on disk since
+is carried into the write as repaired, and a change to it keeps a copy of its own. A copy is `<name>.unreadable-<n>.json`, the names an unreadable `persistence.json` is moved to; it
 is never written over, and a copy already holding the same bytes is used again. An `fsync` that fails for any reason but
 the filesystem lacking it is a copy not made. With no copy, nothing is written, through `registry.say_not_saved`. The
 agent's writer, `checked_update.replace_blocks`, asks `before_replacing` first; what was kept is in the worker's answer

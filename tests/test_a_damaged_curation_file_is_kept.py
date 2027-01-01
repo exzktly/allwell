@@ -689,6 +689,109 @@ def test_a_file_that_has_stopped_parsing_is_copied_before_any_save(shell, tmp_pa
     assert (root / _copy_name(name)).read_bytes() == b"{half a repair"
 
 
+def _two_damaged(tmp_path):
+    """A dataset with the field exclusions and the triage decisions damaged: ``(root, its document)``."""
+    root = build_mini_dataset(tmp_path / "x")
+    doc = {"schema_version": 1, "field_exclusions": {"a": 1}, "triage_decisions": [1]}
+    (root / DOC).write_text(json.dumps(doc))
+    return root, doc
+
+
+REPAIRED = [{"well": "A02", "fov": "1", "timepoint": "24h", "reason": "repaired", "at": ""}]
+
+
+def _repair(root):
+    (root / DOC).write_text(json.dumps({**json.loads((root / DOC).read_text()), "field_exclusions": REPAIRED}))
+
+
+def _save_line_order(ctx, window, *wells):
+    ctx.state.plot.line_order_wells = list(wells)
+    window._persistence.save("line_order")
+
+
+def test_a_repair_made_after_a_copy_for_another_section_is_carried_on(shell, tmp_path):
+    ctx, window, _said = shell
+    root, _doc_then = _two_damaged(tmp_path)
+    load_controller.load_directory(ctx, root)
+    _edit_decisions(ctx)
+    assert _copies(root) == [_copy_name(DOC)]
+    _repair(root)
+
+    _save_line_order(ctx, window, "A02")
+
+    saved = json.loads((root / DOC).read_text())
+    assert saved["field_exclusions"] == REPAIRED and saved["line_order"]["wells"] == ["A02"]
+    assert _copies(root) == [_copy_name(DOC)]
+
+    before_edit = (root / DOC).read_bytes()
+    _edit_exclusions(ctx)                       # the repair is in no copy yet
+    assert _copies(root) == [_copy_name(DOC), _copy_name(DOC, 2)]
+    assert (root / _copy_name(DOC, 2)).read_bytes() == before_edit
+
+
+def test_a_repair_replaced_straight_after_a_copy_for_another_section_is_copied(shell, tmp_path):
+    ctx, _window, said = shell
+    root, _doc_then = _two_damaged(tmp_path)
+    load_controller.load_directory(ctx, root)
+    _edit_decisions(ctx)
+    _repair(root)
+    repaired = (root / DOC).read_bytes()
+
+    _edit_exclusions(ctx)
+
+    assert (root / _copy_name(DOC, 2)).read_bytes() == repaired
+    assert _kept("field exclusions", DOC, 2) in said, said[-3:]
+
+
+def test_a_copy_of_a_file_that_had_stopped_parsing_does_not_count_for_the_sections_it_lacks(shell, tmp_path):
+    ctx, window, _said = shell
+    root, _doc_then = _two_damaged(tmp_path)
+    load_controller.load_directory(ctx, root)
+    (root / DOC).write_bytes(b"{half a repair")
+    _save_line_order(ctx, window, "A02")
+    assert _copies(root) == [_copy_name(DOC)]
+    assert json.loads((root / DOC).read_text())["field_exclusions"] == {"a": 1}
+    before_edit = (root / DOC).read_bytes()
+
+    _edit_exclusions(ctx)
+
+    assert (root / _copy_name(DOC, 2)).read_bytes() == before_edit
+
+
+@pytest.mark.parametrize("layer", sorted(SECTIONS))
+def test_a_refused_save_names_the_section_that_was_edited(shell, tmp_path, monkeypatch, layer):
+    ctx, window, said = shell
+    root = build_mini_dataset(tmp_path / "x")
+    content = json.dumps({"ratios": "damage"}).encode()
+    (root / DOC).write_bytes(content)
+    load_controller.load_directory(ctx, root)
+    monkeypatch.setattr(keep_copy, "keep_copy", _raise)
+    window._persistence.save("ratios")          # refused, and still to be written by the next save
+
+    SECTIONS[layer][2](ctx)
+    window._persistence.flush_all()
+
+    assert [line for line in said if line.startswith(f"WARNING — persistence.json (ratios, {layer}) could not be saved")], said
+    assert (root / DOC).read_bytes() == content
+
+
+# ── A name that cannot be taken ──────────────────────────────────────────────
+
+def test_a_link_that_leads_nowhere_is_passed_over_for_the_next_name(shell, tmp_path):
+    ctx, window, _said = shell
+    root, name, content, edit, written = _damaged(tmp_path, "cell overrides")
+    link = root / _copy_name(name)
+    link.symlink_to(root / "nowhere")
+    load_controller.load_directory(ctx, root)
+
+    edit(ctx)
+    window._persistence.flush_all()
+
+    assert link.is_symlink() and not link.exists()
+    assert (root / _copy_name(name, 2)).read_bytes() == content
+    assert written in (root / name).read_bytes()
+
+
 # ── fsync ────────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("code", ["ENOSPC", "EDQUOT", "EIO"])
@@ -736,6 +839,34 @@ def test_the_agents_save_keeps_the_file_and_has_something_to_answer(shell, tmp_p
 
     assert (root / _copy_name(name)).read_bytes() == content
     assert ctx.state.dataset.kept_said == [_kept("triage decisions", name)]
+
+
+def test_the_agents_second_save_of_a_section_needs_no_second_copy(shell, tmp_path):
+    ctx, _window, _said = shell
+    root, _doc_then = _two_damaged(tmp_path)
+    content = (root / DOC).read_bytes()
+    load_controller.load_directory(ctx, root)
+
+    _replace(ctx, root, DOC, {"triage_decisions": {"a": "b"}})
+    _replace(ctx, root, DOC, {"triage_decisions": {"c": "d"}})
+    _replace(ctx, root, DOC, {"field_exclusions": []})              # the first copy holds these as they were
+    _replace(ctx, root, DOC, {"field_exclusions": REPAIRED})
+
+    assert _copies(root) == [_copy_name(DOC)]
+    assert (root / _copy_name(DOC)).read_bytes() == content
+    assert ctx.state.dataset.kept_said == [_kept("triage decisions", DOC)]
+
+
+def test_what_was_kept_of_the_last_dataset_is_not_answered_for_the_next(shell, tmp_path):
+    ctx, _window, _said = shell
+    root, name, _content, _edit, _written = _damaged(tmp_path, "triage decisions")
+    load_controller.load_directory(ctx, root)
+    _replace(ctx, root, name, {"triage_decisions": {"a": "b"}})
+    assert ctx.state.dataset.kept_said
+
+    load_controller.load_directory(ctx, build_mini_dataset(tmp_path / "y"))
+
+    assert ctx.state.dataset.kept_said == []
 
 
 def test_the_agents_save_of_another_section_needs_no_copy(shell, tmp_path):

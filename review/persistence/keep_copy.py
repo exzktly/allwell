@@ -6,7 +6,8 @@ first save that would replace it keeps the file beside it first, as ``<name>.unr
 (:func:`may_replace`). The kept copy is never written again. When no copy can be made, nothing is saved over the file.
 
 ``cell_overrides.json`` and ``cell_sets.json`` are noted by file. ``persistence.json`` is noted by section, with the
-value it held: a write that carries a section on as it was replaces nothing and needs no copy.
+value it held: a write that carries a section on as it was replaces nothing and needs no copy. A section stays noted
+until it is replaced, so a repair made to it in the file is carried on whatever else has been copied and saved.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ import copy
 import errno
 import logging
 import os
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import NamedTuple
 
@@ -44,7 +45,8 @@ _READ_WHEN_USED = "saved_plots"
 class Noted(NamedTuple):
     why: str                #: :data:`UNREAD` or :data:`NOT_LOADED`
     name: str               #: what the message calls it
-    held: object = None     #: a section's value as the load found it
+    held: object = None     #: a section's value as the load, or the last look at the file, found it
+    copied: bool = False    #: a kept copy holds the section as *held* has it
 
 
 def kept_names(p: Path) -> Iterator[Path]:
@@ -65,7 +67,10 @@ def keep_copy(p: Path) -> Path:
                 if alt.read_bytes() == data:
                     return alt
             continue
-        fh = open(alt, "xb")
+        try:
+            fh = open(alt, "xb")
+        except FileExistsError:             # a link that leads nowhere, or another program took the name just now
+            continue
         try:
             with fh:
                 fh.write(data)
@@ -142,9 +147,31 @@ def may_replace(ctx, path: Path) -> bool:
     return True
 
 
+def _owed(noted: Noted, key: str, on_disk: dict | None) -> bool:
+    """Whether replacing section *key* needs a copy of the file first: no kept copy holds it as the file has it now."""
+    return not noted.copied or on_disk is None or on_disk.get(key) != noted.held
+
+
+def _settle(damaged: dict, replaced: Iterable[str], copied: bool) -> None:
+    """Drop the sections being *replaced* from *damaged*. The rest stay noted, as held by the copy when one was made."""
+    for key in replaced:
+        del damaged[key]
+    if copied:
+        for key, noted in damaged.items():
+            damaged[key] = noted._replace(copied=True)
+
+
+def _section_name(key: str) -> str:
+    """What a message calls section *key* of ``persistence.json``; ``""`` for one with no name on screen."""
+    from review.persistence import _doc
+
+    return _doc.SECTION_TYPES[key][1] if key in _doc.SECTION_TYPES else CURATION_SECTIONS.get(key, "")
+
+
 def may_replace_sections(ctx, path: Path, doc: dict, saving: str) -> bool:
     """:func:`may_replace` for ``persistence.json`` about to be written as *doc*, for the save of section *saving*. One
-    copy of the file holds every section that was not read, so it settles them all.
+    copy of the file holds every section that was not read, so the others need none of their own while they stay as they
+    are in it.
 
     A noted section is compared with the file as it stands: one repaired there since is carried on as repaired, and a
     change to it keeps a copy of the repaired file.
@@ -162,54 +189,59 @@ def may_replace_sections(ctx, path: Path, doc: dict, saving: str) -> bool:
             changed[key] = noted
         elif on_disk is not None and on_disk.get(key) != noted.held:
             _carry(doc, key, on_disk.get(key))
-            damaged[key] = noted._replace(held=copy.deepcopy(on_disk.get(key)))
+            damaged[key] = noted._replace(held=copy.deepcopy(on_disk.get(key)), copied=False)
+    replaced = list(changed)
     if on_disk is None:
         changed = dict(damaged)             # the file has stopped parsing: whatever is written replaces all of it
-    if not changed:
+    owed = {key: noted for key, noted in changed.items() if _owed(noted, key, on_disk)}
+    if not owed:
+        _settle(damaged, replaced, copied=False)
         return True
-    names = [noted.name for noted in changed.values()]
+    names = [noted.name for noted in owed.values()]
+    why = next(iter(owed.values())).why
     try:
         alt = keep_copy(path)
     except OSError as exc:
-        from review.persistence import _doc
-
-        if saving not in changed and saving in _doc.SECTION_TYPES:
-            names.append(_doc.SECTION_TYPES[saving][1])         # what this save was for is not saved either
-        say_refused(ctx, f"{path.name} ({', '.join(names)})", next(iter(changed.values())).why, str(exc),
-                    edited=saving != "view_state" or set(changed) != {"view_state"})
+        if saving not in owed and (name := _section_name(saving)):
+            names.append(name)              # what this save was for is not saved either
+        say_refused(ctx, f"{path.name} ({', '.join(names)})", why, str(exc),
+                    edited=saving != "view_state" or set(owed) != {"view_state"})
         return False
-    damaged.clear()
-    say_kept(ctx, f"{path.name} ({', '.join(names)})", next(iter(changed.values())).why, alt.name)
+    _settle(damaged, replaced, copied=on_disk is not None)
+    say_kept(ctx, f"{path.name} ({', '.join(names)})", why, alt.name)
     return True
 
 
 def before_replacing(ctx, path: Path, new: dict, absent: object) -> None:
     """For a writer that changes named blocks of a file as it stands (``checked_update``): keep the copy the file is owed
     before *new* replaces a section, or the whole file, that was not read. Raises ``OSError`` when none can be made."""
-    ds = ctx.state.dataset
-    if path.name in OWN_FILES.values():
-        noted = ds.damaged_files.get(path.name)
-        settled = [noted] if noted is not None else []
-        what = path.name
-    else:
-        from review.persistence import _doc
+    from review.persistence import _doc
 
-        if path.name != _doc.PERSISTENCE_FILENAME:
-            return
-        settled = [noted for key, noted in ds.damaged_sections.items()
-                   if key in new and (new[key] is absent or new[key] != noted.held)]
-        what = f"{path.name} ({', '.join(noted.name for noted in settled)})"
-    if not settled or not path.exists():
+    ds = ctx.state.dataset
+    own = path.name in OWN_FILES.values()
+    if not (own or path.name == _doc.PERSISTENCE_FILENAME):
         return
+    noted_here = ds.damaged_files if own else ds.damaged_sections
+    if not noted_here or not path.exists():
+        return
+    on_disk = None if own else _on_disk(path)
+    if own:
+        replaced = [path.name] if path.name in ds.damaged_files else []
+        owed = [ds.damaged_files[key] for key in replaced]
+    else:
+        replaced = [key for key, noted in ds.damaged_sections.items()
+                    if key in new and (new[key] is absent or new[key] != noted.held)]
+        owed = [ds.damaged_sections[key] for key in replaced if _owed(ds.damaged_sections[key], key, on_disk)]
+    if not owed:
+        _settle(noted_here, replaced, copied=False)
+        return
+    what = path.name if own else f"{path.name} ({', '.join(noted.name for noted in owed)})"
     try:
         alt = keep_copy(path)
     except OSError as exc:
-        raise OSError(f"{what} {settled[0].why.format(dataset='this dataset')}, and no copy of it could be made: {exc}") from exc
-    if path.name in OWN_FILES.values():
-        del ds.damaged_files[path.name]
-    else:
-        ds.damaged_sections.clear()
-    say_kept(ctx, what, settled[0].why, alt.name)
+        raise OSError(f"{what} {owed[0].why.format(dataset='this dataset')}, and no copy of it could be made: {exc}") from exc
+    _settle(noted_here, replaced, copied=on_disk is not None)
+    say_kept(ctx, what, owed[0].why, alt.name)
 
 
 def _on_disk(path: Path) -> dict | None:

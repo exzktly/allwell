@@ -3742,6 +3742,10 @@ When a part can be read but some of what is in it cannot, the rest loads and the
 *cell overrides: 2 of 40 records unreadable*. This covers cell overrides, saved cell sets and their cells, field
 exclusions, triage decisions and QC thresholds. A QC threshold of the wrong kind, such as text where a number belongs,
 is left unset. The next save of that part writes only what was loaded; All-Well keeps a copy of the file first (below).
+In the other parts of `persistence.json` (ratios, saved selections, heat map layouts, line order, Batch Export groups,
+Saved Plots, the Nanowells and Multivariate settings and the saved view) only a part that is unreadable as a whole is
+noticed. One bad entry inside such a part can be left out with no message, and the next save of the part then drops it
+with no copy.
 A saved view from a version this one cannot read is named as *saved view*, and an entry of the wrong kind in
 `pipeline_info.json` by what it holds (gates and ON cutoffs, sample definitions or sample variables) or by its name in
 the file. The plots are drawn without what is named, so cells you had excluded may be counted again.
@@ -3751,8 +3755,8 @@ gate name of the wrong kind are left out and counted, for example *ThreshFracOn:
 converted: `"5"` in quotes is not read as 5. The next change of gating writes only what was loaded.
 
 **A copy is kept before anything is saved over work that could not be read.** The first time your change would
-replace `cell_overrides.json`, `cell_sets.json` or a damaged part of `persistence.json`, All-Well first copies the
-file, in the same folder, as `cell_overrides.unreadable-1.json`, `cell_sets.unreadable-1.json` or
+replace `cell_overrides.json`, `cell_sets.json` or a part of `persistence.json` that the notice named, All-Well first
+copies the file, in the same folder, as `cell_overrides.unreadable-1.json`, `cell_sets.unreadable-1.json` or
 `persistence.unreadable-1.json` (then `-2`, and so on for later damage), and the status line says so, for example
 *cell_overrides.json could not be read in full when this dataset was opened. It was kept as
 cell_overrides.unreadable-1.json before saving over it.* All-Well never writes to a kept copy or deletes one. If no

@@ -14,6 +14,8 @@ pytest.importorskip("PySide6")
 
 from review.core import load_controller  # noqa: E402
 from review.domain.qc_params import QCParams  # noqa: E402
+from review.features.multivariate import controller as mv_controller  # noqa: E402
+from review.features.nanowell import controller as nw_controller  # noqa: E402
 from review.persistence import _doc, keep_copy  # noqa: E402
 from review.persistence.registry import build_persistence_registry  # noqa: E402
 from tests.fixtures.mini_dataset import build_mini_dataset  # noqa: E402
@@ -211,3 +213,92 @@ def test_a_failure_after_the_heat_map_settings_were_read_keeps_them(shell, tmp_p
             load_controller.load_directory(ctx, x)
 
     assert ctx.state.feature_slice("heatmap").persisted_settings == {"cmap": "X"}
+
+
+# ── The pages that read their section when they are first shown ──────────────
+
+def _shown(ctx):
+    """The Multivariate page's settings once it is shown."""
+    mv_controller.mv_on_activate(ctx)
+    return ctx.state.feature_slice("multivariate")
+
+
+def _multivariate_dataset(tmp_path, name, **settings):
+    root = build_mini_dataset(tmp_path / name)
+    (root / DOC).write_text(json.dumps({"multivariate": settings}))
+    return root
+
+
+def test_a_dataset_opened_again_shows_and_keeps_its_multivariate_settings(shell, tmp_path):
+    ctx, window, _said = shell
+    x = _multivariate_dataset(tmp_path, "x", cluster_count=5, linkage_method="average")
+    load_controller.load_directory(ctx, x)
+    assert _shown(ctx).cluster_count == 5
+
+    load_controller.load_directory(ctx, x)
+
+    assert (_shown(ctx).cluster_count, _shown(ctx).linkage_method) == (5, "average")
+    mv_controller.mv_set_mode(ctx, "clustering")
+    window._persistence.flush_all()
+    saved = json.loads((x / DOC).read_text())["multivariate"]
+    assert (saved["mode"], saved["cluster_count"], saved["linkage_method"]) == ("clustering", 5, "average")
+
+
+def test_each_dataset_shows_and_keeps_its_own_multivariate_settings(shell, tmp_path):
+    ctx, window, _said = shell
+    a = _multivariate_dataset(tmp_path, "a", cluster_count=5, linkage_method="average")
+    b = _multivariate_dataset(tmp_path, "b", cluster_count=7, facet_row="group")
+
+    for root, count, linkage, facet in ((a, 5, "average", "well"), (b, 7, "ward", "group"), (a, 5, "average", "well")):
+        load_controller.load_directory(ctx, root)
+        state = _shown(ctx)
+        assert (state.cluster_count, state.linkage_method, state.facet_row) == (count, linkage, facet), root.name
+        mv_controller.mv_set_mode(ctx, "clustering")
+        window._persistence.flush_all()
+        saved = json.loads((root / DOC).read_text())["multivariate"]
+        assert (saved["cluster_count"], saved["linkage_method"], saved["facet_row"]) == (count, linkage, facet), root.name
+
+
+def test_the_nanowells_page_reads_its_settings_after_its_dataset_could_not_be_opened_again(shell, tmp_path, monkeypatch):
+    ctx, _window, _said = shell
+    x, _ = _dataset(tmp_path, "x", "X")
+    load_controller.load_directory(ctx, x)
+    nw_controller.nw_on_activate(ctx)
+    assert ctx.state.feature_slice("nanowell").control == "X"
+    with monkeypatch.context() as m:
+        m.setattr(load_controller, "_open_wells", _stop)
+        with pytest.raises(RuntimeError, match="injected"):
+            load_controller.load_directory(ctx, x)
+    assert ctx.state.feature_slice("nanowell").control == ""
+
+    nw_controller.nw_on_activate(ctx)
+
+    assert ctx.state.feature_slice("nanowell").control == "X"
+
+
+# ── A load that stops while the last dataset is being cleared ────────────────
+
+def test_a_load_that_stops_while_clearing_leaves_nothing_of_the_last_dataset_to_save(shell, tmp_path, monkeypatch):
+    from review.core import cell_sets
+    from review.data import data_loading
+
+    ctx, window, _said = shell
+    y, _ = _dataset(tmp_path, "y", "Y")
+    load_controller.load_directory(ctx, y)
+    ctx.runtime.review.included_overrides[("B02", "1", "0", "2")] = "0"
+    cell_sets.add_set(ctx, [("B02", "1", "0", "1")], name="of Y")
+    ctx.state.selection.plot_groups = [{"name": "Y", "wells": ["A01"]}]
+    assert ctx.state.plot.line_order_wells == ["Y"] and ctx.state.qc.params.min_area == 2222
+    x = build_mini_dataset(tmp_path / "x")
+    with monkeypatch.context() as m:
+        m.setattr(data_loading, "reset_missing_area_warnings", _stop)       # the first step that is not a saved setting
+        with pytest.raises(RuntimeError, match="injected"):
+            load_controller.load_directory(ctx, x)
+
+    for domain in window._persistence._save:
+        window._persistence.save(domain)
+
+    assert json.loads((x / "cell_overrides.json").read_text())["overrides"] == []
+    assert json.loads((x / "cell_sets.json").read_text())["sets"] == []
+    saved = json.loads((x / DOC).read_text())
+    assert not [key for key, value in saved.items() if _marks(value, "Y")], saved

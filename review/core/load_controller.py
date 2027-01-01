@@ -759,15 +759,17 @@ def _load_directory_held(ctx, d: Path, label=None) -> None:
 
 def _clear_the_last_dataset(ctx, app) -> None:
     """Drop what the screen and the state hold of the dataset being left, before the new one's is read."""
-    # First: a load that stops before the new dataset's settings are read must not save the last one's into it.
-    _clear_saved_settings(ctx)
-    # Let this dataset speak for itself about a missing ``area_px``. The
-    # warning is deduplicated per entry point so it is one line rather than one
-    # per redraw, and a set never cleared makes the *second* dataset a session
-    # opens the silent one — which is the one whose empty plots are harder to
-    # explain, because the first dataset's warning has scrolled away.
-    from review.data.data_loading import reset_missing_area_warnings
-    reset_missing_area_warnings()
+    # Everything a save writes goes first, before anything here that could fail: a load that stops must not leave the last
+    # dataset's corrections or settings to be saved into this one.
+    # Clear the prior dataset's gate / override / cell-gating state before the
+    # new dataset hydrates (audit X1 — stops cross-dataset gate leakage).
+    _reset_gating_state(ctx)
+    # Same X1 pattern for the sample-definition selection state (replicate sets /
+    # groups / notes / solo wells): the hydrator early-returns for a dataset with
+    # no sample_definitions block, so clear before it runs.
+    _reset_sample_definitions_state(ctx)
+    # And for the curation the new dataset may fail to read: nothing of the old one may go on filtering its rows.
+    _reset_curation_state(ctx)
     app._app_state.selection.selected_wells.clear()
     app._app_state.selection.last_sel = None
     app._app_state.selection.prev_sel = set()
@@ -780,6 +782,14 @@ def _clear_the_last_dataset(ctx, app) -> None:
     app._app_state.plot.reset_for_new_dataset()
     app._app_state.export_prefs.reset_for_new_dataset()
     app._app_state.image_view.reset_for_new_dataset()
+    _clear_saved_settings(ctx)
+    # Let this dataset speak for itself about a missing ``area_px``. The
+    # warning is deduplicated per entry point so it is one line rather than one
+    # per redraw, and a set never cleared makes the *second* dataset a session
+    # opens the silent one — which is the one whose empty plots are harder to
+    # explain, because the first dataset's warning has scrolled away.
+    from review.data.data_loading import reset_missing_area_warnings
+    reset_missing_area_warnings()
     # Drop every Image Table cache that describes the previous dataset — decoded
     # images, last render, prefetch markers, the hover readout's MFI index, the
     # pooled Auto LUT — through the slice's own list, so a cache added to it
@@ -814,15 +824,6 @@ def _clear_the_last_dataset(ctx, app) -> None:
         ImageRepository.invalidate()
     except Exception:
         swallowed()  # was: pass (silent except)
-    # Clear the prior dataset's gate / override / cell-gating state before the
-    # new dataset hydrates (audit X1 — stops cross-dataset gate leakage).
-    _reset_gating_state(ctx)
-    # Same X1 pattern for the sample-definition selection state (replicate sets /
-    # groups / notes / solo wells): the hydrator early-returns for a dataset with
-    # no sample_definitions block, so clear before it runs.
-    _reset_sample_definitions_state(ctx)
-    # And for the curation the new dataset may fail to read: nothing of the old one may go on filtering its rows.
-    _reset_curation_state(ctx)
     # Signal any in-flight smFISH "Apply to All" worker to abort so
     # it doesn't overwrite the *new* dataset's CSVs with counts
     # computed against the previous dataset.
@@ -846,9 +847,11 @@ def _clear_saved_settings(ctx) -> None:
     multivariate = ctx.state.feature_slice("multivariate")
     if multivariate is not None:
         restore_slice_defaults(multivariate, "multivariate")
+        ctx.runtime.multivariate.config_loaded = False      # the page reads its section when it is next shown
     nanowell = ctx.state.feature_slice("nanowell")
     if nanowell is not None:
         nanowell.apply_config({})
+        nanowell.config_for = None                          # likewise
 
 
 def _reset_unread_heat_map(ctx) -> None:

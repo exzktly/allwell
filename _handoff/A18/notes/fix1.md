@@ -1,0 +1,10 @@
+A18/A36: first review REJECTED at 8a3a770c0 (base for the fix: 51bf9d372, claude/quality-a18). Fix round for the same Sonnet builder (a82b9878b1328c242), when a builder slot is free. C17 (claude/quality-c17) is built on 51bf9d372: merge the fix into it afterwards.
+To fix:
+1. keep_copy.note_unread_by_a_failed_load notes only OWN_FILES and CURATION_SECTIONS. After a failed load, an edit of ratios, saved selections, line order, heat map layouts, Batch Export groups, Nanowells or Multivariate settings replaces the saved ones with no copy and no message, and writes the previous dataset's ratios into this one. Note EVERY section of _doc.SECTION_TYPES not read yet (also after a late failure, in recalculate_threshold), and clear the last dataset's ratios, layouts, export groups and page settings in _clear_the_last_dataset. Test every section, by parameter, through its registered save.
+2. checked_update.replace_blocks (the agent's saves) goes round the guard: a triage_decisions of the wrong type is replaced with no copy and no word in the answer. Search for every writer of these files, not only this one.
+3. A section repaired by hand while the app is open is overwritten by the cached damaged one at the next view save: for a section marked damaged, compare with the disk before writing.
+4. keep_copy swallows every fsync error: raise unless it means "unsupported" (ENOSPC, EIO, EDQUOT must stop the save).
+5. Messages: the view is named when it is not saved; "the changes made to it in X were not saved" is not said when there were none; "The edit is lost when you open a dataset or quit" is untrue for persistence.json, whose later save retries.
+6. Remove getattr(..., "damaged_files", {}) and "damaged_sections" (keep_copy.py 104, 123) and the new persistence_doc_* ones in _doc.py; fix the stand-in in tests/test_zstack_rescale_warning.py with tests/_real_state.py.
+7. Tests that die when: _read_layer does not note a layer whose loader raises; begin_load does not clear damaged_sections; say_refused ignores ds.opening.
+Sound per the review: healthy datasets byte-identical, no false alarms, one copy only, names right after a switch.

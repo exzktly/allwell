@@ -1,0 +1,5 @@
+A18/A36: second review REJECTED at 4709f5c4d (Opus reviewer a1921f967a7d0d322; scripts mv.py and rep.py in /tmp/tmp.Na6nokXoP8). The reviewer itself (Opus) does this fix round when one of the two builder slots is free (a65b09cd6f9411ef9 c24/A42; a54e2f7b8636ff873 A22 fix), then ANOTHER Opus reviews.
+1 BLOCKING load_controller.py:846 _clear_saved_settings resets Multivariate but runtime.multivariate.config_loaded stays True (multivariate/controller.py:91): set it False; test through mv_on_activate, same dataset reopened and A->B->A.
+2 BLOCKING keep_copy.may_replace_sections / before_replacing end with damaged.clear(): drop only the sections being replaced, keep the others for the comparison with the disk.
+3 name the section being saved also for CURATION_SECTIONS. 4 move curation and QC resets beside _clear_saved_settings. 6 two tests (damaged_sections.clear in before_replacing; kept_said.clear). 7 one line in agent/mcp_server/server.py about kept_copies. 8 dangling link: next name on FileExistsError. README lines true.
+(5 and the datasets/ writer carry_inclusion are tracker row A43.)

@@ -5196,9 +5196,14 @@ membership is compared as an **ordered** list, because the order is the plot
 order. Nothing is said when nothing has drifted, which is the common case.
 
 `restore_saved_plot` still takes `adopt_groups`, off by default and passed by
-exactly one caller: `regenerate_missing_vectors`, which has to draw each
-record's own figure and is the only caller that can, because of the `_LiveState`
-snapshot around it. Even there the groups go on through `_adopt_record_groups`
+the two callers that replay a record to draw it: `regenerate_missing_vectors`
+(the deck) and `_render.render_saved_plot` (reports). Each has to draw the
+record's own figure, and each puts the user's state back around it
+(`_LiveState`). A replay is also not a restore anybody asked for, so none of the
+restore's lines (*Restored “…”. …*, *Restored with N setting(s) missing*, the
+Batch Export origin, the missing tab block) reaches the status line: what could
+not be applied is logged (`view_state.restore(replay=True)`), and a report
+carries the record's note under the plot. Even there the groups go on through `_adopt_record_groups`
 rather than through `rebuild_all` — replaying a gallery of records used to write
 each one's groups to disk in turn, and `_LiveState` restores the session rather
 than the file, so the user's groups came back on screen while the last replayed

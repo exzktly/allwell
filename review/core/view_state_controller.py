@@ -531,7 +531,7 @@ def view_losses(view: dict) -> Dropped | None:
     return Dropped(len(lost), total, "value") if lost else None
 
 
-def restore(ctx, state: dict, *, prefer_home: bool = False) -> list[str]:
+def restore(ctx, state: dict, *, prefer_home: bool = False, replay: bool = False) -> list[str]:
     """Apply *state* in two phases — cross-cutting now, per-tab deferred.
 
     Per-tab combo values are stashed on ``ctx.runtime.view_state.pending`` and
@@ -541,6 +541,9 @@ def restore(ctx, state: dict, *, prefer_home: bool = False) -> list[str]:
     ``active_centre_tab``. It is for the arrival of a dataset and nothing else;
     every other caller wants the tab the snapshot names, because it is
     re-applying a view the user asked to see rather than opening a folder.
+
+    *replay* is for a caller redrawing a saved view that nobody asked to restore (an export drawing a record again):
+    what could not be applied is returned and logged, and not put on screen as something restored.
 
     Returns the names of the settings that could **not** be restored, in the
     order they were attempted, and empty when everything applied.
@@ -868,7 +871,11 @@ def restore(ctx, state: dict, *, prefer_home: bool = False) -> list[str]:
     # redraw, and those write their own text to the status line. Reporting
     # first would put this message on screen and then have it overwritten
     # before the user could read it.
-    _report_unless_arriving(ctx, failed, prefer_home)
+    if replay:
+        if failed:
+            _logger.warning("Drawn again without %d saved setting(s): %s.", len(failed), ", ".join(failed))
+    else:
+        _report_unless_arriving(ctx, failed, prefer_home)
     return failed
 
 

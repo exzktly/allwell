@@ -221,7 +221,9 @@ def restore_saved_plot(ctx, plot_id: str, *, adopt_groups: bool = False) -> None
     :func:`regenerate_missing_vectors`, which replays records to recapture their
     vector — that caller has to draw each record's own figure, and it is the
     only one that can, because it snapshots the user's state in
-    :class:`_LiveState` first and puts it back in a ``finally``. Restoring a
+    :class:`_LiveState` first and puts it back in a ``finally``. Such a replay is also said nowhere on screen as a
+    restore, since nobody restored anything: what it could not apply is logged, and a report carries it under the plot.
+    Restoring a
     view must not rewrite a declaration unless something is standing by to undo
     it; see :func:`_report_group_drift` for what the button does instead.
     """
@@ -251,7 +253,7 @@ def restore_saved_plot(ctx, plot_id: str, *, adopt_groups: bool = False) -> None
         _adopt_record_groups(ctx, rec.params.get("selections"))
     _restore_stats(ctx, rec.params.get("stats"))
     try:
-        view_state.restore(ctx, dict(rec.params))
+        view_state.restore(ctx, dict(rec.params), replay=adopt_groups)
     except Exception:
         _logger.debug("saved_plots: restore failed for %r", plot_id, exc_info=True)
     # view_state.restore ends with a tab activation, but ``setCurrentByName`` fires
@@ -262,8 +264,9 @@ def restore_saved_plot(ctx, plot_id: str, *, adopt_groups: bool = False) -> None
     # the live figure regardless of whether the tab actually switched.
     target = rec.params.get("active_centre_tab") or rec.tab
     _reapply_target_tab(ctx, target)
-    _report_missing_tab_block(ctx, rec, target)
-    _report_batch_export_origin(ctx, rec)
+    if not adopt_groups:
+        _report_missing_tab_block(ctx, rec, target)
+        _report_batch_export_origin(ctx, rec)
     # Last of the three, because it is the one that describes the figure the
     # user is now looking at rather than the record behind it. Nothing to
     # report about groups when the caller adopted the record's: the figure is
@@ -276,9 +279,8 @@ def restore_saved_plot(ctx, plot_id: str, *, adopt_groups: bool = False) -> None
     if not adopt_groups:
         said = _report_group_drift(ctx, rec, also=unsaid)
     elif unsaid:
-        said = f"Restored “{rec.title}”. {unsaid}"
-        ctx.notify.set_status(said)
-    if lost:
+        _logger.warning("Drawing “%s” again: %s", rec.title, unsaid)
+    if lost and not adopt_groups:
         _say_again_after_the_pass(ctx, said)
 
 

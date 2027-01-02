@@ -128,3 +128,35 @@ def test_a_restore_is_not_said_again_over_a_dataset_loaded_since(loaded_app, qap
 
     cell_gating_start_gating_worker(loaded_app._ctx)    # the next dataset's own pass, whatever starts it
     assert _settled(loaded_app, qapp, qtbot) == "Cell gating applied."
+
+
+def test_a_deck_export_that_redraws_a_plot_says_no_restore(loaded_app, qapp, qtbot, tmp_path, monkeypatch):
+    """The export replays each record to draw it again: nobody restored anything, so no line says one was restored."""
+    from review.features.saved_plots import controller as plots
+
+    rec = _saved(loaded_app, {"fluor_gates": {"gfp": 5.0, "mcherry": "high"}})
+    rec.params["selected_wells"] = ["A01", "C12"]                 # a well this dataset does not have
+    rec.params["line_show_ci"] = "not a switch"                   # a setting that cannot be applied
+    rec.params["batch_export"] = {"group": "G1"}
+    dest = tmp_path / "deck.pptx"
+    monkeypatch.setattr(plots, "_export_destination", lambda *_a, **_k: str(dest))
+    said: list[str] = []
+    real = loaded_app._set_status
+    monkeypatch.setattr(loaded_app, "_set_status", lambda text: (said.append(text), real(text)))
+    replayed = []
+    real_restore = plots.restore_saved_plot
+    monkeypatch.setattr(plots, "restore_saved_plot", lambda *a, **k: (replayed.append(a[1]), real_restore(*a, **k)))
+
+    plots.export_deck_pptx(loaded_app._ctx)
+    _settled_or_none(loaded_app, qtbot)
+
+    assert replayed == [rec.id] and dest.is_file(), said
+    assert not [line for line in said if "Restored" in line or "Not read" in line], said
+    assert any(line.startswith("PowerPoint deck → deck.pptx") for line in said), said
+
+
+def _settled_or_none(app, qtbot) -> None:
+    worker = app._ctx.runtime.cell_gating.worker
+    if worker is not None:
+        worker.wait()
+    qtbot.wait(300)

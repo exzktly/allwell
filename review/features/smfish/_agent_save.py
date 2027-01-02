@@ -12,7 +12,6 @@ half done, or wells counted at two thresholds, is not left behind by a clock (:c
 
 from __future__ import annotations
 
-import csv
 import threading
 import time
 from pathlib import Path
@@ -23,10 +22,10 @@ from review.data import mask_source
 from review.data.dataset_dims import dataset_is_volume
 from review.persistence import smfish as saved
 from review.persistence._io import writes_allowed
-from util.csv_gz import is_gz_csv_name, open_csv_text
+from util.csv_gz import is_gz_csv_name
 
 from . import tab_view
-from ._agent_page import AskedPage
+from ._agent_page import AskedPage, table_header
 from .worker import apply_global_threshold_async
 
 #: How long the counting may take. A client waits 180 s for an answer, and the tables are written after it.
@@ -77,7 +76,7 @@ def save_spot_counts(ctx, params: SaveSpotCounts) -> dict:
     open_windows.refuse_if_open(Path(ctx.state.dataset.data_dir))
     stamps = {w: _stamp(tables[w]) for w in wells}
     column = f"{channel}_smfish_count"
-    had = [w for w in wells if column in _header(tables[w])]
+    had = [w for w in wells if column in table_header(tables[w])]
     also = f"{channel}_smfish_spots3d" if dataset_is_volume(page) else None
     planned = _planned({
         "folder": str(ctx.state.dataset.data_dir), "channel": channel, "threshold": threshold, "threshold_before": before,
@@ -138,11 +137,6 @@ def _refuse_first(ctx, page: AskedPage, tables: dict[str, Path], wells: list[str
     if size > MAX_TABLE_BYTES:
         raise Refused(f"The tables of this dataset hold {size / 1e6:,.0f} MB, and writing more than {MAX_TABLE_BYTES / 1e6:,.0f} MB "
                       f"takes longer than one request can wait. Nothing was changed. {_ON_THE_PAGE}")
-
-
-def _header(path: Path) -> list[str]:
-    with open_csv_text(path) as table:
-        return [name.lower() for name in next(csv.reader(table), [])]
 
 
 def _stamp(path: Path) -> tuple[int, int]:

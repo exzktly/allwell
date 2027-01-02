@@ -2259,6 +2259,11 @@ skip what is done".
     date, so for those — a plate you last analysed some time ago — **Redo it** is still
     how you make a settings change take effect.
 
+    Running a plate again, on this computer or on a remote host, keeps what you saved in Review
+    in its `pipeline_info.json`: gates and ON cutoffs, sample definitions, sample variables and
+    smFISH spot thresholds. The run itself counts no spots: after it, press **Apply global
+    threshold** on the smFISH page to count what it processed at the saved threshold.
+
     **Z stacks on the command line.** `--z_handling {max,mean,best_focus,plane,volume}` says what each
     multi-page image is measured on (its maximum or mean projection, its sharpest plane, or one plane
     named by `--z_plane_index`); `--z_range_index A:B` (first to last, inclusive) and `--z_step_every N`

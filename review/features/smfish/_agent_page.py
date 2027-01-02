@@ -9,6 +9,7 @@ the channel that has a threshold saved, with that threshold in the box.
 from __future__ import annotations
 
 import copy
+import csv
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -17,10 +18,12 @@ from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 
 from agent.protocol import Refused, need
+from core.safe import swallowed
 from domain.tp_match import tp_close
 from review.core.app_runtime import AppRuntime
 from review.data.frame_load import norm_token
 from review.persistence import smfish as saved
+from util.csv_gz import open_csv_text
 from util.timepoint import parse_hours
 from util.well_token import canonical_well_label
 
@@ -171,10 +174,31 @@ class AskedPage:
     def threshold_from(self) -> str:
         """Where the number in the box came from, when the request gave none."""
         if self.saved_threshold() is not None:
-            return "saved with the dataset: the counts in its tables were made with it"
+            if self._no_table_counts_the_channel():
+                return "saved with the dataset: its tables hold no spot counts of this channel"
+            return "saved with the dataset: Apply global threshold last counted with it"
         if self.state.smfish.threshold == SmfishState().threshold:
             return "the number the page starts with: no threshold has been saved for this channel"
         return "another channel's, which the page leaves in its box: none has been saved for this one"
+
+    def _no_table_counts_the_channel(self) -> bool:
+        """Whether every well's table was read and none has the channel's count column. Only headers are read, so nothing is
+        known of the rows of a table that has it: a run writes the rows it processes with no count."""
+        column = f"{self.state.smfish.channel.lower()}_smfish_count"
+        for table in self.state.dataset.well_paths.values():
+            try:
+                if column in table_header(Path(table)):
+                    return False
+            except (OSError, EOFError, UnicodeError, csv.Error):
+                swallowed(f"reading the header of {table}")
+                return False
+        return True
+
+
+def table_header(path: Path) -> list[str]:
+    """The column names of a well's table, in lower case."""
+    with open_csv_text(path) as table:
+        return [name.lower() for name in next(csv.reader(table), [])]
 
 
 def _figure(size: tuple[float, float]) -> tuple:

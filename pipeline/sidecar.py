@@ -3,9 +3,9 @@
 Most of the sidecar describes how a run was produced — schema, channel tokens,
 segmentation parameters — and every run rewrites it. A few blocks describe what
 the *user* decided afterwards in Review: cell-gating thresholds, saved sample
-definitions, ratios, notes. Those have no author on the pipeline side, so any
-code that replaces the sidecar wholesale destroys them unless it carries them
-across first.
+definitions, sample variables, smFISH spot thresholds (and, in older datasets,
+ratios and notes). Those have no author on the pipeline side, so any code that
+replaces the sidecar wholesale destroys them unless it carries them across first.
 
 Two places replace it wholesale, and they used to disagree about this:
 ``process_microscopy.write_pipeline_info`` (a re-run against the same output dir)
@@ -34,7 +34,8 @@ from util.well_token import well_archives
 from pathlib import Path
 
 #: Sidecar keys written by the Review side and owned by the user. Anything that
-#: rewrites ``pipeline_info.json`` from run state must preserve these.
+#: rewrites ``pipeline_info.json`` from run state must preserve these. A block Review starts to save in this file is
+#: added here (``tests/test_saved_sidecar_blocks_survive_a_rerun.py`` fails until it is).
 #:
 #: ``run_report`` and ``run_check`` are deliberately **not** here, and the
 #: instinct to add them should be resisted. Both describe one run's output, so
@@ -45,6 +46,8 @@ from pathlib import Path
 USER_SIDE_BLOCKS: tuple[str, ...] = (
     "cell_gating",
     "sample_definitions",
+    "variables",
+    "smfish_thresholds",
     "ratios",
     "notes",
     # Which plate each well came from (``pipeline.plate_sources``). Merge plates writes it, not the user, but a run
@@ -159,15 +162,14 @@ def install_provisional_sidecar(tmp: Path, dest: Path, *, run_id: str) -> None:
 
 def preserve_existing_user_blocks(p, info, *, logger):
     # Preserve user-side blocks that the GUI writes back into this file
-    # (cell_gating thresholds, saved selections, ratios, notes). Re-running
-    # the pipeline against the same output dir must not clobber them.
+    # (USER_SIDE_BLOCKS). Re-running the pipeline against the same output dir
+    # must not clobber them.
     if p.exists():
         try:
             existing = json.loads(p.read_text())
         except (OSError, json.JSONDecodeError) as exc:
             # Corrupt existing sidecar: back it up + surface at ERROR rather
-            # than silently overwriting (which drops the user-side blocks —
-            # cell_gating/sample_definitions/ratios/notes — audit E3).
+            # than silently overwriting, which drops the user-side blocks.
             backup = p.with_suffix(p.suffix + ".corrupt.bak")
             try:
                 if not backup.exists():

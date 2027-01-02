@@ -42,7 +42,7 @@ logger = logging.getLogger("smfish_tab")
 
 _IMAGE_EXTS = {".tif", ".tiff", ".png", ".jpg", ".jpeg"}
 
-#: The sidecar key under which *Apply global threshold* records, per channel, the threshold the CSVs were counted with.
+#: The sidecar key under which *Apply global threshold* records, per channel, the threshold it last counted the CSVs with.
 SMFISH_THRESHOLDS_KEY = "smfish_thresholds"
 
 
@@ -50,8 +50,9 @@ def saved_thresholds(out_dir: Path) -> dict[str, float]:
     """The thresholds last applied globally, ``{channel (lower case): value}``, from the dataset's sidecar.
 
     ``{}`` when the sidecar is absent, unreadable or holds no block; a value that is not a number is left out. This is
-    the one record of *which* threshold the per-well CSVs' ``<channel>_smfish_count`` columns were counted with, so
-    anything that has to count a cell the way the CSVs were counted reads it here.
+    the one record of *which* threshold *Apply global threshold* last counted the per-well CSVs'
+    ``<channel>_smfish_count`` columns with, so anything that has to count a cell the way it counts reads it here. The
+    block outlives a run of the pipeline, which counts no spots: rows a later run wrote hold no count.
     """
     info_path = resolve_pipeline_info_path(Path(out_dir))
     if not info_path.exists():

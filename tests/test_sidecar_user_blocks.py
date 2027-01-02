@@ -24,7 +24,8 @@ def _write(path, obj):
 
 def test_the_block_list_is_what_the_review_side_writes():
     assert set(USER_SIDE_BLOCKS) == {
-        "cell_gating", "sample_definitions", "ratios", "notes", "plate_sources"}
+        "cell_gating", "sample_definitions", "variables", "smfish_thresholds",
+        "ratios", "notes", "plate_sources"}
 
 
 def test_read_returns_only_the_user_blocks(tmp_path):

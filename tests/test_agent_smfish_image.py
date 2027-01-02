@@ -6,6 +6,8 @@ The figure is held against the one the page's own builder draws. The real worker
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import base64
 import io
 import json
@@ -75,8 +77,26 @@ def test_with_nothing_but_a_well_it_is_the_page_as_it_opens(qtbot, tmp_path):
     ctx = opened(qtbot, build_smfish_dataset(tmp_path / "plate", smfish=("cy5",), thresholds={"cy5": 20.0}))
     _png, drawn = ask(ctx, well="B02")
     assert (drawn["well"], drawn["channel"], drawn["fov"], drawn["timepoint_h"]) == ("B02", "cy5", "1", 24)
-    assert drawn["threshold"]["value"] == 20 and drawn["threshold"]["from"].startswith("saved with the dataset")
+    assert drawn["threshold"]["value"] == 20
+    assert drawn["threshold"]["from"] == "saved with the dataset: its tables hold no spot counts of this channel"
     assert drawn["spots"]["on_the_image_shown"] == 2 + extra_of("B02", "1", 24)
+
+
+def test_a_saved_threshold_says_it_counted_when_any_table_has_the_channel_s_counts(qtbot, tmp_path):
+    """The well asked for has no count column, as after it was run again; another well's table still has one."""
+    ctx = opened(qtbot, build_smfish_dataset(tmp_path / "plate", smfish=("cy5",), thresholds={"cy5": 20.0}))
+    table = Path(ctx.state.dataset.well_paths["B02"])
+    rows = table.read_text().splitlines()
+    table.write_text("\n".join([rows[0] + ",Cy5_smfish_count", *(row + "," for row in rows[1:])]) + "\n")
+    _png, drawn = ask(ctx, well="A01")
+    assert drawn["threshold"]["from"] == "saved with the dataset: Apply global threshold last counted with it"
+
+
+def test_a_table_that_cannot_be_read_leaves_nothing_claimed_about_the_tables(qtbot, tmp_path):
+    ctx = opened(qtbot, build_smfish_dataset(tmp_path / "plate", smfish=("cy5",), thresholds={"cy5": 20.0}))
+    Path(ctx.state.dataset.well_paths["B02"]).write_bytes(b"\xff\xfe not text")
+    _png, drawn = ask(ctx, well="A01")
+    assert drawn["threshold"]["from"] == "saved with the dataset: Apply global threshold last counted with it"
 
 
 def test_each_smfish_channel_is_counted_on_its_own_images(qtbot, tmp_path):

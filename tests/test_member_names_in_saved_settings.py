@@ -128,7 +128,6 @@ def opened(shell_ctx):
     def open_(vset=PLATE, groups=(), **sections):
         (ctx.state.dataset.data_dir / "persistence.json").write_text(json.dumps({"schema_version": 1, **sections}))
         ctx.state.dataset.persistence_doc = None
-        ctx.state.dataset.unread.clear()        # as opening it does: the file was not there when the dataset was made
         ctx.state.selection.variables = vset
         ctx.state.selection.selections = [
             {"id": f"g{i}", "name": name, "wells": wells, "hidden": False} for i, (name, wells) in enumerate(groups)]

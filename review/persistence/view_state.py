@@ -918,8 +918,8 @@ def save_to_data_dir(ctx) -> None:
     _doc.set_section(ctx, "view_state", state)
 
 
-def forget_the_last_view(ctx) -> None:
-    """Drop what the last dataset's saved view left waiting: first the cross-plate "absent" stashes (X14).
+def forget_absent_wells(ctx) -> None:
+    """Drop the cross-plate "absent" stashes (X14).
 
     ``restore`` remembers the wells a saved view named that the plate in front
     of it does not hold, so :func:`snapshot` can union them back and a subset
@@ -933,11 +933,7 @@ def forget_the_last_view(ctx) -> None:
     ``view_state`` section; when it has none the assignment never happens and
     the previous plate's wells survive. Hence a clear that runs before that
     decision rather than inside it.
-
-    The saved settings of pages not visited yet go the same way: applied to a page of the next dataset, they would be
-    saved as its own.
     """
-    ctx.runtime.view_state.pending = None
     ctx.runtime.view_state.absent_wells = set()
     ctx.runtime.view_state.absent_solo = set()
 
@@ -1000,7 +996,7 @@ def load_from_data_dir(ctx) -> list[str]:
     # return without reaching ``restore``: a plate with no saved view, a doc
     # that cannot be migrated, a section that is not a dict. Each of those
     # left the previous plate's absent wells in place to be re-saved here.
-    forget_the_last_view(ctx)
+    forget_absent_wells(ctx)
     default_replicate_unit(ctx)
     state = _doc.get_section(ctx, "view_state")
     if not isinstance(state, dict):

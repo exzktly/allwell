@@ -543,9 +543,12 @@ def _persistence_doc_gaps(ctx) -> list[_Gap]:
     """``persistence.json`` as one missing item, when none of it can be read; otherwise its sections that cannot.
 
     An unread document's sections then all look absent to their loaders, exactly like a plate nobody has ever configured, and the natural
-    next move is to define all of it again. *Degraded*: the file cannot be parsed, and the next save keeps a copy of
-    it first. *Foreign*: another build's ``schema_version``, so this session writes nothing to it and an edit made
+    next move is to define all of it again. *Degraded*: the file cannot be parsed, and ``_doc.write`` sets it aside on
+    the next save. *Foreign*: another build's ``schema_version``, so this session writes nothing to it and an edit made
     now is lost when the window closes.
+
+    Asked before any section is loaded: a loader that writes (absorbing a legacy ``qc_params.json``) sets the
+    unreadable file aside and clears the flag.
     """
     _doc.read(ctx.state)
     ds = ctx.state.dataset
@@ -695,7 +698,7 @@ def _load_directory_held(ctx, d: Path, label=None) -> None:
     # ``schedule_save`` timer that survives the swap fires against the *new*
     # dataset's directory and writes the previous dataset's ratios, layouts or
     # curation into it.
-    left = _save_the_outgoing_dataset(ctx)
+    left = _save_the_outgoing_dataset(ctx, app, d)
     # DatasetState resets the per-dataset caches (data dir, well paths, row
     # cache, persistence doc) for the switch to the new data directory.
     app._app_state.dataset.begin_load(d)
@@ -863,19 +866,19 @@ def _reset_unread_heat_map(ctx) -> None:
         sync_widgets_to_slice(ctx)
 
 
-def _save_the_outgoing_dataset(ctx) -> str:
-    """Save the open dataset before another takes its place. Returns what the load then has to say about it."""
-    dataset = ctx.state.dataset
+def _save_the_outgoing_dataset(ctx, app, incoming: Path) -> str:
+    """Save the open dataset before *incoming* takes its place. Returns what the load then has to say about it."""
+    dataset = app._app_state.dataset
     if dataset.data_dir is None:
         return ""
     dataset.persistence_doc_leaving = True
     try:
         try:
-            ctx.persistence.save("view_state")
+            app._persistence.save("view_state")
         except Exception:
             logging.getLogger("review").exception("view_state save on switch failed")
         try:
-            ctx.persistence.flush_all()
+            app._persistence.flush_all()
         except Exception:
             logging.getLogger("review").exception(
                 "pending autosave flush on dataset switch failed")
@@ -883,7 +886,7 @@ def _save_the_outgoing_dataset(ctx) -> str:
         dataset.persistence_doc_leaving = False
     said = " — ".join(dataset.kept_notices)
     dataset.kept_notices.clear()
-    return said
+    return _after(_doc.notice_on_leaving(ctx.state, incoming), said)
 
 
 def _after(first: str, notice: str) -> str:

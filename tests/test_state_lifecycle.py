@@ -167,10 +167,10 @@ def test_both_moments_the_debounce_never_fires_flush_it(path):
 # ── 3. an unreadable sidecar is not an empty one ─────────────────────────────
 
 def _doc_state(tmp_path):
-    from review.core.dataset_state import DatasetState
-
-    dataset = DatasetState()
-    dataset.data_dir = tmp_path
+    dataset = types.SimpleNamespace(
+        data_dir=tmp_path, persistence_doc=None,
+        persistence_doc_degraded=False,
+    )
     return types.SimpleNamespace(dataset=dataset)
 
 
@@ -192,15 +192,13 @@ def test_a_corrupt_persistence_file_is_kept_rather_than_overwritten(tmp_path):
     assert doc == {} or "schema_version" in doc
     assert state.dataset.persistence_doc_degraded is True
 
-    assert _doc.set_section(types.SimpleNamespace(state=state), "ratios", [])
+    _doc.write(state, {"ratios": []})
 
     kept = list(p.parent.glob(f"{p.stem}.unreadable-*{p.suffix}"))
     assert kept, "the unreadable document was overwritten instead of kept"
     assert kept[0].read_text() == "{ this is not json"
     assert json.loads(p.read_text())["ratios"] == []
-    assert _doc.set_section(types.SimpleNamespace(state=state), "ratios", [1])
-    assert json.loads(p.read_text())["ratios"] == [1]
-    assert list(p.parent.glob(f"{p.stem}.unreadable-*{p.suffix}")) == kept, "the file this session wrote was copied"
+    assert state.dataset.persistence_doc_degraded is False
 
 
 def test_an_ordinary_write_keeps_no_backup(tmp_path):
@@ -583,8 +581,8 @@ def test_a_document_from_a_newer_build_is_left_alone(tmp_path):
 
 def test_an_unpreservable_corrupt_file_is_not_overwritten(tmp_path, monkeypatch):
     """If the copy cannot be made — a read-only directory, a permission problem
-    — writing anyway destroys the very file the copy exists to preserve."""
-    from review.persistence import _doc, keep_copy
+    — writing anyway destroys the very file the rename exists to preserve."""
+    from review.persistence import _doc
 
     out = tmp_path / "out"
     out.mkdir()
@@ -595,11 +593,8 @@ def test_an_unpreservable_corrupt_file_is_not_overwritten(tmp_path, monkeypatch)
     _doc.read(state)
     assert state.dataset.persistence_doc_degraded is True
 
-    def read_only(_path):
-        raise OSError("Read-only file system")
-
-    monkeypatch.setattr(keep_copy, "keep_copy", read_only)
-    assert not _doc.set_section(types.SimpleNamespace(state=state), "ratios", [])
+    monkeypatch.setattr(_doc, "_set_aside_unreadable", lambda _p: False)
+    _doc.write(state, {"ratios": []})
     assert p.read_text() == "{ not json"
 
 

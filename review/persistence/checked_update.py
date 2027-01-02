@@ -19,7 +19,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from review.persistence import _doc, keep_copy
+from review.persistence import keep_copy
 from review.persistence._io import update_json_atomic, writes_allowed
 
 #: A key the file does not have, which is not the same as one holding ``null``.
@@ -41,11 +41,8 @@ def replace_blocks(ctx, path: Path, new: dict[str, Any], read: dict[str, Any], *
     """
     changed: list[str] = []
 
-    def differing(doc: dict) -> list[str]:
-        return [key for key, was in read.items() if doc.get(key, ABSENT) != was]
-
     def mutate(doc: dict) -> dict | None:
-        changed[:] = differing(doc)
+        changed[:] = [key for key, was in read.items() if doc.get(key, ABSENT) != was]
         if changed:
             return None
         for key, block in new.items():
@@ -58,15 +55,9 @@ def replace_blocks(ctx, path: Path, new: dict[str, Any], read: dict[str, Any], *
     # A save still pending, or one the background writer has not done yet, may be aimed at this very file, and has to meet
     # the suspension.
     ctx.persistence.flush_all()
-    # Asked here too, so that a save about to be refused leaves no copy behind.
-    if path.exists() and (now := _doc.parsed(path.read_bytes(), path)) is not None and (changed := differing(now)):
-        raise ChangedUnderneath(path, changed)
     keep_copy.before_replacing(ctx, path, new, ABSENT)
-    # A file of its own has just been kept, or is this session's. ``persistence.json`` may hold blocks nobody here has read,
-    # which this write carries on, so what it writes is not all this session's.
-    record = ctx.state.dataset.wrote if path.name in keep_copy.OWN_FILES.values() else None
     with writes_allowed(path):
-        written = update_json_atomic(path, mutate, create_missing=create_missing, record=record)
+        written = update_json_atomic(path, mutate, create_missing=create_missing)
     if changed:
         raise ChangedUnderneath(path, changed)
     if not written:

@@ -103,7 +103,7 @@ def save_to_data_dir(ctx) -> None:
     if path is None or not keep_copy.may_replace(ctx, path):
         return
     try:
-        atomic_write_json(path, to_payload(ctx.state.cell_sets), deferrable=True, record=ctx.state.dataset.wrote)
+        atomic_write_json(path, to_payload(ctx.state.cell_sets), deferrable=True)
     except OSError as exc:
         _logger.warning("Failed to save saved cells to %s: %s", path, exc)
 

@@ -122,7 +122,7 @@ def test_the_files_of_their_own_are_noted_by_a_stopped_load(shell, tmp_path, mon
         with pytest.raises(RuntimeError, match="injected"):
             load_controller.load_directory(ctx, x)
 
-    assert name in ctx.state.dataset.unread
+    assert name in ctx.state.dataset.damaged_files
 
 
 def test_a_late_failure_notes_what_is_loaded_after_it_and_a_later_load_of_that_settles_it(shell, tmp_path, monkeypatch):
@@ -133,10 +133,10 @@ def test_a_late_failure_notes_what_is_loaded_after_it_and_a_later_load_of_that_s
         with pytest.raises(RuntimeError, match="injected"):
             load_controller.load_directory(ctx, x)
 
-    assert set(ctx.state.dataset.unread) - set(keep_copy.OWN_FILES.values()) == {"multivariate", "nanowell"}
+    assert set(ctx.state.dataset.damaged_sections) == {"multivariate", "nanowell"}
 
     window._persistence.load("nanowell")                    # the page is shown: what is saved is on screen
-    assert set(ctx.state.dataset.unread) - set(keep_copy.OWN_FILES.values()) == {"multivariate"}
+    assert set(ctx.state.dataset.damaged_sections) == {"multivariate"}
     window._persistence.save("nanowell")
     assert _copies(x) == []
 
@@ -152,7 +152,7 @@ def test_a_saved_plot_is_read_when_used_and_is_not_noted(shell, tmp_path, monkey
         with pytest.raises(RuntimeError, match="injected"):
             load_controller.load_directory(ctx, x)
 
-    assert "saved_plots" not in ctx.state.dataset.unread
+    assert "saved_plots" not in ctx.state.dataset.damaged_sections
 
 
 def test_a_section_of_the_wrong_type_is_noted_when_the_load_stops_before_checking_types(shell, tmp_path, monkeypatch):
@@ -164,7 +164,7 @@ def test_a_section_of_the_wrong_type_is_noted_when_the_load_stops_before_checkin
         with pytest.raises(RuntimeError, match="injected"):
             load_controller.load_directory(ctx, x)
 
-    assert ctx.state.dataset.unread["saved_plots"].why == keep_copy.UNREAD
+    assert ctx.state.dataset.damaged_sections["saved_plots"].why == keep_copy.UNREAD
 
 
 def test_the_last_datasets_settings_are_dropped_before_the_next_is_read(shell, tmp_path, monkeypatch):

@@ -114,7 +114,7 @@ def test_a_load_that_cannot_finish_keeps_both_sentences_and_shows_the_reset_cont
     from PySide6.QtWidgets import QAbstractButton
 
     from review.core import plot_toggles
-    from review.core import load_controller
+    from review.persistence import _doc
 
     plot_toggles.toggle_fov_replicates(ctx)
     _pump(qapp, qtbot)
@@ -137,11 +137,14 @@ def test_a_load_that_cannot_finish_keeps_both_sentences_and_shows_the_reset_cont
         raise RuntimeError("no such well")
 
     monkeypatch.setattr(ctx.state.repo, "open_well", _raise)
-    monkeypatch.setattr(load_controller, "_save_the_outgoing_dataset", lambda _ctx: LEFT)
+    # The save of the dataset being left was refused (``_doc.notice_on_leaving``).
+    monkeypatch.setattr(_doc, "notice_on_leaving", lambda *_a: _doc.LEFT_NOTICE.format(name="first"))
     with pytest.raises(RuntimeError):
         win._review._load_path(second)
     assert _settled(win, qapp, qtbot) == (
-        f"Could not finish loading {second} — see the log. — {LEFT}")
+        f"Could not finish loading {second} — see the log. — first: persistence.json could not be read when it was "
+        "opened and later could, so changes made there were not saved. Open first again to use the file, then make "
+        "them again.")
     assert _shown() == ([False], {"SEM · per well ›"}), _shown()
     assert cued and cued[-1] == second
     # A later chip update for that folder leaves the sentence; for another it names that one.
@@ -149,11 +152,6 @@ def test_a_load_that_cannot_finish_keeps_both_sentences_and_shows_the_reset_cont
     assert win._status_lbl_app.text().startswith("Could not finish loading ")
     win._update_dataset_chip(first)
     assert win._status_lbl_app.text() == "Loaded: first"
-
-
-#: What saving the dataset being left had to say, once a copy of its settings file was kept.
-LEFT = ("persistence.json (ratios) was not there when first was opened. It was kept as persistence.unreadable-1.json before "
-        "saving over it.")
 
 
 def _incomplete(folder):
@@ -175,17 +173,17 @@ def _unfinished(folder):
     (_incomplete, "1 well(s) are incomplete (A01)"),
     (_pooled_fields, "1 well(s) have unusable FOV labels (A01)"),
     (_unfinished, "Concatenate Datasets in Datasets was writing this dataset"),
-    (None, "persistence.json (ratios) was not there when first was opened"),
-], ids=["incomplete wells", "field labels", "unfinished dataset", "kept copy"])
+    (None, "persistence.json could not be read when it was opened"),
+], ids=["incomplete wells", "field labels", "unfinished dataset", "refused save"])
 def test_every_other_thing_a_load_says_stays_too(qapp, qtbot, tmp_path, monkeypatch, damage, says):
-    from review.core import load_controller
+    from review.persistence import _doc
 
     win = _window(qapp, qtbot)
     folder = build_mini_dataset(tmp_path / "plate" / "out")
     if damage is None:
         win._review._load_path(build_mini_dataset(tmp_path / "first"))
         _settled(win, qapp, qtbot)
-        monkeypatch.setattr(load_controller, "_save_the_outgoing_dataset", lambda _ctx: LEFT)
+        monkeypatch.setattr(_doc, "notice_on_leaving", lambda *_a: _doc.LEFT_NOTICE.format(name="first"))
     else:
         damage(folder)
 

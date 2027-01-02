@@ -105,7 +105,7 @@ def save_to_data_dir(ctx) -> None:
         # ``deferrable``: this runs off the 500 ms autosave debounce on the GUI
         # thread, and the payload above is already fully built, so the file
         # operations go to the background writer when one is active.
-        atomic_write_json(path, payload, deferrable=True, record=ctx.state.dataset.wrote)
+        atomic_write_json(path, payload, deferrable=True)
     except OSError as exc:
         _logger.warning("Failed to save cell overrides to %s: %s", path, exc)
 

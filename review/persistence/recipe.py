@@ -48,8 +48,8 @@ from review.domain.recipe_compute import (
     PERSISTENCE, PIPELINE_INFO, DatasetBlocks, RECIPE_SCOPES, blocks_from_document,
     recipe_document, scope_by_key,
 )
-from review.domain.viewer_state import resolve_pipeline_info_path
-from review.persistence import _doc, _io
+from review.domain.viewer_state import SAVED_BLOCKS, resolve_pipeline_info_path
+from review.persistence import _doc, _io, keep_copy
 from review.persistence._doc import PERSISTENCE_FILENAME, SCHEMA_VERSION
 from util import json_write
 from util.provenance_log import append_event
@@ -211,7 +211,12 @@ def _apply_scope(ctx, scope, source: DatasetBlocks, written: list[str]) -> int:
                 existing[_k] = _v
                 return existing
 
-            if not _io.update_json_atomic(info_path, _set):
+            record = None
+            if key in SAVED_BLOCKS:
+                if not keep_copy.may_replace_block(ctx, data_dir, key):
+                    raise OSError(f"{info_path.name} was left as it is")
+                record = keep_copy.record_of(ctx.state.dataset, key)
+            if not _io.update_json_atomic(info_path, _set, record=record):
                 raise OSError(f"{info_path.name} is missing or could not be updated")
             written.append(key)
             continue

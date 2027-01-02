@@ -998,7 +998,7 @@ def execute_plan(
     _merge_acquisition_records(plan, emit)
 
     _merge_cell_overrides(plan, emit)
-    carry_inclusion([InclusionSource(plan.ds1.out_dir, "dataset 1"),
+    inclusion_note = carry_inclusion([InclusionSource(plan.ds1.out_dir, "dataset 1"),
                      InclusionSource(plan.ds2.out_dir, "dataset 2", timepoint=lambda tp: _shifted_or_none(plan, tp))],
                     plan.dest.out_dir, emit)
     _carry_nanowell_results(plan, emit)
@@ -1015,5 +1015,5 @@ def execute_plan(
     quality = f" {plan.field_quality_warning}" if plan.field_quality_warning else ""
     return (
         f"Concatenated {len(all_wells)} well(s) into {plan.dest.root} "
-        f"(dataset 2 shifted +{hours_label(plan.offset_hours)}).{_analyze_next(plan)}{quality}"
+        f"(dataset 2 shifted +{hours_label(plan.offset_hours)}).{_analyze_next(plan)}{quality} {inclusion_note}".rstrip()
     )

@@ -81,7 +81,7 @@ def pipeline_info_is_unreadable(out_dir: Path) -> bool:
 
 
 #: The blocks of ``pipeline_info.json`` that hold what a person saved, by the name a load's report gives each.
-_SAVED_BLOCKS = {"cell_gating": "gates and ON cutoffs", "sample_definitions": "sample definitions",
+SAVED_BLOCKS = {"cell_gating": "gates and ON cutoffs", "sample_definitions": "sample definitions",
                  "variables": "sample variables"}
 #: The run's own entries that :func:`read_pipeline_info` reads, by the type each is written as.
 _RECORD_BLOCKS = {
@@ -106,7 +106,7 @@ def mistyped_blocks(out_dir: Path) -> tuple[list[str], list[str]]:
     def wrong(key: str, kind: type) -> bool:
         return data.get(key) is not None and not isinstance(data[key], kind)
 
-    return ([name for key, name in _SAVED_BLOCKS.items() if wrong(key, dict)],
+    return ([name for key, name in SAVED_BLOCKS.items() if wrong(key, dict)],
             [key for key, kind in _RECORD_BLOCKS.items() if wrong(key, kind)])
 
 

@@ -21,7 +21,9 @@ from review.domain.line_colors import LINE_COLOR_MODES
 from review.domain.response_colors import RESPONSE_COLOR_MODES
 
 import logging
+import math
 
+from review.persistence._doc import Dropped
 from review.persistence import _doc, member_names
 from review.core import fold_change_scopes, view_failed_load as failed_load
 from review.core.channel_state_controller import set_active_channel, sync_metric_combos
@@ -452,6 +454,83 @@ def _restore_error_bars(ctx, state: dict) -> dict[str, dict]:
     return tabs
 
 
+def _of(kind):
+    return lambda value: isinstance(value, kind)
+
+
+def _factor(value) -> bool:
+    if isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(float(value))
+    except (TypeError, ValueError):
+        return False
+
+
+_NAME_LISTS = ("selected_wells", "line_order_rsets", "line_order_wells", "group_by_hidden_values")
+#: What a restore calls a setting it cannot read, where that is not its key in words.
+_GAP_NAMES = {"use_sem": "error-bar mode", "err_kind": "error-bar kind", "show_mode": "error-bar display",
+              "show_threshold_line": "threshold line", "line_color_mode": "line colors",
+              "response_color_mode": "response curve colors", "show_value_labels": "value labels",
+              "value_label_format": "value-label format", "show_significance": "significance marks",
+              "legend_visible": "legend visibility", "line_order_rsets": "draw order", "line_order_wells": "draw order",
+              "use_fov_replicates": "FOV replicates", "selection_visibility": "group visibility",
+              "active_centre_tab": "page", "active_channel": "channel", "active_metric": "metric", "tabs": "page settings",
+              "export_style_prefs": "figure style", "export_axis_prefs": "axis settings"}
+
+#: What each key :func:`snapshot` writes must hold for :func:`restore` to take it; ``null`` is a key that is not there.
+#: :func:`usable_view` is the one gate, so what a load reports as unreadable is what is left out.
+VIEW_VALUES = {
+    **dict.fromkeys(("active_centre_tab", "active_channel", "active_metric", "err_kind", "show_mode",
+                     "value_label_format", "group_by_variable", "colour_by_variable", "split_by_variable",
+                     "sub_split_by_variable"), _of(str)),
+    **dict.fromkeys(("use_sem", "use_fov_replicates", "show_threshold_line", "show_significance",
+                     "show_value_labels"), _of((bool, int))),
+    **dict.fromkeys(_NAME_LISTS,
+                    lambda value: isinstance(value, list) and all(isinstance(item, str) for item in value)),
+    **dict.fromkeys(("selection_visibility", "legend_visible", "tabs", "fold_change", "export_style_prefs"), _of(dict)),
+    "export_axis_prefs": lambda value: isinstance(value, dict) and all(isinstance(v, dict) for v in value.values()),
+    "line_color_mode": lambda value: isinstance(value, str) and value in LINE_COLOR_MODES,
+    "response_color_mode": lambda value: isinstance(value, str) and value in RESPONSE_COLOR_MODES,
+    "significance_label_mode": lambda value: isinstance(value, str) and value in SIGNIFICANCE_LABEL_MODES,
+    **dict.fromkeys(("time_scale", "time_offset", "focus_timepoint"), _factor),
+}
+
+
+def usable_view(view: dict, lost: list | None = None) -> dict:
+    """*view* without the values that cannot be read, each of which is given to *lost*. The usable names of a list and
+    the usable figures of the axis preferences are kept."""
+    lost = [] if lost is None else lost
+    out = {}
+    for key, value in view.items():
+        if value is None and key != "focus_timepoint":
+            continue
+        if value is not None and key in VIEW_VALUES and not VIEW_VALUES[key](value):
+            lost.append(key)
+            if key in _NAME_LISTS and isinstance(value, list):
+                value = [item for item in value if isinstance(item, str)]
+                if not value:
+                    continue
+            # ``restore`` reports a focus it cannot take itself, so that one is left for it.
+            elif key != "focus_timepoint" and not (key == "export_axis_prefs" and isinstance(value, dict)):
+                continue
+        out[key] = value
+    return out
+
+
+def _gap_names(lost: list) -> list[str]:
+    """What a restore calls the keys in *lost*, each once. It names the focused timepoint itself."""
+    return list(dict.fromkeys(_GAP_NAMES.get(key, key.replace("_", " ")) for key in lost if key != "focus_timepoint"))
+
+
+def view_losses(view: dict) -> Dropped | None:
+    """What of a saved view cannot be read, for the load's report."""
+    lost: list = []
+    usable_view(view, lost)
+    total = sum(view.get(key) is not None for key in VIEW_VALUES)
+    return Dropped(len(lost), total, "value") if lost else None
+
+
 def restore(ctx, state: dict, *, prefer_home: bool = False) -> list[str]:
     """Apply *state* in two phases — cross-cutting now, per-tab deferred.
 
@@ -480,7 +559,9 @@ def restore(ctx, state: dict, *, prefer_home: bool = False) -> list[str]:
     failed: list[str] = []
     if not isinstance(state, dict):
         return failed
-    state = member_names.for_view(ctx, state)
+    lost: list[str] = []
+    state = member_names.for_view(ctx, usable_view(state, lost))
+    failed.extend(_gap_names(lost))
 
     # Cross-cutting state — apply eagerly.
 
@@ -1033,7 +1114,8 @@ def load_from_data_dir(ctx) -> list[str]:
         state = migrated
     try:
         # The dataset-arrival path, and the only one that lands on Home.
-        return restore(ctx, _without_pages_of_their_own(ctx, state), prefer_home=True) or []
+        # The load's own report counts what cannot be read (:func:`view_losses`), so only the rest is named here.
+        return restore(ctx, usable_view(_without_pages_of_their_own(ctx, state)), prefer_home=True) or []
     except Exception:
         _logger.exception("view_state: restore failed; continuing with defaults")
         return ["saved view"]

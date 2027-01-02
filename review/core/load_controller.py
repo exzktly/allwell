@@ -38,11 +38,11 @@ from review.data.field_exclusions import apply_field_exclusions_to_cache
 from review.domain.dataset_name import dataset_display_name
 from review.domain.gating_state import CUTOFF_BANKS
 from review.domain.viewer_state import mistyped_blocks, pipeline_info_is_unreadable
-from review.persistence import _doc, keep_copy
+from review.persistence import _doc, keep_copy, losses
 from review.core import idle_memory, plot_hold, view_failed_load as failed_load
 from review.domain.state_defaults import restore_slice_defaults
 from review.persistence.cell_gating import unusable_entries
-from review.core.view_state_controller import default_replicate_unit, say_gaps
+from review.core.view_state_controller import default_replicate_unit, say_gaps, view_losses
 from review.data.dataset_layout import resolve as resolve_layout
 from review.data.image_discovery import make_default_fov_tp_extractor
 from util import zip_append
@@ -57,6 +57,8 @@ from review.data.saved_cells_gate import apply_saved_cells_gate_to_cache
 from review.core.group_by_controller import refresh_group_by_combo
 from review.core.app_shell_view import refresh_dataset_button
 from review.core.tab_controller import on_tab_change
+
+_logger = logging.getLogger("review")
 
 
 # ── "Opening dataset…" responsiveness guard ─────────────────────────────────
@@ -192,6 +194,27 @@ def _resolve_fov_tp_extractor(extractor, pipeline_info: dict) -> Callable | None
     return make_default_fov_tp_extractor(sep)
 
 
+class _Incoming(NamedTuple):
+    """What the folder being opened says about itself. The state takes it only once the dataset being left has been saved
+    (:func:`_take_on`): that save reads the Z setting and the channels of its own run."""
+
+    in_dir: Path | None
+    fov_tp_extractor: Callable | None
+    pipeline_info: dict
+    smfish_channels: set[str]
+
+
+def _read_incoming(read: Callable, out_dir: Path, in_dir: Path | None) -> _Incoming:
+    extractor, _fluor_tokens, smfish_tokens, info = read(out_dir)
+    return _Incoming(in_dir, _resolve_fov_tp_extractor(extractor, info), info, smfish_tokens)
+
+
+def _take_on(ctx, incoming: _Incoming) -> None:
+    ds = ctx.state.dataset
+    ds.in_dir, ds.fov_tp_extractor, ds.pipeline_info = incoming.in_dir, incoming.fov_tp_extractor, incoming.pipeline_info
+    ctx.state.channel.smfish_channels = incoming.smfish_channels
+
+
 def load_path(ctx, path: Path) -> None:
     app = ctx.window  # transitional bridge (A3)
     if not path.is_dir():
@@ -214,22 +237,14 @@ def _load_path_announced(ctx, app, path: Path) -> None:
             logger = logging.getLogger("review")
             logger.info("Detected in/out layout: in=%s  out=%s", in_dir, out_dir)
             logger.info("Fluor images from: %s  |  masks/overlays from: %s", in_dir, out_dir)
-            app._app_state.dataset.in_dir = in_dir
             _opening_set_phase(ctx, "Reading dataset info…")
-            app._app_state.dataset.fov_tp_extractor, _fluor_tokens, _smfish_tokens, app._app_state.dataset.pipeline_info = app._read_pipeline_info(out_dir)
-            app._app_state.dataset.fov_tp_extractor = _resolve_fov_tp_extractor(app._app_state.dataset.fov_tp_extractor, app._app_state.dataset.pipeline_info)
-            app._app_state.channel.smfish_channels = _smfish_tokens
-            app._load_directory(out_dir, label=f"{path.name}/out")
+            app._load_directory(out_dir, label=f"{path.name}/out", incoming=_read_incoming(app._read_pipeline_info, out_dir, in_dir))
         else:
             # ``out/`` opened directly still has its ``in/`` beside it (``dataset_layout``).
-            app._app_state.dataset.in_dir = in_dir
             if in_dir is not None:
                 logging.getLogger("review").info("Detected in/ beside the opened out/: in=%s", in_dir)
             _opening_set_phase(ctx, "Reading dataset info…")
-            app._app_state.dataset.fov_tp_extractor, _fluor_tokens, _smfish_tokens, app._app_state.dataset.pipeline_info = app._read_pipeline_info(path)
-            app._app_state.dataset.fov_tp_extractor = _resolve_fov_tp_extractor(app._app_state.dataset.fov_tp_extractor, app._app_state.dataset.pipeline_info)
-            app._app_state.channel.smfish_channels = _smfish_tokens
-            app._load_directory(path)
+            app._load_directory(path, incoming=_read_incoming(app._read_pipeline_info, path, in_dir))
     finally:
         _close_opening_dialog(ctx)
 
@@ -562,16 +577,17 @@ def _persistence_doc_gaps(ctx) -> list[_Gap]:
     if ds.persistence_doc_degraded:
         return [_Gap(f"everything in persistence.json ({_IN_THE_DOC}), which could not be read and will be kept beside "
                      "a new one", brief="persistence.json")]
-    return [_Gap(name) for name in _doc.unread_sections(ctx.state)]
+    return [_Gap(name) for name in _doc.unread_sections(ctx.state) + losses.in_document(ctx.state, view_losses)]
 
 
 def _run_record_gaps(ctx) -> list[_Gap]:
     """``pipeline_info.json`` as one missing item, when none of it can be read; every save into it refuses then
     (``_io.update_json_atomic``), so it stays as it is. When it can, the blocks of the wrong type in it, which each
-    reader takes as absent."""
+    reader takes as absent, and the saved rows that cannot be used."""
+    rows = losses.in_pipeline_info(ctx.state)
     if not pipeline_info_is_unreadable(ctx.state.dataset.data_dir):
         saved, record = mistyped_blocks(ctx.state.dataset.data_dir)
-        return [_Gap(name) for name in saved + unusable_entries(ctx.state.dataset.data_dir)] + (
+        return [_Gap(name) for name in saved + unusable_entries(ctx.state.dataset.data_dir) + rows] + (
             [_Gap(f"pipeline_info.json entries {', '.join(record)}")] if record else [])
     return [_Gap(f"everything in pipeline_info.json ({_IN_THE_RUN_RECORD}), which could not be read and is left "
                  "untouched, so changes to these made now will not be saved",
@@ -620,7 +636,7 @@ def _report_unusable_fov_labels(ctx) -> None:
     ctx.notify.toast(msg, kind="warn", msec=9000)
 
 
-def load_directory(ctx, d: Path, label=None) -> None:
+def load_directory(ctx, d: Path, label=None, incoming: _Incoming | None = None) -> None:
     """Load the per-well CSVs in *d*, holding every plot until the load can draw them once.
 
     See ``review/core/plot_hold.py``: the hold is lifted before ``dataset_loaded``
@@ -633,7 +649,7 @@ def load_directory(ctx, d: Path, label=None) -> None:
     plot_hold.hold(ctx, plot_hold.HOLD_LOADING)
     try:
         with _announce_opening(ctx, d):
-            _load_directory_held(ctx, d, label)
+            _load_directory_held(ctx, d, label, incoming)
     finally:
         if plot_hold.held_for(ctx) == plot_hold.HOLD_LOADING:
             plot_hold.release(ctx)
@@ -647,7 +663,7 @@ def load_directory(ctx, d: Path, label=None) -> None:
                     dataset.after_load()
 
 
-def _load_directory_held(ctx, d: Path, label=None) -> None:
+def _load_directory_held(ctx, d: Path, label=None, incoming: _Incoming | None = None) -> None:
     app = ctx.window  # transitional bridge (A3)
     _opening_set_phase(ctx, "Scanning folder…")
     # ``.csv`` and ``.csv.gz`` side by side: a finished well's CSV is gzipped, an
@@ -701,6 +717,8 @@ def _load_directory_held(ctx, d: Path, label=None) -> None:
     # dataset's directory and writes the previous dataset's ratios, layouts or
     # curation into it.
     left = _save_the_outgoing_dataset(ctx)
+    if incoming is not None:
+        _take_on(ctx, incoming)
     # DatasetState resets the per-dataset caches (data dir, well paths, row
     # cache, persistence doc) for the switch to the new data directory.
     app._app_state.dataset.begin_load(d)
@@ -1005,6 +1023,16 @@ def _load_curation_layers(ctx, app) -> list[_Gap]:
     return unread
 
 
+def _load_section(persistence, domain: str, gaps: list[_Gap]) -> None:
+    """Load *domain*; one whose loader raises is named among *gaps*. The registry notes it, so it is copied before it is
+    saved over."""
+    try:
+        persistence.load(domain)
+    except Exception:
+        _logger.exception("Loading %s failed", domain)
+        gaps.append(_Gap(_doc.SECTION_TYPES[domain][1]))
+
+
 def _restore_loaded_dataset(ctx, app, d: Path, label, progress, left: str) -> tuple[str, bool, list[_Gap]]:
     """Everything a load does once its wells are open, each phase named on *progress*.
 
@@ -1024,21 +1052,17 @@ def _restore_loaded_dataset(ctx, app, d: Path, label, progress, left: str) -> tu
         try:
             app._load_sample_definitions_from_pipeline_info()
         except Exception:
-            swallowed()  # was: pass (silent except)
+            _logger.exception("Loading the sample definitions failed")
+            keep_copy.note_block(ctx.state, "sample_definitions")
+            gaps.append(_Gap("sample definitions"))
     # The plate's annotation axes. Unconditional, and its loader assigns even
     # when the new dataset has no block: a plot grouped by `Dose` would
     # otherwise keep drawing the previous plate's doses over this plate's
     # numbers, with the page's own masthead naming the new dataset. Before the
     # export groups and the draw order, which name their values.
     app._persistence.load("sample_variables")
-    try:
-        app._persistence.load("plot_groups")
-    except Exception:
-        swallowed()
-    try:
-        app._persistence.load("export_groups")
-    except Exception:
-        swallowed()
+    _load_section(app._persistence, "plot_groups", gaps)
+    _load_section(app._persistence, "export_groups", gaps)
     if hasattr(app, "_plot_groups_refresh"):
         try:
             app._plot_groups_refresh()
@@ -1046,10 +1070,7 @@ def _restore_loaded_dataset(ctx, app, d: Path, label, progress, left: str) -> tu
             swallowed()
     unread = _load_curation_layers(ctx, app)
     # Hydrate user-defined line-plot draw order (line_order.json).
-    try:
-        app._persistence.load("line_order")
-    except Exception:
-        swallowed()  # was: pass (silent except)
+    _load_section(app._persistence, "line_order", gaps)
     app._refresh_sidebar_map()
     _preview = app._app_state.feature_slice("preview")
     if _preview is not None and _preview.selected_well not in app._app_state.dataset.well_paths:
@@ -1107,6 +1128,8 @@ def _restore_loaded_dataset(ctx, app, d: Path, label, progress, left: str) -> tu
             logging.getLogger("review").exception(
                 "Eager Cell Gating load from pipeline_info failed"
             )
+            keep_copy.note_block(ctx.state, "cell_gating")
+            gaps.append(_Gap("gates and ON cutoffs"))
     # Hydrate saved smFISH thresholds so the spinbox shows the value
     # that matches the spot counts already baked into the per-well CSVs.
     # The smFISH tab is built lazily, so this primarily populates the
@@ -1125,6 +1148,7 @@ def _restore_loaded_dataset(ctx, app, d: Path, label, progress, left: str) -> tu
             keep_copy.note_section(ctx.state, "view_state", "saved view")
     except Exception:
         logging.getLogger("review").exception("view_state load failed")
+        gaps.append(_Gap("saved view"))
     if hasattr(app, "_heatmap_layout_table"):
         try:
             ctx.features.call("heatmap.refresh_layout_panel", ctx)

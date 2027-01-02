@@ -19,6 +19,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from review.domain.viewer_state import PIPELINE_INFO_FILENAME
 from review.persistence import _doc, keep_copy
 from review.persistence._io import update_json_atomic, writes_allowed
 
@@ -64,7 +65,10 @@ def replace_blocks(ctx, path: Path, new: dict[str, Any], read: dict[str, Any], *
     keep_copy.before_replacing(ctx, path, new, ABSENT)
     # A file of its own has just been kept, or is this session's. ``persistence.json`` may hold blocks nobody here has read,
     # which this write carries on, so what it writes is not all this session's.
-    record = ctx.state.dataset.wrote if path.name in keep_copy.OWN_FILES.values() else None
+    if path.name == PIPELINE_INFO_FILENAME:
+        record = keep_copy.record_of(ctx.state.dataset, *new)
+    else:
+        record = ctx.state.dataset.wrote if path.name in keep_copy.OWN_FILES.values() else None
     with writes_allowed(path):
         written = update_json_atomic(path, mutate, create_missing=create_missing, record=record)
     if changed:

@@ -790,26 +790,22 @@ def run_projectors(ctx, label: str) -> None:
     gates (``review.domain.thread_scoped.live_state``).
     """
     with thread_scoped.live_state():
-        _run_each_projector(ctx, label)
-
-
-def _run_each_projector(ctx, label: str) -> None:
-    for _project in iter_cache_projectors():
-        # **Guarded per projector, matching ``qc.controller.recompute_qc_all``.**
-        # The same registry list is walked from two places, and until now the
-        # two had different failure contracts: a raise there lost one verdict
-        # column, a raise here lost the whole WELL, because this is the call
-        # that decides whether a frame enters the cache at all. One layer must
-        # never take down the others, and losing a well is the larger of the
-        # two failures, so the unguarded one was the wrong side of the
-        # asymmetry. Each projector already reports its own per-well failures
-        # through ``project_verdict_column``; this catches a projector that
-        # raises outside that walk.
-        try:
-            _project(ctx, label)
-        except Exception:
-            _logger.exception(
-                "cache projector %r failed for well %r", _project, label)
+        for _project in iter_cache_projectors():
+            # **Guarded per projector, matching ``qc.controller.recompute_qc_all``.**
+            # The same registry list is walked from two places, and until now the
+            # two had different failure contracts: a raise there lost one verdict
+            # column, a raise here lost the whole WELL, because this is the call
+            # that decides whether a frame enters the cache at all. One layer must
+            # never take down the others, and losing a well is the larger of the
+            # two failures, so the unguarded one was the wrong side of the
+            # asymmetry. Each projector already reports its own per-well failures
+            # through ``project_verdict_column``; this catches a projector that
+            # raises outside that walk.
+            try:
+                _project(ctx, label)
+            except Exception:
+                _logger.exception(
+                    "cache projector %r failed for well %r", _project, label)
 
 
 def _announce_read(dataset, label: str) -> None:

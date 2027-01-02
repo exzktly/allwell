@@ -139,6 +139,15 @@ def _dedup_keep_order(seq: Iterable[Any]) -> list:
     return out
 
 
+def wells_lost(seq: Any) -> bool:
+    """Whether reading *seq* as a list of wells leaves anything of it behind. Nothing there is nothing lost."""
+    if seq is None:
+        return False
+    if not isinstance(seq, (list, tuple)):
+        return seq != ""
+    return any(not isinstance(w, str) or (w.strip() and not _clean_token(w)) for w in seq)
+
+
 def _clean_wells(seq: Any) -> list[str]:
     if not isinstance(seq, (list, tuple)):
         return []
@@ -319,15 +328,20 @@ def make_selection(*, name: Any, wells: Any, replicates: Any = None,
 
 
 def validate_repair(selections: Any, *, palette: Sequence[str] | None = None,
-                    id_factory: Callable[[], str] = _default_id_factory) -> list[dict]:
+                    id_factory: Callable[[], str] = _default_id_factory, lost: list | None = None) -> list[dict]:
     """Coerce an arbitrary list into a well-formed ``selections`` list.
+
+    *lost* is given ``("selection", index)`` for each entry that could not be used whole.
 
     Re-mints empty/duplicate ids, resolves name collisions (``_v2`` …), coerces
     ``color`` to ``#RRGGBB`` (re-baking from rank when missing/bad), defaults
     missing ``hidden`` / ``wells`` / ``replicates`` / ``source``, de-overlaps
     ``replicates``. Unknown keys are preserved.
     """
+    lost = [] if lost is None else lost
     if not isinstance(selections, (list, tuple)):
+        if selections is not None:
+            lost.append(("selection", 0))
         return []
     used_names: set = set()
     used_ids: set = set()
@@ -335,7 +349,12 @@ def validate_repair(selections: Any, *, palette: Sequence[str] | None = None,
     out: list[dict] = []
     for i, raw in enumerate(selections):
         if not isinstance(raw, dict):
+            lost.append(("selection", i))
             continue
+        # A partition is collapsed on purpose, so only something that was never one is a loss.
+        if (wells_lost(raw.get("wells")) or not isinstance(raw.get("replicates"), (list, tuple, type(None)))
+                or not isinstance(raw.get("labels"), (dict, type(None)))):
+            lost.append(("selection", i))
         sel = make_selection(
             name=raw.get("name"),
             wells=raw.get("wells", []),
@@ -374,7 +393,7 @@ def _coerce_bool(v: Any) -> bool:
     return bool(v)
 
 
-def _resolve_v1(block: Any):
+def _resolve_v1(block: Any, lost: list | None = None):
     """From a raw v1 ``{rep_sets, groups}`` payload → (rep_dicts, name→dict, group_dicts).
 
     ``group_dicts[*]['members']`` holds *references* to the rep-dicts (so the
@@ -382,24 +401,37 @@ def _resolve_v1(block: Any):
     """
     if not isinstance(block, dict):
         return [], {}, []
+    lost = [] if lost is None else lost
     rep_dicts: list[dict] = []
     rep_by_name: dict[str, dict] = {}
-    for it in (block.get("rep_sets") or []):
+    for key in ("rep_sets", "groups"):
+        if not isinstance(block.get(key) or [], list):
+            lost.append((key, 0))
+            block = {**block, key: []}
+    for i, it in enumerate(block.get("rep_sets") or []):
         if not isinstance(it, dict):
+            lost.append(("rep_sets", i))
             continue
+        if wells_lost(it.get("wells")):
+            lost.append(("rep_sets", i))
         d = {"name": str(it.get("name", "R")), "wells": _clean_wells(it.get("wells", []))}
         rep_dicts.append(d)
         rep_by_name.setdefault(d["name"], d)
     group_dicts: list[dict] = []
-    for it in (block.get("groups") or []):
+    for i, it in enumerate(block.get("groups") or []):
         if not isinstance(it, dict):
+            lost.append(("groups", i))
             continue
+        if wells_lost(it.get("solo_wells")) or not isinstance(it.get("members") or [], list):
+            lost.append(("groups", i))
+            it = it if isinstance(it.get("members") or [], list) else {**it, "members": []}
         members: list[dict] = []
         for rn in (it.get("members") or []):
             d = rep_by_name.get(rn if isinstance(rn, str) else None)
             if d is not None:
                 members.append(d)
             else:
+                lost.append(("groups", i))
                 _logger.warning("group %r references unknown rep-set %r — dropped",
                                 it.get("name"), rn)
         group_dicts.append({
@@ -415,14 +447,14 @@ def migrate_v1(block: Any, *, rep_hidden: Iterable[int] | None = None,
                bar_active_grp: int = -1, active_rep_idx: int = -1,
                loaded_tokens: Iterable[str] | None = None,
                palette: Sequence[str] | None = None,
-               id_factory: Callable[[], str] = _default_id_factory):
+               id_factory: Callable[[], str] = _default_id_factory, lost: list | None = None):
     """A v1 ``{rep_sets, groups[, well_labels, notes]}`` block → (selections, current_id).
 
     ``rep_hidden`` / ``loaded_tokens`` are only meaningful for an *in-session*
     migration (a from-disk block has no ``_rep_hidden`` and persists nothing
     about visibility, so all rep-set-derived entries migrate ``hidden=False``).
     """
-    rep_dicts, _rep_by_name, group_dicts = _resolve_v1(block)
+    rep_dicts, _rep_by_name, group_dicts = _resolve_v1(block, lost)
     used_names: set = set()
     used_ids: set = set()
     used_colors: set = set()
@@ -549,7 +581,7 @@ def from_block(block: Any, *, tok_to_label: Any = None,
                line_order_rsets: Sequence[str] | None = None,
                line_order_wells: Sequence[str] | None = None,
                palette: Sequence[str] | None = None,
-               id_factory: Callable[[], str] = _default_id_factory):
+               id_factory: Callable[[], str] = _default_id_factory, lost: list | None = None):
     """Parse a ``sample_definitions`` block (v1 or v2) → unified state.
 
     Returns ``(selections, current_id, well_labels, notes, plot_groups)`` —
@@ -557,6 +589,7 @@ def from_block(block: Any, *, tok_to_label: Any = None,
     migrated; v2 blocks are validated/repaired; non-dict / empty → empty state.
     Honours a saved line-graph order (§3.5) when one is supplied.
     """
+    lost = [] if lost is None else lost
     if not isinstance(block, dict):
         # Five values, like the return at the end of this function. It returned
         # four here, and every one of the four callers unpacks five — so a
@@ -566,7 +599,7 @@ def from_block(block: Any, *, tok_to_label: Any = None,
         return [], None, {}, "", []
 
     if block_is_v2(block):
-        selections = validate_repair(block.get("selections"), palette=palette, id_factory=id_factory)
+        selections = validate_repair(block.get("selections"), palette=palette, id_factory=id_factory, lost=lost)
         current_id = _pick_current(selections, block.get("current_id"))
     else:
         # v1: from disk there is no active-group / rep-hidden info persisted —
@@ -574,7 +607,7 @@ def from_block(block: Any, *, tok_to_label: Any = None,
         groups = block.get("groups") or []
         selections, current_id = migrate_v1(
             block, bar_active_grp=(0 if groups else -1),
-            palette=palette, id_factory=id_factory,
+            palette=palette, id_factory=id_factory, lost=lost,
         )
 
     if line_order_rsets or line_order_wells:
@@ -582,12 +615,16 @@ def from_block(block: Any, *, tok_to_label: Any = None,
             selections, rset_order=line_order_rsets, well_order=line_order_wells)
         current_id = _pick_current(selections, current_id)
 
+    if not isinstance(block.get("well_labels"), (dict, type(None))):
+        lost.append(("labels",))
     well_labels = _clean_labels(block.get("well_labels"))
+    if not isinstance(block.get("notes"), (str, type(None))):
+        lost.append(("notes",))
     notes_raw = block.get("notes", "")
     notes = notes_raw if isinstance(notes_raw, str) else ""
     # cycle: selections_format -> plot_groups -> selections_format
     from domain.plot_groups import validate_repair_plot_groups
-    plot_groups = validate_repair_plot_groups(block.get("plot_groups"))
+    plot_groups = validate_repair_plot_groups(block.get("plot_groups"), lost=lost)
     return selections, current_id, well_labels, notes, plot_groups
 
 

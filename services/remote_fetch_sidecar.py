@@ -47,8 +47,12 @@ def fetch_over_sidecar(info_path: Path, pull: Callable[[Path], bool]) -> tuple[P
     arriving = info_path.with_name(f"{info_path.name}.arriving")
     pulled = pull(arriving)
     prior = read_prior_blocks(info_path)
-    if pulled:
-        os.replace(arriving, info_path)
+    if arriving.exists():
+        # What an interrupted transfer left is not the host's sidecar.
+        if pulled:
+            os.replace(arriving, info_path)
+        else:
+            arriving.unlink()
     return prior, pulled
 
 

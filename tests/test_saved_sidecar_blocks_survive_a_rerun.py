@@ -28,6 +28,7 @@ from review.domain.viewer_state import SAVED_BLOCKS
 from review.persistence.provenance import STORED_AT
 from services import remote_fetch
 from services.remote_config import RemoteHost
+from services.remote_fetch_sidecar import fetch_over_sidecar
 from services.remote_run_state import LocalInputMode, _RemoteRun
 from tests._repo_scan import parse_source, python_sources, REPO_ROOT
 
@@ -272,3 +273,18 @@ def test_a_save_made_while_the_sidecar_is_on_its_way_is_kept(tmp_path, monkeypat
     after = json.loads((out / "pipeline_info.json").read_text())
     assert after["variables"] == saved_meanwhile and after["schema"] != "stale"
     assert sorted(p.name for p in out.iterdir() if "pipeline_info" in p.name) == ["pipeline_info.json"]
+
+
+@pytest.mark.usefixtures("offline_transport")
+def test_a_sidecar_that_did_not_arrive_whole_is_not_put_in_place(tmp_path):
+    info = tmp_path / "pipeline_info.json"
+    info.write_text('{"schema": "local"}')
+
+    def _cut_off(dest):
+        dest.write_text('{"sch')
+        return False
+
+    _prior, pulled = fetch_over_sidecar(info, _cut_off)
+
+    assert not pulled and info.read_text() == '{"schema": "local"}'
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["pipeline_info.json"]

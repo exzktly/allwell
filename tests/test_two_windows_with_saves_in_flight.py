@@ -524,7 +524,9 @@ def test_a_queued_write_keeps_what_was_not_read_in_its_own_dataset(qtbot, monkey
     one, w1, _said = _window(qtbot, monkeypatch, root)
     jobs: list = []
     _queue_mine(jobs, one, w1, "cell exclusions")
-    load_controller.load_directory(one, _root(tmp_path, "y"))
+    other = _root(tmp_path, "y")                    # which has the file, so nothing is noted of it there
+    (other / "cell_overrides.json").write_text('{"version": 1, "overrides": []}')
+    load_controller.load_directory(one, other)
 
     _run(jobs)
 

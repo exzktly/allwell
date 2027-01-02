@@ -795,7 +795,7 @@ def test_a_plate_with_no_saved_ratios_clears_the_previous_plate_s():
         _set_ratio_metrics=applied.append,
     )
     ctx = types.SimpleNamespace(window=app)
-    with mock.patch.object(_doc, "get_section", lambda _c, _k: None):
+    with mock.patch.object(_doc, "take_section", lambda _c, _k: None):
         ratios.load_from_data_dir(ctx)
     assert applied == [[]], (
         "a plate with no saved ratios left the previous plate's ratios live; "
@@ -816,7 +816,7 @@ def test_a_plate_with_no_saved_heatmap_layouts_clears_the_previous_plate_s():
     )
     ctx = types.SimpleNamespace(
         window=app, runtime=types.SimpleNamespace(heatmap=runtime_heatmap))
-    with mock.patch.object(hl._doc, "get_section", lambda _c, _k: None):
+    with mock.patch.object(hl._doc, "take_section", lambda _c, _k: None):
         hl.load_from_data_dir(ctx)
     assert runtime_heatmap.layouts == [], (
         "plate A's heat-map layouts survived the switch to plate B")

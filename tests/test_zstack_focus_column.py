@@ -269,7 +269,7 @@ def test_opening_a_dataset_whose_cut_is_for_another_setting_shows_the_reset_noti
         dataset = SimpleNamespace(data_dir="/d", pipeline_info=info)
         state = app_state(dataset=dataset, qc=qc)
         ctx = viewer_ctx(state=state, window=SimpleNamespace(_app_state=state))
-        monkeypatch.setattr(mod._doc, "get_section", lambda c, name: None)
+        monkeypatch.setattr(mod._doc, "take_section", lambda c, name: None)
         monkeypatch.setattr(mod, "_absorb_legacy_sidecar", lambda app: None)
         mod.load_from_data_dir(ctx)
         return qc

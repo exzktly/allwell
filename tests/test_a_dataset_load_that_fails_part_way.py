@@ -918,7 +918,7 @@ def test_a_document_that_reads_again_is_carried_on_with_the_edit_in_it(shell, tm
         (root / _DOC).write_bytes(good)
     else:       # a share or a sync client in the way of the first read only
         with monkeypatch.context() as once:
-            once.setattr(_doc, "_parsed", lambda _path: None)
+            once.setattr(_doc, "_parsed", lambda _path: (None, None))
             load_controller.load_directory(ctx, root)
     assert said[-1] == f"Loaded with 1 item(s) missing: {_BRIEF_DOC}", said[-1]
     said.clear()

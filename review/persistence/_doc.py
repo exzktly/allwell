@@ -188,7 +188,7 @@ def unread_sections(state) -> list[str]:
     return [name for key, (_kind, name) in SECTION_TYPES.items() if key in lost]
 
 
-def write(state, doc: dict) -> bool:
+def write(state, doc: dict, *, saving: str | None = None) -> bool:
     """Atomically replace the on-disk doc and refresh the cache.
 
     Returns whether the write was made — or, inside a debounced autosave,
@@ -217,7 +217,7 @@ def write(state, doc: dict) -> bool:
         # safe to hand over a dict that *is* the live cache assigned below.
         # Outside an autosave — an explicit save, a test — nothing is deferred
         # and this raises as it always did.
-        atomic_write_json(p, doc, deferrable=True, record=as_read.Recorder(state.dataset, p.name))
+        atomic_write_json(p, doc, deferrable=True, record=as_read.Recorder(state.dataset, p.name, saving))
     except OSError as exc:
         _logger.warning("Failed to write %s: %s", p, exc)
         return False
@@ -262,9 +262,11 @@ def set_section(ctx, key: str, value: Any) -> bool:
         mine = keep_copy.may_replace_document(ctx, path, doc, key, was)
         if mine is None:
             return False
-    written = write(ctx.state, doc)
-    if written and mine is not None:
-        ds.read_as[key] = mine      # this session's copy of the section is what was just saved
+    if mine is not None:
+        ds.read_as[key] = mine      # this session's copy of the section is what is being saved
+    written = write(ctx.state, doc, saving=key)
+    if not written:
+        ds.read_as.pop(key, None)
     return written
 
 

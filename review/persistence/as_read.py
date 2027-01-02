@@ -49,10 +49,18 @@ def seen(ds, name: str, mark: str) -> bool:
 class Recorder:
     """Given to ``_io.atomic_write_json`` as its *record*: each content written is this session's, and *name* holds it
     next. Made on the thread that asks for the write, so a write that lands after another dataset has been opened is
-    still filed with the load it belongs to."""
+    still filed with the load it belongs to.
 
-    def __init__(self, ds, name: str) -> None:
+    *copy* is the key of ``DatasetState.read_as`` for what this write saves, when it saves one: the file's name, or the
+    section's. :meth:`failed` forgets it, so a save that did not land counts as a change still to be written."""
+
+    def __init__(self, ds, name: str, copy: str | None = None) -> None:
         self._wrote, self._marks = ds.wrote, ds.seen.setdefault(name, [])
+        self._read_as, self._copy = ds.read_as, copy
+
+    def failed(self) -> None:
+        if self._copy is not None:
+            self._read_as.pop(self._copy, None)
 
     def add(self, mark: str) -> None:
         self._wrote.add(mark)

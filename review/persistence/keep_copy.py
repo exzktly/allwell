@@ -169,12 +169,12 @@ def _known(ds, mark: str) -> bool:
     return _mark_known(ds.wrote, ds.kept, mark)
 
 
-def _keep(kept: dict, path: Path, tag: str = "unreadable") -> Path:
+def _keep(kept: dict, path: Path, tag: str | None = None) -> Path:
     """:func:`keep_copy`, and what the copy holds from here on counts as *kept*."""
     # cycle: keep_copy -> _doc -> keep_copy
     from review.persistence import _doc
 
-    alt = keep_copy(path, tag)
+    alt = keep_copy(path, tag) if tag else keep_copy(path)
     data = alt.read_bytes()
     kept[content_mark(data)] = alt
     if path.name == _doc.PERSISTENCE_FILENAME:
@@ -194,7 +194,7 @@ def may_replace(ctx, path: Path, mine: str) -> bool:
     noted = ds.unread.get(path.name)
     if is_suspended(path):
         return True
-    name, why, tag = (noted.name, noted.why, "unreadable") if noted else (path.name, CHANGED, "replaced")
+    name, why, tag = (noted.name, noted.why, None) if noted else (path.name, CHANGED, "replaced")
     try:
         if not path.exists():
             return True
@@ -206,7 +206,8 @@ def may_replace(ctx, path: Path, mine: str) -> bool:
         # A file of its own that was noted holds rows nobody has seen, so its being read does not make it known.
         if noted is not None and _known(ds, mark):
             return True
-        if theirs and ds.read_as.get(path.name) == mine:
+        # Left alone only when all of theirs was read or there was nothing to read: a damaged file is saved over, once kept.
+        if theirs and ds.read_as.get(path.name) == mine and (noted is None or noted.why == ABSENT):
             return False
         if noted is None and mark in ds.kept and ds.kept[mark].exists():
             return True
@@ -337,6 +338,7 @@ def may_replace_document(ctx, path: Path, doc: dict, saving: str, was: object) -
              if key not in OWN_FILES.values() and not key.startswith(_BLOCK)}
     ds.wrote.add(mine)
     why, tag, owed = CHANGED, "replaced", {}
+    whole = notes                   # what is owed of a file that is noted whole and cannot be read
     try:
         if not path.exists():
             _leave_unchanged(ds, doc, saving, mine, was)
@@ -352,7 +354,7 @@ def may_replace_document(ctx, path: Path, doc: dict, saving: str, was: object) -
             if on_disk is None:
                 # Nothing can be taken over from it, so all of it is copied, unless this session made it.
                 if not _known(ds, mark):
-                    owed = notes or {saving: Noted(CHANGED, _section_name(saving) or saving)}
+                    owed = whole or {saving: Noted(CHANGED, _section_name(saving) or saving)}
             else:
                 theirs = on_disk.get(saving)
                 if not ours:
@@ -371,7 +373,7 @@ def may_replace_document(ctx, path: Path, doc: dict, saving: str, was: object) -
             owed = {**_sections_to_keep(ds, {k: v for k, v in notes.items() if k != saving}, doc, on_disk), **owed}
         if owed:
             why = next(iter(owed.values())).why
-            tag = "replaced" if why == CHANGED else "unreadable"
+            tag = "replaced" if why == CHANGED else None
             alt = _keep(ds.kept, path, tag)
             say_kept(ctx, _what(path, [noted.name for noted in owed.values()]), why, alt.name)
         if not ours:

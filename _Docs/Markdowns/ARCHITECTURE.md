@@ -9409,7 +9409,9 @@ not the session's own, `keep_copy.may_replace_document` takes every section the 
 changed is copied first. The cell files are whole: `keep_copy.may_replace` leaves one alone, silently, when the session
 has not changed its layer, and copies it otherwise. Such a copy is `<name>.replaced-<n>.json` and its message says the
 file *was changed by another window or program after* the dataset *was opened*. A file that cannot be read now, or is
-another build's, is compared whole. The blocks of `pipeline_info.json` are each written on their own, and one that was
+another build's, is compared whole. A write that fails forgets the session's mark for what it was saving
+(`as_read.Recorder.failed`), so the next save still counts it as a change. A cell file that was noted as damaged is not
+left alone: it is copied and saved over, changed or not. The blocks of `pipeline_info.json` are each written on their own, and one that was
 read in full is the last writer's.
 
 A noted block is also compared at the write itself: `keep_copy.record_of` returns an `_io.BlockRecord` whose

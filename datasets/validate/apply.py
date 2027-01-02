@@ -16,8 +16,8 @@ the source, because a repair cannot invent planes the images do not hold.
 Rebuilding the availability lists **read-modify-writes the
 already-loaded sidecar dict** rather than mimicking
 ``process_microscopy.write_pipeline_info``'s from-scratch rebuild (which must
-therefore name its four GUI-written preserved keys — ``cell_gating``,
-``sample_definitions``, ``ratios``, ``notes`` — explicitly): starting from the
+therefore name the keys it preserves explicitly,
+``pipeline.sidecar.USER_SIDE_BLOCKS``): starting from the
 loaded dict and mutating only ``available_timepoints``/``available_fovs``
 preserves every other key, including one added later, for free.
 

@@ -794,8 +794,8 @@ def merge_info(info1: dict, info2: dict, *, offset_hours: float, tp_format: Time
                wells: tuple[set[str], set[str]], names: tuple[str, str] = ("dataset 1", "dataset 2")) -> dict:
     """Build the merged sidecar.
 
-    Structural fields and the user-side blocks (``cell_gating``,
-    ``sample_definitions``, ``ratios``, ``notes``) come from dataset 1 — the
+    Structural fields and the user-side blocks
+    (``pipeline.sidecar.USER_SIDE_BLOCKS``) come from dataset 1 — the
     wells and channels are shared, so they transfer unchanged. Timepoints are
     dataset 1's followed by dataset 2's remapped labels; the token lists are
     unioned. Dataset 1's run report and completeness record

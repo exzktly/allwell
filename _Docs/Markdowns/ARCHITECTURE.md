@@ -2323,8 +2323,9 @@ allwell/
 │   ├── capacity.py             ← disk-space accounting: what a run needs on the
 │   │                              scratch and output volumes, what is left there
 │   ├── sidecar.py              ← the pipeline_info.json blocks the user owns
-│   │                              (cell_gating / sample_definitions / ratios /
-│   │                              notes), preserved across any wholesale rewrite
+│   │                              (cell_gating / sample_definitions / variables /
+│   │                              smfish_thresholds …), preserved across any wholesale
+│   │                              rewrite; a test holds the list against what Review saves
 │   ├── output_images.py        ← the per-FOV image writer (_tophat / _smfish /
 │   │                              _labels / overlay) and the two storage policies
 │   │                              it applies: phase reference, source bit depth
@@ -24141,8 +24142,8 @@ open these archives by hand as often as All-Well opens them:
 destination's own directory, then `os.replace`. `path.write_text(json.dumps(…))`
 truncates the destination the instant it opens, so anything that interrupts the
 write leaves a file that is neither the old content nor the new one — and for
-`pipeline_info.json` that is the user's gating, sample definitions, ratios and
-notes gone at once, which is precisely what the tools rewriting it exist to
+`pipeline_info.json` that is the user's gating, sample definitions, sample variables
+and spot thresholds gone at once, which is precisely what the tools rewriting it exist to
 preserve. One specialised version stays: `review.persistence._io.atomic_write_json`
 wraps both the open and the replace in a retry for Windows `PermissionError`.
 The two bookkeeping records — the run journal and the suspended-run pointer —
@@ -32767,8 +32768,10 @@ ninety-six.
    - a brand-new well (no prior CSV) → processes in full.
 5. **Globals refreshed** — `write_pipeline_info` rewrites `pipeline_info.json`
    with the refreshed `available_timepoints` / `available_fovs` scan while
-   preserving curation (`cell_gating`, `sample_definitions`, `ratios`,
-   `notes`); the auto-threshold pass re-runs but never overwrites an existing
+   preserving the user-side blocks (`pipeline.sidecar.USER_SIDE_BLOCKS`: gating,
+   sample definitions, sample variables, spot thresholds, and the rest of that list;
+   `tests/test_saved_sidecar_blocks_survive_a_rerun.py` fails for a block Review saves
+   that the list lacks); the auto-threshold pass re-runs but never overwrites an existing
    `cell_gating.thresh_frac_on` unless the pass itself wrote it on another Z setting (`thresh_frac_on_auto`), and
    carries `cell_gating.thresh_count_on` through untouched — it rebuilds the
    block from named keys, so a cutoff it did not read would be dropped on write.

@@ -567,3 +567,41 @@ def test_a_queued_variables_write_lands_in_the_dataset_it_was_made_for(qtbot, mo
     assert len(_kept(said)) == 1 and "after this dataset" not in _kept(said)[0] and " a was " in _kept(said)[0]
     assert ctx.state.dataset.wrote.isdisjoint({keep_copy.section_mark("pipeline_info.json:variables",
                                                                        _document(a, INFO)["variables"])})
+
+
+def test_a_loader_s_reading_is_what_the_window_has_not_changed(qtbot, monkeypatch, tmp_path):
+    root = _root(tmp_path, doc={"ratios": _stored_ratio("SEED")})
+    one, w1, _ = _window(qtbot, monkeypatch, root)
+    two, w2, said2 = _window(qtbot, monkeypatch, root)
+    _save_ratio(one, w1, "THEIRS")
+    _save_line_order(two, w2, "A02")
+    w2._persistence.load("ratios")                          # it now shows theirs
+    _save_ratio(one, w1, "THEIRS_LATER")
+
+    w2._persistence.save("ratios")
+    two.persistence.flush_all()
+
+    assert _ratio_names(root) == ["THEIRS_LATER"] and _copies(root) == [] and _kept(said2) == []
+
+
+def test_a_window_alone_reads_nothing_twice_when_it_saves(qtbot, monkeypatch, tmp_path):
+    root = _root(tmp_path, doc={"ratios": _stored_ratio("SEED")})
+    other, w0, _ = _window(qtbot, monkeypatch, root)
+    one, w1, _ = _window(qtbot, monkeypatch, root)
+    parsed, marked = [], []
+    real_parsed, real_mark = _doc.parsed, keep_copy.section_mark
+    monkeypatch.setattr(_doc, "parsed", lambda *a: (parsed.append(a), real_parsed(*a))[1])
+
+    _save_ratio(one, w1, "MINE")                            # the file is still as it was read
+    assert parsed == []
+
+    _save_ratio(other, w0, "THEIRS")                        # theirs, which the next save carries on
+    _save_line_order(one, w1, "A02")
+    parsed.clear()
+    _save_ratio(one, w1, "MINE2")
+    _save_ratio(one, w1, "MINE3")
+    parsed.clear()
+    monkeypatch.setattr(keep_copy, "section_mark", lambda *a: (marked.append(a), real_mark(*a))[1])
+    _save_ratio(one, w1, "MINE4")
+
+    assert parsed == [] and len(marked) == 1

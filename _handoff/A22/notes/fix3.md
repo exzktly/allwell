@@ -1,0 +1,6 @@
+A22/A28: THIRD review REJECTED at 222c545b9 (Opus a9502e5613d11a1e6; *Run on* is right, in-place zip is not). When a builder slot is free (c24/A42 a65b09cd6f9411ef9, A18 fix a1921f967a7d0d322) that reviewer fixes, then ANOTHER Opus reviews only leftovers.py and its callers. All in datasets/import_loose/leftovers.py unless said:
+1 BLOCKING _holds (line 61): a multi-page file is deleted when only page 1 is in the stack; (a==b).all() broadcasts. One page only, np.array_equal.
+2 BLOCKING same line: other size -> 'bool' has no attribute 'all', run ends.
+3 BLOCKING tests for what guards deletion: same size other bytes; a wrong byte in a member (damage/testzip); a rewrite that comes out short or damaged; recorded plane indices; compress_type kept.
+4 DECIDED by the coordinator (row scope, smallest risk): a folder WITHOUT the mark behaves exactly as at 123e19230: nothing deleted, packed or marked there by the leftovers step.
+5 page must not say "Every image is already in an archive" when it is not; result names images with no plane number; holiday.tif: page count and run agree; a killed rewrite's __aw_tmp_ file is removed by the finishing run (only its own, dead pid); free space checked before a rewrite with a plain message. Identical planes: not deleted as held unless recorded. README 13090.

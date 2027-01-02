@@ -181,7 +181,11 @@ def test_a_link_made_from_an_earlier_frame_leaves_the_editor_on_it(qtbot, tmp_pa
 def test_an_edit_made_before_the_viewer_has_read_the_track_keeps_the_frame(qtbot, tmp_path, monkeypatch):
     """With no current cell in the viewer the focus is found again at the track's first frame, which moves the page's
     frame and must not move the editor."""
+    from review.features.tracking import controller
+
     page, _zoom = _on_frame_three_with_track_one_focused(qtbot, tmp_path)
+    controller.set_focus(page.ctx, "A01", 1, timepoint=SHOWN)          # the page's frame is not the track's first
+    _settle(page)
     monkeypatch.setattr(page.ctx.widgets.get("_tr_viewer"), "current_cell", lambda: None)
     _erase(page)
     _settle(page)

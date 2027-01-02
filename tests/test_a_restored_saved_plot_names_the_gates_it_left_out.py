@@ -136,7 +136,7 @@ def test_a_deck_export_that_redraws_a_plot_says_no_restore(loaded_app, qapp, qtb
 
     rec = _saved(loaded_app, {"fluor_gates": {"gfp": 5.0, "mcherry": "high"}})
     rec.params["selected_wells"] = ["A01", "C12"]                 # a well this dataset does not have
-    rec.params["line_show_ci"] = "not a switch"                   # a setting that cannot be applied
+    rec.params["use_sem"] = "not a switch"                        # a setting that cannot be applied
     rec.params["batch_export"] = {"group": "G1"}
     dest = tmp_path / "deck.pptx"
     monkeypatch.setattr(plots, "_export_destination", lambda *_a, **_k: str(dest))
@@ -160,3 +160,16 @@ def _settled_or_none(app, qtbot) -> None:
     if worker is not None:
         worker.wait()
     qtbot.wait(300)
+
+
+def test_a_replay_leaves_a_restores_line_waiting_for_the_gating_pass(loaded_app):
+    """The line a person's own restore is waiting to say again is not replaced by a replay's silence."""
+    from review.features.saved_plots import controller as plots
+
+    rec = _saved(loaded_app, {"fluor_gates": {"gfp": 5.0, "mcherry": "high"}})
+    gating = loaded_app._ctx.state.cell_gating
+    gating.pass_pending, gating.restore_notice = True, "waiting"
+
+    plots.restore_saved_plot(loaded_app._ctx, rec, adopt_groups=True)
+
+    assert gating.restore_notice == "waiting"

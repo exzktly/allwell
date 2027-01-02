@@ -176,3 +176,14 @@ def test_a_link_made_from_an_earlier_frame_leaves_the_editor_on_it(qtbot, tmp_pa
     _settle(page)
     assert page.editor.shown_timepoint() == "01h00m"
     assert page.canvas.transform().m11() == pytest.approx(zoom)
+
+
+def test_an_edit_made_before_the_viewer_has_read_the_track_keeps_the_frame(qtbot, tmp_path, monkeypatch):
+    """With no current cell in the viewer the focus is found again at the track's first frame, which moves the page's
+    frame and must not move the editor."""
+    page, _zoom = _on_frame_three_with_track_one_focused(qtbot, tmp_path)
+    monkeypatch.setattr(page.ctx.widgets.get("_tr_viewer"), "current_cell", lambda: None)
+    _erase(page)
+    _settle(page)
+    assert page.ctx.state.feature_slice("tracking").frame == "00h00m"
+    assert page.editor.shown_timepoint() == SHOWN

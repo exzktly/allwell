@@ -798,3 +798,20 @@ def _seven_erased_and_eight_cut(links, labels):
     links, labels = _seven_erased(links, labels)
     links.loc[links["node_id"] == 5 * BASE + 8, "parent_node_id"] = pd.NA
     return links, labels
+
+
+def test_a_return_whose_page_refresh_fails_still_says_what_its_masks_orphaned(qtbot, tmp_path, monkeypatch):
+    ctx, rt, ds, notice = _returned(qtbot, tmp_path, edit=_seven_erased_and_eight_cut)
+    rt._return.mask_writer = None
+    real = controller.apply_track_ops
+
+    def written_then_raises(*args, **kwargs):
+        real(*args, **kwargs)
+        raise OSError("boom")
+
+    monkeypatch.setattr(controller, "apply_track_ops", written_then_raises)
+    notice.action_button().click()
+
+    status = rt.status_text()
+    assert status.endswith("but the page could not be refreshed: boom. Cell 7 at 02h00m now has no parent and starts a "
+                           "track of its own."), status

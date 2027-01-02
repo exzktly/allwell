@@ -172,7 +172,7 @@ def load_from_data_dir(ctx) -> bool | _doc.Dropped:
         return True
     ctx.state.qc.focus_cut_reset_from = None
     _note_a_recorded_cut_not_seeded(ctx)
-    data = _doc.get_section(ctx, _SECTION)
+    data = _doc.take_section(ctx, _SECTION)
     if data is None:
         data = _absorb_legacy_sidecar(ctx)
     if data is None:

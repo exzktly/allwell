@@ -96,7 +96,7 @@ def load_from_data_dir(ctx) -> bool | str:
     that cannot, and the region is in force on every frame."""
     if not ctx.state.dataset.data_dir:
         return True
-    data = _doc.get_section(ctx, _SECTION)
+    data = _doc.take_section(ctx, _SECTION)
     region, scope = None, None
     if isinstance(data, dict):
         region, scope = data.get("region"), data.get("scope")

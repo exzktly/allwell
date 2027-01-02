@@ -28,7 +28,7 @@ import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from core.safe import swallowed
 from util.csv_gz import is_gz_csv_name, plain_name
@@ -74,6 +74,37 @@ def background_writes(submit: "Callable[[Job], None]") -> Iterator[None]:
         yield
     finally:
         _sink.submit = prev
+
+
+@contextmanager
+def posting_to_gui() -> "Iterator[list[Callable[[], None]]]":
+    """For the background writer: within this block :func:`on_gui_thread` collects instead of calling, and the writer
+    hands what was collected to the GUI thread."""
+    prev = getattr(_sink, "posted", None)
+    _sink.posted = []
+    try:
+        yield _sink.posted
+    finally:
+        _sink.posted = prev
+
+
+def on_gui_thread(call: "Callable[[], None]") -> None:
+    """Run *call*, which touches widgets: at once, unless this is the background writer's thread."""
+    posted = getattr(_sink, "posted", None)
+    if posted is None:
+        call()
+    else:
+        posted.append(call)
+
+
+class BlockRecord(NamedTuple):
+    """A *record* of :func:`update_json_atomic` for a write that replaces saved blocks.
+
+    *record* is called with the document about to be written and answers the set its mark goes in, or ``None``.
+    *replacing* is called first with the file and the bytes the write replaces; it raises ``OSError`` to stop it."""
+
+    record: "Callable[[dict], set[str] | None]"
+    replacing: "Callable[[Path, bytes], None]"
 
 
 def defer_io(job: Job) -> bool:
@@ -383,7 +414,7 @@ def update_json_atomic(
     attempts: int = 4,
     durable: bool = True,
     deferrable: bool = False,
-    record: "set[str] | Callable[[dict], set[str] | None] | None" = None,
+    record: "set[str] | BlockRecord | None" = None,
 ) -> bool:
     """Read *path*, apply *mutate* to the object in it, and write it back.
 
@@ -415,8 +446,8 @@ def update_json_atomic(
     is deliberate; the alternative is a lock protocol every writer of the file,
     in every process, would have to honour.
 
-    *record* is passed to :func:`atomic_write_json`; a callable is given each document about to be written, as *mutate* left
-    it, and answers the set or ``None``. It runs where *mutate* does.
+    *record* is passed to :func:`atomic_write_json`; a :class:`BlockRecord` is first given the bytes about to be replaced,
+    then each document about to be written, as *mutate* left it. Both run where *mutate* does.
 
     *mutate* is called with the parsed object and returns the object to write,
     or ``None`` to abandon the update. It must be free of side effects the
@@ -456,7 +487,7 @@ def _update_json_now(
     create_missing: bool,
     attempts: int,
     durable: bool,
-    record: "set[str] | Callable[[dict], set[str] | None] | None",
+    record: "set[str] | BlockRecord | None",
 ) -> bool:
     """:func:`update_json_atomic`'s loop, always inline on the calling thread."""
     for attempt in range(max(1, attempts)):
@@ -483,6 +514,14 @@ def _update_json_now(
         if updated is None:
             return False
 
+        # Before the comparison below, so that what lands in between is compared and not overwritten.
+        if isinstance(record, BlockRecord) and raw is not None:
+            try:
+                record.replacing(path, raw)
+            except OSError as exc:
+                _logger.warning("Not writing over %s: %s", path, exc)
+                return False
+
         # Re-read immediately before the write and compare against the bytes
         # the mutation was built from. Content, not mtime: two writes inside one
         # filesystem timestamp tick are exactly the case this has to catch.
@@ -500,7 +539,8 @@ def _update_json_now(
             continue
 
         try:
-            atomic_write_json(path, updated, durable=durable, record=record(updated) if callable(record) else record)
+            marks = record.record(updated) if isinstance(record, BlockRecord) else record
+            atomic_write_json(path, updated, durable=durable, record=marks)
         except OSError as exc:
             _logger.warning("Could not write %s: %s", path, exc)
             return False

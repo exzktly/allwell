@@ -30,7 +30,7 @@ def save_to_data_dir(ctx) -> None:
 
 def load_from_data_dir(ctx) -> None:
     """Load persisted batch-export groups and refresh any open Batch Export panels."""
-    raw = _doc.get_section(ctx, SECTION)
+    raw = _doc.take_section(ctx, SECTION)
     ctx.runtime.batch_export.export_groups_doc = (
         member_names.for_export_groups(ctx, raw) if isinstance(raw, dict) else {})
     state = ctx.runtime.batch_export.inline_state

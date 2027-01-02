@@ -29,8 +29,8 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from util.json_write import JSON_READ_ERRORS
-from review.persistence import keep_copy
-from review.persistence._io import atomic_write_json, is_suspended
+from review.persistence import as_read, keep_copy
+from review.persistence._io import atomic_write_json, content_mark, is_suspended
 
 _logger = logging.getLogger("review")
 
@@ -91,7 +91,9 @@ def read(state) -> dict:
     if p is None:
         return {}
     if p.exists():
-        doc = _parsed(p)
+        doc, mark = _parsed(p)
+        if mark is not None:
+            as_read.put(state.dataset, p.name, mark)
         if doc is None:
             doc = {}
             state.dataset.persistence_doc_degraded = True
@@ -119,13 +121,18 @@ def read(state) -> dict:
                 or getattr(state.dataset, "persistence_doc_foreign", False)):
             # One that could not be read when the document was made, and was repaired since. Never into a document this
             # build could not use: writing it would replace that file.
-            doc = _migrate_from_legacy(p, doc, state.dataset.wrote)
+            doc = _migrate_from_legacy(p, doc, state.dataset)
         # A section the document does have wins over its legacy sidecar.
         _warn_about_orphan_legacy(p.parent)
     else:
         # There is none, or the folder is out of reach for a moment: one that turns up was not read.
         keep_copy.note_document(state, keep_copy.ABSENT)
-        doc = _migrate_from_legacy(p, {}, state.dataset.wrote)
+        doc = _migrate_from_legacy(p, {}, state.dataset)
+    if not state.dataset.doc_was_read:
+        # Once for each load: a later reading, after another writer, is not what the session's state came from.
+        state.dataset.doc_was_read = True
+        state.dataset.read_as.update({key: keep_copy.section_mark(key, value) for key, value in doc.items()
+                                      if key != "schema_version"})
     doc.setdefault("schema_version", SCHEMA_VERSION)
     state.dataset.persistence_doc = doc
     return doc
@@ -150,15 +157,15 @@ def parsed(data: bytes, p: Path) -> dict | None:
     return doc
 
 
-def _parsed(p: Path) -> dict | None:
-    """:func:`parsed` of the file *p*."""
+def _parsed(p: Path) -> tuple[dict | None, str | None]:
+    """:func:`parsed` of the file *p*, and the mark of its contents."""
     try:
         with open(p, "rb") as fh:
             data = fh.read()
     except OSError as exc:
         _logger.warning("Failed to read %s: %s", p, exc)
-        return None
-    return parsed(data, p)
+        return None, None
+    return parsed(data, p), content_mark(data)
 
 
 def unread_sections(state) -> list[str]:
@@ -210,7 +217,7 @@ def write(state, doc: dict) -> bool:
         # safe to hand over a dict that *is* the live cache assigned below.
         # Outside an autosave — an explicit save, a test — nothing is deferred
         # and this raises as it always did.
-        atomic_write_json(p, doc, deferrable=True, record=state.dataset.wrote)
+        atomic_write_json(p, doc, deferrable=True, record=as_read.Recorder(state.dataset, p.name))
     except OSError as exc:
         _logger.warning("Failed to write %s: %s", p, exc)
         return False
@@ -228,10 +235,21 @@ def get_section(ctx, key: str) -> Any:
     return read(ctx.state).get(key)
 
 
+def take_section(ctx, key: str) -> Any:
+    """:func:`get_section` for a loader that puts what it gets into the session's state, which is from there on a copy of
+    this value (``persistence/as_read.py``)."""
+    value = get_section(ctx, key)
+    if ctx.state.dataset.data_dir:
+        ctx.state.dataset.read_as[key] = keep_copy.section_mark(key, value)
+        ctx.state.dataset.carried.discard(key)
+    return value
+
+
 def set_section(ctx, key: str, value: Any) -> bool:
     """Mutate one section and flush the whole doc to disk. ``True`` when the
     write was made (or accepted by the background writer); see :func:`write`."""
     doc = read(ctx.state)
+    was = doc.get(key)
     if value is None:
         doc.pop(key, None)
     else:
@@ -239,11 +257,18 @@ def set_section(ctx, key: str, value: Any) -> bool:
     ds = ctx.state.dataset
     path = path_for(ctx.state)
     # What was not read when the dataset was opened is replaced only once it has been kept.
-    may = path is None or getattr(ds, "persistence_doc_foreign", False) or keep_copy.may_replace_document(ctx, path, doc, key)
-    return may and write(ctx.state, doc)
+    mine = None
+    if path is not None and not ds.persistence_doc_foreign:
+        mine = keep_copy.may_replace_document(ctx, path, doc, key, was)
+        if mine is None:
+            return False
+    written = write(ctx.state, doc)
+    if written and mine is not None:
+        ds.read_as[key] = mine      # this session's copy of the section is what was just saved
+    return written
 
 
-def _migrate_from_legacy(persistence_path: Path, doc: dict[str, Any], wrote: set[str]) -> dict:
+def _migrate_from_legacy(persistence_path: Path, doc: dict[str, Any], ds) -> dict:
     """Roll any legacy sidecars in *persistence_path.parent* into *doc*, for the sections it lacks.
 
     Successfully migrated legacy files are deleted only after the consolidated
@@ -266,14 +291,14 @@ def _migrate_from_legacy(persistence_path: Path, doc: dict[str, Any], wrote: set
     if not migrated:
         return doc
     try:
-        atomic_write_json(persistence_path, doc, record=wrote)
+        atomic_write_json(persistence_path, doc, record=as_read.Recorder(ds, persistence_path.name))
     except OSError as exc:
         _logger.warning(
             "Failed to write %s during migration: %s (legacy files left in place)",
             persistence_path, exc,
         )
         return doc
-    wrote.update(keep_copy.section_mark(LEGACY_SIDECARS[old.name], doc[LEGACY_SIDECARS[old.name]]) for old in migrated)
+    ds.wrote.update(keep_copy.section_mark(LEGACY_SIDECARS[old.name], doc[LEGACY_SIDECARS[old.name]]) for old in migrated)
     for legacy in migrated:
         try:
             legacy.unlink()

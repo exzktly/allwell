@@ -1095,7 +1095,7 @@ def load_from_data_dir(ctx) -> list[str]:
     # left the previous plate's absent wells in place to be re-saved here.
     forget_the_last_view(ctx)
     default_replicate_unit(ctx)
-    state = _doc.get_section(ctx, "view_state")
+    state = _doc.take_section(ctx, "view_state")
     if not isinstance(state, dict):
         return []
     sv = state.get("schema_version")

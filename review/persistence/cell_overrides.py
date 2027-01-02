@@ -30,9 +30,9 @@ from util.json_write import JSON_READ_ERRORS
 from util.well_token import canonical_well_label
 from core.safe import swallowed
 from domain.image_identity import CellKey
-from review.persistence import keep_copy
+from review.persistence import as_read, keep_copy
 from review.persistence._doc import Dropped
-from review.persistence._io import atomic_write_json
+from review.persistence._io import atomic_write_json, content_mark
 
 _logger = logging.getLogger("review")
 
@@ -78,9 +78,18 @@ def well_zip_fingerprints(ctx) -> dict[str, str]:
     return out
 
 
+def _state_mark(ctx) -> str:
+    """The session's include-map, apart from the fingerprints a save stamps it with."""
+    return as_read.state_mark(sorted([str(part) for part in key] + [str(val)]
+                                     for key, val in ctx.runtime.review.included_overrides.items()))
+
+
 def save_to_data_dir(ctx) -> None:
     path = path_for(ctx)
-    if path is None or not keep_copy.may_replace(ctx, path):
+    if path is None:
+        return
+    mine = _state_mark(ctx)
+    if not keep_copy.may_replace(ctx, path, mine):
         return
     fingerprints = well_zip_fingerprints(ctx)
     overrides = []
@@ -105,7 +114,8 @@ def save_to_data_dir(ctx) -> None:
         # ``deferrable``: this runs off the 500 ms autosave debounce on the GUI
         # thread, and the payload above is already fully built, so the file
         # operations go to the background writer when one is active.
-        atomic_write_json(path, payload, deferrable=True, record=ctx.state.dataset.wrote)
+        atomic_write_json(path, payload, deferrable=True, record=as_read.Recorder(ctx.state.dataset, path.name))
+        ctx.state.dataset.read_as[path.name] = mine
     except OSError as exc:
         _logger.warning("Failed to save cell overrides to %s: %s", path, exc)
 
@@ -133,7 +143,8 @@ def load_overrides(data_dir: Path) -> dict[tuple[str, str, str, str], str]:
     return read[0] if read else {}
 
 
-def _read_overrides(data_dir: Path) -> tuple[dict[tuple[str, str, str, str], str], int, int] | None:
+def _read_overrides(data_dir: Path, marks: list[str] | None = None,
+                    ) -> tuple[dict[tuple[str, str, str, str], str], int, int] | None:
     """Read ``<data_dir>/cell_overrides.json`` into a ``CellKey.as_tuple()``
     keyed include-map, applying the same staleness/legacy rules
     :func:`load_from_data_dir` does — extracted as a pure function (no
@@ -144,13 +155,16 @@ def _read_overrides(data_dir: Path) -> tuple[dict[tuple[str, str, str, str], str
     Returns ``(include-map, unusable rows, rows)``. The map is empty on a missing or empty file — the caller decides
     whether that means "nothing to load" or "don't touch existing state". ``None`` on a file that is there and cannot
     be read. A row dropped for a stale fingerprint is not counted as unusable: it names cells that no longer exist.
+    *marks* is given the :func:`content_mark` of the file when one was read.
     """
     path = Path(data_dir) / "cell_overrides.json"
     if not path.exists():
         return {}, 0, 0
     try:
-        with open(path, "r", encoding="utf-8-sig") as fh:
-            data = json.load(fh)
+        raw = path.read_bytes()
+        data = json.loads(raw.decode("utf-8-sig"))
+        if marks is not None:
+            marks.append(content_mark(raw))
     except JSON_READ_ERRORS as exc:
         _logger.warning("Failed to load cell overrides from %s: %s", path, exc)
         return None
@@ -253,13 +267,17 @@ def load_from_data_dir(ctx) -> bool | Dropped:
     data_dir = ctx.state.dataset.data_dir
     if not data_dir:
         return True
-    read = _read_overrides(data_dir)
+    marks: list[str] = []
+    read = _read_overrides(data_dir, marks)
     if read is None:
         return False
+    for mark in marks:
+        as_read.put(ctx.state.dataset, "cell_overrides.json", mark)
     new_map, unusable, total = read
     said = Dropped(unusable, total) if unusable else True
     if not new_map:
         # Refuse to wipe a populated in-memory state with a no-op load.
+        ctx.state.dataset.read_as["cell_overrides.json"] = _state_mark(ctx)
         return said
     ctx.runtime.review.included_overrides.clear()
     ctx.runtime.review.included_overrides.update(new_map)
@@ -268,4 +286,5 @@ def load_from_data_dir(ctx) -> bool | Dropped:
     _review_image = ctx.state.feature_slice("review_image")
     if _review_image is not None:
         _review_image.override_version += 1
+    ctx.state.dataset.read_as["cell_overrides.json"] = _state_mark(ctx)
     return said

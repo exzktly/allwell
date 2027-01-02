@@ -145,11 +145,16 @@ class DatasetState(ThreadScoped):
     #: Saved work that was not all read when the dataset was opened, by file name and by section of ``persistence.json``:
     #: a copy is kept before it is saved over (``persistence/keep_copy.py``). It stays here until the dataset is closed.
     #: ``layers_read`` is what the load did read; ``wrote`` and ``kept`` are the marks of what this session has written
-    #: and of what its kept copies hold.
+    #: and of what its kept copies hold. ``seen`` and ``read_as`` are what the files, and this session's copy of them,
+    #: held (``persistence/as_read.py``); ``carried`` names the sections that hold another writer's value.
     unread: dict = field(default_factory=dict)
     layers_read: set = field(default_factory=set)
     wrote: set = field(default_factory=set)
     kept: dict = field(default_factory=dict)
+    seen: dict = field(default_factory=dict)
+    read_as: dict = field(default_factory=dict)
+    doc_was_read: bool = False
+    carried: set = field(default_factory=set)
     #: What a load has still to say about those files, after its own lines.
     kept_notices: list = field(default_factory=list)
     #: Every "kept as" line said, until a caller with no status line takes them (``allwell_agent.answer``).
@@ -233,8 +238,13 @@ class DatasetState(ThreadScoped):
         self.view_at_failed_load = None
         self.unread.clear()
         self.layers_read.clear()
-        self.wrote.clear()
-        self.kept.clear()
+        # New ones, not emptied ones: a write of the last dataset that is still queued goes on filing under them.
+        self.wrote = set()
+        self.kept = {}
+        self.seen = {}
+        self.read_as = {}
+        self.doc_was_read = False
+        self.carried = set()
         self.kept_notices.clear()
         self.kept_said.clear()
         self.acquisition_record, self.acquisition_record_why = read_acquisition_record(data_dir)

@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
 
@@ -29,7 +28,8 @@ from review.domain.dataset_name import dataset_display_name
 from review.domain.viewer_state import (
     PIPELINE_INFO_FILENAME, SAVED_BLOCKS, pipeline_info_is_unreadable, resolve_pipeline_info_path,
 )
-from review.persistence._io import content_mark, is_suspended
+from review.persistence import as_read
+from review.persistence._io import BlockRecord, content_mark, is_suspended, on_gui_thread
 from domain.kept_copy import keep_copy
 
 _logger = logging.getLogger("review")
@@ -47,6 +47,8 @@ _BLOCK = f"{PIPELINE_INFO_FILENAME}:"
 UNREAD = "could not be read in full when {dataset} was opened"
 NOT_LOADED = "was not read, because {dataset} did not finish loading"
 ABSENT = "was not there when {dataset} was opened"
+#: Why a file is copied that was read: somebody else has written over what this session is about to replace.
+CHANGED = "was changed by another window or program after {dataset} was opened"
 
 #: A section read from the file each time it is used, so a load that stopped has not left it unread.
 _READ_WHEN_USED = "saved_plots"
@@ -148,43 +150,61 @@ def section_mark(key: str, value: object) -> str:
     return f"{key} {content_mark(json.dumps(plain, sort_keys=True).encode())}"
 
 
+def _mark_known(wrote: set, kept: dict, mark: str) -> bool:
+    return mark in wrote or (mark in kept and kept[mark].exists())
+
+
 def _known(ds, mark: str) -> bool:
     """Whether what *mark* stands for was written by this session or is in a copy it kept."""
-    return mark in ds.wrote or (mark in ds.kept and ds.kept[mark].exists())
+    return _mark_known(ds.wrote, ds.kept, mark)
 
 
-def _keep(ds, path: Path) -> Path:
-    """:func:`keep_copy`, and what the copy holds from here on counts as kept."""
+def _keep(kept: dict, path: Path, tag: str = "unreadable") -> Path:
+    """:func:`keep_copy`, and what the copy holds from here on counts as *kept*."""
     # cycle: keep_copy -> _doc -> keep_copy
     from review.persistence import _doc
 
-    alt = keep_copy(path)
+    alt = keep_copy(path, tag)
     data = alt.read_bytes()
-    ds.kept[content_mark(data)] = alt
+    kept[content_mark(data)] = alt
     if path.name == _doc.PERSISTENCE_FILENAME:
         held = _doc.parsed(data, alt) or {}
-        ds.kept.update({section_mark(key, value): alt for key, value in held.items() if value is not None})
+        kept.update({section_mark(key, value): alt for key, value in held.items() if value is not None})
     elif path.name == PIPELINE_INFO_FILENAME:
         held = _doc.parsed(data, alt) or {}
-        ds.kept.update({section_mark(_BLOCK + key, held[key]): alt for key in SAVED_BLOCKS if held.get(key) is not None})
-        ds.kept[content_mark(data)] = alt
+        kept.update({section_mark(_BLOCK + key, held[key]): alt for key in SAVED_BLOCKS if held.get(key) is not None})
     return alt
 
 
-def may_replace(ctx, path: Path) -> bool:
-    """Whether *path*, a file of its own, may be written: what it holds is known, or has been copied just now."""
+def may_replace(ctx, path: Path, mine: str) -> bool:
+    """Whether *path*, a file of its own, may be written with what *mine* marks (``as_read.state_mark``). It may not
+    when no copy can be made of what would be replaced, nor, with nothing said, when this session has changed nothing and
+    somebody else has: theirs stays."""
     ds = ctx.state.dataset
     noted = ds.unread.get(path.name)
-    if noted is None or is_suspended(path):
+    if is_suspended(path):
         return True
+    name, why, tag = (noted.name, noted.why, "unreadable") if noted else (path.name, CHANGED, "replaced")
     try:
-        if not path.exists() or _known(ds, content_mark(path.read_bytes())):
+        if not path.exists():
             return True
-        alt = _keep(ds, path)
+        data = path.read_bytes()
+        mark = content_mark(data)
+        theirs = not as_read.seen(ds, path.name, mark)
+        if noted is None and not theirs:
+            return True
+        # A file of its own that was noted holds rows nobody has seen, so its being read does not make it known.
+        if noted is not None and _known(ds, mark):
+            return True
+        if theirs and ds.read_as.get(path.name) == mine:
+            return False
+        if noted is None and mark in ds.kept and ds.kept[mark].exists():
+            return True
+        alt = _keep(ds.kept, path, tag)
     except OSError as exc:
-        say_refused(ctx, noted.name, noted.why, str(exc))
+        say_refused(ctx, name, why, str(exc))
         return False
-    say_kept(ctx, noted.name, noted.why, alt.name)
+    say_kept(ctx, name, why, alt.name)
     return True
 
 
@@ -192,43 +212,68 @@ def _noted_blocks(ds) -> list[str]:
     return [block for block in SAVED_BLOCKS if _BLOCK + block in ds.unread]
 
 
-def _block_known(ds, block: str, doc: dict) -> bool:
-    return doc.get(block) is None or _known(ds, section_mark(_BLOCK + block, doc[block]))
+def _block_known(wrote: set, kept: dict, block: str, doc: dict) -> bool:
+    return doc.get(block) is None or _mark_known(wrote, kept, section_mark(_BLOCK + block, doc[block]))
 
 
-def record_of(ds, *written: str) -> Callable[[dict], set | None] | None:
+def record_of(ctx, *written: str) -> BlockRecord | None:
     """What ``update_json_atomic`` records the writing of the blocks *written* with; ``None`` when nothing is noted.
 
-    It is asked about each document about to land. Each block of *written* is this session's from there on, whatever
-    another writer does to the rest of the file. The whole file is this session's only if every other noted block in it is
-    known too: one that another writer put there since the file was looked at is still owed a copy."""
+    Just before a document lands, a noted block of *written* that it replaces is looked at once more, and copied when
+    this session has neither written nor kept what it holds: another writer may have put it there since
+    :func:`may_replace_block` was asked. Each block of *written* is this session's from there on, whatever another writer
+    does to the rest of the file. The whole file is this session's only if every other noted block in it is known too.
+
+    Both run where the write runs, which may be the background writer after another dataset has been opened, so what
+    they rest on is taken here."""
+    ds = ctx.state.dataset
     noted = _noted_blocks(ds)
     if not noted:
         return None
+    notes = {block: ds.unread[_BLOCK + block] for block in noted}
+    wrote, kept, generation, name = ds.wrote, ds.kept, ds.load_generation, dataset_display_name(ds.data_dir)
+
+    def known(block: str, doc: dict) -> bool:
+        return _block_known(wrote, kept, block, doc)
 
     def record(doc: dict) -> set | None:
-        ds.wrote.update(section_mark(_BLOCK + block, doc[block])
-                        for block in written if doc.get(block) is not None)
-        return ds.wrote if all(_block_known(ds, block, doc) for block in noted) else None
+        wrote.update(section_mark(_BLOCK + block, doc[block]) for block in written if doc.get(block) is not None)
+        return wrote if all(known(block, doc) for block in noted) else None
 
-    return record
+    def replacing(path: Path, raw: bytes) -> None:
+        owed = _blocks_to_keep(wrote, kept, notes, path, raw, written)
+        if not owed:
+            return
+        what, why = _what(path, [note.name for note in owed.values()]), next(iter(owed.values())).why
+        try:
+            alt = _keep(kept, path)
+        except OSError as exc:
+            raise OSError(f"{what} {why.format(dataset='this dataset')}, and no copy of it could be made: {exc}") from exc
+        on_gui_thread(lambda: say_kept(ctx, what, why, alt.name, None if generation == ds.load_generation else name))
+
+    return BlockRecord(record, replacing)
 
 
-def _blocks_to_keep(ds, path: Path, blocks) -> dict:
-    """The noted blocks among *blocks* that hold, in *path*, something neither written by this session nor kept. A file
-    this session wrote, or has a copy of, is not parsed again."""
+def _blocks_to_keep(wrote: set, kept: dict, notes: dict, path: Path, data: bytes, blocks) -> dict:
+    """The noted blocks among *blocks* that hold, in *data*, the contents of *path*, something neither written by this
+    session nor kept. A file this session wrote, or has a copy of, is not parsed again."""
     # cycle: keep_copy -> _doc -> keep_copy
     from review.persistence import _doc
 
-    noted = {block: ds.unread[_BLOCK + block] for block in blocks if _BLOCK + block in ds.unread}
-    if not noted or not path.exists():
-        return {}
-    data = path.read_bytes()
+    noted = {block: notes[block] for block in blocks if block in notes}
     # One that cannot be read is refused by every writer, so there is nothing to replace.
-    if _known(ds, content_mark(data)) or pipeline_info_is_unreadable(path.parent):
+    if not noted or _mark_known(wrote, kept, content_mark(data)) or pipeline_info_is_unreadable(path.parent):
         return {}
     held = _doc.parsed(data, path) or {}
-    return {block: note for block, note in noted.items() if not _block_known(ds, block, held)}
+    return {block: note for block, note in noted.items() if not _block_known(wrote, kept, block, held)}
+
+
+def _owed_blocks(ds, path: Path, blocks) -> dict:
+    """:func:`_blocks_to_keep` of the file as it is now, by this session's notes."""
+    notes = {block: ds.unread[_BLOCK + block] for block in _noted_blocks(ds)}
+    if not any(block in notes for block in blocks) or not path.exists():
+        return {}
+    return _blocks_to_keep(ds.wrote, ds.kept, notes, path, path.read_bytes(), blocks)
 
 
 def may_replace_block(ctx, data_dir, block: str) -> bool:
@@ -243,9 +288,9 @@ def may_replace_block(ctx, data_dir, block: str) -> bool:
     noted = ds.unread[_BLOCK + block]
     what = _what(path, [noted.name])
     try:
-        if not _blocks_to_keep(ds, path, [block]):
+        if not _owed_blocks(ds, path, [block]):
             return True
-        alt = _keep(ds, path)
+        alt = _keep(ds.kept, path)
     except OSError as exc:
         say_refused(ctx, what, noted.why, str(exc))
         return False
@@ -266,44 +311,117 @@ def _each_section(keys, why: str) -> dict[str, Noted]:
     return {key: Noted(why, _section_name(key) or key) for key in keys if key != "schema_version"}
 
 
-def may_replace_document(ctx, path: Path, doc: dict, saving: str) -> bool:
-    """:func:`may_replace` for ``persistence.json`` about to be written as *doc*, for the save of section *saving*. The
-    noted sections this session has not saved are first put into *doc* as the file has them."""
-    # cycle: keep_copy -> _doc -> keep_copy
-    from review.persistence import _doc
+def may_replace_document(ctx, path: Path, doc: dict, saving: str, was: object) -> str | None:
+    """:func:`may_replace` for ``persistence.json`` about to be written as *doc*, for the save of section *saving*, which
+    *doc* held as *was* until now. What somebody else has written into the file since this session read or wrote it is
+    first put into *doc*: every other section as the file has it, and *saving* too when this session has not changed it.
+    When both have changed *saving* the file is copied first, as it is for a noted section that is not known.
 
+    Returns the mark of this session's copy of *saving*, or ``None`` when no copy could be made and nothing may be
+    written."""
     ds = ctx.state.dataset
+    mine = section_mark(saving, doc.get(saving))
+    if is_suspended(path):
+        return mine
     notes = {key: noted for key, noted in ds.unread.items()
              if key not in OWN_FILES.values() and not key.startswith(_BLOCK)}
-    if not notes or is_suspended(path):
-        return True
-    ds.wrote.add(section_mark(saving, doc.get(saving)))
-    owed = notes
+    ds.wrote.add(mine)
+    why, tag, owed = CHANGED, "replaced", {}
     try:
         if not path.exists():
-            return True
+            _leave_unchanged(ds, doc, saving, mine, was)
+            return mine
         data = path.read_bytes()
-        on_disk = _doc.parsed(data, path)
-        if path.name in notes:
-            if on_disk is not None and on_disk.get("schema_version", _doc.SCHEMA_VERSION) != _doc.SCHEMA_VERSION:
-                on_disk = None                      # another build's: its sections are not this one's to take over
-            notes = _each_section({**(on_disk or {}), **doc}, notes[path.name].why)
+        mark = content_mark(data)
+        ours = as_read.seen(ds, path.name, mark)
+        on_disk, theirs = None, was
+        if not ours or notes:
+            on_disk = _on_disk(data, path)
+            if path.name in notes:
+                notes = _each_section({**(on_disk or {}), **doc}, notes[path.name].why)
+            if on_disk is None:
+                # Nothing can be taken over from it, so all of it is copied, unless this session made it.
+                if not _known(ds, mark):
+                    owed = notes or {saving: Noted(CHANGED, _section_name(saving) or saving)}
+            else:
+                theirs = on_disk.get(saving)
+                if not ours:
+                    _take_over(ds, doc, on_disk, saving)
+        # With nothing noted, nothing from another writer in the file and nothing of theirs carried on in *saving*,
+        # there is no second change to look for.
+        compare = saving in notes or saving in ds.carried or not ours
+        unchanged = _leave_unchanged(ds, doc, saving, mine, theirs)
+        if not unchanged and compare and (ours or on_disk is not None):
+            if saving in notes:
+                if theirs is not None and not _known(ds, section_mark(saving, theirs)):
+                    owed = {saving: notes[saving]}
+            elif _both_changed(ds, saving, mine, theirs):
+                owed = {saving: Noted(CHANGED, _section_name(saving) or saving)}
         if on_disk is not None:
-            owed = _sections_to_keep(ds, notes, doc, on_disk)
-            if not owed:
-                return True
-        elif _known(ds, content_mark(data)):
-            return True
-        alt = _keep(ds, path)
+            owed = {**_sections_to_keep(ds, {k: v for k, v in notes.items() if k != saving}, doc, on_disk), **owed}
+        if owed:
+            why = next(iter(owed.values())).why
+            tag = "replaced" if why == CHANGED else "unreadable"
+            alt = _keep(ds.kept, path, tag)
+            say_kept(ctx, _what(path, [noted.name for noted in owed.values()]), why, alt.name)
+        if not ours:
+            as_read.put(ds, path.name, mark)
+        if not unchanged:
+            ds.carried.discard(saving)      # it is this session's value that is written
     except OSError as exc:
+        why = next(iter(owed.values())).why if owed else CHANGED
         names = [noted.name for noted in owed.values()]
         if saving not in owed and path.name not in owed and (name := _section_name(saving)):
             names.append(name)              # what this save was for is not saved either
-        say_refused(ctx, _what(path, names), next(iter(owed.values())).why, str(exc),
+        say_refused(ctx, _what(path, names), why, str(exc),
                     edited=saving != "view_state" or set(owed) != {"view_state"})
+        return None
+    return mine
+
+
+def _on_disk(data: bytes, path: Path) -> dict | None:
+    """The sections in *data* that can be taken over: ``None`` for a file that cannot be read, and for another build's,
+    whose sections are not this one's."""
+    # cycle: keep_copy -> _doc -> keep_copy
+    from review.persistence import _doc
+
+    held = _doc.parsed(data, path)
+    if held is None or held.get("schema_version", _doc.SCHEMA_VERSION) != _doc.SCHEMA_VERSION:
+        return None
+    return held
+
+
+def _take_over(ds, doc: dict, on_disk: dict, saving: str) -> None:
+    """Give *doc* every section but *saving* as *on_disk* has it: this save has changed none of them."""
+    for key in (set(doc) | set(on_disk)) - {saving, "schema_version"}:
+        if (key in doc, doc.get(key)) != (key in on_disk, on_disk.get(key)):
+            ds.carried.add(key)
+        if key in on_disk:
+            doc[key] = on_disk[key]
+        else:
+            del doc[key]
+
+
+def _leave_unchanged(ds, doc: dict, saving: str, mine: str, theirs: object) -> bool:
+    """Whether this session's copy of *saving* is as it was read or last saved; then *doc* is given *theirs*."""
+    if ds.read_as.get(saving) != mine:
         return False
-    say_kept(ctx, _what(path, [noted.name for noted in owed.values()]), next(iter(owed.values())).why, alt.name)
+    if theirs is None:
+        doc.pop(saving, None)
+    else:
+        doc[saving] = theirs
+    if section_mark(saving, theirs) != mine:
+        ds.carried.add(saving)
     return True
+
+
+def _both_changed(ds, saving: str, mine: str, theirs: object) -> bool:
+    """Whether *theirs*, about to be replaced, is another writer's change of a section this session has changed too."""
+    if theirs is None:
+        return False
+    mark = section_mark(saving, theirs)
+    read = ds.read_as.get(saving, section_mark(saving, None))
+    return mark not in (mine, read) and not _known(ds, mark)
 
 
 def _sections_to_keep(ds, notes: dict, doc: dict, on_disk: dict) -> dict:
@@ -356,7 +474,7 @@ def before_replacing(ctx, path: Path, new: dict, absent: object) -> None:
             return
         if not owed:
             return
-        alt = _keep(ds, path)
+        alt = _keep(ds.kept, path)
     except OSError as exc:
         first = next(iter(owed.values()))
         raise OSError(f"{_what(path, [noted.name for noted in owed.values()])} {first.why.format(dataset='this dataset')}, "
@@ -367,10 +485,10 @@ def before_replacing(ctx, path: Path, new: dict, absent: object) -> None:
 def _before_replacing_blocks(ctx, path: Path, blocks) -> None:
     ds = ctx.state.dataset
     try:
-        owed = _blocks_to_keep(ds, path, blocks)
+        owed = _owed_blocks(ds, path, blocks)
         if not owed:
             return
-        alt = _keep(ds, path)
+        alt = _keep(ds.kept, path)
     except OSError as exc:
         noted = [ds.unread[_BLOCK + block] for block in blocks if _BLOCK + block in ds.unread]
         raise OSError(f"{_what(path, [note.name for note in noted])} {noted[0].why.format(dataset='this dataset')}, "
@@ -383,8 +501,10 @@ def _dataset_words(ds) -> str:
     return dataset_display_name(ds.data_dir) if ds.persistence_doc_leaving else "this dataset"
 
 
-def say_kept(ctx, what: str, why: str, kept_as: str) -> None:
-    msg = f"{what} {why.format(dataset=_dataset_words(ctx.state.dataset))}. It was kept as {kept_as} before saving over it."
+def say_kept(ctx, what: str, why: str, kept_as: str, dataset: str | None = None) -> None:
+    """*dataset* names the dataset for a message that arrives after another one has been opened."""
+    said_of = dataset or _dataset_words(ctx.state.dataset)
+    msg = f"{what} {why.format(dataset=said_of)}. It was kept as {kept_as} before saving over it."
     ctx.state.dataset.kept_said.append(msg)
     _logger.warning("%s", msg)
     _show(ctx, msg)

@@ -34,7 +34,7 @@ def load_from_data_dir(ctx) -> None:
     absent section means "nothing to say here" and leaves the hydrated groups
     alone; only a section that is actually present replaces them.
     """
-    raw = _doc.get_section(ctx, SECTION)
+    raw = _doc.take_section(ctx, SECTION)
     if raw is None:
         raw = ctx.state.selection.plot_groups or []
     loaded = ctx.state.dataset.well_paths.keys()

@@ -17,19 +17,19 @@ _logger = logging.getLogger("review")
 _NO_FSYNC = {errno.EINVAL, errno.ENOTSUP, errno.EOPNOTSUPP, errno.ENOSYS}
 
 
-def kept_names(p: Path) -> Iterator[Path]:
+def kept_names(p: Path, tag: str = "unreadable") -> Iterator[Path]:
     """The names a kept copy of *p* may take: numbered ones, then one that cannot already be taken, so running out of
-    tidy names never turns into abandoning every save from here on."""
+    tidy names never turns into abandoning every save from here on. *tag* says in the name why the copy was made."""
     for n in range(1, 100):
-        yield p.with_name(f"{p.stem}.unreadable-{n}{p.suffix}")
-    yield p.with_name(f"{p.stem}.unreadable-{os.getpid()}-{os.urandom(4).hex()}{p.suffix}")
+        yield p.with_name(f"{p.stem}.{tag}-{n}{p.suffix}")
+    yield p.with_name(f"{p.stem}.{tag}-{os.getpid()}-{os.urandom(4).hex()}{p.suffix}")
 
 
-def keep_copy(p: Path) -> Path:
+def keep_copy(p: Path, tag: str = "unreadable") -> Path:
     """Copy *p* beside itself and return the copy, or the copy already there that holds the same bytes. Raises
     ``OSError`` when no copy can be made; no file that exists is written."""
     data = p.read_bytes()
-    for alt in kept_names(p):
+    for alt in kept_names(p, tag):
         if alt.exists():
             with swallow(f"reading the kept copy {alt}"):
                 if alt.read_bytes() == data:

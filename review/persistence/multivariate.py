@@ -29,7 +29,7 @@ def load_from_data_dir(ctx) -> None:
     st = ctx.state.feature_slice("multivariate")
     if st is None:
         return
-    data = _doc.get_section(ctx, "multivariate")
+    data = _doc.take_section(ctx, "multivariate")
     if isinstance(data, dict):
         st.apply_config(data)
     else:

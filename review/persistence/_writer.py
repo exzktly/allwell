@@ -50,6 +50,8 @@ from collections.abc import Callable
 
 from PySide6.QtCore import QObject, Signal
 
+from review.persistence._io import posting_to_gui
+
 _logger = logging.getLogger("review")
 
 #: How long :meth:`PersistenceWriter.drain` waits at the two moments the app
@@ -76,6 +78,8 @@ class PersistenceWriter(QObject):
     #: ``(domain, detail)`` — emitted from the worker thread when a job
     #: reported failure or raised. Connect on the GUI thread.
     failed = Signal(str, str)
+    #: A no-arg callable a job posted for the GUI thread (``_io.on_gui_thread``). Connect on the GUI thread.
+    posted = Signal(object)
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -146,7 +150,12 @@ class PersistenceWriter(QObject):
 
     def _run(self, domain: str, job: Job) -> None:
         try:
-            ok, detail = job()
+            with posting_to_gui() as posts:
+                try:
+                    ok, detail = job()
+                finally:
+                    for call in posts:
+                        self.posted.emit(call)
         except Exception as exc:                     # noqa: BLE001 - reported
             _logger.exception(
                 "persistence: the background write for %r raised; the edit "

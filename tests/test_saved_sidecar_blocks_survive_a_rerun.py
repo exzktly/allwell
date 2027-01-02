@@ -246,3 +246,29 @@ def test_the_fetch_of_a_remote_run_keeps_every_saved_block(tmp_path, monkeypatch
     monkeypatch.setattr(remote_fetch, "pull_nanowell_results", lambda *a, **k: ())
     verifier.verify(True, log=lambda _m: None)
     _assert_kept(out)
+
+
+@pytest.mark.usefixtures("offline_transport")
+def test_a_save_made_while_the_sidecar_is_on_its_way_is_kept(tmp_path, monkeypatch):
+    out = _folder(tmp_path)
+    run = _RemoteRun(run_id="r1", cache_key="k", remote_input_dir="/r/in", remote_output_dir="/r/out",
+                     remote_pidfile="/r/pid", local_output_dir=out, local_input_mode=LocalInputMode.ZIP)
+    cache = types.SimpleNamespace(_ssh_script=lambda *a, **k: subprocess.CompletedProcess([], 0, "", ""))
+    verifier = remote_fetch.FetchedOutputVerifier(RemoteHost(name="t", ssh_alias="cluster"), run, cache, None)
+    saved_meanwhile = {"version": 1, "variables": [], "assignments": {"saved": "meanwhile"}}
+
+    def _host_sidecar(src, dest, **_kw):
+        if str(src).endswith("pipeline_info.json"):
+            local = json.loads((out / "pipeline_info.json").read_text())        # Review saves during the download
+            (out / "pipeline_info.json").write_text(json.dumps({**local, "variables": saved_meanwhile}))
+            dest.write_text(json.dumps({"schema": "well:channel"}))
+            return True
+        return False
+
+    monkeypatch.setattr(verifier, "_rsync_optional", _host_sidecar)
+    monkeypatch.setattr(remote_fetch, "pull_nanowell_results", lambda *a, **k: ())
+    verifier.verify(True, log=lambda _m: None)
+
+    after = json.loads((out / "pipeline_info.json").read_text())
+    assert after["variables"] == saved_meanwhile and after["schema"] != "stale"
+    assert sorted(p.name for p in out.iterdir() if "pipeline_info" in p.name) == ["pipeline_info.json"]

@@ -206,7 +206,7 @@ class SavedPlotsStore:
         self._loaded_dir = self._load_key(ctx)
         # ``persistence._doc`` reads/writes ``persistence.json`` off the dataset
         # state (ctx-native; it unwraps the app internally).
-        section = _doc.get_section(ctx, _SECTION)
+        section = _doc.take_section(ctx, _SECTION)
         if isinstance(section, list):
             for entry in section:
                 if isinstance(entry, dict):

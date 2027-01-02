@@ -28,7 +28,7 @@ def save_to_data_dir(ctx) -> None:
 def load_from_data_dir(ctx) -> None:
     if not ctx.state.dataset.data_dir:
         return
-    data = _doc.get_section(ctx, "line_order")
+    data = _doc.take_section(ctx, "line_order")
     if not isinstance(data, dict):
         return
     rsets = member_names.for_line_order(ctx, data)

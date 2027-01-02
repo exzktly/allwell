@@ -67,7 +67,9 @@ def save_to_data_dir(ctx) -> None:
     # What was not read when the dataset was opened is replaced only once the file has been kept.
     if not keep_copy.may_replace_block(ctx, dataset.data_dir, BLOCK_KEY):
         return
-    record = keep_copy.record_of(dataset, BLOCK_KEY)
+    record = keep_copy.record_of(ctx, BLOCK_KEY)
+    # Taken now: the queued write may run after another dataset has been opened.
+    folder = Path(dataset.data_dir)
 
     def _mutate(existing: dict) -> dict:
         # Runs against the bytes this attempt actually read, and may run again
@@ -83,7 +85,7 @@ def save_to_data_dir(ctx) -> None:
         # ``resolve_pipeline_info_path`` stats the folder and sometimes its
         # parent, which on the share this app is pointed at is another hundred
         # milliseconds of the GUI thread for no reason.
-        path = resolve_pipeline_info_path(Path(dataset.data_dir))
+        path = resolve_pipeline_info_path(folder)
         # ``create_missing`` and a non-durable write, matching
         # ``smfish.save_threshold``. A dataset folder the pipeline never wrote a
         # sidecar into is ordinary — an imported plate, a hand-assembled one —

@@ -24,7 +24,7 @@ def load_from_data_dir(ctx) -> None:
     app = ctx.window  # transitional bridge (B4)
     if not app._app_state.dataset.data_dir:
         return
-    data = _doc.get_section(ctx, "ratios")
+    data = _doc.take_section(ctx, "ratios")
     # A dataset with no ``ratios`` section has no ratios, which is not the same
     # as "leave whatever is loaded alone". Returning early here left the
     # previous plate's ratio metrics live as virtual channels across the swap:

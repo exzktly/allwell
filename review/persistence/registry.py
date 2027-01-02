@@ -209,7 +209,11 @@ class PersistenceRegistry:
             # widget from the writer.
             self._writer.failed.connect(self._on_write_failed,
                                         Qt.ConnectionType.QueuedConnection)
+            self._writer.posted.connect(self._run_posted, Qt.ConnectionType.QueuedConnection)
         self._writer.submit(name, job)
+
+    def _run_posted(self, call) -> None:
+        call()
 
     def _on_write_failed(self, name: str, detail: str) -> None:
         """Say on screen that a background save did not land.

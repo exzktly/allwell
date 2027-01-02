@@ -65,7 +65,7 @@ from pipeline.run_report import (
 )
 from pipeline.settings_record import SETTINGS_DIRNAME
 from pipeline.sidecar import install_provisional_sidecar
-from services.remote_fetch_sidecar import read_prior_blocks, restore_prior_blocks
+from services.remote_fetch_sidecar import fetch_over_sidecar, restore_prior_blocks
 from util.well_token import WELL_LABEL_PATTERN, canonical_well_label as _canonical_well_label
 from services import run_journal
 from util.aw_safe import swallow, swallowed
@@ -1518,9 +1518,9 @@ class FetchedOutputVerifier:
         # wells is individually complete, so nothing is marked partial and the
         # scorer proceeds.
         prior_field_quality = read_field_quality_block(info_path)
-        prior_blocks = read_prior_blocks(info_path)      # user-edited blocks and tracking: the host has neither
-        sidecar_ok = self._rsync_optional(
-            f"{self.host.ssh_alias}:{run.remote_output_dir}/pipeline_info.json", info_path, log_fn=log)
+        # The user-edited blocks and tracking are kept from the local file: the host has neither.
+        prior_blocks, sidecar_ok = fetch_over_sidecar(info_path, lambda to: self._rsync_optional(
+            f"{self.host.ssh_alias}:{run.remote_output_dir}/pipeline_info.json", to, log_fn=log))
         # Whether the remote pipeline reached its own end, read before anything below edits the sidecar.
         reached_end = sidecar_ok and run_reached_its_end(info_path)
         if merge_fetched_run_report(info_path, prior_run_report):

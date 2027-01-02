@@ -70,7 +70,7 @@ def save_to_pipeline_info(ctx) -> bool:
         state.cell_gating.unsaved = True
         return False
     written = save_gating_to_pipeline_info(state.dataset.data_dir, live_block(ctx),
-                                           record=keep_copy.record_of(state.dataset, CELL_GATING_KEY))
+                                           record=keep_copy.record_of(ctx, CELL_GATING_KEY))
     if written is None and (state.cell_gating.sidecar_present or pipeline_info_available(state.dataset.data_dir)):
         state.cell_gating.unsaved = True
         state.cell_gating.notice_after_pass = say_not_saved(
@@ -270,7 +270,7 @@ def clear_from_pipeline_info(ctx) -> bool:
     if not keep_copy.may_replace_block(ctx, data_dir, CELL_GATING_KEY):
         return False
     # An empty block removes the key outright — see save_gating_to_pipeline_info.
-    if save_gating_to_pipeline_info(data_dir, {}) is None:
+    if save_gating_to_pipeline_info(data_dir, {}, record=keep_copy.record_of(ctx, CELL_GATING_KEY)) is None:
         present, data = read_sidecar(data_dir)
         if present and (data is None or gating_block_of(data) is not None):
             return False

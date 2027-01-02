@@ -871,18 +871,17 @@ def restore(ctx, state: dict, *, prefer_home: bool = False, replay: bool = False
     # redraw, and those write their own text to the status line. Reporting
     # first would put this message on screen and then have it overwritten
     # before the user could read it.
-    if replay:
-        if failed:
-            _logger.warning("Drawn again without %d saved setting(s): %s.", len(failed), ", ".join(failed))
-    else:
-        _report_unless_arriving(ctx, failed, prefer_home)
+    _report_unless_arriving(ctx, failed, prefer_home, replay)
     return failed
 
 
-def _report_unless_arriving(ctx, failed: list[str], arriving: bool) -> None:
+def _report_unless_arriving(ctx, failed: list[str], arriving: bool, replay: bool = False) -> None:
     """A dataset that is arriving is the loader's to report: it names these with whatever else of the saved state did
-    not come back, in one line."""
-    if not arriving:
+    not come back, in one line. A *replay* restores nothing anybody asked for, so its gaps are logged only."""
+    if replay:
+        if failed:
+            _logger.warning("Drawn again without %d saved setting(s): %s.", len(failed), ", ".join(failed))
+    elif not arriving:
         report_restore_gaps(ctx, failed)
 
 

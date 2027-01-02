@@ -363,6 +363,25 @@ def test_every_limit_on_the_cells_counted_is_compared(shell):  # noqa: F811
         "cells excluded by hand"]
 
 
+@pytest.mark.parametrize("edit, name", [
+    (lambda ctx: ctx.runtime.review.included_overrides.update({("A01", "1", "0", "1"): "0"}), "cells excluded by hand"),
+    (lambda ctx: ctx.state.dataset.field_exclusions.update({("A01", "1", "0"): {"reason": "blur"}}), "excluded fields"),
+    (lambda ctx: ctx.state.dataset.crop_scope_wells.add("A02"), "crop"),
+    (lambda ctx: ctx.state.dataset.crop_scope_fovs.add("2"), "crop"),
+    (lambda ctx: ctx.state.dataset.crop_scope_tps.add("24"), "crop"),
+], ids=["by hand", "fields", "the crop's wells", "the crop's fields", "the crop's timepoints"])
+def test_a_limit_edited_in_place_is_a_change(shell, edit, name):  # noqa: F811
+    """The window edits these objects rather than replacing them, so what a run starts from must be a copy."""
+    from review.features.batch_export._run_settings import cells_counted, cells_counted_changes
+
+    shell.runtime.review.included_overrides = {}
+    dataset = shell.state.dataset
+    dataset.crop_scope_wells, dataset.crop_scope_fovs, dataset.crop_scope_tps = {"A01"}, {"1"}, {"0"}
+    at_start = cells_counted(shell)
+    edit(shell)
+    assert cells_counted_changes(shell, at_start) == [name]
+
+
 def test_qc_limits_first_read_during_a_run_are_not_a_change(shell):  # noqa: F811
     from review.domain.qc_params import get_qc_params
     from review.features.batch_export._run_settings import cells_counted, cells_counted_changes
@@ -703,6 +722,28 @@ def test_the_status_line_says_it_when_a_group_has_no_data(qtbot, shell, tmp_path
     assert status.endswith(" · the cells counted changed while it ran (cells excluded by hand)"), status
 
 
+def test_a_change_made_after_the_last_figure_is_said(qtbot, shell, tmp_path, monkeypatch):  # noqa: F811
+    """While the deck is built, before anything is committed."""
+    panel = _line(shell)
+    qtbot.addWidget(panel)
+    real = panel._new_destination_spool
+
+    def spool_whose_deck_takes_time():
+        spool = real()
+        write = spool.write_deck
+
+        def write_deck(staging):
+            _exclude_by_hand(shell)
+            return write(staging)
+
+        monkeypatch.setattr(spool, "write_deck", write_deck)
+        return spool
+
+    monkeypatch.setattr(panel, "_new_destination_spool", spool_whose_deck_takes_time)
+    closing, _status, listed = _run_with(qtbot, monkeypatch, panel, tmp_path / "out", {})
+    assert listed == ["cells excluded by hand"] and "(cells excluded by hand)" in closing, (closing, listed)
+
+
 def test_a_change_after_the_manifest_is_written_is_in_neither(qtbot, shell, tmp_path, monkeypatch):  # noqa: F811
     from review.features.batch_export import _run_mixin
 
@@ -742,14 +783,13 @@ def test_the_projectors_of_a_run_are_given_the_run_s_own_store(qtbot, shell, tmp
     panel = _scatter("cells")(shell)
     qtbot.addWidget(panel)
     seen = []
-    real = data_loading._run_each_projector
+    real = data_loading.iter_cache_projectors
 
-    def each(ctx, label):
+    def record(ctx, _label):
         if threading.current_thread() is not threading.main_thread():
             seen.append(type(ctx.state.stats_cache.populations))
-        real(ctx, label)
 
-    monkeypatch.setattr(data_loading, "_run_each_projector", each)
+    monkeypatch.setattr(data_loading, "iter_cache_projectors", lambda: [*real(), record])
     shell.state.dataset.cache.clear()
     _run_with(qtbot, monkeypatch, panel, tmp_path / "out", {})
     assert seen and set(seen) == {RunPopulationStore}, seen

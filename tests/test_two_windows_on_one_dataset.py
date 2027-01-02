@@ -605,3 +605,48 @@ def test_a_window_alone_reads_nothing_twice_when_it_saves(qtbot, monkeypatch, tm
     _save_ratio(one, w1, "MINE4")
 
     assert parsed == [] and len(marked) == 1
+
+
+@pytest.mark.parametrize("layer", sorted(OWN))
+def test_a_cell_file_that_appears_stays_when_the_window_without_it_saves_nothing_new(qtbot, monkeypatch, tmp_path,
+                                                                                     layer):
+    domain, name, change, (first, _second) = OWN[layer]
+    root = _root(tmp_path)
+    one, w1, _ = _window(qtbot, monkeypatch, root)
+    two, w2, said2 = _window(qtbot, monkeypatch, root)
+    change(one, w1, first)
+    one.persistence.flush_all()
+    theirs = (root / name).read_bytes()
+
+    w2._persistence.save(domain)
+    two.persistence.flush_all()
+
+    assert (root / name).read_bytes() == theirs and _copies(root) == [] and _kept(said2) == []
+
+
+@pytest.mark.parametrize("layer", sorted(OWN))
+def test_what_a_window_last_saved_to_a_cell_file_is_what_it_has_not_changed(qtbot, monkeypatch, tmp_path, layer):
+    domain, name, change, (first, second) = OWN[layer]
+    root = _root(tmp_path)
+    one, w1, said1 = _window(qtbot, monkeypatch, root)
+    change(one, w1, first)
+    one.persistence.flush_all()
+    two, w2, _ = _window(qtbot, monkeypatch, root)
+    change(two, w2, second)
+    two.persistence.flush_all()
+    theirs, kept = (root / name).read_bytes(), _copies(root)
+
+    w1._persistence.save(domain)
+    one.persistence.flush_all()
+
+    assert (root / name).read_bytes() == theirs and _copies(root) == kept and _kept(said1) == []
+
+
+def test_a_section_an_agent_wrote_is_not_taken_for_another_writer_s(qtbot, monkeypatch, tmp_path):
+    root = _root(tmp_path, doc={"ratios": _stored_ratio("SEED")})
+    one, w1, said1 = _window(qtbot, monkeypatch, root)
+    replace_blocks(one, root / DOC, {"ratios": _stored_ratio("AGENT")}, {"ratios": _stored_ratio("SEED")})
+
+    _save_ratio(one, w1, "MINE")                            # before the window has read what the agent wrote
+
+    assert _ratio_names(root) == ["MINE"] and _copies(root) == [] and _kept(said1) == []

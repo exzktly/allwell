@@ -404,10 +404,9 @@ class ImportLoosePage(LogPanelMixin, QWidget):
             # them is the fastest way to spot a wrong separator.
             examples = ", ".join(Path(p).name for p in preview.unparsed_files[:2])
             more = "" if len(preview.unparsed_files) <= 2 else ", …"
-            elsewhere = ", or are in the folder of another well," if preview.misplaced else ""
             lines.append(
                 f"{len(preview.unparsed_files)} of {preview.examined} file(s) didn't match the "
-                f"schema{elsewhere} and would be left alone (e.g. {examples}{more})."
+                f"schema and would be left alone (e.g. {examples}{more})."
             )
         if preview.problem():
             lines.append(preview.problem())
@@ -587,8 +586,7 @@ class ImportLoosePage(LogPanelMixin, QWidget):
         if preview is None or not preview.unparsed_files:
             return ""
         count = len(preview.unparsed_files)
-        elsewhere = ", or are in the folder of another well," if preview.misplaced else ""
-        return (f"{count} file(s) that don't match the schema{elsewhere} are left "
+        return (f"{count} file(s) that don't match the schema are left "
                 "where they are.")
 
     def mark_in_place_done(self) -> None:

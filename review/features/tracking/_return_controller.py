@@ -25,7 +25,7 @@ from core import worker_bridge
 from pipeline.zstack import plane_number
 from review.data import track_join
 from review.domain.z_view import split_refusal
-from review.features.tracking import _frame_masks, bundle_compute, controller, roundtrip_compute
+from review.features.tracking import _edit_notes, _frame_masks, bundle_compute, controller, roundtrip_compute
 from review.persistence._io import WritesSuspended
 from review.persistence.mask_edits import read_mask_edits
 from review.persistence.track_edits import EditsFormatTooNew, EditsUnreadable, read_edits
@@ -227,6 +227,13 @@ class ReturnOffer:
                 rt._say(f"None of the corrections for {where} could be applied, so nothing was written: "
                         f"{'; '.join(refused)}. Discard the return to dismiss it.")
                 return
+        before = _edit_notes.tracks(rt.ctx, well) if mask_ops else None
+
+        def orphaned() -> str:
+            """The cells that lost their parent with a cell the saved masks took out, in the words the editor says after an
+            edit of its own."""
+            return _edit_notes.removed(rt.ctx, well, before, parent_gone=True) if saved_masks else ""
+
         if mask_ops:
             writer = self._mask_apply()
             try:
@@ -257,10 +264,10 @@ class ReturnOffer:
                 # the write went through and the refresh after it did not: the corrections are saved, so the return is done
                 if written:
                     self._finish(f"{_corrections(written + len(saved_masks))} written to {where}, but the page could "
-                                 f"not be refreshed: {str(exc).rstrip('.')}.")
+                                 f"not be refreshed: {str(exc).rstrip('.')}.{orphaned()}")
                 else:
                     self._finish(f"{_corrections(len(saved_masks))} to the masks written to {where}, but the track "
-                                 f"corrections could not be applied: {str(exc).rstrip('.')}.")
+                                 f"corrections could not be applied: {str(exc).rstrip('.')}.{orphaned()}")
                 return
             held = set(track_report.applied)
             n_track = sum(1 for op in track_ops if op["id"] in held)
@@ -280,7 +287,7 @@ class ReturnOffer:
         left = len({self._cell_of(op) for op in every_mask_op}) + len(track_ops) - n
         if left:
             sentence += f" {left} could not be applied" + (f": {'; '.join(refused)}." if refused else ".")
-        self._finish(sentence)
+        self._finish(sentence + orphaned())
 
     @classmethod
     def _whole_cells_only(cls, ctx, well: str, mask_ops: list[dict]) -> tuple[list[dict], list[str]]:

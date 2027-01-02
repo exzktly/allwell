@@ -121,7 +121,7 @@ class EditorTools:
         self.link_child: tuple[str, str, int] | None = None
         self._pending: _Pending | None = None
         self.history = tc.History()
-        #: Per well, the cells saved mask edits reshaped that wait to be re-measured, and the line that reported the last edit.
+        #: Per well, the cells saved mask edits reshaped or merged that wait to be re-measured, and the line that reported the last edit.
         self._reshaped: dict[str, tuple[str, list]] = {}
         #: The last sentence these tools reported (the redraw after an edit clears the editor's own record of it).
         self._reported = ""
@@ -950,13 +950,14 @@ class EditorTools:
         return _edit_notes.tracks(self._editor.ctx, self._editor.well) if kind == tc.MASK else None
 
     def _await_measure(self, line: str, ops: list[dict], report) -> None:
-        """Keep what the edit reshaped until it has been re-measured (:meth:`landed`)."""
+        """Keep what the edit reshaped or merged until it has been re-measured (:meth:`landed`)."""
         well = self._editor.well
         cells = self._reshaped.get(well, ("", []))[1]
-        self._reshaped[well] = (line, cells + _edit_notes.reshaped(ops, report))
+        self._reshaped[well] = (line, cells + _edit_notes.reshaped(ops, report, volume=self._editor.z().volume))
 
     def landed(self, well: str) -> None:
-        """The saved mask edits of *well* have been re-measured: say which drawn cells of a volume now have new values."""
+        """The saved mask edits of *well* have been re-measured: say which drawn or merged cells of a volume now have new
+        values."""
         line, cells = self._reshaped.pop(well, ("", []))
         editor = self._editor
         if editor.well != well:

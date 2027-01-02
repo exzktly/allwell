@@ -298,15 +298,17 @@ def correction_notes(tracks: WellTracks) -> tuple[str, ...]:
     return tuple(notes)
 
 
-def removal_notes(tracks: WellTracks, before: WellTracks) -> tuple[str, ...]:
+def removal_notes(tracks: WellTracks, before: WellTracks, *, parent_gone: bool = False) -> tuple[str, ...]:
     """Which cells an edit left without their parent, in one sentence; empty when none.
 
     *before* is the well as it stood before the edit and *tracks* after it. The links compared are the ones with
     every correction applied, so a link the person cut or made counts as they left it. A cell the edit took out of
-    the tracks is not named.
+    the tracks is not named. With *parent_gone*, only a cell whose parent is no longer in the tracks is: a caller whose
+    corrections also cut links on purpose does not report those cuts.
     """
     was, now = _parents(before.links), _parents(tracks.links)
-    lost = sorted((cell for cell, parent in was.items() if parent is not None and cell in now and now[cell] is None),
+    lost = sorted((cell for cell, parent in was.items() if parent is not None and cell in now and now[cell] is None
+                   and not (parent_gone and parent in now)),
                   key=lambda cell: (cell[0], cell[1], cell[2]))
     if not lost:
         return ()

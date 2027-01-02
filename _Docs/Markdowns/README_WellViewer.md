@@ -9586,7 +9586,9 @@ picked for **Swap parents** it shows each cell's parent now and after the swap; 
 time; a new edit clears Redo. Every edit is checked before it is saved: if it cannot apply, a message says `Not saved:` and
 why, and nothing is written. A mask edit that leaves a cell without its
 parent names it (*Cell 3 at 02h00m now has no parent and starts a track of its own.*). On a volume, a cell you redrew, or one a
-drawn shape cut into, says *Cell 41 reshaped on plane 6. Volume and Z extent re-measured.* once its new values are in.
+drawn shape cut into, says *Cell 41 reshaped on plane 6. Volume and Z extent re-measured.* once its new values are in, and
+the cell a merge keeps says *Cell 41 merged. Volume and Z extent re-measured.* Applying corrections returned by Motile Tracker
+names, the same way, the cells that lost their parent with a cell the returned outlines removed.
 Erase cell, Remove from tracks and Segmentation's **Delete** are three different things: erase removes a
 cell's pixels, remove takes it out of the tracks only, and Segmentation's **Delete** leaves the cell's pixels and excludes its numbers.
 

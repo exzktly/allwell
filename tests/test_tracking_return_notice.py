@@ -749,3 +749,52 @@ def test_an_operation_that_was_not_applied_when_the_field_was_sent_neither_is_re
     assert manifest["mask_op_ids"] == []
     assert len(json.loads((ds.out_dir / "tracks" / "A01_mask_corrections.json").read_text())["ops"]) == 1
     assert notice.lead() != "The corrections are out of date." and not notice.action_button().isHidden()
+
+
+def _seven_erased(links, labels):
+    """Nucleus 7 at ``01h30m`` removed, as a deleted node is: its pixels, its row, and its child's parent."""
+    links = links.copy()
+    labels[3][labels[3] == 3 * BASE + 7] = 0
+    links.loc[links["parent_node_id"] == 3 * BASE + 7, "parent_node_id"] = pd.NA
+    return links[links["node_id"] != 3 * BASE + 7], labels
+
+
+def test_an_applied_return_says_which_cells_it_left_without_their_parent(qtbot, tmp_path):
+    """In the editor's own words (``track_store.removal_notes``): the mask writer is the controller's, not a stand-in."""
+    ctx, rt, ds, notice = _returned(qtbot, tmp_path, edit=_seven_erased)
+    rt._return.mask_writer = None
+    assert not (ds.out_dir / "A01_mask_corrections.json").exists()
+
+    notice.action_button().click()
+
+    assert rt.status_text() == ("1 correction applied to A01 · field 001 (1 cell erased). "
+                                "Cell 7 at 02h00m now has no parent and starts a track of its own.")
+
+
+def test_an_applied_return_that_orphans_no_cell_adds_no_sentence(qtbot, tmp_path):
+    ctx, rt, ds, notice = _returned(qtbot, tmp_path)
+
+    notice.action_button().click()
+
+    assert rt.status_text() == SCRIPTED_APPLIED
+
+
+def test_a_return_whose_track_corrections_fail_still_says_what_its_masks_orphaned(qtbot, tmp_path, monkeypatch):
+    ctx, rt, ds, notice = _returned(qtbot, tmp_path, edit=_seven_erased_and_eight_cut)
+    rt._return.mask_writer = None
+
+    def refuse(*_a, **_k):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(controller, "apply_track_ops", refuse)
+    notice.action_button().click()
+
+    assert rt.status_text() == ("1 correction to the masks written to A01 · field 001, but the track corrections could "
+                                "not be applied: disk full. Cell 7 at 02h00m now has no parent and starts a track of "
+                                "its own.")
+
+
+def _seven_erased_and_eight_cut(links, labels):
+    links, labels = _seven_erased(links, labels)
+    links.loc[links["node_id"] == 5 * BASE + 8, "parent_node_id"] = pd.NA
+    return links, labels

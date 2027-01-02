@@ -243,3 +243,20 @@ def test_a_landing_says_nothing_once_the_editor_shows_another_well(viewer_app, q
 
     _settle(qtbot, ctx)
     assert _toast(editor) == "Redrew cell 1."
+
+
+@pytest.mark.parametrize("volume", [False, True], ids=["2d", "volume"])
+def test_a_merge_of_a_volume_says_the_kept_cell_was_re_measured(viewer_app, qtbot, tmp_path, volume):
+    ctx, _ds = _open_app(viewer_app, qtbot, tmp_path, volume)
+    editor = _editor(qtbot, ctx)
+    driver = _Driver(qtbot, editor)
+    driver.tool("Merge")
+    driver.click(*_centre(editor, 2))
+    driver.click(*_centre(editor, 1))
+    qtbot.keyClick(editor.canvas(), Qt.Key_Return)
+    saved = _toast(editor)
+    assert saved.startswith("Merged cells 2, 1 into 2."), editor.message_text()
+
+    _settle(qtbot, ctx)
+    after = " Cell 2 merged. Volume and Z extent re-measured." if volume else ""
+    assert _toast(editor) == saved + after

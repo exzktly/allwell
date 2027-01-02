@@ -21719,7 +21719,7 @@ its input.
 
 `WellTracks` carries `mask_ops` and `mask_report` (`MaskReport`: `removed`, `unlinked` (those that were rows of the tracks),
 `orphaned` (their daughters, now track starts) and `emptied`, each with the operation that emptied it). `track_store.removal_notes`
-names the cells an edit left without their parent, from the links with every correction applied, before and after (the editor says it for each mask edit saved or redone, `_edit_notes.removed`; a cell reshaped on a plane of a whole volume is announced once re-measured, `z_view.reshaped_notice`, from `controller._land`, and not if the edit was undone), and `correction_notes` says which operations were stale or not applicable. A removed
+names the cells an edit left without their parent, from the links with every correction applied, before and after (the editor says it for each mask edit saved or redone, `_edit_notes.removed`, and `_return_controller` says it for the mask operations of an applied return, with `parent_gone=True` so a link cut on purpose is not named; a cell reshaped on a plane of a whole volume, and the cell a merge keeps, are announced once re-measured, `z_view.reshaped_notice` / `merged_notice`, from `controller._land`, and not if the edit was undone), and `correction_notes` says which operations were stale or not applicable. A removed
 cell's daughters, and the cell before the removed one, are `track_edited`. The memo is keyed on the mask file too (content, size and
 modification time), and `invalidate` forgets the whole entry. A well with mask corrections but **no tracking record shows none of
 them**, because the cell sets come from the store.

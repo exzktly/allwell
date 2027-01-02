@@ -937,6 +937,12 @@ def reshaped_notice(cell: int, plane: int) -> str:
     return f"Cell {int(cell)} reshaped on plane {int(plane)}. Volume and Z extent re-measured."
 
 
+def merged_notice(cell: int) -> str:
+    """What a merge in a whole-volume dataset says once the cell kept has been re-measured: ``Cell 41 merged. Volume and Z
+    extent re-measured.``"""
+    return f"Cell {int(cell)} merged. Volume and Z extent re-measured."
+
+
 def split_refusal(cell: int) -> str:
     """Why an erase that would cut a cell in two along Z is refused (``review.domain.mask_edits.split_check``)."""
     return f"This would split cell {int(cell)} into two objects. Erase it on every plane, or delete it."

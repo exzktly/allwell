@@ -321,9 +321,10 @@ merged: it is absent from the integration branch.
 | A50 | Four smaller losses around a load: spot thresholds, Recent Datasets, a raise in the automatic-threshold pass, and the saved view's `tabs` | A40, A43 | open | Measured by the A40 review at `2c68e2b31`, the first two the same at `418477b10`. |
 | A51 | Remote leftovers: `~user/` in the scratch directory, a race over a remembered answer, and three smaller untruths | A5, A22 | open | The first two were confirmed by earlier reviews; the other three were read, not run. |
 | A52 | Import and close leftovers found while A28 and D3 were reviewed | A28, D3 | open | Found by reviews; the brief lists them. Reproduce each first. |
-| A53 | The note that the cells counted changed during a batch export misses two cases | A49 | in progress | Measured at `c667b5b9d` by the A49 re-check: groups of 12 / 6 / 12 and 12 / 6 / 6 cells, and no note. |
-| A54 | A pipeline re-run drops the saved sample variables and spot thresholds from `pipeline_info.json` | A40 | review | Both are in `USER_SIDE_BLOCKS`; `tests/test_saved_sidecar_blocks_survive_a_rerun.py` runs the real writer and the remote fetch over every saved block, and fails with either entry removed. Data checked: 2027-01-02, a file holding all seven blocks through `write_pipeline_info`: `variables` and `smfish_thresholds` lost before, all kept after; Subset, Merge plates, Concatenate and Validate keep dataset 1's. |
+| A53 | The note that the cells counted changed during a batch export misses two cases | A49 | done | Measured at `c667b5b9d` by the A49 re-check: groups of 12 / 6 / 12 and 12 / 6 / 6 cells, and no note. `tests/test_batch_export_a_run_keeps_its_settings.py`: a change undone again, a hand exclusion made in place and one made after the last figure are each named. |
+| A54 | A pipeline re-run drops the saved sample variables and spot thresholds from `pipeline_info.json` | A40 | done | Both are in `USER_SIDE_BLOCKS`; `tests/test_saved_sidecar_blocks_survive_a_rerun.py` runs the real writer and the remote fetch over every saved block, and fails with either entry removed. Data checked: 2027-01-02, a file holding all seven blocks through `write_pipeline_info`: `variables` and `smfish_thresholds` lost before, all kept after; Subset, Merge plates, Concatenate and Validate keep dataset 1's. |
 | A55 | Two rare ways one window's save still replaces another's work, and two untested lines | A40 | open | Measured by the A40 review at `98b95b82d`; the same at `418477b10`. |
+| A56 | Two Datasets tools drop a second dataset's saved blocks unsaid, and a kept spot threshold can mislead | A54 | open | Measured by the A54 builder and its review at `6559bee55`. |
 | B1a | `getattr` with a default on declared fields: `pipeline`, `process_microscopy.py`, `services`, `analyze` | A1, A5 | in progress | PARTIAL. `getattr_with_default`: 2450 to 2291 app-wide, 159 converted (`process_microscopy.py` 4, `pipeline` 32, `services` 106, `analyze` 17); `hasattr_calls` 249, unchanged. Left in these packages: 170 on `self` in `analyze` (C9), 21 in the files other batches hold (`remote_transport` 8, `remote_fetch` 4, `remote_fetch_nanowells` 3, `remote_hold` 3, `remote_plate_grids` 2, `remote_upload` 1), and 169, by reason: 41 object may be `None`, 38 third-party object, 29 union, optional protocol or introspection, 17 platform attribute, 16 `args` built by a producer that can lack the flag, 15 computed name, 8 attribute set only later or by an optional section, 4 stand-in runner of `RunWindow`, 1 identity-rules digest (`Timepoint._loader`: declaring it would change the digest `IDENTITY_VERSION` pins). A classical-threshold plate run through `process_microscopy.py` in two settings gives identical CSVs and archives, and the same JSON apart from times and paths; the argument list from three Analyze form states is identical. |
 | B1b | `getattr` with a default on declared fields: `review` outside `features` | A2 | in progress | PARTIAL. `getattr_with_default`: 2280 to 2078 app-wide, 202 converted (`review/core` 75, `review/data` 70, `review/domain` 42, `review/persistence` 15). 520 left in these packages: 88 are chains that start at the bare context, written for a caller that passes none or a partial one (commented); 16 read a runtime namespace a stand-in page may not carry; 1 is read by the flat-field preview's worker on a snapshot without the field (`dataset_dims.source_planes`); 11 name a field the class does not declare (feature slices); 130 are third-party objects and `_aw_` marks; 95 are on the window, application or a panel; 179 are on receivers whose class was not established. 38 more are in the files other batches hold (`load_controller.py`, `cell_gating.py`, `_doc.py`). A real window over the mini dataset draws the same figure data, warnings and dataset files (apart from the summary fingerprints' file times) at base and head. |
 | B1c | `getattr` with a default on declared fields: `review/features` |  | in progress | PARTIAL. `getattr_with_default`: 3041 to 2452 app-wide, 1396 to 807 in `review/features` (589 converted). The 807 left, by reason: 612 untyped receiver, 55 computed name, 49 `ctx` may be `None`, 47 field not declared on the class, 31 `data` may be `None`, 9 feature slice (absent when its feature is disabled), 3 facade may be `None`, 1 not on `AppState`; they carry no per-site comment. A reviewer's sample of 30 untyped sites suggests about 490 of the 612 could be typed in a later round. Test stand-ins carry the fields the real classes declare, and `tests/_real_state.py` refuses a name a class does not declare. |
@@ -430,6 +431,7 @@ they depend on, or a row in the same files, is still being built.
 | 7 | `a53` | A53 | `review/features/batch_export/` |
 | 7 | `a54` | A54 | `pipeline/sidecar.py`, `services/` |
 | 7 | `a55` | A55 | `review/persistence/` |
+| 7 | `a56` | A56 | `datasets/concatenate/`, `datasets/merge_plates/`, `review/features/tracking/` |
 | 7 | `a50` | A50, A51, A52 | `review/core/load_controller.py`, `pipeline/auto_threshold_pass.py`, `services/remote_commands.py`, `datasets/import_loose/` |
 | 7 | `c26` | C26 | `tests/_repo_scan.py` and the checks it names |
 | 7 | `h3` | H3, H4 | `_Docs/Markdowns/ARCHITECTURE.md`, `CLAUDE.md` |
@@ -1648,6 +1650,7 @@ group's figure text and files equal those of an undisturbed run.
 4. **Saved view.** A value under `tabs` that is not a dict is dropped unsaid.
    Restoring a saved plot is the same for `err_kind` and `show_mode`; `selection_visibility: {"hidden_ids": 5}` raises, which
    ends the restore and is logged at DEBUG only.
+5. **Spot thresholds.** `smfish_thresholds` is not in `SAVED_BLOCKS`, so the load report and the kept copy do not cover it.
 
 **Done when** each has a test that fails without the change, through the real load or the real pass.
 
@@ -1696,9 +1699,22 @@ remote run, and a guard fails for a saved block that is missing from the list.
 (1) `review/persistence/_io.py::_update_json_now`: a block that another window writes between the check and the write is replaced
 with no copy. The bytes being replaced are at hand there. (2) `review/persistence/sample_variables.py`: the queued write takes the
 dataset's folder when it runs, so a write that outlives the 10 s wait at a dataset switch lands in the new dataset; take the
-folder when it is queued. (3) `review/domain/heatmap_layout.py`: a cell's or a hidden index's `Infinity` has no test.
+folder when it is queued. (3) `review/domain/heatmap_layout.py`: a cell's or a hidden index's `Infinity` has no test. (4) On a remote
+run, a save Review makes between `read_prior_blocks` and `restore_prior_blocks` is overwritten by the fetched file.
 
 **Done when** each has a test that fails without the change.
+
+### A56 — what the saved blocks become in a tool or after a re-run
+
+(1) Concatenate keeps the first dataset's `variables` and `smfish_thresholds` and drops the second's; `ds2_blocks_dropped` does not
+name them. (2) Merge plates does the same with `variables`; `_UNMERGEABLE_BLOCKS` names only the spot thresholds. Say each in the
+tool's log and result, as the other dropped blocks are said. Whether variables of two plates can be merged is the user's to
+decide: ask before building that. (3) After an added timepoint, the rows of the new timepoint hold no spot count until *Apply
+global threshold* is used again, but a cell redrawn there is counted (`review/features/tracking/_mask_projector.py`, the spot
+overlay), so the timepoint's mean is that of the redrawn cells alone: one cell of four gave 2.0. Count a redrawn cell only in a
+frame whose other cells hold counts. (4) Say on the smFISH page that rows a run wrote since hold no count.
+
+**Done when** each has a test that fails without the change, (3) on a frame with no counts and on one with them.
 
 ### B1a, B1b, B1c — `getattr` with a default on objects whose fields are declared
 

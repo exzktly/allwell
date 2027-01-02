@@ -5387,7 +5387,7 @@ point: a caller told its write landed goes on to do what depends on it — the
 legacy-sidecar migration deletes the files it absorbed, the QC migration deletes
 `qc_params.json` — and a silently dropped write would have let it delete the
 only copy. The two destructive steps that come *before* a write check first
-(`_io.is_suspended`): `_doc.write` declines rather than rename an unreadable
+(`_io.is_suspended`): `_doc.set_section` declines rather than rename an unreadable
 `persistence.json` aside, and the v1→v2 sample-definitions backup is refused
 before it is copied. Pending debounced saves are flushed inside the suspension,
 in a `finally`, so none fires after it lifts. Measured, replays that re-adopt a
@@ -9342,7 +9342,7 @@ but cannot be read — corrupt JSON, bytes that are not UTF-8 or an OS error —
 *by failure*, and writing it back would erase every section the file still
 holds because one byte failed. `DatasetState.persistence_doc_degraded` records
 that until the dataset is closed. The next save keeps a copy of the file first, so the user's work
-stays recoverable by hand, and then writes a new one (`keep_copy.may_replace_document`, below). If the file can be read
+stays recoverable by hand, and then writes a new one (`persistence/merge.py`, below). If the file can be read
 after all by then, it is taken over section by section and no save is refused.
 
 A `schema_version` this build does not understand is a different case and
@@ -9350,7 +9350,7 @@ carries its own flag, `persistence_doc_foreign`. That file is not damaged, just
 written by another build, so it is read as empty and left exactly where it is —
 renaming it aside would cost a user who alternates builds the other one's state
 on every launch, under a filename claiming it was unreadable. Refusing to
-*write* is what keeps both safe, and `_doc.write` returns early for the rest of
+*write* is what keeps both safe, and `_doc.set_section` returns early for the rest of
 the session.
 
 Both states are announced, not merely logged: `load_controller._persistence_doc_gaps`
@@ -9398,21 +9398,30 @@ records the loaders that ran (`DatasetState.layers_read`), so one run late after
 first shown, takes the note of its section away. Saved Plots are read from the file each time they are used and are not
 noted by a stopped load.
 
-**What another window or program saved is not replaced unseen** (`persistence/as_read.py`). For each file the session
-keeps the content marks it has read or written, oldest first (`DatasetState.seen`, trimmed forward as a newer one is
-found on the disk, so a file put back as it once was counts as somebody else's), and for each section of
-`persistence.json` and each cell file the mark of the session's own copy (`DatasetState.read_as`). A loader takes its
-section with `_doc.take_section`, which records it; a successful save records what it saved. When the file on disk is
-not the session's own, `keep_copy.may_replace_document` takes every section the save does not change from the disk
-(`_take_over`) and writes the section being saved back as the disk has it when the session has not changed it
-(`_leave_unchanged`; `DatasetState.carried` names the sections holding another writer's value). A section both have
-changed is copied first. The cell files are whole: `keep_copy.may_replace` leaves one alone, silently, when the session
-has not changed its layer, and copies it otherwise. Such a copy is `<name>.replaced-<n>.json` and its message says the
-file *was changed by another window or program after* the dataset *was opened*. A file that cannot be read now, or is
-another build's, is compared whole. A write that fails forgets the session's mark for what it was saving
-(`as_read.Recorder.failed`), so the next save still counts it as a change. A cell file that was noted as damaged is not
-left alone: it is copied and saved over, changed or not. The blocks of `pipeline_info.json` are each written on their own, and one that was
-read in full is the last writer's.
+**What another window or program saved is not replaced unseen** (`persistence/merge.py`). `persistence.json` is saved by
+section and `cell_overrides.json` and `cell_sets.json` whole; each section or cell file is a *unit*. A save only records
+what the session now holds for a unit (`DatasetState.ledger`, its `wanted`). What the file gets is decided where it is
+written, on the background writer or inline, from the bytes on the disk at that moment:
+
+* A unit the session has not changed since it was loaded, or since its own save of it landed, is left as the file has it.
+* One it has changed replaces the file's. When the file holds something other than what the session last read or wrote
+  there, both have changed it and the file is copied first, as `<name>.replaced-<n>.json`, with a message that it *was
+  changed by another window or program after* the dataset *was opened*. A unit the other writer removed or emptied has
+  nothing to copy, and the message says that it had been removed there.
+* The marks of what the session has seen (`base`, `disk`) move only when a load reads or a write lands. A write that fails
+  stays owed, and the next save of that file makes it. Just before the replace the file is read once more
+  (`atomic_write_json(only_if=…)`), and a save made since the write was prepared is merged with.
+* A reset, and a setup copied from another dataset, are a person's edit (`merge.explicit`): they are written also where
+  they hold what the session read.
+
+The comparison is always against what the file held when the session last read or wrote it, so a value another window
+puts back to an earlier one is a change like any other. What cannot be told apart is a value that leaves and returns
+between two readings. The check and the `os.replace` are two steps: a writer in the instant between them is not seen.
+A file that cannot be parsed, or is another build's, is copied whole before it is replaced, and the sections the session
+last saw in it are written back. `DatasetState.ledger` is a new object for each load, so a write queued before another
+dataset is opened still goes by its own dataset's marks and notes, and its message names that dataset. A loader takes its
+section with `_doc.take_section`, which hands it the newest value a read or a write has seen. The blocks of
+`pipeline_info.json` are each written on their own, and one that was read in full is the last writer's.
 
 A noted block is also compared at the write itself: `keep_copy.record_of` returns an `_io.BlockRecord` whose
 `replacing` `_update_json_now` calls with the bytes it is about to replace, so a block written there since the save
@@ -9451,10 +9460,10 @@ writes the inclusion sections over a destination `persistence.json` that is not 
 saved cells, QC thresholds, sample definitions, selections, plot settings, ratios, heat-map layouts, Batch Export groups and
 the Multivariate and Nanowells settings), before any step that could fail. The Multivariate and Nanowells pages read their
 section when they are first shown after a load (`config_loaded`, `config_for`, which the same function clears), and the failure handler puts an unread heat map's settings at their defaults,
-so no save writes the last dataset's into this one. The files with a name of their own are compared whole (`may_replace`),
-`persistence.json` by section (`may_replace_document`, asked by `_doc.set_section`): a noted section this session has not
-saved is written back as the file has it, a repair made there since included, and one it has saved replaces only what is
-known. A document noted whole, because it could not be read or was not there (every newly analysed dataset's), is compared by
+so no save writes the last dataset's into this one. The files with a name of their own are compared whole and
+`persistence.json` by section (`persistence/merge.py`): a noted section this session has not changed stays as the file has
+it, a repair made there since included, and one it has changed replaces only what is known.
+A document noted whole, because it could not be read or was not there (every newly analysed dataset's), is compared by
 section like that for all of its sections as soon as the file can be read: what a repair, another window or a folder that
 comes back puts in it is carried on, and only a section that both have is copied first. While it cannot be read, or is
 another build's, it is compared whole. A copy is `<name>.unreadable-<n>.json`; it is never written over, and a
@@ -9663,7 +9672,7 @@ purpose — two writes to the same sidecar must not interleave, and the optimist
 concurrency above narrows the race against *other processes*, not against a
 second thread of this one — and FIFO on purpose, because the last edit the user
 made has to be the last one written. `atomic_write_json` serialises its payload
-on the calling thread before queueing, which snapshots it: `_doc.write` hands in
+on the calling thread before queueing, which snapshots it: `_doc.set_section` hands in
 the live in-memory persistence cache, and a worker iterating that dict while the
 GUI thread edits it would raise `dictionary changed size during iteration`.
 
@@ -21434,7 +21443,8 @@ verification fails and end-of-run cleanup waits, and `pull_tracks_again` retries
 because `services/remote_fetch.py` is line-budgeted. `services/remote_fetch_sidecar.py` (`read_prior_blocks`,
 `restore_prior_blocks`) gives the local `pipeline_info.json`'s user-owned blocks and its `tracking` block back to the sidecar a
 fetch brings home (`fetch_over_sidecar` pulls it beside the local file and reads those blocks once it has arrived, just
-before it takes the file's place, so a Review save made during the download is kept), which the host wrote without them, and merges the earlier `z` block's page-0 wells back in (`merge_fetched_z_block`). It also keeps the local `cell_gating` (typed values, gates, Z stamp) and records `z_previous` as a local run does (`merge_fetched_cell_gating`).
+before it takes the file's place, so a Review save made during the download is kept; when it cannot take the place, the
+local file stays and the fetch counts as not arrived), which the host wrote without them, and merges the earlier `z` block's page-0 wells back in (`merge_fetched_z_block`). It also keeps the local `cell_gating` (typed values, gates, Z stamp) and records `z_previous` as a local run does (`merge_fetched_cell_gating`).
 
 **Mask corrections.** `<WELL>_mask_corrections.json` is read and written only by `review/persistence/mask_edits.py`
 (`mask_edits_path`, which finds the file under any spelling of the well label, `read_mask_edits`, `append_ops`, `remove_ops`,

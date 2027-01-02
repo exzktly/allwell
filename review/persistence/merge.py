@@ -193,11 +193,9 @@ class _Write:
             mine = _mark_of(unit, value)
             whole = unit != name and name in self.notes        # noted whole: says so for each of its sections
             noted = self.notes.get(name if whole else unit)
-            # A damaged cell file that was kept and has been put back is saved over again, changed or not.
-            put_back = (unit == name and noted is not None and noted.why != keep_copy.ABSENT and raw_mark in self.kept)
             nothing = _mark_of(unit, None)
             # Only a file that can be read is left alone: over one that cannot, or none, every save is written.
-            if not (edit or put_back) and on_disk is not None and mine == ledger.base.get(unit, nothing):
+            if not edit and on_disk is not None and mine == ledger.base.get(unit, nothing):
                 continue
             changed[unit] = (value, mine)
             if raw_mark is None:

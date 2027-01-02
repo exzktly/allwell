@@ -16,7 +16,7 @@ import pytest
 pytest.importorskip("PySide6")
 
 from review.core import cell_sets, load_controller  # noqa: E402
-from review.persistence import _io  # noqa: E402
+from review.persistence import _doc, _io  # noqa: E402
 from review.persistence.checked_update import ABSENT, replace_blocks  # noqa: E402
 from tests.test_a_damaged_curation_file_is_kept import _row, _save_line_order, triage  # noqa: E402
 from tests.test_two_windows_on_one_dataset import (  # noqa: E402
@@ -506,11 +506,51 @@ def test_a_transfer_that_raises_leaves_nothing_beside_the_sidecar(tmp_path):
 def test_a_copy_made_after_another_dataset_was_opened_names_the_one_it_is_of(qtbot, monkeypatch, tmp_path):
     root, (one, w1, said1), (two, w2, _said) = _pair(qtbot, monkeypatch, tmp_path)
     jobs: list = []
-    _queue_mine(jobs, one, w1, "sections")
-    _exclude(two, w2, "9")
+    _queue_mine(jobs, one, w1, "cell exclusions")   # a file nothing saves on the way out
+    _override(two, w2, "9")
     load_controller.load_directory(one, _root(tmp_path, "y"))
 
     _run(jobs)
 
     [line] = _kept(said1)
-    assert f"after {root.name} was opened" in line
+    assert f"when {root.name} was opened" in line
+
+
+# ── what a queued or repeated reading goes by ────────────────────────────────
+
+def test_a_queued_write_keeps_what_was_not_read_in_its_own_dataset(qtbot, monkeypatch, tmp_path):
+    root = _root(tmp_path)
+    (root / "cell_overrides.json").write_bytes(b"{half")
+    one, w1, _said = _window(qtbot, monkeypatch, root)
+    jobs: list = []
+    _queue_mine(jobs, one, w1, "cell exclusions")
+    load_controller.load_directory(one, _root(tmp_path, "y"))
+
+    _run(jobs)
+
+    assert _copies(root) == ["cell_overrides.unreadable-1.json"]
+
+
+def test_a_section_read_again_while_a_save_of_it_is_owed_is_still_saved(qtbot, monkeypatch, tmp_path):
+    root = _root(tmp_path, doc={"ratios": _stored_ratio("SEED")})
+    one, w1, _said = _window(qtbot, monkeypatch, root)
+    with monkeypatch.context() as m:
+        m.setattr(_io, "_replace_with_text", _full_disk)
+        _save_ratio(one, w1, "MINE")
+    w1._persistence.load("ratios")
+
+    _save_line_order(one, w1, "A01")
+
+    assert _ratio_names(root) == ["MINE"]
+
+
+def test_a_file_read_again_once_damaged_does_not_lose_what_had_been_seen_in_it(qtbot, monkeypatch, tmp_path):
+    root = _root(tmp_path, doc={"ratios": _stored_ratio("SEED")})
+    one, w1, _said = _window(qtbot, monkeypatch, root)
+    (root / DOC).write_bytes(b"{half")
+    one.state.dataset.persistence_doc = None        # as a save for an agent does
+    _doc.read(one.state)
+
+    _save_line_order(one, w1, "A01")
+
+    assert _ratio_names(root) == ["SEED"]

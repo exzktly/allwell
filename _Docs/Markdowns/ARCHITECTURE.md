@@ -9398,6 +9398,26 @@ records the loaders that ran (`DatasetState.layers_read`), so one run late after
 first shown, takes the note of its section away. Saved Plots are read from the file each time they are used and are not
 noted by a stopped load.
 
+**What another window or program saved is not replaced unseen** (`persistence/as_read.py`). For each file the session
+keeps the content marks it has read or written, oldest first (`DatasetState.seen`, trimmed forward as a newer one is
+found on the disk, so a file put back as it once was counts as somebody else's), and for each section of
+`persistence.json` and each cell file the mark of the session's own copy (`DatasetState.read_as`). A loader takes its
+section with `_doc.take_section`, which records it; a successful save records what it saved. When the file on disk is
+not the session's own, `keep_copy.may_replace_document` takes every section the save does not change from the disk
+(`_take_over`) and writes the section being saved back as the disk has it when the session has not changed it
+(`_leave_unchanged`; `DatasetState.carried` names the sections holding another writer's value). A section both have
+changed is copied first. The cell files are whole: `keep_copy.may_replace` leaves one alone, silently, when the session
+has not changed its layer, and copies it otherwise. Such a copy is `<name>.replaced-<n>.json` and its message says the
+file *was changed by another window or program after* the dataset *was opened*. A file that cannot be read now, or is
+another build's, is compared whole. The blocks of `pipeline_info.json` are each written on their own, and one that was
+read in full is the last writer's.
+
+A noted block is also compared at the write itself: `keep_copy.record_of` returns an `_io.BlockRecord` whose
+`replacing` `_update_json_now` calls with the bytes it is about to replace, so a block written there since the save
+asked is copied first. That runs on the writing thread; the message goes back to the GUI thread with `on_gui_thread`,
+which the background writer carries in its queued `posted` signal. A queued sample-variables write holds the dataset's
+folder, taken when it was queued.
+
 **A bad row or value among good ones is noted too** (`persistence/losses.py`). The load's report calls
 `losses.in_document` and `losses.in_pipeline_info` before any loader runs: each section or block with something its
 reader leaves behind gets one item such as `ratios: 1 of 3 records unreadable` and a note, also a section no page has
@@ -9436,7 +9456,7 @@ known. A document noted whole, because it could not be read or was not there (ev
 section like that for all of its sections as soon as the file can be read: what a repair, another window or a folder that
 comes back puts in it is carried on, and only a section that both have is copied first. While it cannot be read, or is
 another build's, it is compared whole. A copy is `<name>.unreadable-<n>.json`; it is never written over, and a
-copy already holding the same bytes is used again. An `fsync` that fails for any reason but
+copy already holding the same bytes is used again. A copy made of another writer's work is `<name>.replaced-<n>.json`. An `fsync` that fails for any reason but
 the filesystem lacking it is a copy not made. With no copy, nothing is written, through `registry.say_not_saved`. The
 agent's writer, `checked_update.replace_blocks`, asks `before_replacing` first; what was kept is in the worker's answer
 as `kept_copies` (`DatasetState.kept_said`). A message is put on the status line again after the handler that made the edit returns,
@@ -21411,7 +21431,8 @@ per-well delete list through `remote_fetch_nanowells.well_files_to_delete`. A we
 verification fails and end-of-run cleanup waits, and `pull_tracks_again` retries at the end of the run. The module is separate
 because `services/remote_fetch.py` is line-budgeted. `services/remote_fetch_sidecar.py` (`read_prior_blocks`,
 `restore_prior_blocks`) gives the local `pipeline_info.json`'s user-owned blocks and its `tracking` block back to the sidecar a
-fetch brings home, which the host wrote without them, and merges the earlier `z` block's page-0 wells back in (`merge_fetched_z_block`). It also keeps the local `cell_gating` (typed values, gates, Z stamp) and records `z_previous` as a local run does (`merge_fetched_cell_gating`).
+fetch brings home (`fetch_over_sidecar` pulls it beside the local file and reads those blocks once it has arrived, just
+before it takes the file's place, so a Review save made during the download is kept), which the host wrote without them, and merges the earlier `z` block's page-0 wells back in (`merge_fetched_z_block`). It also keeps the local `cell_gating` (typed values, gates, Z stamp) and records `z_previous` as a local run does (`merge_fetched_cell_gating`).
 
 **Mask corrections.** `<WELL>_mask_corrections.json` is read and written only by `review/persistence/mask_edits.py`
 (`mask_edits_path`, which finds the file under any spelling of the well label, `read_mask_edits`, `append_ops`, `remove_ops`,

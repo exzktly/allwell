@@ -14,6 +14,12 @@ are noted one by one, each judged on its own; a writer replaces only its own blo
 session has not saved is written back as the file has it. A ``persistence.json`` that could not be read, or was not
 there, is noted whole. Once it can be read (it was repaired, its folder was out of reach for a moment, or another window
 has written it) it is taken section by section in the same way.
+
+Healthy files are held to the same rule against another window or program (``persistence/as_read.py``): each section of
+``persistence.json`` and each of the two cell files counts as read at the value it had when it was read or last saved.
+One this session has not changed since is carried on from the disk; one that both have changed is copied first, as
+``<name>.replaced-<n>.json``. A noted block of ``pipeline_info.json`` is looked at once more just before it is replaced
+(:func:`record_of`).
 """
 
 from __future__ import annotations

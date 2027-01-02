@@ -3801,6 +3801,17 @@ place as long as you have not changed that part in Review since opening the data
 you have, Review keeps a copy of the corrected file and saves what is on screen. An AI agent's save keeps the same copy,
 and its answer names it.
 
+**Two windows on one dataset.** What one window saves is not replaced by the other without a trace. A part you have not
+changed in a window stays as the file has it when that window saves something else; the window does not show the other's
+change until you open the dataset again. If both windows changed the same part (or the same `cell_overrides.json` or
+`cell_sets.json`), the later save wins, and the file is first copied as `persistence.replaced-1.json`,
+`cell_overrides.replaced-1.json` or `cell_sets.replaced-1.json` (then `-2`, and so on), with a message such as
+*persistence.json (ratios) was changed by another window or program after this dataset was opened. It was kept as
+persistence.replaced-1.json before saving over it.* Closing a second window saves its view, so two windows left on
+different views usually keep such a copy. The same applies to another program that writes these files. In
+`pipeline_info.json` (gates, sample definitions, sample variables) each of the three is saved on its own, and when two
+windows change the same one the later save wins.
+
 The same goes for a `persistence.json` that was not there when you opened the dataset and appears later, for example from
 a second All-Well window on a new dataset: each part you have not changed stays as that file has it, and a part both
 windows changed is copied before yours is saved.

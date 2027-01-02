@@ -131,7 +131,7 @@ def read(state) -> dict:
     if not state.dataset.doc_was_read:
         # Once for each load: a later reading, after another writer, is not what the session's state came from.
         state.dataset.doc_was_read = True
-        state.dataset.read_as.update({key: keep_copy.section_mark(key, value) for key, value in doc.items()
+        state.dataset.read_as.update({key: keep_copy.parsed_mark(key, value) for key, value in doc.items()
                                       if key != "schema_version"})
     doc.setdefault("schema_version", SCHEMA_VERSION)
     state.dataset.persistence_doc = doc

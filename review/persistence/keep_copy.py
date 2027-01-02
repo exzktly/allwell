@@ -152,8 +152,12 @@ def note_unread_by_a_failed_load(state) -> None:
 
 def section_mark(key: str, value: object) -> str:
     """What section *key* holding *value* is known by, the same before it is written and after it is read back."""
-    plain = json.loads(json.dumps(value))           # keys become text, as in the file
-    return f"{key} {content_mark(json.dumps(plain, sort_keys=True).encode())}"
+    return parsed_mark(key, json.loads(json.dumps(value)))      # keys become text, as in the file
+
+
+def parsed_mark(key: str, value: object) -> str:
+    """:func:`section_mark` of a value that was parsed from a file, whose keys are text already."""
+    return f"{key} {content_mark(json.dumps(value, sort_keys=True).encode())}"
 
 
 def _mark_known(wrote: set, kept: dict, mark: str) -> bool:

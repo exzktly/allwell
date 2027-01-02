@@ -217,8 +217,11 @@ class _Write:
                 if not (self._has_copy(raw_mark) or self._has_copy(keep_copy.section_mark(unit, theirs))):
                     owed[unit] = keep_copy.Noted(noted.why, other.name if whole else noted.name)
             elif now != ledger.disk.get(unit, nothing):
-                if theirs is None:
-                    removed.append(unit)
+                empty = {_mark_of(unit, nothing_held) for nothing_held in (None, [], {})}
+                if now in empty:
+                    # Nothing to copy, and nothing to say if there was nothing there to remove.
+                    if ledger.disk.get(unit, nothing) not in empty:
+                        removed.append(unit)
                 elif noted is None or not self._has_copy(keep_copy.section_mark(unit, theirs)):
                     owed[unit] = other
         return changed, removed

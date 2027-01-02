@@ -7,6 +7,7 @@ root entry point ``allwell_report.py``.
 
 from __future__ import annotations
 
+import types
 import json
 from types import SimpleNamespace
 
@@ -120,7 +121,7 @@ def test_an_unreadable_doc_is_not_renamed_aside_under_suspension(tmp_path):
     state = _state(tmp_path)
     with _io.writes_suspended(tmp_path):
         _doc.read(state)
-        assert _doc.write(state, {"ratios": []}) is False
+        assert _doc.set_section(types.SimpleNamespace(state=state), "ratios", []) is False
     assert sorted(p.name for p in tmp_path.iterdir()) == ["persistence.json"]
 
 

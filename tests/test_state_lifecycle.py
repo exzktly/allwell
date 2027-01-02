@@ -210,9 +210,10 @@ def test_an_ordinary_write_keeps_no_backup(tmp_path):
     out = tmp_path / "out"
     out.mkdir()
     state = _doc_state(out)
-    _doc.write(state, {"ratios": [1]})
+    ctx = types.SimpleNamespace(state=state)
+    _doc.set_section(ctx, "ratios", [1])
     state.dataset.persistence_doc = None
-    _doc.write(state, {"ratios": [2]})
+    _doc.set_section(ctx, "ratios", [2])
     p = _doc.path_for(state)
     assert not list(p.parent.glob(f"{p.stem}.unreadable-*{p.suffix}"))
 
@@ -575,7 +576,7 @@ def test_a_document_from_a_newer_build_is_left_alone(tmp_path):
     assert state.dataset.persistence_doc_foreign is True
     assert state.dataset.persistence_doc_degraded is False
 
-    _doc.write(state, {"ratios": []})
+    assert not _doc.set_section(types.SimpleNamespace(state=state), "ratios", [])
 
     assert json.loads(p.read_text())["ratios"] == ["theirs"]
     assert not list(p.parent.glob(f"{p.stem}.unreadable-*{p.suffix}"))

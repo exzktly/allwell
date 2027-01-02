@@ -18,9 +18,9 @@ from pathlib import Path
 
 from util.json_write import JSON_READ_ERRORS
 from review.domain.cell_set import CellSet
-from review.persistence import as_read, keep_copy
+from review.persistence import merge
 from review.persistence._doc import Dropped
-from review.persistence._io import atomic_write_json, content_mark
+from review.persistence._io import content_mark
 from review.persistence.cell_overrides import fingerprints_for_data_dir
 
 _logger = logging.getLogger("review")
@@ -102,25 +102,27 @@ def save_to_data_dir(ctx) -> None:
     path = path_for(ctx)
     if path is None:
         return
-    payload = to_payload(ctx.state.cell_sets)
-    mine = as_read.state_mark(payload)
-    if not keep_copy.may_replace(ctx, path, mine):
-        return
+    merge.save(ctx, path, FILENAME, to_payload(ctx.state.cell_sets), compose=lambda units: units[FILENAME],
+               parse=_disk_units)
+
+
+def _disk_units(data: bytes) -> dict | None:
     try:
-        ctx.state.dataset.read_as[path.name] = mine
-        atomic_write_json(path, payload, deferrable=True, record=as_read.Recorder(ctx.state.dataset, path.name, path.name))
-    except OSError as exc:
-        _logger.warning("Failed to save saved cells to %s: %s", path, exc)
+        held = json.loads(data.decode("utf-8-sig"))
+    except JSON_READ_ERRORS as exc:
+        _logger.warning("Failed to read %s: %s", FILENAME, exc)
+        return None
+    return {FILENAME: held} if isinstance(held, dict) else None
 
 
-def _as_loaded(ctx, data: bytes | None) -> None:
-    """The saved cells on screen are what was read from the file, whose contents were *data*."""
+def _as_loaded(ctx, data: bytes | None, payload: dict | None = None) -> None:
+    """The saved cells on screen are what was read from the file: *data*, holding *payload*."""
     ds = ctx.state.dataset
     if not ds.data_dir:
         return
     if data is not None:
-        as_read.put(ds, FILENAME, content_mark(data))
-    ds.read_as[FILENAME] = as_read.state_mark(to_payload(ctx.state.cell_sets))
+        ds.ledger.held[FILENAME] = (content_mark(data), {FILENAME: payload})
+    merge.loaded(ds.ledger, FILENAME, merge.sets_mark(to_payload(ctx.state.cell_sets)), merge.sets_mark(payload))
 
 
 def load_from_data_dir(ctx) -> bool | str | Dropped | list:
@@ -148,7 +150,7 @@ def load_from_data_dir(ctx) -> bool | str | Dropped | list:
     highlight = payload.get("highlight")
     state.highlight = highlight if isinstance(highlight, str) and highlight in {s.name for s in state.sets} else None
     names = {s.name for s in state.sets}
-    _as_loaded(ctx, data)
+    _as_loaded(ctx, data, payload)
     lost = [name for key, name in _CHOICES if payload.get(key) is not None
             and not (isinstance(payload[key], str) and payload[key] in names)]
     if lost:

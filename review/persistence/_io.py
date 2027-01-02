@@ -327,8 +327,7 @@ def atomic_write_json(path: Path, data: Any, *, indent: int = 2,
     autosaves on the GUI thread pass False: an fsync on a network share is a
     visible pause there, and the value is rewritten seconds later anyway.
 
-    *record* is given the :func:`content_mark` of what is written. One that is not a set is also told, by ``failed``,
-    that the write did not land, on whichever thread ran it.
+    *record* is given the :func:`content_mark` of what is written.
 
     Raises ``OSError`` on filesystem failure — callers decide whether to
     catch (usually yes, with a logger.warning) or propagate (Save-via-dialog
@@ -347,26 +346,16 @@ def atomic_write_json(path: Path, data: Any, *, indent: int = 2,
         # Before the write: a file that holds this text was written by this session, whenever the write lands.
         record.add(content_mark(text.encode("utf-8")))
     if deferrable and defer_io(
-            lambda: _write_result(path, text, durable=durable, record=record)):
+            lambda: _write_result(path, text, durable=durable)):
         return
-    try:
-        _replace_with_text(path, text, durable=durable)
-    except OSError:
-        _say_failed(record)
-        raise
+    _replace_with_text(path, text, durable=durable)
 
 
-def _say_failed(record) -> None:
-    if record is not None and not isinstance(record, set):
-        record.failed()
-
-
-def _write_result(path: Path, text: str, *, durable: bool, record=None) -> tuple[bool, str]:
+def _write_result(path: Path, text: str, *, durable: bool) -> tuple[bool, str]:
     """:func:`_replace_with_text` in the ``(ok, detail)`` shape a job returns."""
     try:
         _replace_with_text(path, text, durable=durable)
     except OSError as exc:
-        _say_failed(record)
         return False, f"could not write {path.name}: {exc}"
     return True, ""
 

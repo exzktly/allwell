@@ -287,9 +287,7 @@ def test_review_stamps_the_focus_cut_and_drops_it_when_the_output_is_measured_on
     # the cut and its stamp left the file, and a later save of any other section does not bring them back
     assert "focus_min" not in _doc_on_disk(tmp_path)["qc_params"]
     assert FOCUS_CUT_STAMP_KEY not in _doc_on_disk(tmp_path)["qc_params"]
-    doc = _doc.read(ctx.state)
-    doc["heatmap_layouts"] = {"vmin": 3.0}
-    _doc.write(ctx.state, doc)
+    _doc.set_section(ctx, "heatmap_layouts", {"vmin": 3.0})
     assert "focus_min" not in _doc_on_disk(tmp_path)["qc_params"]
     assert _doc_on_disk(tmp_path)["heatmap_layouts"] == {"vmin": 3.0}          # colour ranges are not touched
     # the next session has nothing to say: the flag is session only

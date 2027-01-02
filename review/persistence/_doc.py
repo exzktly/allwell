@@ -29,8 +29,8 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from util.json_write import JSON_READ_ERRORS
-from review.persistence import as_read, keep_copy
-from review.persistence._io import atomic_write_json, content_mark, is_suspended
+from review.persistence import keep_copy, merge
+from review.persistence._io import atomic_write_json, content_mark
 
 _logger = logging.getLogger("review")
 
@@ -90,10 +90,9 @@ def read(state) -> dict:
     p = path_for(state)
     if p is None:
         return {}
+    mark = None
     if p.exists():
         doc, mark = _parsed(p)
-        if mark is not None:
-            as_read.put(state.dataset, p.name, mark)
         if doc is None:
             doc = {}
             state.dataset.persistence_doc_degraded = True
@@ -121,21 +120,38 @@ def read(state) -> dict:
                 or getattr(state.dataset, "persistence_doc_foreign", False)):
             # One that could not be read when the document was made, and was repaired since. Never into a document this
             # build could not use: writing it would replace that file.
-            doc = _migrate_from_legacy(p, doc, state.dataset)
+            doc = _migrate_from_legacy(p, doc, state.dataset.ledger)
         # A section the document does have wins over its legacy sidecar.
         _warn_about_orphan_legacy(p.parent)
     else:
         # There is none, or the folder is out of reach for a moment: one that turns up was not read.
         keep_copy.note_document(state, keep_copy.ABSENT)
-        doc = _migrate_from_legacy(p, {}, state.dataset)
-    if not state.dataset.doc_was_read:
+        doc = _migrate_from_legacy(p, {}, state.dataset.ledger)
+    ledger = state.dataset.ledger
+    if p.name not in ledger.held:
         # Once for each load: a later reading, after another writer, is not what the session's state came from.
-        state.dataset.doc_was_read = True
-        state.dataset.read_as.update({key: keep_copy.parsed_mark(key, value) for key, value in doc.items()
-                                      if key != "schema_version"})
+        units = _units(doc)
+        for key, value in units.items():
+            merge.loaded(ledger, key, merge.mark(value))
+        unusable = state.dataset.persistence_doc_degraded or state.dataset.persistence_doc_foreign
+        # No mark for a file whose sections were not read: a save then reads it for itself.
+        ledger.held[p.name] = (None if unusable else mark, units)
     doc.setdefault("schema_version", SCHEMA_VERSION)
     state.dataset.persistence_doc = doc
     return doc
+
+
+def _units(doc: dict) -> dict:
+    return {key: value for key, value in doc.items() if key != "schema_version"}
+
+
+def _disk_units(p: Path, data: bytes) -> dict | None:
+    """The sections in *data* that can be carried on: ``None`` for a file that cannot be read, and for another build's,
+    whose sections are not this one's."""
+    held = parsed(data, p)
+    if held is None or held.get("schema_version", SCHEMA_VERSION) != SCHEMA_VERSION:
+        return None
+    return _units(held)
 
 
 def _load_json(p: Path) -> Any:
@@ -188,89 +204,40 @@ def unread_sections(state) -> list[str]:
     return [name for key, (_kind, name) in SECTION_TYPES.items() if key in lost]
 
 
-def write(state, doc: dict, *, saving: str | None = None) -> bool:
-    """Atomically replace the on-disk doc and refresh the cache.
-
-    Returns whether the write was made — or, inside a debounced autosave,
-    accepted for the background writer, which reports its own failures. Every
-    refusal answers ``False`` and logs why, so a caller that must not report a
-    change it did not make (copying analysis in, absorbing a legacy file) can
-    tell.
-    """
-    p = path_for(state)
-    if p is None:
-        return False
-    if getattr(state.dataset, "persistence_doc_foreign", False):
-        _logger.warning(
-            "Not writing %s: it was written by a different schema version and "
-            "this build would overwrite state it cannot read.", p)
-        return False
-    if is_suspended(p):
-        _logger.info("Not writing %s: writes are suspended under it.", p)
-        return False
-    doc.setdefault("schema_version", SCHEMA_VERSION)
-    try:
-        # ``deferrable``: inside a debounced autosave the file operations go to
-        # the background writer, because this is nine persistence domains'
-        # write path and every one of them was paying it on the GUI thread.
-        # The JSON is serialised before this returns, which is what makes it
-        # safe to hand over a dict that *is* the live cache assigned below.
-        # Outside an autosave — an explicit save, a test — nothing is deferred
-        # and this raises as it always did.
-        atomic_write_json(p, doc, deferrable=True, record=as_read.Recorder(state.dataset, p.name, saving))
-    except OSError as exc:
-        _logger.warning("Failed to write %s: %s", p, exc)
-        return False
-    # A deferred write has not landed yet, so this is the optimistic half: the
-    # cache takes the doc the user's edit produced, and a write that later
-    # fails is reported by the writer rather than by rolling the cache back.
-    # Rolling back would be worse — ``read`` would then hand the *pre-edit* doc
-    # to the next ``set_section``, so one unwritable moment would erase the
-    # edit from every subsequent write too.
-    state.dataset.persistence_doc = doc
-    return True
-
-
 def get_section(ctx, key: str) -> Any:
     return read(ctx.state).get(key)
 
 
 def take_section(ctx, key: str) -> Any:
     """:func:`get_section` for a loader that puts what it gets into the session's state, which is from there on a copy of
-    this value (``persistence/as_read.py``)."""
+    this value (``persistence/merge.py``)."""
     value = get_section(ctx, key)
     if ctx.state.dataset.data_dir:
-        ctx.state.dataset.read_as[key] = keep_copy.section_mark(key, value)
-        ctx.state.dataset.carried.discard(key)
+        merge.loaded(ctx.state.dataset.ledger, key, merge.mark(json.loads(json.dumps(value))))
     return value
 
 
 def set_section(ctx, key: str, value: Any) -> bool:
-    """Mutate one section and flush the whole doc to disk. ``True`` when the
-    write was made (or accepted by the background writer); see :func:`write`."""
+    """Set one section and save it (``persistence/merge.py``). ``True`` when the write was made, or accepted by the
+    background writer, which reports its own failures; ``False``, logged, on every refusal, so a caller that must not
+    report a change it did not make (copying analysis in, absorbing a legacy file) can tell."""
     doc = read(ctx.state)
-    was = doc.get(key)
     if value is None:
         doc.pop(key, None)
     else:
         doc[key] = value
-    ds = ctx.state.dataset
-    path = path_for(ctx.state)
-    # What was not read when the dataset was opened is replaced only once it has been kept.
-    mine = None
-    if path is not None and not ds.persistence_doc_foreign:
-        mine = keep_copy.may_replace_document(ctx, path, doc, key, was)
-        if mine is None:
-            return False
-    if mine is not None:
-        ds.read_as[key] = mine      # this session's copy of the section is what is being saved
-    written = write(ctx.state, doc, saving=key)
-    if not written:
-        ds.read_as.pop(key, None)
-    return written
+    p = path_for(ctx.state)
+    if p is None:
+        return False
+    if ctx.state.dataset.persistence_doc_foreign:
+        _logger.warning("Not writing %s: it was written by a different schema version and this build would overwrite "
+                        "state it cannot read.", p)
+        return False
+    return merge.save(ctx, p, key, value, compose=lambda units: {"schema_version": SCHEMA_VERSION, **units},
+                      parse=lambda data: _disk_units(p, data))
 
 
-def _migrate_from_legacy(persistence_path: Path, doc: dict[str, Any], ds) -> dict:
+def _migrate_from_legacy(persistence_path: Path, doc: dict[str, Any], ledger) -> dict:
     """Roll any legacy sidecars in *persistence_path.parent* into *doc*, for the sections it lacks.
 
     Successfully migrated legacy files are deleted only after the consolidated
@@ -293,14 +260,17 @@ def _migrate_from_legacy(persistence_path: Path, doc: dict[str, Any], ds) -> dic
     if not migrated:
         return doc
     try:
-        atomic_write_json(persistence_path, doc, record=as_read.Recorder(ds, persistence_path.name))
+        atomic_write_json(persistence_path, doc)
+        # This session's own writing, which its later saves go by.
+        for old in migrated:
+            key = LEGACY_SIDECARS[old.name]
+            merge.written_outside(ledger, key, json.loads(json.dumps(doc[key])))
     except OSError as exc:
         _logger.warning(
             "Failed to write %s during migration: %s (legacy files left in place)",
             persistence_path, exc,
         )
         return doc
-    ds.wrote.update(keep_copy.section_mark(LEGACY_SIDECARS[old.name], doc[LEGACY_SIDECARS[old.name]]) for old in migrated)
     for legacy in migrated:
         try:
             legacy.unlink()

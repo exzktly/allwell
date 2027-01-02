@@ -285,13 +285,13 @@ def test_copied_plots_are_in_the_gallery_after_the_reload(tmp_path):
 
 
 def test_a_write_that_did_not_land_is_failed_not_applied(tmp_path, monkeypatch):
-    from review.persistence import _doc
+    from review.persistence import merge
 
     def _full_disk(*a, **k):
         raise OSError(28, "No space left on device")
 
     ctx, data, _calls = _target(tmp_path)
-    monkeypatch.setattr(_doc, "atomic_write_json", _full_disk)
+    monkeypatch.setattr(merge, "atomic_write_json", _full_disk)
     result = rp.apply_recipe(ctx, rp.read_dataset_blocks(_source(tmp_path)), ["ratios"])
     assert result.applied == [] and "could not be written" in result.failed["ratios"]
     applied = [e for e in P.read_events(data).events if e["event"] == "recipe_applied"]
@@ -299,13 +299,13 @@ def test_a_write_that_did_not_land_is_failed_not_applied(tmp_path, monkeypatch):
 
 
 def test_a_scope_that_fails_on_its_second_block_says_what_landed(tmp_path, monkeypatch):
-    from review.persistence import _doc
+    from review.persistence import merge
 
     def _full_disk(*a, **k):
         raise OSError(28, "No space left on device")
 
     ctx, data, _calls = _target(tmp_path)
-    monkeypatch.setattr(_doc, "atomic_write_json", _full_disk)
+    monkeypatch.setattr(merge, "atomic_write_json", _full_disk)
     result = rp.apply_recipe(ctx, rp.read_dataset_blocks(_source(tmp_path)), ["gating"])
     assert "already copied: cell_gating" in result.failed["gating"]
 

@@ -78,8 +78,8 @@ class PersistenceWriter(QObject):
     #: ``(domain, detail)`` — emitted from the worker thread when a job
     #: reported failure or raised. Connect on the GUI thread.
     failed = Signal(str, str)
-    #: A no-arg callable a job posted for the GUI thread (``_io.on_gui_thread``). Connect on the GUI thread.
-    posted = Signal(object)
+    #: A job posted calls for the GUI thread (``_io.on_gui_thread``). Connect to :meth:`run_posted` on the GUI thread.
+    posted = Signal()
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -87,6 +87,16 @@ class PersistenceWriter(QObject):
         self._thread: threading.Thread | None = None
         self._start_lock = threading.Lock()
         self._stopping = False
+        self._posts: queue.Queue = queue.Queue()
+
+    def run_posted(self) -> None:
+        """Make the calls jobs posted for the GUI thread, which the caller is on."""
+        while True:
+            try:
+                call = self._posts.get_nowait()
+            except queue.Empty:
+                return
+            call()
 
     # -- submission ------------------------------------------------------
 
@@ -124,6 +134,8 @@ class PersistenceWriter(QObject):
         done = threading.Event()
         self._queue.put((None, done))
         if done.wait(timeout_s):
+            # Said now, by the caller that waited, so that it counts as said while the dataset is still being left.
+            self.run_posted()
             return True
         _logger.warning(
             "persistence: background writes did not finish within %.0fs; "
@@ -155,7 +167,9 @@ class PersistenceWriter(QObject):
                     ok, detail = job()
                 finally:
                     for call in posts:
-                        self.posted.emit(call)
+                        self._posts.put(call)
+                    if posts:
+                        self.posted.emit()
         except Exception as exc:                     # noqa: BLE001 - reported
             _logger.exception(
                 "persistence: the background write for %r raised; the edit "

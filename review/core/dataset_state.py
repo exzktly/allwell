@@ -12,6 +12,7 @@ Qt-free: imports only stdlib, pandas, and the Qt-free ``data_loading`` module.
 
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from collections.abc import Callable
@@ -29,6 +30,20 @@ from review.domain.thread_scoped import ThreadScoped
 # Local alias for the shared numeric-token normaliser: a raw FOV token collapses
 # to ``%g`` form so ``1``, ``01`` and ``1.0`` index the same field of view.
 _norm_fov = normalize_numeric_token
+
+
+@dataclass
+class Ledger:
+    """What one load knows of the files two windows can both write (``persistence/merge.py``). A *unit* is a section of
+    ``persistence.json`` or a cell file, by name."""
+
+    base: dict = field(default_factory=dict)      #: unit -> mark of the value the session's copy of it came from
+    disk: dict = field(default_factory=dict)      #: unit -> mark of what the file held when that copy was read or written
+    wanted: dict = field(default_factory=dict)    #: unit -> (file, JSON text, explicit edit): asked for and not landed
+    held: dict = field(default_factory=dict)      #: file -> (content mark, units) as last read or written
+    landed: set = field(default_factory=set)      #: units a write of this session has landed
+    lock: object = field(default_factory=threading.Lock)       #: over the dicts above
+    writing: object = field(default_factory=threading.Lock)    #: one write at a time, on whichever thread
 
 
 @dataclass
@@ -145,16 +160,14 @@ class DatasetState(ThreadScoped):
     #: Saved work that was not all read when the dataset was opened, by file name and by section of ``persistence.json``:
     #: a copy is kept before it is saved over (``persistence/keep_copy.py``). It stays here until the dataset is closed.
     #: ``layers_read`` is what the load did read; ``wrote`` and ``kept`` are the marks of what this session has written
-    #: and of what its kept copies hold. ``seen`` and ``read_as`` are what the files, and this session's copy of them,
-    #: held (``persistence/as_read.py``); ``carried`` names the sections that hold another writer's value.
+    #: and of what its kept copies hold. ``ledger`` is what this load knows of the files two windows can both write.
     unread: dict = field(default_factory=dict)
     layers_read: set = field(default_factory=set)
     wrote: set = field(default_factory=set)
     kept: dict = field(default_factory=dict)
-    seen: dict = field(default_factory=dict)
-    read_as: dict = field(default_factory=dict)
-    doc_was_read: bool = False
-    carried: set = field(default_factory=set)
+    ledger: Ledger = field(default_factory=Ledger)
+    #: Saves made now are a person's edit (``persistence/merge.explicit``).
+    editing: bool = False
     #: What a load has still to say about those files, after its own lines.
     kept_notices: list = field(default_factory=list)
     #: Every "kept as" line said, until a caller with no status line takes them (``allwell_agent.answer``).
@@ -241,10 +254,7 @@ class DatasetState(ThreadScoped):
         # New ones, not emptied ones: a write of the last dataset that is still queued goes on filing under them.
         self.wrote = set()
         self.kept = {}
-        self.seen = {}
-        self.read_as = {}
-        self.doc_was_read = False
-        self.carried = set()
+        self.ledger = Ledger()
         self.kept_notices.clear()
         self.kept_said.clear()
         self.acquisition_record, self.acquisition_record_why = read_acquisition_record(data_dir)

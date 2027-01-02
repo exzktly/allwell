@@ -808,6 +808,7 @@ def set_focus(ctx, well: str, track_id: int, *, timepoint: str | None = None, pi
     st.restored = False
     st.frame = timepoint if timepoint is not None else _first_timepoint(st, well, int(track_id))
     st.reveal_owed = picked and not _focus_read(st)
+    _editor_has_seen(ctx, None)                # a focus that was chosen brings the Cells view to it, even the same one
     tr_redraw(ctx)
     show_viewer(ctx, picked=picked)
     _write_app_focus(ctx)
@@ -1117,9 +1118,17 @@ def _refocus(ctx) -> None:
         _drop_focus(ctx)
         return
     st.focus, st.frame = (well, track), anchor[1]
+    _editor_has_seen(ctx, focused_cell(ctx))       # the same focus found again: the editor stays on the frame on show
     viewer = _viewer(ctx)
     if viewer is not None:
         viewer.set_track(well, track, timepoint=anchor[1], reload=True)
+
+
+def _editor_has_seen(ctx, cell: tuple | None) -> None:
+    """Tell the Cells view, when it is built, which focused cell it counts as brought to (``TrackEditor.page_cell``)."""
+    editor = ctx.widgets.get_or_none("_tr_editor")
+    if editor is not None and shiboken6.isValid(editor):
+        editor.page_cell = cell
 
 
 # --- The one write path of corrections (decision 21, row L10) ------------------------------------------------------

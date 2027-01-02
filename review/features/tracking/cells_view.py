@@ -6,7 +6,9 @@ view is shown into the page's stack (:func:`build_host` makes the slot, :func:`e
 
 - **The page's focus drives the view** (:func:`sync`, which the controller reaches through the ``_tr_cells_sync``
   registration whenever the Cells view is drawn): the view opens the focused track's field at the page's frame
-  (``state.frame``, which the track viewer's scrubber moves too) with the track's cell there pinned; with no focus it opens
+  (``state.frame``, which the track viewer's scrubber moves too) with the track's cell there pinned, when the focus is
+  moved (``controller.set_focus``, the scrubber). A redraw with the focus where it was, and the focus found again after an
+  edit (``controller._refocus``), leave the view on the frame the person stepped to. With no focus it opens
   the first tracked field of the selected wells (``_roundtrip_controller.pick_target``), the field *Correct tracks* names.
 - **The view drives the page's focus**: a cell chosen in the view with no tool armed (``TrackEditor.cellChosen``) focuses the
   track that holds it (``controller.follow_cell``), so the figures highlight it, the Table selects it and the track viewer
@@ -108,7 +110,10 @@ def sync(ctx) -> None:
     body.set_channel(st.channel or "")
     cell = trc.focused_cell(ctx)
     if cell is not None:
-        body.follow(*cell)
+        # Only a focus that moved (or a well on show that was deselected) moves the view: this is called on every redraw.
+        if cell != body.page_cell or body.well not in (ctx.state.selection.selected_wells or ()):
+            body.page_cell = cell
+            body.follow(*cell)
         return
     if body.well is not None and body.well in (ctx.state.selection.selected_wells or ()):
         return                                       # no focus: the field on show stays while its well is selected

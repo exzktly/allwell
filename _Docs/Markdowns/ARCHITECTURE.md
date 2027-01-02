@@ -22149,7 +22149,11 @@ import `cells_view`, which imports it); `ensure_editor` builds one `TrackEditor`
 `cells_view.sync` whenever Cells is drawn (a view change, a focus, a frame from the viewer's scrubber via `on_frame_changed`), which hands the page's
 Channel to `TrackEditor.set_channel` and `controller.focused_cell` (the focused track's cell at `state.frame`) to `TrackEditor.follow`, which opens the
 field only when it is not the one on show and pins the cell, doing nothing when that cell is already pinned (the echo of the view's own click); with no
-focus it keeps the field on show while its well is selected, else opens `_roundtrip_controller.pick_target`. **The view drives the page's focus:** a
+focus it keeps the field on show while its well is selected, else opens `_roundtrip_controller.pick_target`. `sync` runs on every redraw, so it moves the
+view only when the focused cell is another than the one the view was last brought to (`TrackEditor.page_cell`), or the field on show is of a well no longer
+selected: `set_focus` clears that record, so a focus that is chosen moves the view even when it is the same one, and `controller._refocus`, which finds the
+focus again after an edit by its anchor cell (often on another frame), records it as seen, so the editor stays on the frame on show.
+`TrackEditor.refresh` reads the same frame again, and when the field's record no longer lists it, the frame now at its place. **The view drives the page's focus:** a
 cell chosen with no tool armed (a click in the middle frame, a click on a cell of a neighbouring pane, which goes to it, or a branch of the lineage band)
 emits `TrackEditor.cellChosen`, and `cells_view._chosen` calls `controller.follow_cell`, which focuses the track holding that cell through `set_focus`;
 a cell no track holds is said on the status line (`cells_view.NO_TRACK`). `set_focus` calls `show_viewer(picked=True)` for a pick, which opens the inspector on the viewer also for the track already focused; a redraw, a landed collection and a focus that followed the app's (`on_app_focus`) never do, except for a track asked for before its well was read (`reveal_owed`, §2 *Following a change made elsewhere opens nothing*). On Cells `show_viewer` puts the track viewer in the Detail tab with

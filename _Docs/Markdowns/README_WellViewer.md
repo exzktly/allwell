@@ -9353,6 +9353,7 @@ page says that instead of drawing.
   follow its track**: the track is highlighted in every view, the Table selects its row, the track viewer moves to it and
   the Segmentation page rings it. Click its parent in the previous frame or a daughter in the next to go to that cell. The
   Left and Right keys step the frame, and the frame is the one the track viewer's scrubber and the Traces cursor show.
+  Saving an edit leaves you on the frame you are looking at, at the same zoom.
   **Channel** chooses the picture. The tab opens for looking: the editing tools appear only when you turn on **Edit** at
   the top right, and leaving the tab turns Edit off again. Everything about the strip, the lineages and editing is in
   [Correcting tracks and cell outlines in All-Well](#correcting-tracks-and-cell-outlines-in-all-well).

@@ -421,6 +421,10 @@ class TrackEditor(QWidget):
         self._edit_blocked: str | None = None  # why the Edit switch is disabled (phone layout), else None
         self.well: str | None = None
         self.fov: str | None = None
+        #: The page's focused cell the view was last brought to (``controller.focused_cell``'s tuple), ``None`` before any.
+        #: ``cells_view.sync`` moves the view only when the page's focus is another than this, so a redraw leaves the frame
+        #: a person stepped to.
+        self.page_cell: tuple | None = None
         self._timepoints: list[str] = []
         self._pos = -1
         self._channel = ""
@@ -957,6 +961,7 @@ class TrackEditor(QWidget):
         self._request += 1
         self._tools.discard()
         self.well = self.fov = None
+        self.page_cell = None
         self._cache, self._frames = {}, {}
         self._links = pd.DataFrame()
         self._frame = None
@@ -989,13 +994,17 @@ class TrackEditor(QWidget):
         if self.well is None or self.fov is None:
             return
         self._request += 1
+        shown, was = self.current_timepoint(), self._pos
         self._read_links(self.well, self.fov)
         self._cache, self._frames = {}, {}
         self._tools.refresh_availability()
-        shown = self.current_timepoint()
         self._frame = None
         self._pos = -1
-        self.set_position(self._timepoints.index(shown) if shown in self._timepoints else (0 if self._timepoints else -1))
+        if shown in self._timepoints:
+            index = self._timepoints.index(shown)
+        else:                                              # the frame on show is gone: the one now at its place, else the last
+            index = max(0, min(was, len(self._timepoints) - 1)) if self._timepoints else -1
+        self.set_position(index)
 
     # ── stepping and loading ────────────────────────────────────────────────────────────────────────────────
 

@@ -443,8 +443,8 @@ def _reset_curation_state(ctx) -> None:
     saved.highlight = saved.missing_highlight = saved.browsing = None
 
 
-def _report_incomplete_wells(ctx) -> None:
-    """Announce wells whose results cover fewer FOV-groups than their input.
+def _report_incomplete_wells(ctx) -> str:
+    """Announce wells whose results cover fewer FOV-groups than their input. Returns the status line's sentence.
 
     The pipeline records this per well in ``pipeline_info.json``'s
     ``run_report`` block (``pipeline/run_report.py``). It exists because a well
@@ -481,7 +481,7 @@ def _report_incomplete_wells(ctx) -> None:
     incomplete = [w for w in listed if _failed(w) > 0]
     unaddressed = [w for w in listed if _unaddressed(w) > 0]
     if not incomplete and not unaddressed:
-        return
+        return ""
     messages: list[str] = []
     if incomplete:
         missing = sum(_failed(w) for w in incomplete)
@@ -505,7 +505,9 @@ def _report_incomplete_wells(ctx) -> None:
         messages.append(msg)
     # One toast holding both lines, as the load's other toasts join it (``NotificationService.one_toast``).
     ctx.notify.toast("\n".join(messages), kind="warn", msec=9000)
-    ctx.notify.set_status("; ".join(messages) + (" — see the log." if incomplete else ""))
+    line = "; ".join(messages) + (" — see the log." if incomplete else "")
+    ctx.notify.set_status(line)
+    return line
 
 
 class _Gap(NamedTuple):
@@ -597,8 +599,8 @@ def _run_record_gaps(ctx) -> list[_Gap]:
                  brief=f"pipeline_info.json ({_NOT_SAVED})")]
 
 
-def _report_unfinished_dataset(ctx) -> None:
-    """Say that a Datasets tool has not finished writing the dataset that was loaded.
+def _report_unfinished_dataset(ctx) -> str:
+    """Say that a Datasets tool has not finished writing the dataset that was loaded. Returns the note, ``""`` if none.
 
     Its wells look like a whole small plate, so nothing Review shows would otherwise tell that some are missing."""
     folder = ctx.state.dataset.data_dir
@@ -607,10 +609,11 @@ def _report_unfinished_dataset(ctx) -> None:
         logging.getLogger("review").warning("%s", note)
         ctx.notify.set_status(note)
         ctx.notify.toast(note, kind="warn", msec=12000)
+    return note
 
 
-def _report_unusable_fov_labels(ctx) -> None:
-    """Announce wells whose FOV labels don't identify their fields of view.
+def _report_unusable_fov_labels(ctx) -> str:
+    """Announce wells whose FOV labels don't identify their fields of view. Returns the status line's sentence.
 
     Every per-field number the app produces — the bar and line error bars, the
     events-per-field panel, the Statistics tab's ``n`` — groups on the CSV's
@@ -627,7 +630,7 @@ def _report_unusable_fov_labels(ctx) -> None:
     verdicts = getattr(ctx.state.dataset, "fov_integrity", None) or {}
     bad = sorted(w for w, v in verdicts.items() if not getattr(v, "trusted", True))
     if not bad:
-        return
+        return ""
     shown = ", ".join(bad[:6]) + ("…" if len(bad) > 6 else "")
     msg = (f"{len(bad)} well(s) have unusable FOV labels ({shown}) — per-field "
            "statistics are undefined for them")
@@ -637,6 +640,7 @@ def _report_unusable_fov_labels(ctx) -> None:
     )
     ctx.notify.set_status(msg + ".")
     ctx.notify.toast(msg, kind="warn", msec=9000)
+    return msg + "."
 
 
 def load_directory(ctx, d: Path, label=None, incoming: _Incoming | None = None) -> None:
@@ -744,13 +748,18 @@ def _load_directory_held(ctx, d: Path, label=None, incoming: _Incoming | None = 
         with ctx.notify.one_toast():
             with LoadProgress(ctx, n) as progress:
                 display, gating_started, gaps = _restore_loaded_dataset(ctx, app, d, label, progress, left)
-            loaded = _say_loaded(ctx, app, n, display, gating_started)
+            loaded, notes = _say_loaded(ctx, app, n, display, gating_started)
             if gaps:
                 # After the load's last status line, which would otherwise replace it.
                 say_gaps(ctx, _status_gap_text(gaps), logged=_load_gap_text(gaps, shown=None),
                          toast=_brief_gap_text(gaps))
             left = _with_kept(app._app_state.dataset, left)
-            _say_left(ctx, left, _after(_status_gap_text(gaps), left))
+            line = _after(_status_gap_text(gaps), left, *notes)
+            _say_left(ctx, left, line)
+            if notes:
+                # Each note wrote the line over the one before: all of them together, in one.
+                ctx.notify.set_status(line)
+                ctx.notify.status_owner = None
         label = getattr(app, "_status_lbl", None)
         if label is not None and label.text() != loaded:
             app._app_state.dataset.reported_for = d
@@ -911,9 +920,9 @@ def _save_the_outgoing_dataset(ctx) -> str:
     return said
 
 
-def _after(first: str, notice: str) -> str:
-    """One status line holding *first*, then *notice*; either may be empty."""
-    return " — ".join(part for part in (first, notice) if part)
+def _after(*notes: str | None) -> str:
+    """One status line holding the *notes* that say something, in the order given."""
+    return " — ".join(note for note in notes if note)
 
 
 def _with_kept(dataset, notice: str) -> str:
@@ -1243,9 +1252,10 @@ def _hand_plots_to_gating_or_release(ctx, app, gating_started: bool) -> None:
         plot_hold.release(ctx)
 
 
-def _say_loaded(ctx, app, n: int, display: str, gating_started: bool) -> str:
+def _say_loaded(ctx, app, n: int, display: str, gating_started: bool) -> tuple[str, list[str]]:
     """The load's last status line, then anything it has to report. Returns that first line, which is what stands when
-    there is nothing to report.
+    there is nothing to report, and the sentences reported, the most serious first: wells missing, then fields missing,
+    then statistics that are undefined. Each report writes the line itself, so the caller writes them together.
 
     Said last, so "Loaded" is not on screen while the phases before it still
     run. A load that started a gating pass says so: the plots wait for it, and
@@ -1255,13 +1265,13 @@ def _say_loaded(ctx, app, n: int, display: str, gating_started: bool) -> str:
     still_gating = gating_started and worker is not None and worker.isRunning()
     line = f"Loaded {n} well(s) — {display}" + (" — applying cell gating…" if still_gating else "")
     app._set_status(line)
-    _report_incomplete_wells(ctx)
-    _report_unusable_fov_labels(ctx)
-    _report_unfinished_dataset(ctx)
+    incomplete = _report_incomplete_wells(ctx)
+    unusable = _report_unusable_fov_labels(ctx)
+    unfinished = _report_unfinished_dataset(ctx)
     # The caches this load filled are given back if the app then sits in the
     # background (review/core/idle_memory.py).
     idle_memory.install(ctx)
-    return line
+    return line, [note for note in (unfinished, incomplete, unusable) if note]
 
 
 def _open_wells(ctx, app, csvs) -> None:

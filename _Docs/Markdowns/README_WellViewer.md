@@ -3755,7 +3755,9 @@ settings). Only what you change after the failure is saved. *Reset view* still s
 
 A dataset opens even when a file of saved work beside it is damaged. The status line and a notice then say what
 did not come back, for example *Loaded with 2 item(s) missing: saved cells; field exclusions for A01, B02*, and
-the log lists every well when there are more than six. The status line keeps it after the load; the window title
+the log lists every well when there are more than six. When a load has more than one thing to report, such as missing
+items and wells that are incomplete, the status line holds them all, the most serious first. The status line keeps it
+after the load; the window title
 names the dataset and counts its wells and timepoints, always for the dataset that is loaded, whatever folder you
 last tried to open. A long report is cut to its first six items on screen, each in a
 few words, and ends in *see the log*. This covers `persistence.json` and each part of it,

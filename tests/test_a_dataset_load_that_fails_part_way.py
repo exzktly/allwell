@@ -1154,7 +1154,7 @@ def test_every_notice_a_load_owes_is_in_its_one_toast(shell, tmp_path, monkeypat
 
     report = "Loaded with 1 item(s) missing: saved cells"
     assert toasts == [(f"2 wells are incomplete\nthe run did not finish\n{report}", "error", 12000)], toasts
-    assert said[-1] == report, said[-1]
+    assert said[-1] == f"{report} — the run did not finish", said[-1]
 
 
 def test_the_one_toast_shows_both_notices_and_leaves_the_status_line_alone(shell, monkeypatch):

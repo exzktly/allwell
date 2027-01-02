@@ -419,3 +419,85 @@ def test_one_window_with_saves_in_flight_is_never_told(qtbot, monkeypatch, tmp_p
             assert (holds(folder) if (folder / name).exists() else []) == sorted(items), (seed, folder.name, kind)
         assert _copies(folder) == []
     assert _kept(said) == [] and not [line for line in said if "had been removed there" in line]
+
+
+# ── a reset, or a setup copied in, is an edit ────────────────────────────────
+
+def test_clearing_curation_reaches_what_the_other_window_excluded_since(qtbot, monkeypatch, tmp_path):
+    from review.core import reset_scopes
+
+    root, (one, w1, said1), (two, w2, _said) = _pair(qtbot, monkeypatch, tmp_path)
+    _exclude(two, w2, "2")
+
+    reset_scopes.clear_curation(one)
+    one.persistence.flush_all()
+
+    assert _fields(root) == []
+    [copy] = _copies(root)
+    assert _fields(root, copy) == ["2"] and len(_kept(said1)) == 1
+
+
+def test_resetting_the_gates_drops_the_qc_thresholds_the_other_window_set_since(qtbot, monkeypatch, tmp_path):
+    from review.core import reset_scopes
+    from tests.test_a_damaged_curation_file_is_kept import _edit_thresholds
+
+    root, (one, w1, said1), (two, w2, _said) = _pair(qtbot, monkeypatch, tmp_path)
+    _edit_thresholds(two)
+    w2._persistence.save("qc_params")
+    two.persistence.flush_all()
+    assert _document(root)["qc_params"]
+
+    reset_scopes._clear_gating(one)
+    one.persistence.flush_all()
+
+    assert "qc_params" not in _document(root) and len(_copies(root)) == 1 and len(_kept(said1)) == 1
+
+
+def test_a_setup_copied_in_reaches_the_file_though_it_is_what_this_window_read(qtbot, monkeypatch, tmp_path):
+    from review.persistence import recipe
+
+    root, (one, w1, said1), (two, w2, _said) = _pair(qtbot, monkeypatch, tmp_path, doc={"ratios": _stored_ratio("SEED")})
+    source = _root(tmp_path, "source", doc={"ratios": _stored_ratio("SEED")})
+    _save_ratio(two, w2, "THEIRS")
+
+    result = recipe.apply_recipe(one, recipe.read_dataset_blocks(source), ["ratios"])
+
+    assert result.applied == ["ratios"] and _ratio_names(root) == ["SEED"]
+    [copy] = _copies(root)
+    assert _ratio_names(root, copy) == ["THEIRS"]
+
+
+# ── the sidecar a remote run fetches ─────────────────────────────────────────
+
+def test_a_fetched_sidecar_that_cannot_take_the_local_one_s_place_leaves_it(tmp_path, monkeypatch):
+    from services import remote_fetch_sidecar as sidecar
+
+    info = tmp_path / "pipeline_info.json"
+    info.write_text('{"variables": {"a": 1}}')
+
+    def _refused(*_args):
+        raise PermissionError(13, "held open")
+
+    monkeypatch.setattr(sidecar.os, "replace", _refused)
+    monkeypatch.setattr("util.retry_io.DEFAULT_BASE_DELAY_S", 0)
+
+    _prior, pulled = sidecar.fetch_over_sidecar(info, lambda to: to.write_text("{}") > 0)
+
+    assert not pulled and info.read_text() == '{"variables": {"a": 1}}'
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["pipeline_info.json"]
+
+
+def test_a_transfer_that_raises_leaves_nothing_beside_the_sidecar(tmp_path):
+    from services.remote_fetch_sidecar import fetch_over_sidecar
+
+    info = tmp_path / "pipeline_info.json"
+    info.write_text("{}")
+
+    def _cut(to):
+        to.write_text("{")
+        raise RuntimeError("stop")
+
+    with pytest.raises(RuntimeError):
+        fetch_over_sidecar(info, _cut)
+
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["pipeline_info.json"]

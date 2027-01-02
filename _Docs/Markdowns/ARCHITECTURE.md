@@ -7467,12 +7467,18 @@ a run is `_run_mixin.BatchRunMixin`, which `BatchExportPanel` inherits.
   whichever thread calls it, and `narrow_rows.verdict_columns` declares a
   narrow read's columns the same way. `live_state` sets aside the run's held
   values and keeps its own statistics stores (`scoped_store`). An exclusion,
-  chosen fields, gating, QC limits, excluded fields or crop applied during a run
-  therefore reaches the groups not yet drawn; `_run_settings.cells_counted`
-  takes them at the start, and what differs at the end is named in the closing
-  message and under `cells_counted_changed_during_run` in the export's
-  manifest. A run that writes nothing has no manifest, and a change undone
-  before the run ends is not seen. A dataset load cancels the run.
+  chosen fields, gating, QC limits, excluded fields, crop (and its scope) or hand
+  exclusion applied during a run therefore reaches the groups not yet drawn;
+  `_run_settings.cells_counted` takes them at the start,
+  `_run_mixin._note_cells_changed` compares after each figure and once more
+  before the commit, and every name that ever differed is in the closing message
+  and under `cells_counted_changed_during_run` in the export's manifest. A
+  committed run compares nothing after its commit, so the two say the same. A
+  saved set is compared as the set and its stale wells, never its usable cells,
+  so the comparison does not grow with the set. A run that writes nothing has no
+  manifest; a change made and undone while one figure is drawn is not seen. The
+  bar slice's `split_notice`, written by each collection and read by the draw
+  after it, is held per run. A dataset load cancels the run.
 * **A control that names no loaded well is said.** The line, bar and response
   jobs ask `_scopes.note_unresolved_control` inside the group's scope. Each
   such group is named on the status line beside the run's notes (`<group>: control not found

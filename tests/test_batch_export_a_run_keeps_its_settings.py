@@ -776,3 +776,17 @@ def test_the_window_s_notice_is_not_drawn_on_an_exported_figure(qtbot, shell, tm
     figures, _files = _run(qtbot, monkeypatch, panel, _two_groups(), tmp_path / "out")
     assert written, "no bar figure was decorated, so nothing was measured"
     assert not any("WINDOW NOTICE" in text for texts in figures for text in texts), figures
+
+
+def test_a_saved_set_is_compared_as_the_set_and_the_wells_it_no_longer_stands_for(shell, monkeypatch):  # noqa: F811
+    """Never its usable cells: a large set would be rebuilt after every figure."""
+    from review.core import cell_sets
+    from review.features.batch_export._run_settings import cells_counted, cells_counted_changes
+
+    _a_saved_set(shell)
+    shell.state.cell_sets.exclude = "bad"
+    monkeypatch.setattr(cell_sets, "usable_cells", lambda *_a: pytest.fail("the set's cells were walked"))
+    at_start = cells_counted(shell)
+    assert cells_counted_changes(shell, at_start) == []
+    shell.state.cell_sets.stale = {"bad": {"A01": 12}}
+    assert cells_counted_changes(shell, at_start) == ["saved cells left out"]

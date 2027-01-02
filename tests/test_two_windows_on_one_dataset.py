@@ -650,3 +650,26 @@ def test_a_section_an_agent_wrote_is_not_taken_for_another_writer_s(qtbot, monke
     _save_ratio(one, w1, "MINE")                            # before the window has read what the agent wrote
 
     assert _ratio_names(root) == ["MINE"] and _copies(root) == [] and _kept(said1) == []
+
+
+@pytest.mark.parametrize("layer", sorted(OWN))
+def test_a_save_that_did_not_land_still_counts_as_a_change(qtbot, monkeypatch, tmp_path, layer):
+    domain, name, change, (first, second) = OWN[layer]
+    root = _root(tmp_path)
+    one, w1, _ = _window(qtbot, monkeypatch, root)
+    two, w2, _ = _window(qtbot, monkeypatch, root)
+
+    def _full(*_a, **_k):
+        raise OSError("full")
+
+    with monkeypatch.context() as m:
+        m.setattr(_io, "_replace_with_text", _full)
+        change(one, w1, first)                              # written at once, and it fails
+        one.persistence.flush_all()
+    change(two, w2, second)
+    two.persistence.flush_all()
+
+    w1._persistence.save(domain)
+    one.persistence.flush_all()
+
+    assert first in (root / name).read_text() and len(_copies(root)) == 1

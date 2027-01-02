@@ -76,6 +76,12 @@ def written_outside(ledger, unit: str, value: object) -> None:
         ledger.wanted.pop(unit, None)
         ledger.base[unit] = ledger.disk[unit] = _mark_of(unit, value)
         ledger.landed.add(unit)
+        held = ledger.held.get("persistence.json")
+        if held is not None and unit not in _MARKS:
+            units = {**held[1], unit: value}
+            if value is None:
+                del units[unit]
+            ledger.held["persistence.json"] = (None, units)
 
 
 @contextmanager
@@ -160,10 +166,11 @@ class _Write:
                 why = next(iter(owed.values())).why
                 alt = keep_copy._keep(self.kept, self.path, "replaced" if why == keep_copy.CHANGED else None)
                 self._say(keep_copy.say_kept, keep_copy._what(self.path, [n.name for n in owed.values()]), why, alt.name)
-            if self._read() != raw:
-                return None
             written: set = set()
-            atomic_write_json(self.path, self.compose(out), record=written)
+            # Looked at again just before the replace: another writer's save made meanwhile is merged with, not over.
+            if not atomic_write_json(self.path, self.compose(out), record=written,
+                                     only_if=lambda: self._read() == raw):
+                return None
         except OSError as exc:
             if owed:
                 self._refused(owed, str(exc))

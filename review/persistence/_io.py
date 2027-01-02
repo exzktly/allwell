@@ -259,7 +259,7 @@ def refuse_if_suspended(path: Path) -> None:
     raise WritesSuspended(f"writes are suspended under {path}")
 
 
-def _replace_with_text(path: Path, text: str, *, durable: bool) -> None:
+def _replace_with_text(path: Path, text: str, *, durable: bool, only_if=None) -> bool:
     """Land *text* at *path* through a uniquified tmp file + ``os.replace``.
 
     The half of :func:`atomic_write_json` that touches the filesystem, split out
@@ -270,6 +270,9 @@ def _replace_with_text(path: Path, text: str, *, durable: bool) -> None:
     (:mod:`review.persistence.provenance`): the file is read just before the
     replace and compared with *text* just after it, on this same thread, so a
     write that fails records nothing.
+
+    *only_if* is asked once the new bytes are on the disk, just before the replace: ``False`` leaves the file alone and is
+    returned.
     """
     refuse_if_suspended(path)
     before = _provenance.before_write(path)
@@ -292,6 +295,8 @@ def _replace_with_text(path: Path, text: str, *, durable: bool) -> None:
 
     try:
         _retry_on_permission_error("write_tmp", _write_tmp)
+        if only_if is not None and not only_if():
+            return False
         _retry_on_permission_error("replace", lambda: os.replace(tmp, path))
     finally:
         # If replace didn't run (exception during write), clean up the
@@ -303,6 +308,7 @@ def _replace_with_text(path: Path, text: str, *, durable: bool) -> None:
         except OSError:
             swallowed("atomic_write_json: tmp cleanup unlink failed")
     _provenance.after_write(path, before, text, durable=durable)
+    return True
 
 
 def content_mark(data: bytes) -> str:
@@ -311,7 +317,7 @@ def content_mark(data: bytes) -> str:
 
 
 def atomic_write_json(path: Path, data: Any, *, indent: int = 2,
-                      durable: bool = True, deferrable: bool = False, record: set[str] | None = None) -> None:
+                      durable: bool = True, deferrable: bool = False, record: set[str] | None = None, only_if=None) -> bool:
     """Serialise *data* as JSON to *path*, atomically.
 
     Writes to a uniquified ``<path>.<pid>.<rand>.tmp`` then
@@ -327,7 +333,8 @@ def atomic_write_json(path: Path, data: Any, *, indent: int = 2,
     autosaves on the GUI thread pass False: an fsync on a network share is a
     visible pause there, and the value is rewritten seconds later anyway.
 
-    *record* is given the :func:`content_mark` of what is written.
+    *record* is given the :func:`content_mark` of what is written. *only_if*, for a write made here, is
+    :func:`_replace_with_text`'s; ``False`` is returned when it refused.
 
     Raises ``OSError`` on filesystem failure — callers decide whether to
     catch (usually yes, with a logger.warning) or propagate (Save-via-dialog
@@ -347,8 +354,8 @@ def atomic_write_json(path: Path, data: Any, *, indent: int = 2,
         record.add(content_mark(text.encode("utf-8")))
     if deferrable and defer_io(
             lambda: _write_result(path, text, durable=durable)):
-        return
-    _replace_with_text(path, text, durable=durable)
+        return True
+    return _replace_with_text(path, text, durable=durable, only_if=only_if)
 
 
 def _write_result(path: Path, text: str, *, durable: bool) -> tuple[bool, str]:

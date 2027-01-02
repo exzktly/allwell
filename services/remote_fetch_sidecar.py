@@ -11,6 +11,7 @@ This lives in its own module because ``services/remote_fetch.py`` is line-budget
 
 from __future__ import annotations
 
+import logging
 import os
 from collections.abc import Callable
 from pathlib import Path
@@ -19,6 +20,10 @@ from typing import NamedTuple
 from pipeline.sidecar import read_user_blocks, restore_user_blocks
 from pipeline.tracking_launch import carry_tracking_block_into, read_tracking_block
 from pipeline.zstack_record import merge_fetched_cell_gating, merge_fetched_z_block, read_prior_z_block
+from util.aw_safe import swallowed
+from util.retry_io import retry_io
+
+_logger = logging.getLogger("allwell.remote_fetch")
 
 __all__ = ["PriorBlocks", "fetch_over_sidecar", "read_prior_blocks", "restore_prior_blocks"]
 
@@ -45,14 +50,22 @@ def fetch_over_sidecar(info_path: Path, pull: Callable[[Path], bool]) -> tuple[P
     It is pulled beside the local one, and the local blocks are read once it is here, just before it takes their place:
     a download can take minutes, and what Review saves meanwhile is in the local file."""
     arriving = info_path.with_name(f"{info_path.name}.arriving")
-    pulled = pull(arriving)
-    prior = read_prior_blocks(info_path)
-    if arriving.exists():
+    try:
+        pulled = pull(arriving)
+        prior = read_prior_blocks(info_path)
         # What an interrupted transfer left is not the host's sidecar.
-        if pulled:
-            os.replace(arriving, info_path)
-        else:
-            arriving.unlink()
+        if pulled and arriving.exists():
+            try:
+                retry_io(lambda: os.replace(arriving, info_path), what=info_path.name, path=info_path)
+            except OSError as exc:
+                _logger.warning("The fetched %s could not take the local one's place, which is as it was: %s",
+                                info_path.name, exc)
+                pulled = False
+    finally:
+        try:
+            arriving.unlink(missing_ok=True)
+        except OSError:
+            swallowed(f"could not remove {arriving}")
     return prior, pulled
 
 

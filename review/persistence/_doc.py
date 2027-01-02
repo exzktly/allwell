@@ -128,14 +128,15 @@ def read(state) -> dict:
         keep_copy.note_document(state, keep_copy.ABSENT)
         doc = _migrate_from_legacy(p, {}, state.dataset.ledger)
     ledger = state.dataset.ledger
+    unusable = state.dataset.persistence_doc_degraded or state.dataset.persistence_doc_foreign
     if p.name not in ledger.held:
         # Once for each load: a later reading, after another writer, is not what the session's state came from.
-        units = _units(doc)
-        for key, value in units.items():
+        for key, value in _units(doc).items():
             merge.loaded(ledger, key, merge.mark(value))
-        unusable = state.dataset.persistence_doc_degraded or state.dataset.persistence_doc_foreign
-        # No mark for a file whose sections were not read: a save then reads it for itself.
-        ledger.held[p.name] = (None if unusable else mark, units)
+    elif unusable or mark is None:
+        return doc
+    # No mark for a file whose sections were not read: a save then reads it for itself.
+    ledger.held[p.name] = (None if unusable else mark, _units(doc))
     doc.setdefault("schema_version", SCHEMA_VERSION)
     state.dataset.persistence_doc = doc
     return doc
@@ -211,8 +212,17 @@ def get_section(ctx, key: str) -> Any:
 def take_section(ctx, key: str) -> Any:
     """:func:`get_section` for a loader that puts what it gets into the session's state, which is from there on a copy of
     this value (``persistence/merge.py``)."""
-    value = get_section(ctx, key)
-    if ctx.state.dataset.data_dir:
+    doc = read(ctx.state)
+    ds = ctx.state.dataset
+    held = ds.ledger.held.get(PERSISTENCE_FILENAME)
+    if held is not None and key not in ds.ledger.wanted:
+        # A save of another section may have found a newer value of this one in the file.
+        if key in held[1]:
+            doc[key] = json.loads(json.dumps(held[1][key]))
+        else:
+            doc.pop(key, None)
+    value = doc.get(key)
+    if ds.data_dir:
         merge.loaded(ctx.state.dataset.ledger, key, merge.mark(json.loads(json.dumps(value))))
     return value
 

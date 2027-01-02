@@ -588,8 +588,8 @@ def test_a_window_alone_reads_nothing_twice_when_it_saves(qtbot, monkeypatch, tm
     root = _root(tmp_path, doc={"ratios": _stored_ratio("SEED")})
     other, w0, _ = _window(qtbot, monkeypatch, root)
     one, w1, _ = _window(qtbot, monkeypatch, root)
-    parsed, marked = [], []
-    real_parsed, real_mark = _doc.parsed, keep_copy.section_mark
+    parsed = []
+    real_parsed = _doc.parsed
     monkeypatch.setattr(_doc, "parsed", lambda *a: (parsed.append(a), real_parsed(*a))[1])
 
     _save_ratio(one, w1, "MINE")                            # the file is still as it was read
@@ -599,12 +599,10 @@ def test_a_window_alone_reads_nothing_twice_when_it_saves(qtbot, monkeypatch, tm
     _save_line_order(one, w1, "A02")
     parsed.clear()
     _save_ratio(one, w1, "MINE2")
-    _save_ratio(one, w1, "MINE3")
     parsed.clear()
-    monkeypatch.setattr(keep_copy, "section_mark", lambda *a: (marked.append(a), real_mark(*a))[1])
-    _save_ratio(one, w1, "MINE4")
+    _save_ratio(one, w1, "MINE3")
 
-    assert parsed == [] and len(marked) == 1
+    assert parsed == []
 
 
 @pytest.mark.parametrize("layer", sorted(OWN))

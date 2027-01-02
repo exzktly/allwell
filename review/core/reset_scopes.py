@@ -43,7 +43,7 @@ from review.core.ui_helpers import clear_notes_editors as _clear_notes_editors
 
 from review.domain.sample_variables import VariableSet
 from review.domain.state_defaults import restore_slice_defaults
-from review.persistence import _doc
+from review.persistence import _doc, merge
 from review.persistence.provenance import record_reset
 
 
@@ -97,7 +97,8 @@ def _save(ctx, domain: str) -> None:
     if pers is None:
         return
     try:
-        pers.save(domain)
+        with merge.explicit(ctx):
+            pers.save(domain)
     except Exception:
         _logger.exception("reset: saving cleared %r failed", domain)
 
@@ -181,7 +182,8 @@ def _clear_gating(ctx) -> None:
 
     ctx.state.qc.params = None
     try:
-        _doc.set_section(ctx, "qc_params", None)
+        with merge.explicit(ctx):
+            _doc.set_section(ctx, "qc_params", None)
     except Exception:
         _logger.exception("reset: dropping the qc_params section failed")
     # Dropping the row cache is what re-runs the QC verdict: the registered cache

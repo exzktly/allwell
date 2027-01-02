@@ -49,7 +49,7 @@ from review.domain.recipe_compute import (
     recipe_document, scope_by_key,
 )
 from review.domain.viewer_state import SAVED_BLOCKS, resolve_pipeline_info_path
-from review.persistence import _doc, _io, keep_copy
+from review.persistence import _doc, _io, keep_copy, merge
 from review.persistence._doc import PERSISTENCE_FILENAME, SCHEMA_VERSION
 from util import json_write
 from util.provenance_log import append_event
@@ -224,10 +224,12 @@ def _apply_scope(ctx, scope, source: DatasetBlocks, written: list[str]) -> int:
             current = _doc.get_section(ctx, key) or []
             copies = _copied_plots(value, [r.get("id") for r in current
                                            if isinstance(r, dict)], source.label)
-            _landed(_doc.set_section(ctx, key, list(current) + copies), key)
+            with merge.explicit(ctx):
+                _landed(_doc.set_section(ctx, key, list(current) + copies), key)
             added += len(copies)
         else:
-            _landed(_doc.set_section(ctx, key, value), key)
+            with merge.explicit(ctx):
+                _landed(_doc.set_section(ctx, key, value), key)
         written.append(key)
     return added
 

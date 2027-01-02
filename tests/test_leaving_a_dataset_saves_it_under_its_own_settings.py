@@ -106,3 +106,21 @@ def test_a_load_that_stops_after_the_switch_holds_the_new_folder_s_own_facts(she
 
     assert ctx.state.dataset.pipeline_info["z"]["handling"] == "middle"
     assert set(ctx.state.channel.smfish_channels) == {"middledots"}
+
+
+@pytest.mark.parametrize("layout", ["a plain folder", "in and out"])
+def test_a_folder_with_no_wells_is_not_remembered_as_a_recent_dataset(shell, tmp_path, monkeypatch, layout):
+    ctx, _window, _said = shell
+    x = _z(build_mini_dataset(tmp_path / "x"), "max")
+    y = build_mini_dataset(tmp_path / "y")
+    empty = tmp_path / "empty"
+    (empty / "out" if layout == "in and out" else empty).mkdir(parents=True)
+    (empty / "in").mkdir(exist_ok=True)
+    remembered = []
+    monkeypatch.setattr(load_controller, "record_open", lambda _settings, path, name, _at: remembered.append((path, name)))
+    load_controller.load_path(ctx, x)
+
+    load_controller.load_path(ctx, empty)
+    assert [path for path, _name in remembered] == [x]
+    load_controller.load_path(ctx, y)                          # the next folder with wells is remembered as before
+    assert [path for path, _name in remembered] == [x, y]

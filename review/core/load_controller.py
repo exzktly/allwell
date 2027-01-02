@@ -303,10 +303,13 @@ def _remember_if_it_loaded(ctx, path: Path) -> None:
     backend that will not write is logged and dropped.
     """
     dataset = ctx.state.dataset
-    if not dataset.well_paths:
+    layout = resolve_layout(path)
+    asked = layout.out_dir if layout.opened_root else path
+    # A folder with no wells leaves the dataset that was open, with its wells: that one is not what *path* holds.
+    if not dataset.well_paths or dataset.data_dir != asked:
         return
 
-    loaded = dataset.data_dir or path
+    loaded = dataset.data_dir
     # ``app_settings()`` and not ``ctx.window._qsettings()``: ``ctx.window`` is
     # the review widget and ``_qsettings`` belongs to the main window that
     # contains it, with no forwarding — so that spelling read as absent in the

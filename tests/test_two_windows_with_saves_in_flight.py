@@ -501,3 +501,16 @@ def test_a_transfer_that_raises_leaves_nothing_beside_the_sidecar(tmp_path):
         fetch_over_sidecar(info, _cut)
 
     assert sorted(path.name for path in tmp_path.iterdir()) == ["pipeline_info.json"]
+
+
+def test_a_copy_made_after_another_dataset_was_opened_names_the_one_it_is_of(qtbot, monkeypatch, tmp_path):
+    root, (one, w1, said1), (two, w2, _said) = _pair(qtbot, monkeypatch, tmp_path)
+    jobs: list = []
+    _queue_mine(jobs, one, w1, "sections")
+    _exclude(two, w2, "9")
+    load_controller.load_directory(one, _root(tmp_path, "y"))
+
+    _run(jobs)
+
+    [line] = _kept(said1)
+    assert f"after {root.name} was opened" in line

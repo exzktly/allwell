@@ -1229,7 +1229,9 @@ def cell_gating_start_gating_worker(ctx, *, before_start=None) -> GatingWorker:
     # If a previous worker is still running, cancel it before starting
     # a new pass so threshold edits don't pile up.
     prev = ctx.runtime.cell_gating.worker
-    if prev is not None and prev.isRunning():
+    if prev is not None:
+        # Also one whose thread has ended with its signals still queued: left uncancelled, they would say what the load
+        # owes and this pass would then write over it (:func:`_while_in_charge`).
         prev.cancel()
         # Bounded, and on the GUI thread. ``cancel()`` is what makes the restart
         # safe — a cancelled worker disowns whatever it computed — so the wait is
